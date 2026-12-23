@@ -1,0 +1,69 @@
+# The site's dated copy of NYC Open Data: built from the city's portal and deployed to its own
+# Cloudflare Pages project, which the site reads (copy/build_copy.py, README.md). Nothing is
+# committed. When the city has no new data the run ends in seconds; when the portal is down or
+# the data fails a check, the copy that is online stays.
+#
+# The job runs once the repository has these settings:
+#   variables  COPY_PROJECT           the Pages project of the copy
+#              COPY_URL               its address, such as https://mendby-data.pages.dev
+#   secrets    CLOUDFLARE_API_TOKEN   with the permission to edit Cloudflare Pages, no other
+#              CLOUDFLARE_ACCOUNT_ID
+name: Dated copy
+
+on:
+  schedule:
+    # The city updates the dataset once a day, at about 16:00 UTC, and scheduled runs often start
+    # late, so there are several a day, the last one still on the same day in New York.
+    - cron: "43 16 * * *"
+    - cron: "43 18 * * *"
+    - cron: "43 20 * * *"
+    - cron: "43 23 * * *"
+    - cron: "43 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dated-copy
+  cancel-in-progress: false
+
+jobs:
+  copy:
+    if: vars.COPY_PROJECT != '' && vars.COPY_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      COPY_PROJECT: ${{ vars.COPY_PROJECT }}
+      COPY_URL: ${{ vars.COPY_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build the copy
+        id: copy
+        run: |
+          python3 -I copy/build_copy.py "$RUNNER_TEMP/log" "$RUNNER_TEMP/copy" \
+            --full-copy "$RUNNER_TEMP/copy/full-copy.json.gz" --previous "$COPY_URL/meta.json"
+
+      - name: Deploy it
+        if: steps.copy.outputs.built == 'yes'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: npx --yes wrangler@4.151.0 pages deploy "$RUNNER_TEMP/copy" --project-name "$COPY_PROJECT" --branch main
+
+      - name: Check that it is online
+        if: steps.copy.outputs.built == 'yes'
+        run: |
+          for try in 1 2 3 4 5 6; do
+            if curl -fsS "$COPY_URL/meta.json" | cmp -s - "$RUNNER_TEMP/copy/meta.json"; then echo "online: the new copy"; exit 0; fi
+            sleep 10
+          done
+          echo "online: still the earlier copy"
+          exit 1

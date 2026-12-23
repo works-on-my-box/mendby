@@ -1,0 +1,5 @@
+// GET /api/model/status -> { state: "on" | "used-up" | "off", model }: whether the trial model
+// can answer now (../../../lib/site-model.js).
+import { status } from "../../../lib/site-model.js";
+
+export const onRequestGet = ({ env }) => status(env);

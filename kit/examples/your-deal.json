@@ -1,0 +1,29 @@
+{
+  "asOf": "2027-01-11",
+  "subject": { "job": "Replace a cracked window pane, unit 4", "sample": true },
+  "sources": [],
+  "parties": [
+    {
+      "id": "requester",
+      "role": "owner",
+      "terms": [
+        { "kind": "maxPrice", "usd": 200, "visibility": "private" },
+        { "kind": "deadline", "date": "2027-01-15" }
+      ]
+    },
+    {
+      "id": "unit-4",
+      "role": "tenant",
+      "terms": [
+        {
+          "kind": "access",
+          "answers": {
+            "2027-01-12T09:00": "no",
+            "2027-01-13T14:00": "yes",
+            "2027-01-14T09:00": "yes"
+          }
+        }
+      ]
+    }
+  ]
+}

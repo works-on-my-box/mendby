@@ -1,0 +1,199 @@
+// Rules of the data module that need no copy: street names, typed addresses, the copy's age,
+// examples of the day, deadlines and statuses, kinds of work, licenses.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  normStreet, streetKey, parseAddress, sourceLine, pickExamples, describeViolation, compileDictionaries,
+  workTypeOf, licenseOnDay, nyToday, shortDate,
+} from "../public/js/nyc-copy.js";
+
+const read = (name) => JSON.parse(readFileSync(new URL(`../../data/${name}`, import.meta.url), "utf8"));
+const dicts = compileDictionaries({ statusMap: read("status-map.json"), workTypes: read("work-types.json"),
+  streetAliases: read("street-aliases.json") });
+const same = (a, b) => streetKey(normStreet(a)) === streetKey(normStreet(b));
+
+test("street names: abbreviations, ordinal words, a leading THE, a direction at the end, joined prefixes", () => {
+  assert.equal(normStreet("E 109th St"), "EAST 109 STREET");
+  assert.equal(normStreet("St Marks Pl"), "SAINT MARKS PLACE");
+  assert.ok(same("First Avenue", "1 AVENUE"));
+  assert.ok(same("Third Ave", "3 AVENUE"));
+  assert.ok(same("The Bowery", "BOWERY"));
+  assert.ok(same("The Grand Concourse", "GRAND CONCOURSE"));
+  assert.ok(same("Park Ave S", "PARK AVENUE SOUTH"));
+  assert.ok(same("7th Ave S", "7 AVENUE SOUTH"));
+  assert.ok(same("MacDougal St", "MAC DOUGAL STREET"));
+  assert.ok(same("DeKalb Ave", "DE KALB AVENUE"));
+  assert.ok(same("Adam Clayton Powell Jr Blvd", "ADAM CLAYTONPOWELL JR BOULEVARD"));
+  // a one-letter street keeps its letter
+  assert.equal(normStreet("Avenue S"), "AVENUE S");
+  assert.ok(!same("Avenue S", "AVENUE SOUTH"));
+});
+
+test("street aliases: other names lead to the copy's street in their borough", () => {
+  const to = (name) => dicts.aliases.get(streetKey(normStreet(name)));
+  assert.deepEqual(to("Avenue of the Americas"), [{ borough: "1", key: streetKey("6 AVENUE") }]);
+  assert.deepEqual(to("Ave of the Americas"), to("Avenue of the Americas"));
+  assert.deepEqual(to("Malcolm X Blvd"), [{ borough: "1", key: "LENOXAVENUE" }]);
+  assert.deepEqual(to("Dr. Martin Luther King Jr. Blvd").map((a) => a.borough), ["2"]);
+  assert.deepEqual(to("Martin Luther King Jr Blvd").map((a) => a.borough).sort(), ["1", "2"]);
+  assert.deepEqual(to("Grand Concourse Blvd"), [{ borough: "2", key: "GRANDCONCOURSE" }]);
+});
+
+test("typed addresses: number, street, borough and ZIP code", () => {
+  assert.deepEqual(parseAddress("125-34 Sutphin Blvd, Jamaica, NY 11434"),
+    { number: "125-34", street: "SUTPHIN BOULEVARD", zip: "11434", boro: null, boroSoft: false, outside: null });
+  assert.equal(parseAddress("2516 newkirk avenue brooklyn").boro, "3");
+  assert.equal(parseAddress("90 st marks place, staten island").boro, "5");
+  const ny = parseAddress("830 broadway, new york, ny 10003");
+  assert.equal(ny.boro, "1");
+  assert.equal(ny.boroSoft, true);
+  assert.equal(ny.zip, "10003");
+  assert.equal(parseAddress("2009 CRUGER AVE, BRONX, NY 10462").boroSoft, false);
+  // a five-digit house number is not a ZIP code
+  assert.equal(parseAddress("10010 Avenue L, Brooklyn").number, "10010");
+});
+
+test("addresses outside New York City are recognised, the rest is not guessed", () => {
+  const outside = (s, known) => parseAddress(s, known).outside;
+  assert.match(outside("1 Infinite Loop, Cupertino, CA 95014"), /95014/);
+  assert.match(outside("1600 Pennsylvania Ave NW, Washington, DC 20500"), /20500|DC/);
+  assert.match(outside("10 Downing St, London, UK"), /London/);
+  assert.match(outside("10 Downing St, London SW1A 2AA"), /London/);
+  assert.match(outside("100 Main St, Hackensack, New Jersey"), /New Jersey/);
+  assert.match(outside("11 Front St, Mineola, NY 11501"), /11501/);
+  assert.equal(outside("125-34 Sutphin Blvd, Jamaica, NY 11434"), null);
+  assert.equal(outside("19 E 109th St, New York, NY 10029, USA"), null);
+  // a ZIP code on the city's border counts when the copy has buildings in it
+  assert.match(outside("84-01 266th St, Glen Oaks, NY 11001"), /11001/);
+  assert.equal(outside("84-01 266th St, Glen Oaks, NY 11001", new Set(["11001"])), null);
+  // no house number: not an address yet
+  assert.equal(parseAddress("asdf").number, null);
+  assert.equal(parseAddress("Brooklyn").number, null);
+});
+
+// The copy was made on Nov 30 in New York; "today" is moved by changing the clock.
+const meta = {
+  dataset_modified: "Sun, 29 Nov 2026 16:07:22 GMT", copied_at_new_york: "2026-11-30T09:41-05:00",
+  scope_cutoff: "2026-10-31", rows: 159273, buildings: 18094,
+  examples: [
+    { buildingid: "1", file: "1-10001", housenumber: "1", streetname: "A STREET", boro: "MANHATTAN",
+      correct_by_ahead: [["2026-12-01", 5], ["2026-12-20", 1]] },
+    { buildingid: "2", file: "2-10451", housenumber: "2", streetname: "B AVENUE", boro: "BRONX",
+      correct_by_ahead: [["2026-12-05", 2], ["2026-12-21", 2]] },
+    { buildingid: "3", file: "3-11201", housenumber: "3", streetname: "C PLACE", boro: "BROOKLYN",
+      correct_by_ahead: [["2027-01-30", 3]] },
+    { buildingid: "4", file: "4-11101", housenumber: "4", streetname: "D ROAD", boro: "QUEENS",
+      correct_by_ahead: [["2026-12-02", 1]] },
+  ],
+};
+const day = (iso) => nyToday(new Date(`${iso}T17:00:00Z`));      // noon in New York
+
+test("the source line names both dates; a copy older than three days gets a warning", () => {
+  const one = sourceLine(meta, day("2026-12-01"));
+  assert.equal(one.age, 1);
+  assert.equal(one.stale, false);
+  assert.equal(one.warning, null);
+  assert.match(one.text, /updated the dataset on Nov 29, 2026/);
+  assert.match(one.text, /copy was made on Nov 30, 2026, 9:41 AM New York time/);
+  const three = sourceLine(meta, day("2026-12-03"));
+  assert.equal(three.age, 3);
+  assert.equal(three.stale, false);
+  const four = sourceLine(meta, day("2026-12-04"));
+  assert.equal(four.stale, true);
+  const ten = sourceLine(meta, day("2026-12-10"));
+  assert.equal(ten.age, 10);
+  assert.equal(ten.stale, true);
+  assert.equal(ten.warning, "This copy is 10 days old; statuses may have changed. Check the official building page.");
+});
+
+test("New York's date, not the visitor's: late evening in New York is still that day", () => {
+  assert.equal(nyToday(new Date("2026-12-02T04:30:00Z")), "2026-12-01");
+  assert.equal(nyToday(new Date("2026-12-02T05:30:00Z")), "2026-12-02");
+});
+
+test("three examples of the day: the candidates with the most deadlines still ahead today", () => {
+  assert.deepEqual(pickExamples(meta, "2026-12-01").map((e) => e.id), ["1", "2", "3"]);
+  // equal counts keep the build's order
+  assert.deepEqual(pickExamples(meta, "2026-12-02").map((e) => [e.id, e.ahead]), [["2", 4], ["3", 3], ["1", 1]]);
+  assert.deepEqual(pickExamples(meta, "2026-12-22").map((e) => e.id), ["3"]);
+  assert.equal(pickExamples(meta, "2026-12-01")[1].label, "2 B AVENUE, Bronx");
+});
+
+const violation = (fields) => ({
+  violationid: "1", class: "B", apartment: "3A", story: "3", novissueddate: "2026-11-15",
+  novdescription: "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES",
+  originalcorrectbydate: "2026-12-20", newcorrectbydate: "", originalcertifybydate: "2026-12-30",
+  newcertifybydate: "", currentstatus: "NOV SENT OUT", currentstatusdate: "2026-11-16", rentimpairing: "N", ...fields,
+});
+
+test("deadline: the new date when there is one, days left by today's date, overdue counted", () => {
+  const v = describeViolation(violation(), "2026-12-01", dicts);
+  assert.equal(v.daysLeft, 19);
+  assert.equal(v.when, "correct by Dec 20 · 19 days left");
+  assert.equal(v.classWord, "hazardous");
+  assert.equal(v.certifyBy, "2026-12-30");
+  assert.equal(v.plan.offered, true);
+  assert.equal(v.work.type, "general_repair");
+  const moved = describeViolation(violation({ newcorrectbydate: "2027-01-20", newcertifybydate: "2027-01-30" }),
+    "2026-12-01", dicts);
+  assert.equal(moved.correctBy, "2027-01-20");
+  assert.equal(moved.when, "correct by Jan 20, 2027 · 50 days left");
+  assert.equal(moved.movedNote, "correct-by date moved from Dec 20");
+  assert.equal(moved.certifyBy, "2027-01-30");
+  const late = describeViolation(violation(), "2027-01-09", dicts);
+  assert.equal(late.overdue, true);
+  assert.equal(late.when, "overdue 20 days · was due Dec 20, 2026");
+  assert.equal(late.plan.offered, true);
+  assert.equal(late.plan.target, "earliest visit");
+  assert.equal(describeViolation(violation(), "2026-12-20", dicts).when, "correct by Dec 20 · due today");
+});
+
+test("status: shown as written; reported as corrected is not offered, doubtful is", () => {
+  const certified = describeViolation(violation({ currentstatus: "NOV CERTIFIED ON TIME" }), "2026-12-01", dicts);
+  assert.equal(certified.status, "NOV CERTIFIED ON TIME");
+  assert.equal(certified.claimedFixed, true);
+  assert.equal(certified.plan.offered, false);
+  assert.match(certified.plan.reason, /told the city this is corrected \(status: NOV CERTIFIED ON TIME\)/);
+  for (const status of ["INVALID CERTIFICATION", "FALSE CERTIFICATION", "NOT COMPLIED WITH"]) {
+    assert.equal(describeViolation(violation({ currentstatus: status }), "2026-12-01", dicts).plan.offered, true, status);
+  }
+  const doubtful = describeViolation(violation({ currentstatus: "VIOLATION WILL BE REINSPECTED" }), "2026-12-01", dicts);
+  assert.equal(doubtful.plan.offered, true);
+  assert.ok(doubtful.doubtfulStatus);
+  // a status the dictionary has not seen falls back to its rule
+  assert.equal(describeViolation(violation({ currentstatus: "NOV CERTIFIED SOMEHOW" }), "2026-12-01", dicts).claimedFixed, true);
+});
+
+test("kind of work: the repair list is offered, other trades and non-repairs say why not", () => {
+  const plumbing = describeViolation(violation({ novdescription: "§ 27-2026 ADM CODE REPAIR THE LEAKY FAUCET AT SINK" }),
+    "2026-12-01", dicts);
+  assert.equal(plumbing.work.type, "plumbing");
+  assert.equal(plumbing.work.licence_register, "DOB license");
+  assert.equal(plumbing.plan.offered, true);
+  const pests = describeViolation(violation({ novdescription: "ABATE THE INFESTATION CONSISTING OF ROACHES" }), "2026-12-01", dicts);
+  assert.equal(pests.plan.offered, false);
+  assert.equal(pests.plan.reason, "Pests: needs a different kind of specialist; no visit is planned here.");
+  const notice = describeViolation(violation({ novdescription: "§ 27-2104 ADM CODE POST AND MAINTAIN A PROPER SIGN" }),
+    "2026-12-01", dicts);
+  assert.equal(notice.plan.reason, "Not a repair job; no visit is planned here.");
+  const unknown = describeViolation(violation({ novdescription: "PROVIDE DWELLING WITH A JANITOR" }), "2026-12-01", dicts);
+  assert.equal(unknown.plan.reason, "Not in the repair list; no visit is planned here.");
+  // a section number written with a hyphen in place of U+001A matches the plumbing rule
+  assert.equal(workTypeOf("HMC- §27-2024 PROVIDE AND MAINTAIN A PURE AND WHOLESOME WATER SUPPLY", dicts).type, "plumbing");
+});
+
+test("license: Active or Ready for Renewal, and not expiring before the day of the visit", () => {
+  const lic = (status, expires) => ({ number: "2001234-DCWP", name: "X", status, expires });
+  assert.equal(licenseOnDay(lic("Ready for Renewal", "2027-02-28"), "2026-12-10").valid, true);
+  assert.equal(licenseOnDay(lic("Active", "2027-02-28"), "2027-02-28").valid, true);
+  assert.equal(licenseOnDay(lic("Active", "2027-02-28"), "2027-03-01").valid, false);
+  assert.equal(licenseOnDay(lic("Suspended", "2027-02-28"), "2026-12-10").valid, false);
+  assert.equal(licenseOnDay(lic("Expired", "2027-02-28"), "2026-12-10").reason, "status Expired");
+  assert.equal(licenseOnDay(lic("Active", ""), "2026-12-10").valid, false);
+});
+
+test("dates read as Dec 20 this year and with the year otherwise", () => {
+  assert.equal(shortDate("2026-12-20", "2026-12-01"), "Dec 20");
+  assert.equal(shortDate("2027-01-20", "2026-12-01"), "Jan 20, 2027");
+});

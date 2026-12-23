@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{shortName}} (sample contractor site)</title>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="site.js"></script>
+</head>
+<body>
+  <div class="sample-band">Sample contractor site in the {{product}} partner sandbox — not a real company.</div>
+  <header><div class="in"><strong>{{shortName}}</strong></div></header>
+  <main>
+    <h1>Small apartment repairs in New York City</h1>
+    <p>{{tradeList}}. We work in {{boroughList}}.</p>
+    <p>Sample license <code>{{licenceNumber}}</code></p>
+    <p>Ask for a sealed offer: one price and three visit times.</p>
+    <section id="assistant" aria-labelledby="assistant-heading">
+      <h2 id="assistant-heading">Assistant</h2>
+      <p class="note">Your messages and this page's data go to the AI provider you choose in the settings below.</p>
+      <p id="assistant-status" role="status">Connecting the assistant...</p>
+      <details id="chat-panel" class="drawer">
+        <summary>Ask this site's assistant</summary>
+        <div id="agent-app">
+          <div data-ns-slot="header"></div>
+          <div data-ns-slot="chat"></div>
+          <div data-ns-slot="agents"></div>
+          <div data-ns-slot="settings"></div>
+        </div>
+      </details>
+    </section>
+  </main>
+  <footer><p><a href="{{home}}">{{product}}</a>: open housing violations and repair visits in New York City.</p></footer>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "note": "Example signing key for a local run and the tests. Anyone can read it here, so its signatures prove nothing. The sites online sign with other keys, given to the build with --private.",
+  "kty": "OKP",
+  "crv": "Ed25519",
+  "x": "Y8j1aGvSiiYZqoTeO6ux6HnGGNjZfQ24pYGPWcTmbzs",
+  "d": "dn-5Tkv4SkW-Q9N_Mgi-Dtsi8bZ9bNH_RuNF1Hd79sY",
+  "previous": []
+}

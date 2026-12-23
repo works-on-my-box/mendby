@@ -1,0 +1,23 @@
+{
+  "note": "Example private terms of Sample Larkspur Repairs, for a local run and the tests; the site online runs on others. Read only by its server functions; never served.",
+  "trades": {
+    "carpentry": { "list": 240, "floor": 183.17 },
+    "plaster_paint": { "list": 310, "floor": 271.43 },
+    "doors_floors": { "list": 220, "floor": 197.61 }
+  },
+  "longLeadDays": 14,
+  "longLeadDiscount": 0.15,
+  "offerValidDays": 2,
+  "calendar": {
+    "leadDays": 2,
+    "horizonDays": 30,
+    "hours": {
+      "Mon": ["09:00", "13:00"],
+      "Tue": ["13:00"],
+      "Wed": ["09:00", "13:00"],
+      "Thu": ["09:00"],
+      "Fri": ["09:00", "13:00"]
+    },
+    "closed": ["2026-12-24", "2026-12-25", "2026-12-31", "2027-01-01", "2027-01-18"]
+  }
+}

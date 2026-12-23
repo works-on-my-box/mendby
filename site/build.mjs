@@ -1,0 +1,263 @@
+// Builds the main site: site/public with the product name from site.config.json filled in,
+// the dictionaries and the example run from data/ served as data/, the Accord code the page
+// runs, the receipt check page (verify/, the site's page around the kit's check), the agent
+// network and its manifest, and, with
+// --runtime, the agentic-web browser runtime.
+//
+//   node site/build.mjs [--out dist/site] [--copy dist/copy] [--copy-url copy/]
+//                       [--runtime runtime] [--partners id=origin,id=origin,...]
+//                       [--site-model https://<this site>/api/model]
+//
+// --copy places a copy built by copy/build_copy.py next to the page as copy/ (for a local
+// run); online the copy has its own address, given as --copy-url (a page on this computer
+// also takes ?copy=<address on this computer>). --partners gives each party site's origin
+// (default: the local ports below); the parties themselves come from parties/sites/*/party.json.
+//
+// --site-model gives the address of the site's trial model, the functions in functions/api/model/
+// (lib/site-model.js): until the visitor connects an AI provider, the assistant runs there on a
+// small model the site pays for, with the key in the function's secret SITE_MODEL_KEY. The
+// manifest then names that address as its default router, paid for by the site
+// (llm_router.publisher_funded), and the about page says so. Without it the site runs only on
+// the visitor's own AI provider.
+//
+// The result is laid out like the party sites: <out>/public is the site and, with
+// --site-model, <out>/functions and <out>/lib are its functions; serve it with
+//   node parties/serve.mjs <out> --port 18080 [--env SITE_MODEL_KEY,SITE_MODEL_UPSTREAM]
+
+import { cp, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { MAX_WINDOWS } from "../parties/lib/tenant.js";
+import { MODEL_LABEL } from "./lib/site-model.js";
+import { network } from "./network.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, "..");
+export const LOCAL_PARTNERS = {
+  larkspur: "http://localhost:18081",
+  thriftwell: "http://localhost:18082",
+  "tenant-door": "http://[::1]:18083",
+};
+const AGENT_TOOLS = ["open_violations", "get_case", "get_request", "get_receipt"];
+const PROTOCOL = "nsdeploy";
+
+export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime = null, partnerOrigins = LOCAL_PARTNERS, siteModel = null }) {
+  const { name, repoUrl, contact } = checkConfig(JSON.parse(await readFile(path.join(ROOT, "site.config.json"), "utf8")));
+  const modelUrl = siteModel ? siteModel.replace(/\/+$/, "") : null;
+  if (modelUrl && !/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\/)[^"<>&\\`$\s]+$/.test(modelUrl)) {
+    throw new Error("--site-model must be an https: address (or http: on this computer), such as https://<this site>/api/model");
+  }
+  // A build without the trial model must not keep the functions of an earlier build with it.
+  if (!modelUrl && await stat(path.join(out, "functions")).then(() => true, () => false)) {
+    throw new Error(`${out} has functions/ from an earlier build with --site-model. Remove functions/ and lib/ and build again.`);
+  }
+  const links = {
+    ...trialTexts(name, Boolean(modelUrl)),
+    "%SOURCE_LINK%": ` · <a href="${repoUrl}">Source</a>`,
+    "%CONTACT_LINK%": ` · <a href="${contact}">Contact</a>`,
+    "%MAX_WINDOWS%": String(MAX_WINDOWS),
+    "%KIT_LINK%": ` The kit and its guide are in the <a href="${repoUrl}">source</a>, in the folder kit.`,
+    "%SOURCE_SECTION%": `<section id="source" aria-labelledby="source-heading"><h2 id="source-heading">Source · Contact</h2>`
+      + `<p>Source: <a href="${repoUrl}">${repoUrl}</a></p><p>Contact: <a href="${contact}">${contact.replace(/^mailto:/, "")}</a></p></section>`,
+  };
+  const networkName = name.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+  const pub = path.join(out, "public");
+  const put = async (rel, text) => {
+    await mkdir(path.dirname(path.join(pub, rel)), { recursive: true });
+    await writeFile(path.join(pub, rel), text);
+  };
+  const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
+
+  await mkdir(pub, { recursive: true });
+  await cp(path.join(HERE, "public"), pub, { recursive: true });
+  for (const file of ["index.html", "about.html", "404.html", "verify/index.html", "_headers"]) {
+    let text = (await readFile(path.join(pub, file), "utf8")).replaceAll("%NAME%", name).replaceAll("%NETWORK%", networkName);
+    for (const [mark, html] of Object.entries(links)) text = text.replaceAll(mark, html);
+    await writeFile(path.join(pub, file), text);
+  }
+  // The dictionaries, and the example run: a real run of the three steps, recorded by
+  // scenario/run.mjs --record, that the board plays when no model can run the steps.
+  for (const file of ["status-map.json", "work-types.json", "street-aliases.json", "example-run.json"]) {
+    await cp(path.join(ROOT, "data", file), path.join(pub, "data", file));
+  }
+  await cp(path.join(ROOT, "parties", "sample-register.json"), path.join(pub, "data", "sample-register.json"));
+  for (const file of await readdir(path.join(ROOT, "accord"))) {
+    if (file.endsWith(".js")) {
+      await cp(path.join(ROOT, "accord", file), path.join(pub, "accord", file));
+      await cp(path.join(ROOT, "accord", file), path.join(pub, "verify", "accord", file));
+    }
+  }
+  // The receipt check page, verify/: the site's own page (public/verify/index.html) around the
+  // kit's check (kit/verify/check.js). A receipt's "Check this receipt" opens it with that
+  // receipt in the address's fragment, which is never sent to a server.
+  await cp(path.join(ROOT, "kit", "verify", "check.js"), path.join(pub, "verify", "check.js"));
+  for (const file of ["sample-receipt.json", "sample-receipt.sha256", "sample-keys.json"]) await cp(path.join(ROOT, "kit", "examples", file), path.join(pub, "verify", file));
+  for (const file of ["offer-line.js", "answer-line.js", "when.js"]) await cp(path.join(ROOT, "parties", "lib", file), path.join(pub, "js", file));
+  await cp(path.join(ROOT, "kit", "plain.js"), path.join(pub, "js", "plain.js"));
+  if (copy) await cp(path.resolve(copy), path.join(pub, "copy"), { recursive: true });
+  if (runtime) await cp(path.resolve(runtime), path.join(pub, "runtime"), { recursive: true });
+
+  const partners = await readPartners(partnerOrigins);
+  await put("_headers", (await readFile(path.join(pub, "_headers"), "utf8")).replaceAll("%PAGE_CSP%", pagePolicy(partners)));
+  await put("js/site-config.js", "// Written by site/build.mjs: where the copy is and which party sites this site asks.\n"
+    + `export const SITE_NAME = ${JSON.stringify(name)};\nexport const COPY_BASE = ${JSON.stringify(copyUrl)};\nexport const PARTNERS = ${JSON.stringify(partners, null, 2)};\n`
+    + `export const SITE_MODEL = ${JSON.stringify(modelUrl ? { label: MODEL_LABEL, status: `${modelUrl}/status` } : null)};\n`);
+
+  const net = network({ name, networkName, partners });
+  if (modelUrl) {
+    await cp(path.join(HERE, "functions"), path.join(out, "functions"), { recursive: true });
+    await cp(path.join(HERE, "lib"), path.join(out, "lib"), { recursive: true });
+    await writeFile(path.join(out, "lib", "site-model.json"), json({ name, agents: await agentStarts(net) }));
+  }
+  await put(`${networkName}.network.json`, json(net));
+  await put(`${networkName}.hocon`, `# ${name} assistant. Written by site/build.mjs from site/network.mjs; JSON is valid HOCON.\n${json(net)}`);
+  const front = net.tools[0].name;
+  const manifest = {
+    brand: `${name} Assistant`,
+    networks: [{ name: networkName, front_man: front, hocon: `./${networkName}.network.json`,
+      description: net.metadata.description, tags: ["agentified-website"], sample_queries: net.metadata.sample_queries }],
+    llm_router: modelUrl
+      ? { base_url: modelUrl, mock: false, publisher_funded: true, byok_router: "https://api.otari.ai/api/v1" }
+      : { base_url: "https://api.otari.ai/api/v1", mock: false, byok_router: "https://api.otari.ai/api/v1" },
+    allowed_peers: [...new Set(partners.map((p) => new URL(p.url).origin))],
+    peer_policy: { mode: "closed", deny_origins: [], note: "Calls the partner sites in allowed_peers after the visitor agrees, plus page-local actions." },
+    agent_mcp: { protocol: `${PROTOCOL}-agent-mcp/v1`, network: networkName, front_man: front, available: false,
+      reason: "This is a static bundle; a public MCP facade requires an application host." },
+    theme: { primary: "#1f4e79" },
+    linking: { protocol: `${PROTOCOL}-link/v1`,
+      exports: [{ network: networkName, front_man: front, aliases: [networkName, front], url: networkName }],
+      imports: [], link_updates: { mode: "browser-local" } },
+    deployment: { mode: "static", self_contained_runtime: true, browser_mock: false, direct_byok: true,
+      direct_mcp_requires_cors: true, public_mcp_facade: false },
+    actions: { version: 1, module: "./site-actions.js", bridge: "./bridge/action-bridge.html", agentTools: AGENT_TOOLS },
+  };
+  await put("agent-manifest.json", json(manifest));
+  await put("links.json", json({ version: 1, networks: { [networkName]: {} } }));
+  await put("agent-mcp.json", json(manifest.agent_mcp));
+  await put(`.well-known/${PROTOCOL}.json`, json(manifest.linking));
+  await put(`.well-known/${PROTOCOL}-agent.json`, json(manifest.agent_mcp));
+  await put("bridge/agent-manifest.json", json({ networks: [{ name: networkName }], actions: { version: 1, module: "./bridge-actions.js" } }));
+  await writeFile(path.join(out, "package.json"), json({ private: true, type: "module" }));
+  return { out: path.resolve(out), name, network: networkName, partners, copy: Boolean(copy), runtime: Boolean(runtime), siteModel: modelUrl };
+}
+
+// site.config.json: the product's name, where its source is (repoUrl) and how to reach the people
+// behind it (contact). The pages show all three, so a build without one of them stops.
+export function checkConfig({ name, repoUrl, contact }) {
+  if (!name || /["<>&\\`$]/.test(name)) throw new Error("site.config.json: a plain product name is needed");
+  for (const [key, value] of Object.entries({ repoUrl, contact })) {
+    if (!/^(https:\/\/|mailto:)[^"<>&\\`$\s]+$/.test(value ?? "")) throw new Error(`site.config.json: ${key} is needed, an https: or mailto: address`);
+  }
+  return { name, repoUrl, contact };
+}
+
+// What the about page says about the model. With the trial model the site pays for, where the
+// visitor's messages go without a provider of their own; without it, as before.
+function trialTexts(name, trial) {
+  if (!trial) {
+    return {
+      "%MODEL_HOW%": `<p>The assistant runs on the AI provider you connect. ${name} has no AI model of its own.</p>`,
+      "%MODEL_PRIVACY%": "<li>The assistant runs in your browser on the AI provider you connect. Your key is kept in this browser and sent only to that provider.</li>\n"
+        + "      <li>Your messages and this page's data — the building, the violation, your limit, the offers — go to that provider under its terms.</li>",
+      "%RECEIPT_PRIVACY%": "<li>A receipt holds the address, the violation, the offers within your limit, the tenant's yes and no, and the picked visit — no names or phone numbers. "
+        + `It is not sent to ${name} or to the partners: only its hash goes to the contractor you book. The assistant can read it, like the rest of this page's data.</li>`,
+    };
+  }
+  return {
+    "%MODEL_HOW%": `<p>You can do all of this before connecting anything: the assistant then runs on a trial model that ${name} pays for — ${MODEL_LABEL}, reached through OpenRouter — `
+      + "within a small daily allowance shared by all visitors. To go on with your own AI provider, connect Otari or OpenRouter in one click, or paste a key from any provider. "
+      + `${name} trains and hosts no AI model of its own.</p>`,
+    "%MODEL_PRIVACY%": "<li>With your own AI provider connected, the assistant runs in your browser on that provider. "
+      + `Your key is kept in this browser and sent only to that provider; it never goes to ${name}'s server.</li>\n`
+      + "      <li>Your messages and this page's data — the building, the violation, your limit, the offers — go to that provider under its terms.</li>\n"
+      + `      <li>Until you connect a provider, the assistant uses ${name}'s trial model. The same messages and page data then go through ${name}'s server to OpenRouter `
+      + `and to the company that runs the model there, under their terms. ${name}'s server passes them on as they are and keeps no copy and no log of them.</li>`,
+    "%RECEIPT_PRIVACY%": "<li>A receipt holds the address, the violation, the offers within your limit, the tenant's yes and no, and the picked visit — no names or phone numbers. "
+      + `It is not stored by ${name} or sent to the partners: only its hash goes to the contractor you book. `
+      + `The assistant can read it, like the rest of this page's data; on the trial model, what the assistant reads passes through ${name}'s server.</li>`,
+  };
+}
+
+// The first sentence of the rules of every agent this page runs (its own network's and its
+// partners'), as the runtime puts them at the start of the system message: the trial model
+// answers only these agents.
+async function agentStarts(net) {
+  const nets = [net];
+  for (const id of (await readdir(path.join(ROOT, "parties", "sites"))).sort()) {
+    const party = JSON.parse(await readFile(path.join(ROOT, "parties", "sites", id, "party.json"), "utf8"));
+    const { network: partyNetwork } = await import(pathToFileURL(path.join(ROOT, "parties", "templates", party.role, "network.mjs")).href);
+    nets.push(partyNetwork(party));
+  }
+  const starts = [];
+  for (const n of nets) {
+    const strings = n.commondefs?.replacement_strings ?? {};
+    for (const agent of n.tools) {
+      if (!agent.instructions) continue;
+      const rules = agent.instructions.replace(/\{([A-Za-z0-9_]+)\}/g, (m, key) => strings[key] ?? m).trim();
+      starts.push(/^.+?\.(?=\s|$)/.exec(rules)?.[0] ?? rules.split("\n")[0]);
+    }
+  }
+  return [...new Set(starts)];
+}
+
+// The party sites this site asks, from their public profiles: never their private terms.
+async function readPartners(origins) {
+  const partners = [];
+  for (const id of (await readdir(path.join(ROOT, "parties", "sites"))).sort()) {
+    const party = JSON.parse(await readFile(path.join(ROOT, "parties", "sites", id, "party.json"), "utf8"));
+    const origin = origins[id];
+    if (!origin) throw new Error(`No origin for the party site "${id}": give it with --partners ${id}=<origin>`);
+    const base = origin.replace(/\/?$/, "/");
+    partners.push({
+      id, role: party.role, name: party.name, ...(party.sample ? { sample: true } : {}), network: party.network, tool: party.network,
+      url: `${base}${party.network}`, page: base,
+      ...(party.role === "contractor" ? { offerPrefix: party.offerPrefix, licence: party.licence } : {}),
+    });
+  }
+  return partners;
+}
+
+// The Content-Security-Policy of the site's own pages (index, about, verify/), for _headers:
+// scripts only from this site's files, and Trusted Types for every HTML a script writes, from
+// the runtime's policy (agentify-website) or the page's own (site-page); styles from this site
+// and inline, as the runtime's chat sets its own; the visitor's AI provider at any https:
+// address, or a model server on the visitor's computer; frames only of this site and of the
+// partner sites it asks (a partner's actions run in a hidden frame on that partner's site); no
+// plugins, no <base>, and no other site may frame these pages. A partner origin a policy cannot
+// name, an IPv6 address on this computer, is allowed by its scheme.
+export function pagePolicy(partners) {
+  const peers = [...new Set(partners.map((p) => {
+    const url = new URL(p.url);
+    return url.hostname.startsWith("[") ? url.protocol : url.origin;
+  }))].join(" ");
+  return [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    `connect-src 'self' https: http://localhost:* http://127.0.0.1:* ${peers}`,
+    "img-src 'self' data:",
+    `frame-src 'self' ${peers}`,
+    "object-src 'none'",
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+    "require-trusted-types-for 'script'",
+    "trusted-types agentify-website site-page",
+  ].join("; ");
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const option = (flag, fallback) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : fallback);
+  const given = option("--partners", null);
+  const partnerOrigins = given ? Object.fromEntries(given.split(",").map((s) => s.trim().split("="))) : LOCAL_PARTNERS;
+  const built = await buildSite({
+    out: option("--out", path.join(ROOT, "dist/site")),
+    copy: option("--copy", null),
+    copyUrl: option("--copy-url", "copy/"),
+    runtime: option("--runtime", null),
+    partnerOrigins,
+    siteModel: option("--site-model", null),
+  });
+  console.log(`${built.name}: ${built.out}${built.copy ? " (with the copy)" : ""}${built.runtime ? " (with the runtime)" : ""}`
+    + `${built.siteModel ? ` (with the trial model at ${built.siteModel})` : ""}`);
+}

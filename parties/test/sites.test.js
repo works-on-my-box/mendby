@@ -1,0 +1,293 @@
+// The built party sites over HTTP, on the local server that runs the same function files as
+// Cloudflare Pages. At the end, every answer of these tests and every file the sites serve is
+// searched for the parties' private values: lowest prices, calendars, door times and signing keys.
+import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import path from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { readSigned } from "../../accord/signed.js";
+import { buildParties } from "../build.mjs";
+import { addDays, dayName, todayIn } from "../lib/dates.js";
+import { answerStatement, readAnswerLine } from "../lib/answer-line.js";
+import { offerStatement, readOfferLine } from "../lib/offer-line.js";
+import { newKey, signStatement } from "../lib/sign.js";
+import { startSite } from "../serve.mjs";
+
+const HASH = "0123456789abcdef".repeat(4);
+const sites = {};
+const exchanges = []; // every request these tests send and every answer they get
+
+before(async () => {
+  const out = fileURLToPath(new URL("../../dist/test-parties/", import.meta.url));
+  for (const built of await buildParties({ out })) {
+    sites[built.id] = { ...built, ...(await startSite(built.dir)) };
+  }
+});
+
+after(async () => {
+  for (const site of Object.values(sites)) await site.close();
+});
+
+async function fetchText(site, pathname, init) {
+  const response = await fetch(site.origin + pathname, init);
+  const text = await response.text();
+  exchanges.push({ site: site.id, pathname, request: init?.body ?? null, status: response.status, headers: Object.fromEntries(response.headers), text });
+  return { response, text };
+}
+
+async function call(site, name, body) {
+  const { text } = await fetchText(site, `/api/${name}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return JSON.parse(text);
+}
+
+const job = () => ({ trade: "plaster_paint", borough: "BROOKLYN", correctBy: addDays(todayIn(), 20) });
+
+// A list of offered times signed with a contractor's own key, for times its offer of today does not
+// name or a day that is not today; by: another key than the contractor's.
+async function listOf(id, windows, { day = todayIn(), by = null } = {}) {
+  const key = by ?? JSON.parse(await readFile(path.join(sites[id].dir, "private", "key.json"), "utf8"));
+  return signStatement({ format: "offered-times/1", party: id, day, validUntil: addDays(day, 2), windows }, key);
+}
+const answer = (windows, offered) => call(sites["tenant-door"], "answer", { windows, ...(offered ? { offered } : {}) });
+
+test("a repeated offer request gets the same offer with the same id", async () => {
+  for (const id of ["larkspur", "thriftwell"]) {
+    const first = await call(sites[id], "offer", job());
+    const again = await call(sites[id], "offer", job());
+    assert.equal(first.ok, true, JSON.stringify(first));
+    assert.deepEqual(again, first);
+    assert.equal(first.windows.length, 3);
+    assert.equal((await readOfferLine(first.line)).ok, true);
+  }
+});
+
+test("both contractors come from one template: same files, different data and colour", async () => {
+  const names = async (id) => (await readdir(path.join(sites[id].dir, "public"), { recursive: true })).map((n) => n.replace("thriftwell", "X").replace("larkspur", "X")).sort();
+  assert.deepEqual(await names("thriftwell"), await names("larkspur"));
+  const css = async (id) => (await fetchText(sites[id], "/styles.css")).text;
+  assert.match(await css("larkspur"), /#2f4a3a/);
+  assert.match(await css("thriftwell"), /#8a4b14/);
+  const a = await call(sites.larkspur, "offer", job());
+  const b = await call(sites.thriftwell, "offer", job());
+  assert.ok(b.usd < a.usd);
+  assert.notEqual(a.licence, b.licence);
+});
+
+test("booking: own offer and window are booked with the receipt hash; another contractor's id is refused", async () => {
+  const offer = await call(sites.larkspur, "offer", job());
+  const theirs = await call(sites.thriftwell, "offer", job());
+  const booking = { offerId: offer.offerId, window: offer.windows[0], receiptSha256: HASH, contactName: "Dana Reyes", phone: "555-0100" };
+  const booked = await call(sites.larkspur, "book", booking);
+  assert.equal(booked.ok, true, JSON.stringify(booked));
+  assert.equal(booked.receiptSha256, HASH);
+  assert.equal(booked.window, offer.windows[0]);
+  assert.match(booked.reference, /^LKB-/);
+  assert.ok(!JSON.stringify(booked).includes("Dana") && !JSON.stringify(booked).includes("555-0100"));
+
+  const foreign = await call(sites.larkspur, "book", { ...booking, offerId: theirs.offerId, window: theirs.windows[0] });
+  assert.deepEqual(foreign, { ok: false, reason: "There is no offer with that id." });
+  const back = await call(sites.thriftwell, "book", booking);
+  assert.deepEqual(back, { ok: false, reason: "There is no offer with that id." });
+  const lookup = await call(sites.thriftwell, "offer-lookup", { offerId: offer.offerId });
+  assert.equal(lookup.ok, false);
+  const otherWindow = await call(sites.larkspur, "book", { ...booking, window: theirs.windows.find((w) => !offer.windows.includes(w)) ?? "2030-01-01T09:00" });
+  assert.equal(otherWindow.reason, "That window is not part of the offer.");
+});
+
+test("the functions take only JSON: a post that a page of another site can send from a visitor's browser is refused", async () => {
+  const offer = await call(sites.larkspur, "offer", job());
+  const booking = JSON.stringify({ offerId: offer.offerId, window: offer.windows[0], receiptSha256: HASH, contactName: "Dana Reyes" });
+  const windows = JSON.stringify({ windows: [offer.windows[0]], offered: [offer.times] });
+  for (const [site, name, body] of [[sites.larkspur, "book", booking], [sites.larkspur, "offer", JSON.stringify(job())], [sites["tenant-door"], "answer", windows]]) {
+    // What fetch and a form send without asking the server first (CORS): the types of a "simple" request.
+    for (const type of ["text/plain;charset=UTF-8", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x", "text/plain; application/json"]) {
+      const { response, text } = await fetchText(site, `/api/${name}`, { method: "POST", headers: { "Content-Type": type }, body });
+      assert.equal(response.status, 415, `${site.id} ${name} ${type}`);
+      assert.deepEqual(JSON.parse(text), { ok: false, reason: "Send JSON." });
+    }
+    for (const type of ["application/json", "application/json; charset=utf-8", "Application/JSON"]) {
+      const { response, text } = await fetchText(site, `/api/${name}`, { method: "POST", headers: { "Content-Type": type }, body });
+      assert.equal(response.status, 200, `${site.id} ${name} ${type}`);
+      assert.equal(JSON.parse(text).ok, true, text);
+    }
+  }
+});
+
+test("the tenant answers eight exact windows and refuses a ninth", async () => {
+  const today = todayIn();
+  const windows = [1, 2, 3, 4, 5, 6, 7, 8].map((d) => `${addDays(today, d)}T13:00`);
+  // Eight times out of two lists of eight, the longest request there can be of two contractors.
+  const offered = [await listOf("larkspur", windows), await listOf("thriftwell", windows)];
+  assert.ok(JSON.stringify({ windows, offered }).length < 4096 / 2, "far below the size of a request the server reads");
+  const eight = await answer(windows, offered);
+  assert.equal(eight.ok, true, JSON.stringify(eight));
+  assert.deepEqual(eight.answers.map((a) => a.window), windows);
+  assert.ok(eight.answers.every((a) => a.answer === "yes" || a.answer === "no"));
+  assert.deepEqual((await readAnswerLine(eight.line)).answers, eight.answers);
+  const nine = await answer([...windows, `${addDays(today, 9)}T13:00`], offered);
+  assert.equal(nine.ok, false);
+  assert.match(nine.reason, /At most 8 windows per request/);
+  const far = await answer([`${addDays(today, 15)}T13:00`], offered);
+  assert.match(far.reason, /^Only windows from /);
+  const range = await answer([`${addDays(today, 2)}`], offered);
+  assert.match(range.reason, /is not one exact window/);
+});
+
+const NO_LIST = "This page answers a repair site that brings a contractor's signed list of offered times. It gives no answer to other requests.";
+
+test("the tenant answers only for the times in the lists the contractors' sites gave with today's offers", async () => {
+  const offers = [await call(sites.larkspur, "offer", job()), await call(sites.thriftwell, "offer", job())];
+  const lists = offers.map((offer) => offer.times);
+  const windows = [...new Set(offers.flatMap((offer) => offer.windows))].sort();
+  assert.deepEqual(await answer(windows), { ok: false, reason: NO_LIST }, "with no list");
+  assert.deepEqual(await answer(windows, [await listOf("larkspur", windows, { by: await newKey() })]), { ok: false, reason: NO_LIST }, "signed with another key");
+  assert.deepEqual(await answer(windows, offers.map((offer) => offer.signed)), { ok: false, reason: NO_LIST }, "the signed offers, which are for a receipt");
+  const other = `${windows[0].slice(0, 11)}09:30`;
+  assert.deepEqual(await answer([...windows, other], lists), { ok: false, reason: `Only times that a contractor has offered are answered; ${other} is not one of them.` });
+  assert.deepEqual(await answer(windows, [await listOf("larkspur", windows, { day: addDays(todayIn(), -1) })]),
+    { ok: false, reason: "This page answers only for offers made today. Ask the contractors again." }, "yesterday's");
+  const { response } = await fetchText(sites["tenant-door"], "/api/answer", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ windows, offered: [{ statement: '{"format":"offered-times/1","party":"larkspur","day":"2026-13-45","validUntil":"2026-13-45","windows":["2026-13-45T09:00"]}', sig: "A".repeat(86) }, null, "x"] }) });
+  assert.equal(response.status, 200, "a malformed list is refused, not an error");
+  const good = await answer(windows, lists);
+  assert.equal(good.ok, true, JSON.stringify(good));
+  assert.deepEqual(good.answers.map((a) => a.window), windows);
+  // An offer looked up again, also yesterday's, comes with no list.
+  assert.equal((await call(sites.larkspur, "offer-lookup", { offerId: offers[0].offerId })).times, undefined);
+});
+
+test("asking about every half hour of the two weeks, eight at a time, gets no answer", async () => {
+  const today = todayIn();
+  const halves = Array.from({ length: 28 }, (_, i) => `${String(7 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
+  const all = Array.from({ length: 15 }, (_, d) => halves.map((time) => `${addDays(today, d)}T${time}`)).flat();
+  let asked = 0;
+  for (let i = 0; i < all.length; i += 8, asked += 1) assert.deepEqual(await answer(all.slice(i, i + 8)), { ok: false, reason: NO_LIST });
+  assert.equal(asked, 53);
+});
+
+test("the tenant's tool names today and the coming week in New York, as its server counts them", async () => {
+  const { ANSWER_DESCRIPTION } = await import(pathToFileURL(path.join(sites["tenant-door"].dir, "public/js/door-times.js")).href);
+  const days = [0, 1, 2, 3, 4, 5, 6, 7].map((d) => addDays(todayIn(), d)).map((date) => `${dayName(date)} ${date}`);
+  assert.ok(ANSWER_DESCRIPTION.includes(`Today in New York is ${days[0]}; the coming week: ${days.slice(1).join(", ")}.`), ANSWER_DESCRIPTION);
+});
+
+test("each party publishes /.well-known/accord-party.json, open to other sites", async () => {
+  for (const site of Object.values(sites)) {
+    const party = JSON.parse(await readFile(path.join(site.dir, "party.json"), "utf8"));
+    const { response, text } = await fetchText(site, "/.well-known/accord-party.json");
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("access-control-allow-origin"), "*");
+    const file = JSON.parse(text);
+    assert.equal(file.format, "accord-party/1");
+    assert.equal(file.id, site.id);
+    assert.equal(file.role, party.role);
+    assert.equal(file.sample, true);
+    if (party.role === "contractor") assert.equal(file.licence.number, party.licence.number);
+    // Its public keys, the one it signs with first: no private part and nothing else in them.
+    const { x } = JSON.parse(await readFile(path.join(site.dir, "private", "key.json"), "utf8"));
+    assert.deepEqual(file.keys[0], { kty: "OKP", crv: "Ed25519", x });
+    for (const key of file.keys) assert.deepEqual(Object.keys(key), ["kty", "crv", "x"]);
+  }
+});
+
+test("each site signs what it answers, with a key of its own party file: an offer, a tenant's yes and no", async () => {
+  const today = todayIn();
+  const keysOf = async (id) => JSON.parse((await fetchText(sites[id], "/.well-known/accord-party.json")).text).keys;
+  for (const id of ["larkspur", "thriftwell"]) {
+    const offer = await call(sites[id], "offer", job());
+    const statement = await readSigned(offer.signed, await keysOf(id));
+    assert.deepEqual(statement, offerStatement({ id, sample: true }, (await readOfferLine(offer.line)).offer, today), id);
+    assert.equal(await readSigned(offer.signed, await keysOf(id === "larkspur" ? "thriftwell" : "larkspur")), null, "the other contractor's keys did not make it");
+    // Only an answer that goes into a deal is signed.
+    const again = await call(sites[id], "offer-lookup", { offerId: offer.offerId });
+    assert.equal(again.ok, true);
+    assert.equal(again.signed, undefined);
+  }
+  const { times, windows } = await call(sites.larkspur, "offer", job());
+  assert.deepEqual(JSON.parse(times.statement), { format: "offered-times/1", party: "larkspur", day: today, validUntil: addDays(today, 2), windows });
+  const given = await answer(windows, [times]);
+  assert.deepEqual(await readSigned(given.signed, await keysOf("tenant-door")), answerStatement({ id: "tenant-door", sample: true }, given.answers, today));
+});
+
+test("server files are not served: private terms, signing keys, functions, shared code, the headers file", async () => {
+  for (const site of Object.values(sites)) {
+    for (const pathname of ["/private/terms.json", "/private/door.json", "/private/key.json", "/key.json", "/functions/api/offer.js", "/functions/api/answer.js",
+      "/lib/contractor.js", "/lib/tenant.js", "/lib/sign.js", "/party.json", "/known-parties.json", "/%2e%2e/known-parties.json", "/_headers", "/../private/terms.json", "/%2e%2e/private/terms.json", "/%2e%2e/private/key.json"]) {
+      const { response } = await fetchText(site, pathname);
+      assert.equal(response.status, 404, `${site.id} ${pathname}`);
+    }
+    const api = await fetchText(site, "/api/offer");
+    assert.notEqual(api.response.status, 200, `${site.id} GET /api/offer`);
+    const offer = await fetchText(site, "/api/offer", { method: "POST", body: "{}" });
+    assert.equal(offer.response.headers.get("access-control-allow-origin"), null);
+  }
+});
+
+test("no lowest price, calendar, door time or private key is in any answer or any served file", async () => {
+  // Fetch every file each site serves, so the search covers what a visitor can get.
+  for (const site of Object.values(sites)) {
+    const files = (await readdir(path.join(site.dir, "public"), { recursive: true, withFileTypes: true }))
+      .filter((e) => e.isFile())
+      .map((e) => `/${path.relative(path.join(site.dir, "public"), path.join(e.parentPath ?? e.path, e.name)).split(path.sep).join("/")}`);
+    for (const pathname of files) await fetchText(site, pathname);
+  }
+
+  const secrets = [];
+  for (const site of Object.values(sites)) {
+    for (const name of await readdir(path.join(site.dir, "private"))) {
+      const text = await readFile(path.join(site.dir, "private", name), "utf8");
+      const values = privateValues(JSON.parse(text));
+      for (const value of values) assert.ok(text.includes(value) || JSON.stringify(JSON.parse(text)).includes(value), `search term ${value} comes from ${site.id}/${name}`);
+      secrets.push(...values.map((value) => ({ value, from: `${site.id}/private/${name}` })));
+    }
+  }
+  assert.ok(secrets.length >= 20, `${secrets.length} search terms`);
+
+  const leaks = [];
+  for (const x of exchanges) {
+    const seen = `${x.text}\n${JSON.stringify(x.headers)}`;
+    for (const s of secrets) if (seen.includes(s.value)) leaks.push(`${s.value} (${s.from}) in ${x.site} ${x.pathname}`);
+  }
+  assert.deepEqual(leaks, []);
+  assert.ok(exchanges.length >= 60, `${exchanges.length} answers searched`);
+
+  // Offers name three windows and the tenant answers only the windows it was asked about.
+  for (const x of exchanges.filter((e) => e.pathname === "/api/offer" && e.status === 200)) {
+    const offer = JSON.parse(x.text);
+    if (offer.ok) assert.equal(offer.windows.length, 3);
+  }
+  for (const x of exchanges.filter((e) => e.pathname === "/api/answer")) {
+    const answer = JSON.parse(x.text);
+    if (answer.ok) assert.deepEqual(answer.answers.map((a) => a.window), JSON.parse(x.request).windows);
+  }
+  if (process.env.PARTY_SITES_EVIDENCE) {
+    const { writeFile } = await import("node:fs/promises");
+    await writeFile(process.env.PARTY_SITES_EVIDENCE, JSON.stringify({ secrets, searched: exchanges.length,
+      exchanges: exchanges.map(({ site, pathname, request, status, text }) => ({ site, pathname, request, status,
+        bytes: text.length, text: pathname.startsWith("/api/") ? text : undefined })) }, null, 1));
+  }
+});
+
+// What must never leave a party's server, as text to search for: every lowest price, the
+// private note, the calendar and the door times written the way JSON writes them, and the
+// names of the private fields; of a signing key its private part (x, the public part, is in the
+// party's file).
+function privateValues(terms) {
+  if (terms.kty) return [terms.d, terms.note];
+  const values = [terms.note];
+  for (const { floor } of Object.values(terms.trades ?? {})) values.push(String(floor));
+  const hours = terms.calendar?.hours ?? terms.hours;
+  const closed = terms.calendar?.closed ?? terms.away;
+  values.push(JSON.stringify(hours), JSON.stringify(closed));
+  for (const [day, times] of Object.entries(hours)) values.push(`"${day}":${JSON.stringify(times)}`);
+  const keys = terms.calendar
+    ? ["floor", "longLeadDays", "longLeadDiscount", "offerValidDays", "leadDays", "horizonDays", "hours", "closed"]
+    : ["hours", "away"];
+  values.push(...keys.map((key) => `"${key}":`));
+  return values;
+}

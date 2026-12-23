@@ -1,0 +1,8 @@
+{
+  "format": "accord-party/1",
+  "id": "sample-glazier",
+  "role": "provider",
+  "name": "Sample Glazier",
+  "sample": true,
+  "endpoint": "/api/terms"
+}

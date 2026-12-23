@@ -1,0 +1,4088 @@
+{
+ "format": "example-run/1",
+ "recordedAtNewYork": "2026-12-23T02:05",
+ "model": {
+  "id": "qwen/qwen3.8-flash",
+  "label": "Qwen3.8 Flash",
+  "answered": [
+   "qwen/qwen3.8-flash"
+  ]
+ },
+ "asOf": "2026-12-23",
+ "sources": [
+  {
+   "name": "NYC Open Data, HPD Housing Maintenance Code Violations (wvxf-dwi5)",
+   "datasetModified": "Sun, 29 Nov 2026 16:07:22 GMT",
+   "copiedAtNewYork": "2026-11-30T09:41-05:00"
+  },
+  {
+   "name": "Sample license register of the sample contractors",
+   "note": "not the city register"
+  }
+ ],
+ "ownerLimitUsd": 400,
+ "building": {
+  "id": "808252",
+  "address": {
+   "housenumber": "790",
+   "lowhousenumber": "790",
+   "highhousenumber": "790",
+   "streetname": "ELDERT LANE",
+   "boroid": "3",
+   "zip": "11208",
+   "bin": "3343253",
+   "bbl": "3042710001"
+  },
+  "officialUrl": "https://hpdonline.nyc.gov/hpdonline/building/808252",
+  "label": "790 ELDERT LANE, Brooklyn 11208",
+  "violations": [
+   {
+    "id": "19351092",
+    "class": "C",
+    "classWord": "immediately hazardous",
+    "apartment": "15J",
+    "story": "15",
+    "text": "§ 27-2031 ADM CODE PROVIDE HOT WATER AT ALL HOT WATER FIXTURES IN THE ENTIRE APARTMENT LOCATED AT APT 15J, 15th STORY, 3rd APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-11-04",
+    "correctBy": "2026-11-03",
+    "correctByWas": null,
+    "daysLeft": -50,
+    "overdue": true,
+    "when": "overdue 50 days · was due Nov 3",
+    "movedNote": null,
+    "status": "INVALID CERTIFICATION",
+    "statusDate": "2026-11-13",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-11-15",
+    "work": {
+     "type": "heat_hot_water",
+     "verdict": "specialist",
+     "label": "Heat and hot water"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Heat and hot water: needs a different kind of specialist; no visit is planned here.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19281215",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "",
+    "story": "0",
+    "text": "§ 27-2010, 2011, 2012 ADM CODE REMOVE THE ACCUMULATION OF REFUSE AND/OR RUBBISH AND MAINTAIN IN A CLEAN CONDITION THE FRONT YARD",
+    "issued": "2026-10-06",
+    "correctBy": "2026-11-10",
+    "correctByWas": null,
+    "daysLeft": -43,
+    "overdue": true,
+    "when": "overdue 43 days · was due Nov 10",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-06",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-11-24",
+    "work": {
+     "type": null,
+     "verdict": "unmatched",
+     "label": "Not a repair job",
+     "notRepair": true
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Not a repair job; no visit is planned here.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19281240",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "16S",
+    "story": "16",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE BALCONY DOOR IN THE 2nd ROOM FROM NORTH LOCATED AT APT 16S, 16th STORY, 1st APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-06",
+    "correctBy": "2026-11-10",
+    "correctByWas": null,
+    "daysLeft": -43,
+    "overdue": true,
+    "when": "overdue 43 days · was due Nov 10",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-06",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-11-24",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19302547",
+    "class": "C",
+    "classWord": "immediately hazardous",
+    "apartment": "12S",
+    "story": "12",
+    "text": "HMC ADM CODE: § 27-2017.4 ABATE THE INFESTATION CONSISTING OF ROACHES IN THE ENTIRE APARTMENT LOCATED AT APT 12S, 12th STORY, 1st APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-15",
+    "correctBy": "2026-11-10",
+    "correctByWas": null,
+    "daysLeft": -43,
+    "overdue": true,
+    "when": "overdue 43 days · was due Nov 10",
+    "movedNote": null,
+    "status": "NOV CERTIFIED ON TIME",
+    "statusDate": "2026-11-13",
+    "claimedFixed": true,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-11-15",
+    "work": {
+     "type": "pests",
+     "verdict": "specialist",
+     "label": "Pests"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "The owner has told the city this is corrected (status: NOV CERTIFIED ON TIME); no visit is suggested.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19302587",
+    "class": "C",
+    "classWord": "immediately hazardous",
+    "apartment": "11R",
+    "story": "11",
+    "text": "HMC ADM CODE: § 27-2017.4 ABATE THE INFESTATION CONSISTING OF ROACHES IN THE ENTIRE APARTMENT LOCATED AT APT 11R, 11th STORY, 2nd APARTMENT FROM WEST AT NORTH",
+    "issued": "2026-10-15",
+    "correctBy": "2026-11-10",
+    "correctByWas": null,
+    "daysLeft": -43,
+    "overdue": true,
+    "when": "overdue 43 days · was due Nov 10",
+    "movedNote": null,
+    "status": "NOV CERTIFIED ON TIME",
+    "statusDate": "2026-11-13",
+    "claimedFixed": true,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-11-15",
+    "work": {
+     "type": "pests",
+     "verdict": "specialist",
+     "label": "Pests"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "The owner has told the city this is corrected (status: NOV CERTIFIED ON TIME); no visit is suggested.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19302649",
+    "class": "C",
+    "classWord": "immediately hazardous",
+    "apartment": "10A",
+    "story": "10",
+    "text": "HMC ADM CODE: § 27-2017.4 ABATE THE INFESTATION CONSISTING OF ROACHES IN THE ENTIRE APARTMENT LOCATED AT APT 10A, 10th STORY, 4th APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-15",
+    "correctBy": "2026-11-10",
+    "correctByWas": null,
+    "daysLeft": -43,
+    "overdue": true,
+    "when": "overdue 43 days · was due Nov 10",
+    "movedNote": null,
+    "status": "NOV CERTIFIED ON TIME",
+    "statusDate": "2026-11-13",
+    "claimedFixed": true,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-11-15",
+    "work": {
+     "type": "pests",
+     "verdict": "specialist",
+     "label": "Pests"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "The owner has told the city this is corrected (status: NOV CERTIFIED ON TIME); no visit is suggested.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19302651",
+    "class": "C",
+    "classWord": "immediately hazardous",
+    "apartment": "10A",
+    "story": "10",
+    "text": "HMC ADM CODE: § 27-2017.4 ABATE THE INFESTATION CONSISTING OF MICE IN THE ENTIRE APARTMENT LOCATED AT APT 10A, 10th STORY, 4th APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-15",
+    "correctBy": "2026-11-10",
+    "correctByWas": null,
+    "daysLeft": -43,
+    "overdue": true,
+    "when": "overdue 43 days · was due Nov 10",
+    "movedNote": null,
+    "status": "CIV14 MAILED",
+    "statusDate": "2026-11-20",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-11-15",
+    "work": {
+     "type": "pests",
+     "verdict": "specialist",
+     "label": "Pests"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Pests: needs a different kind of specialist; no visit is planned here.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19308813",
+    "class": "C",
+    "classWord": "immediately hazardous",
+    "apartment": "17G",
+    "story": "17",
+    "text": "HMC ADM CODE: § 27-2017.4 ABATE THE INFESTATION CONSISTING OF ROACHES IN THE ENTIRE APARTMENT LOCATED AT APT 17G, 17th STORY, 1st APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-16",
+    "correctBy": "2026-11-11",
+    "correctByWas": null,
+    "daysLeft": -42,
+    "overdue": true,
+    "when": "overdue 42 days · was due Nov 11",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-11-16",
+    "work": {
+     "type": "pests",
+     "verdict": "specialist",
+     "label": "Pests"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Pests: needs a different kind of specialist; no visit is planned here.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19308827",
+    "class": "C",
+    "classWord": "immediately hazardous",
+    "apartment": "17K",
+    "story": "17",
+    "text": "HMC ADM CODE: § 27-2017.4 ABATE THE INFESTATION CONSISTING OF ROACHES IN THE ENTIRE APARTMENT LOCATED AT APT 17K, 17th STORY, 4th APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-16",
+    "correctBy": "2026-11-11",
+    "correctByWas": null,
+    "daysLeft": -42,
+    "overdue": true,
+    "when": "overdue 42 days · was due Nov 11",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-11-16",
+    "work": {
+     "type": "pests",
+     "verdict": "specialist",
+     "label": "Pests"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Pests: needs a different kind of specialist; no visit is planned here.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19308828",
+    "class": "C",
+    "classWord": "immediately hazardous",
+    "apartment": "17K",
+    "story": "17",
+    "text": "HMC ADM CODE: § 27-2017.4 ABATE THE INFESTATION CONSISTING OF MICE IN THE ENTIRE APARTMENT LOCATED AT APT 17K, 17th STORY, 4th APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-16",
+    "correctBy": "2026-11-11",
+    "correctByWas": null,
+    "daysLeft": -42,
+    "overdue": true,
+    "when": "overdue 42 days · was due Nov 11",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-11-16",
+    "work": {
+     "type": "pests",
+     "verdict": "specialist",
+     "label": "Pests"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Pests: needs a different kind of specialist; no visit is planned here.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19308839",
+    "class": "C",
+    "classWord": "immediately hazardous",
+    "apartment": "16T",
+    "story": "16",
+    "text": "HMC ADM CODE: § 27-2017.4 ABATE THE INFESTATION CONSISTING OF ROACHES IN THE ENTIRE APARTMENT LOCATED AT APT 16T, 16th STORY, 2nd APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-16",
+    "correctBy": "2026-11-11",
+    "correctByWas": null,
+    "daysLeft": -42,
+    "overdue": true,
+    "when": "overdue 42 days · was due Nov 11",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-11-16",
+    "work": {
+     "type": "pests",
+     "verdict": "specialist",
+     "label": "Pests"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Pests: needs a different kind of specialist; no visit is planned here.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19309024",
+    "class": "C",
+    "classWord": "immediately hazardous",
+    "apartment": "8T",
+    "story": "8",
+    "text": "HMC ADM CODE: § 27-2017.4 ABATE THE INFESTATION CONSISTING OF ROACHES IN THE ENTIRE APARTMENT LOCATED AT APT 8T, 8th STORY, 2nd APARTMENT FROM WEST AT NORTH",
+    "issued": "2026-10-16",
+    "correctBy": "2026-11-11",
+    "correctByWas": null,
+    "daysLeft": -42,
+    "overdue": true,
+    "when": "overdue 42 days · was due Nov 11",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-11-16",
+    "work": {
+     "type": "pests",
+     "verdict": "specialist",
+     "label": "Pests"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Pests: needs a different kind of specialist; no visit is planned here.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19357211",
+    "class": "C",
+    "classWord": "immediately hazardous",
+    "apartment": "",
+    "story": "1",
+    "text": "§ 27-2033 ADM CODE PROVIDE READY ACCESS TO BUILDINGS HEATING SYSTEM DOOR LOCKED AT PUBLIC HALL, 1st STORY",
+    "issued": "2026-11-05",
+    "correctBy": "2026-11-11",
+    "correctByWas": null,
+    "daysLeft": -42,
+    "overdue": true,
+    "when": "overdue 42 days · was due Nov 11",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-05",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-11-18",
+    "work": {
+     "type": "heat_hot_water",
+     "verdict": "specialist",
+     "label": "Heat and hot water"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Heat and hot water: needs a different kind of specialist; no visit is planned here.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19324149",
+    "class": "C",
+    "classWord": "immediately hazardous",
+    "apartment": "7R",
+    "story": "7",
+    "text": "§ 27-2056.6 ADM CODE - CORRECT THE LEAD-BASED PAINT HAZARD - PRESUMED LEAD PAINT THAT IS PEELING OR ON A DETERIORATED SUBSURFACE USING WORK PRACTICES SET FORTH IN 28 RCNY §11-06(B)(2) CEILING IN THE BATHROOM LOCATED AT APT 7R, 7th STORY, 2nd APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-23",
+    "correctBy": "2026-11-16",
+    "correctByWas": null,
+    "daysLeft": -37,
+    "overdue": true,
+    "when": "overdue 37 days · was due Nov 16",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-23",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-11-21",
+    "work": {
+     "type": "lead",
+     "verdict": "specialist",
+     "label": "Lead paint"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Lead paint: needs a different kind of specialist; no visit is planned here.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19302548",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "12S",
+    "story": "12",
+    "text": "§ 27-2026 ADM CODE REPAIR THE BROKEN OR DEFECTIVE CONNECTION LEAKY FAUCET AT BATHTUB IN THE BATHROOM LOCATED AT APT 12S, 12th STORY, 1st APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-15",
+    "correctBy": "2026-11-19",
+    "correctByWas": null,
+    "daysLeft": -34,
+    "overdue": true,
+    "when": "overdue 34 days · was due Nov 19",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-15",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-03",
+    "work": {
+     "type": "plumbing",
+     "verdict": "assign",
+     "label": "Plumbing",
+     "licence_register": "DOB license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19302565",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "12K",
+    "story": "12",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE SPRING BALANCE AT LOWER SASH WINDOW AT WEST WALL IN THE 3rd ROOM FROM NORTH LOCATED AT APT 12K, 12th STORY, 4th APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-15",
+    "correctBy": "2026-11-19",
+    "correctByWas": null,
+    "daysLeft": -34,
+    "overdue": true,
+    "when": "overdue 34 days · was due Nov 19",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-15",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-03",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19302575",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "12A",
+    "story": "12",
+    "text": "§ 27-2045(B)(1)(B) HMC, § 12-06, § 12-07, § 12-09 RCNY REPAIR, REPLACE OR PROVIDE AN APPROVED AND OPERATIONAL CARBON MONOXIDE DETECTING DEVICE, INSTALLED IN ACCORDANCE WITH APPLICABLE LAW AND RULES DEFECTIVE IN THE PRIVATE HALLWAY LOCATED AT APT 12A, 12th STORY, 5th APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-15",
+    "correctBy": "2026-11-19",
+    "correctByWas": null,
+    "daysLeft": -34,
+    "overdue": true,
+    "when": "overdue 34 days · was due Nov 19",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-15",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-03",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19302592",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "11R",
+    "story": "11",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE MECHANICAL VENTILATION IN THE 1st BATHROOM FROM NORTH LOCATED AT APT 11R, 11th STORY, 2nd APARTMENT FROM WEST AT NORTH",
+    "issued": "2026-10-15",
+    "correctBy": "2026-11-19",
+    "correctByWas": null,
+    "daysLeft": -34,
+    "overdue": true,
+    "when": "overdue 34 days · was due Nov 19",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-15",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-03",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19302625",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "10N",
+    "story": "10",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE MECHANICAL VENTILATION IN THE BATHROOM LOCATED AT APT 10N, 10th STORY, 7th APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-15",
+    "correctBy": "2026-11-19",
+    "correctByWas": null,
+    "daysLeft": -34,
+    "overdue": true,
+    "when": "overdue 34 days · was due Nov 19",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-15",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-03",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19302664",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "10A",
+    "story": "10",
+    "text": "§ 27-2005 ADM CODE PROPERLY REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE RUBBER GASKET AT REFRIGERATOR IN THE KITCHEN LOCATED AT APT 10A, 10th STORY, 4th APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-15",
+    "correctBy": "2026-11-19",
+    "correctByWas": null,
+    "daysLeft": -34,
+    "overdue": true,
+    "when": "overdue 34 days · was due Nov 19",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-15",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-03",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19302693",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "",
+    "story": "1",
+    "text": "§ 27-2026 ADM CODE REPAIR THE BROKEN OR DEFECTIVE CONNECTION AT CIRCULATOR PUMP AT BOILER ROOM, 1st STORY, SECTION ''675''",
+    "issued": "2026-10-15",
+    "correctBy": "2026-11-19",
+    "correctByWas": null,
+    "daysLeft": -34,
+    "overdue": true,
+    "when": "overdue 34 days · was due Nov 19",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-15",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-03",
+    "work": {
+     "type": "plumbing",
+     "verdict": "assign",
+     "label": "Plumbing",
+     "licence_register": "DOB license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19308816",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "17G",
+    "story": "17",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE BASE CABINET AT SINK IN THE KITCHEN LOCATED AT APT 17G, 17th STORY, 1st APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-16",
+    "correctBy": "2026-11-20",
+    "correctByWas": null,
+    "daysLeft": -33,
+    "overdue": true,
+    "when": "overdue 33 days · was due Nov 20",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-04",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19308831",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "17K",
+    "story": "17",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE SPRING BALANCE AT LOWER SASH WINDOW AT WEST WALL IN THE 3rd ROOM FROM NORTH LOCATED AT APT 17K, 17th STORY, 4th APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-16",
+    "correctBy": "2026-11-20",
+    "correctByWas": null,
+    "daysLeft": -33,
+    "overdue": true,
+    "when": "overdue 33 days · was due Nov 20",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-04",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19308833",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "17K",
+    "story": "17",
+    "text": "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR CEILING AND SOUTH WALL IN THE KITCHEN LOCATED AT APT 17K, 17th STORY, 4th APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-16",
+    "correctBy": "2026-11-20",
+    "correctByWas": null,
+    "daysLeft": -33,
+    "overdue": true,
+    "when": "overdue 33 days · was due Nov 20",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-04",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19308835",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "17K",
+    "story": "17",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE ELECTRICAL GFCI OUTLET AT SOUTH WALL IN THE KITCHEN LOCATED AT APT 17K, 17th STORY, 4th APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-16",
+    "correctBy": "2026-11-20",
+    "correctByWas": null,
+    "daysLeft": -33,
+    "overdue": true,
+    "when": "overdue 33 days · was due Nov 20",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-04",
+    "work": {
+     "type": "electrical",
+     "verdict": "assign",
+     "label": "Electrical",
+     "licence_register": "DOB license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19308843",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "16T",
+    "story": "16",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE BASE CABINET AT SINK IN THE KITCHEN LOCATED AT APT 16T, 16th STORY, 2nd APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-16",
+    "correctBy": "2026-11-20",
+    "correctByWas": null,
+    "daysLeft": -33,
+    "overdue": true,
+    "when": "overdue 33 days · was due Nov 20",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-04",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19308848",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "16T",
+    "story": "16",
+    "text": "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR SOUTH WALL IN THE KITCHEN LOCATED AT APT 16T, 16th STORY, 2nd APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-16",
+    "correctBy": "2026-11-20",
+    "correctByWas": null,
+    "daysLeft": -33,
+    "overdue": true,
+    "when": "overdue 33 days · was due Nov 20",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-04",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19308853",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "16T",
+    "story": "16",
+    "text": "§ 27-2005 HMC: REFIT  DOOR LEADING TO TERRACE IN THE 1st ROOM FROM EAST LOCATED AT APT 16T, 16th STORY, 2nd APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-16",
+    "correctBy": "2026-11-20",
+    "correctByWas": null,
+    "daysLeft": -33,
+    "overdue": true,
+    "when": "overdue 33 days · was due Nov 20",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-04",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19308863",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "16T",
+    "story": "16",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE LOCK AND ASSEMBLY IN THE ENTRANCE LOCATED AT APT 16T, 16th STORY, 2nd APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-16",
+    "correctBy": "2026-11-20",
+    "correctByWas": null,
+    "daysLeft": -33,
+    "overdue": true,
+    "when": "overdue 33 days · was due Nov 20",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-04",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19308868",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "7K",
+    "story": "7",
+    "text": "§ 27-2045(B)(1)(A) HMC, § 12-01, § 12-03 RCNY REPAIR, REPLACE OR PROVIDE AN APPROVED AND OPERATIONAL SMOKE DETECTING DEVICE, INSTALLED IN ACCORDANCE WITH DEPARTMENT OF BUILDINGS RULES AND REGULATIONS MISSING IN THE PRIVATE HALLWAY LOCATED AT APT 7K, 7th STORY",
+    "issued": "2026-10-16",
+    "correctBy": "2026-11-20",
+    "correctByWas": null,
+    "daysLeft": -33,
+    "overdue": true,
+    "when": "overdue 33 days · was due Nov 20",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-04",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19308887",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "16U",
+    "story": "16",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE BASE CABINET AT SINK IN THE KITCHEN LOCATED AT APT 16U, 16th STORY, 3rd APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-16",
+    "correctBy": "2026-11-20",
+    "correctByWas": null,
+    "daysLeft": -33,
+    "overdue": true,
+    "when": "overdue 33 days · was due Nov 20",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-04",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19308933",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "7S",
+    "story": "7",
+    "text": "§ 27-2026 ADM CODE REMOVE ALL OBSTRUCTIONS AND REPAIR ALL DEFECTS IN WASH BASIN WASTE LINE IN THE BATHROOM LOCATED AT APT 7S, 7th STORY, 3rd APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-16",
+    "correctBy": "2026-11-20",
+    "correctByWas": null,
+    "daysLeft": -33,
+    "overdue": true,
+    "when": "overdue 33 days · was due Nov 20",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-04",
+    "work": {
+     "type": "plumbing",
+     "verdict": "assign",
+     "label": "Plumbing",
+     "licence_register": "DOB license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19309030",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "9F",
+    "story": "9",
+    "text": "§ 27-2026, 2027 HMC: PROPERLY REPAIR THE SOURCE AND ABATE THE EVIDENCE OF A WATER LEAK AT CEILING IN THE BATHROOM LOCATED AT APT 9F, 9th STORY, 2nd APARTMENT FROM EAST AT SOUTH",
+    "issued": "2026-10-16",
+    "correctBy": "2026-11-20",
+    "correctByWas": null,
+    "daysLeft": -33,
+    "overdue": true,
+    "when": "overdue 33 days · was due Nov 20",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-04",
+    "work": {
+     "type": "plumbing",
+     "verdict": "assign",
+     "label": "Plumbing",
+     "licence_register": "DOB license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19309034",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "9F",
+    "story": "9",
+    "text": "§ 27-2026 ADM CODE REPAIR THE LEAKY AND/OR DEFECTIVE FAUCETS AT BATHTUB IN THE BATHROOM LOCATED AT APT 9F, 9th STORY, 2nd APARTMENT FROM EAST AT SOUTH",
+    "issued": "2026-10-16",
+    "correctBy": "2026-11-20",
+    "correctByWas": null,
+    "daysLeft": -33,
+    "overdue": true,
+    "when": "overdue 33 days · was due Nov 20",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-04",
+    "work": {
+     "type": "plumbing",
+     "verdict": "assign",
+     "label": "Plumbing",
+     "licence_register": "DOB license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19302612",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "9P",
+    "story": "9",
+    "text": "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR AT CEILING AND EAST WALL IN THE BATHROOM LOCATED AT APT 9P, 9th STORY, 1st APARTMENT FROM WEST AT NORTH",
+    "issued": "2026-10-19",
+    "correctBy": "2026-11-23",
+    "correctByWas": null,
+    "daysLeft": -30,
+    "overdue": true,
+    "when": "overdue 30 days · was due Nov 23",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-19",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-07",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19302615",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "9P",
+    "story": "9",
+    "text": "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR AT SOUTH WALL IN THE KITCHEN LOCATED AT APT 9P, 9th STORY, 1st APARTMENT FROM WEST AT NORTH",
+    "issued": "2026-10-19",
+    "correctBy": "2026-11-23",
+    "correctByWas": null,
+    "daysLeft": -30,
+    "overdue": true,
+    "when": "overdue 30 days · was due Nov 23",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-19",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-07",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19404060",
+    "class": "C",
+    "classWord": "immediately hazardous",
+    "apartment": "11E",
+    "story": "11",
+    "text": "§ 27-2026 ADM CODE REMOVE ALL OBSTRUCTIONS AND REPAIR ALL DEFECTS IN AT WASH BASIN IN THE BATHROOM LOCATED AT APT 11E, 11th STORY, 1st APARTMENT FROM EAST AT SOUTH",
+    "issued": "2026-11-18",
+    "correctBy": "2026-11-24",
+    "correctByWas": null,
+    "daysLeft": -29,
+    "overdue": true,
+    "when": "overdue 29 days · was due Nov 24",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-18",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-01",
+    "work": {
+     "type": "plumbing",
+     "verdict": "assign",
+     "label": "Plumbing",
+     "licence_register": "DOB license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19344347",
+    "class": "C",
+    "classWord": "immediately hazardous",
+    "apartment": "10R",
+    "story": "10",
+    "text": "HMC ADM CODE: § 27-2017.4 ABATE THE INFESTATION CONSISTING OF ROACHES IN THE ENTIRE APARTMENT LOCATED AT APT 10R, 10th STORY, 2nd APARTMENT FROM WEST AT NORTH",
+    "issued": "2026-11-02",
+    "correctBy": "2026-11-28",
+    "correctByWas": null,
+    "daysLeft": -25,
+    "overdue": true,
+    "when": "overdue 25 days · was due Nov 28",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-03",
+    "work": {
+     "type": "pests",
+     "verdict": "specialist",
+     "label": "Pests"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Pests: needs a different kind of specialist; no visit is planned here.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19344371",
+    "class": "C",
+    "classWord": "immediately hazardous",
+    "apartment": "6M",
+    "story": "6",
+    "text": "HMC ADM CODE: § 27-2017.4 ABATE THE INFESTATION CONSISTING OF ROACHES IN THE ENTIRE APARTMENT LOCATED AT APT 6M, 6th STORY, 6th APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-11-02",
+    "correctBy": "2026-11-28",
+    "correctByWas": null,
+    "daysLeft": -25,
+    "overdue": true,
+    "when": "overdue 25 days · was due Nov 28",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-03",
+    "work": {
+     "type": "pests",
+     "verdict": "specialist",
+     "label": "Pests"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Pests: needs a different kind of specialist; no visit is planned here.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19344391",
+    "class": "C",
+    "classWord": "immediately hazardous",
+    "apartment": "8S",
+    "story": "8",
+    "text": "HMC ADM CODE: § 27-2017.4 ABATE THE INFESTATION CONSISTING OF ROACHES IN THE ENTIRE APARTMENT LOCATED AT APT 8S, 8th STORY, 1st APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-11-02",
+    "correctBy": "2026-11-28",
+    "correctByWas": null,
+    "daysLeft": -25,
+    "overdue": true,
+    "when": "overdue 25 days · was due Nov 28",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-03",
+    "work": {
+     "type": "pests",
+     "verdict": "specialist",
+     "label": "Pests"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Pests: needs a different kind of specialist; no visit is planned here.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19344403",
+    "class": "C",
+    "classWord": "immediately hazardous",
+    "apartment": "4G",
+    "story": "4",
+    "text": "§ 27-2005, 27-2007, 27-2041.1 HMC, §238, § 309; § 107 (2) ( C) MDL AND 28 RCNY §25-171: REPLACE OR REPAIR THE SELF-CLOSING DOORS THAT IS MISSING OR DEFECTIVE HINGES IN THE ENTRANCE LOCATED AT APT 4G, 4th STORY, 1st APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-11-02",
+    "correctBy": "2026-11-28",
+    "correctByWas": null,
+    "daysLeft": -25,
+    "overdue": true,
+    "when": "overdue 25 days · was due Nov 28",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-03",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19344406",
+    "class": "C",
+    "classWord": "immediately hazardous",
+    "apartment": "4G",
+    "story": "4",
+    "text": "HMC ADM CODE: § 27-2017.4 ABATE THE INFESTATION CONSISTING OF ROACHES IN THE ENTIRE APARTMENT LOCATED AT APT 4G, 4th STORY, 1st APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-11-02",
+    "correctBy": "2026-11-28",
+    "correctByWas": null,
+    "daysLeft": -25,
+    "overdue": true,
+    "when": "overdue 25 days · was due Nov 28",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-03",
+    "work": {
+     "type": "pests",
+     "verdict": "specialist",
+     "label": "Pests"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Pests: needs a different kind of specialist; no visit is planned here.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19344413",
+    "class": "C",
+    "classWord": "immediately hazardous",
+    "apartment": "4S",
+    "story": "4",
+    "text": "HMC ADM CODE: § 27-2017.4 ABATE THE INFESTATION CONSISTING OF MICE IN THE ENTIRE APARTMENT LOCATED AT APT 4S, 4th STORY, 1st APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-11-02",
+    "correctBy": "2026-11-28",
+    "correctByWas": null,
+    "daysLeft": -25,
+    "overdue": true,
+    "when": "overdue 25 days · was due Nov 28",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-03",
+    "work": {
+     "type": "pests",
+     "verdict": "specialist",
+     "label": "Pests"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Pests: needs a different kind of specialist; no visit is planned here.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19357198",
+    "class": "C",
+    "classWord": "immediately hazardous",
+    "apartment": "8H",
+    "story": "8",
+    "text": "HMC ADM CODE: § 27-2017.4 ABATE THE INFESTATION CONSISTING OF MICE IN THE ENTIRE APARTMENT LOCATED AT APT 8H, 8th STORY, 2nd APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-11-05",
+    "correctBy": "2026-12-01",
+    "correctByWas": null,
+    "daysLeft": -22,
+    "overdue": true,
+    "when": "overdue 22 days · was due Dec 1",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-11-05",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-06",
+    "work": {
+     "type": "pests",
+     "verdict": "specialist",
+     "label": "Pests"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Pests: needs a different kind of specialist; no visit is planned here.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19174563",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "13C",
+    "story": "13",
+    "text": "§ 27-2017.3 HMC: TRACE AND REPAIR THE SOURCE AND ABATE THE VISIBLE MOLD CONDITION... AT CLOSET CEILING IN THE FOYER LOCATED AT APT 13C, 13th STORY, 6th APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-08-31",
+    "correctBy": "2026-12-04",
+    "correctByWas": null,
+    "daysLeft": -19,
+    "overdue": true,
+    "when": "overdue 19 days · was due Dec 4",
+    "movedNote": null,
+    "status": "SECOND NO ACCESS TO RE-INSPECT VIOLATION",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": "the same, the second time",
+    "certifyBy": "2026-12-18",
+    "work": {
+     "type": "mold",
+     "verdict": "specialist",
+     "label": "Mold"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Mold: needs a different kind of specialist; no visit is planned here.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19174630",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "4U",
+    "story": "4",
+    "text": "§ 27-2017.3 HMC: TRACE AND REPAIR THE SOURCE AND ABATE THE VISIBLE MOLD CONDITION... AT CLOSET CEILING IN THE 2nd ROOM FROM NORTH LOCATED AT APT 4U, 4th STORY, 3rd APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-08-31",
+    "correctBy": "2026-12-04",
+    "correctByWas": null,
+    "daysLeft": -19,
+    "overdue": true,
+    "when": "overdue 19 days · was due Dec 4",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-08-31",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-18",
+    "work": {
+     "type": "mold",
+     "verdict": "specialist",
+     "label": "Mold"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Mold: needs a different kind of specialist; no visit is planned here.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19174631",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "4U",
+    "story": "4",
+    "text": "§ 27-2017.3 HMC: TRACE AND REPAIR THE SOURCE AND ABATE THE VISIBLE MOLD CONDITION... AT CEILING IN THE BATHROOM LOCATED AT APT 4U, 4th STORY, 3rd APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-08-31",
+    "correctBy": "2026-12-04",
+    "correctByWas": null,
+    "daysLeft": -19,
+    "overdue": true,
+    "when": "overdue 19 days · was due Dec 4",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-08-31",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-18",
+    "work": {
+     "type": "mold",
+     "verdict": "specialist",
+     "label": "Mold"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Mold: needs a different kind of specialist; no visit is planned here.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19344330",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "11F",
+    "story": "11",
+    "text": "566 (B) 27-2021.4 HMC: ABATE THE NUISANCE CONSISTING OF PESTS. EVIDENCE OF FRUIT FLIES IN THE ENTIRE APARTMENT LOCATED AT APT 11F, 11th STORY, 2nd APARTMENT FROM EAST AT SOUTH",
+    "issued": "2026-11-02",
+    "correctBy": "2026-12-07",
+    "correctByWas": null,
+    "daysLeft": -16,
+    "overdue": true,
+    "when": "overdue 16 days · was due Dec 7",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-21",
+    "work": {
+     "type": "pests",
+     "verdict": "specialist",
+     "label": "Pests"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Pests: needs a different kind of specialist; no visit is planned here.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19344334",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "11F",
+    "story": "11",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE WOOD CLOSET DOORS IN THE 5th ROOM FROM NORTH LOCATED AT APT 11F, 11th STORY, 2nd APARTMENT FROM EAST AT SOUTH",
+    "issued": "2026-11-02",
+    "correctBy": "2026-12-07",
+    "correctByWas": null,
+    "daysLeft": -16,
+    "overdue": true,
+    "when": "overdue 16 days · was due Dec 7",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-21",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19344353",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "10R",
+    "story": "10",
+    "text": "§ 27-2005 ADM CODE PROPERLY REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE PORCELAIN ENAMEL FINISHED METHOD BY REGLAZING AT BATH TUB IN THE 1st BATHROOM FROM NORTH LOCATED AT APT 10R, 10th STORY, 2nd APARTMENT FROM WEST AT NORTH",
+    "issued": "2026-11-02",
+    "correctBy": "2026-12-07",
+    "correctByWas": null,
+    "daysLeft": -16,
+    "overdue": true,
+    "when": "overdue 16 days · was due Dec 7",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-21",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19344374",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "6M",
+    "story": "6",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE MECHANICAL STOPPER AT BATHTUB IN THE BATHROOM LOCATED AT APT 6M, 6th STORY, 6th APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-11-02",
+    "correctBy": "2026-12-07",
+    "correctByWas": null,
+    "daysLeft": -16,
+    "overdue": true,
+    "when": "overdue 16 days · was due Dec 7",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-21",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19344410",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "4G",
+    "story": "4",
+    "text": "§ 27-2026 ADM CODE REPAIR THE LEAKY AND/OR DEFECTIVE FAUCETS AT SINK IN THE KITCHEN LOCATED AT APT 4G, 4th STORY, 1st APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-11-02",
+    "correctBy": "2026-12-07",
+    "correctByWas": null,
+    "daysLeft": -16,
+    "overdue": true,
+    "when": "overdue 16 days · was due Dec 7",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-21",
+    "work": {
+     "type": "plumbing",
+     "verdict": "assign",
+     "label": "Plumbing",
+     "licence_register": "DOB license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19344415",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "4S",
+    "story": "4",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE BASE CABINET AT SNORTH AND SOUTH IN THE KITCHEN LOCATED AT APT 4S, 4th STORY, 1st APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-11-02",
+    "correctBy": "2026-12-07",
+    "correctByWas": null,
+    "daysLeft": -16,
+    "overdue": true,
+    "when": "overdue 16 days · was due Dec 7",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-21",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19344419",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "4S",
+    "story": "4",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE LOCK AND ASSEMBLY AT DOOR LEADING TO TERRACE IN THE 1st ROOM FROM NORTH LOCATED AT APT 4S, 4th STORY, 1st APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-11-02",
+    "correctBy": "2026-12-07",
+    "correctByWas": null,
+    "daysLeft": -16,
+    "overdue": true,
+    "when": "overdue 16 days · was due Dec 7",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-21",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19349770",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "17A",
+    "story": "17",
+    "text": "§ 27-2026, 2027 HMC: PROPERLY REPAIR THE SOURCE AND ABATE THE EVIDENCE OF A WATER LEAK AT THE EAST WALL IN THE KITCHEN LOCATED AT APT 17A, 17th STORY, 4th APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-11-02",
+    "correctBy": "2026-12-07",
+    "correctByWas": null,
+    "daysLeft": -16,
+    "overdue": true,
+    "when": "overdue 16 days · was due Dec 7",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-21",
+    "work": {
+     "type": "plumbing",
+     "verdict": "assign",
+     "label": "Plumbing",
+     "licence_register": "DOB license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19349771",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "17A",
+    "story": "17",
+    "text": "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR THE EAST WALL IN THE KITCHEN LOCATED AT APT 17A, 17th STORY, 4th APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-11-02",
+    "correctBy": "2026-12-07",
+    "correctByWas": null,
+    "daysLeft": -16,
+    "overdue": true,
+    "when": "overdue 16 days · was due Dec 7",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-21",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19194107",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "APT1D",
+    "story": "1",
+    "text": "§ 27-2013 ADM CODE PAINT WITH LIGHT COLORED PAINT TO THE SATISFACTION OF THIS DEPARTMENT ALL WALLS AND CEILING IN THE 3rd ROOM FROM NORTH LOCATED AT APT APT1D, 1st STORY, 1st APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-09-04",
+    "correctBy": "2026-12-08",
+    "correctByWas": null,
+    "daysLeft": -15,
+    "overdue": true,
+    "when": "overdue 15 days · was due Dec 8",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-09-04",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-22",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19404002",
+    "class": "C",
+    "classWord": "immediately hazardous",
+    "apartment": "11E",
+    "story": "11",
+    "text": "HMC ADM CODE: § 27-2017.4 ABATE THE INFESTATION CONSISTING OF MICE IN THE ENTIRE APARTMENT LOCATED AT APT 11E, 11th STORY, 1st APARTMENT FROM EAST AT SOUTH",
+    "issued": "2026-11-18",
+    "correctBy": "2026-12-14",
+    "correctByWas": null,
+    "daysLeft": -9,
+    "overdue": true,
+    "when": "overdue 9 days · was due Dec 14",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-11-18",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-19",
+    "work": {
+     "type": "pests",
+     "verdict": "specialist",
+     "label": "Pests"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Pests: needs a different kind of specialist; no visit is planned here.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19404009",
+    "class": "C",
+    "classWord": "immediately hazardous",
+    "apartment": "11E",
+    "story": "11",
+    "text": "HMC ADM CODE: § 27-2017.4 ABATE THE INFESTATION CONSISTING OF ROACHES IN THE ENTIRE APARTMENT LOCATED AT APT 11E, 11th STORY, 1st APARTMENT FROM EAST AT SOUTH",
+    "issued": "2026-11-18",
+    "correctBy": "2026-12-14",
+    "correctByWas": null,
+    "daysLeft": -9,
+    "overdue": true,
+    "when": "overdue 9 days · was due Dec 14",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-11-18",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2026-12-19",
+    "work": {
+     "type": "pests",
+     "verdict": "specialist",
+     "label": "Pests"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Pests: needs a different kind of specialist; no visit is planned here.",
+     "target": "earliest visit"
+    }
+   },
+   {
+    "id": "19404016",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "11E",
+    "story": "11",
+    "text": "§ 27-2026, 2027 HMC: PROPERLY REPAIR THE SOURCE AND ABATE THE EVIDENCE OF A WATER LEAK AT CEILING IN THE BATHROOM LOCATED AT APT 11E, 11th STORY, 1st APARTMENT FROM EAST AT SOUTH",
+    "issued": "2026-11-18",
+    "correctBy": "2026-12-23",
+    "correctByWas": null,
+    "daysLeft": 0,
+    "overdue": false,
+    "when": "correct by Dec 23 · due today",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-18",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-01-06",
+    "work": {
+     "type": "plumbing",
+     "verdict": "assign",
+     "label": "Plumbing",
+     "licence_register": "DOB license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19404019",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "11E",
+    "story": "11",
+    "text": "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR AT CEILING IN THE BATHROOM LOCATED AT APT 11E, 11th STORY, 1st APARTMENT FROM EAST AT SOUTH",
+    "issued": "2026-11-18",
+    "correctBy": "2026-12-23",
+    "correctByWas": null,
+    "daysLeft": 0,
+    "overdue": false,
+    "when": "correct by Dec 23 · due today",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-18",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-01-06",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19404045",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "11E",
+    "story": "11",
+    "text": "§ 27-2005 ADM CODE PROPERLY REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE WOOD SINK CABINET DOORS AND DRAWERS IN THE KITCHEN LOCATED AT APT 11E, 11th STORY, 1st APARTMENT FROM EAST AT SOUTH",
+    "issued": "2026-11-18",
+    "correctBy": "2026-12-23",
+    "correctByWas": null,
+    "daysLeft": 0,
+    "overdue": false,
+    "when": "correct by Dec 23 · due today",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-18",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-01-06",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19479959",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "8G",
+    "story": "8",
+    "text": "§ 27-2017.3 HMC: TRACE AND REPAIR THE SOURCE AND ABATE THE VISIBLE MOLD CONDITION... MORE THAN 10 SQ. FT. AT THE CEILING IN THE BATHROOM LOCATED AT APT 8G, 8th STORY, 1st APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-11-27",
+    "correctBy": "2027-01-01",
+    "correctByWas": null,
+    "daysLeft": 9,
+    "overdue": false,
+    "when": "correct by Jan 1, 2027 · 9 days left",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-11-27",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-01-15",
+    "work": {
+     "type": "mold",
+     "verdict": "specialist",
+     "label": "Mold"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Mold: needs a different kind of specialist; no visit is planned here.",
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19479968",
+    "class": "B",
+    "classWord": "hazardous",
+    "apartment": "8G",
+    "story": "8",
+    "text": "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR THE NORTH WALL AND CEILING. IN THE BATHROOM LOCATED AT APT 8G, 8th STORY, 1st APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-11-27",
+    "correctBy": "2027-01-01",
+    "correctByWas": null,
+    "daysLeft": 9,
+    "overdue": false,
+    "when": "correct by Jan 1, 2027 · 9 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-27",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-01-15",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19302549",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "12S",
+    "story": "12",
+    "text": "§ 27-2017.3 HMC: TRACE AND REPAIR THE SOURCE AND ABATE THE VISIBLE MOLD CONDITION... LESS THAN 10 SQ FT AT CEILING IN THE BATHROOM LOCATED AT APT 12S, 12th STORY, 1st APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-15",
+    "correctBy": "2027-01-18",
+    "correctByWas": null,
+    "daysLeft": 26,
+    "overdue": false,
+    "when": "correct by Jan 18, 2027 · 26 days left",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-10-15",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-01",
+    "work": {
+     "type": "mold",
+     "verdict": "specialist",
+     "label": "Mold"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Mold: needs a different kind of specialist; no visit is planned here.",
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19302568",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "12A",
+    "story": "12",
+    "text": "§ 27-2013 ADM CODE PAINT WITH LIGHT COLORED PAINT TO THE SATISFACTION OF THIS DEPARTMENT ALL WALLS AND ALL CEILINGS IN THE ENTIRE APARTMENT LOCATED AT APT 12A, 12th STORY, 5th APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-15",
+    "correctBy": "2027-01-18",
+    "correctByWas": null,
+    "daysLeft": 26,
+    "overdue": false,
+    "when": "correct by Jan 18, 2027 · 26 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-15",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-01",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19302569",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "12A",
+    "story": "12",
+    "text": "§ 27-2005 ADM CODE PROPERLY REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE VINYL FLOOR TILES IN THE FOYER LOCATED AT APT 12A, 12th STORY, 5th APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-15",
+    "correctBy": "2027-01-18",
+    "correctByWas": null,
+    "daysLeft": 26,
+    "overdue": false,
+    "when": "correct by Jan 18, 2027 · 26 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-15",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-01",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19302571",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "12A",
+    "story": "12",
+    "text": "§ 27-2005 ADM CODE PROPERLY REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE VINYL FLOOR TILES IN THE KITCHEN LOCATED AT APT 12A, 12th STORY, 5th APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-15",
+    "correctBy": "2027-01-18",
+    "correctByWas": null,
+    "daysLeft": 26,
+    "overdue": false,
+    "when": "correct by Jan 18, 2027 · 26 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-15",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-01",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19302573",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "12A",
+    "story": "12",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE BASE CABINET AT NORTH WALL IN THE KITCHEN LOCATED AT APT 12A, 12th STORY, 5th APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-15",
+    "correctBy": "2027-01-18",
+    "correctByWas": null,
+    "daysLeft": 26,
+    "overdue": false,
+    "when": "correct by Jan 18, 2027 · 26 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-15",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-01",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19302589",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "11R",
+    "story": "11",
+    "text": "§ 27-2013 ADM CODE PAINT WITH LIGHT COLORED PAINT TO THE SATISFACTION OF THIS DEPARTMENT ALL WALLS AND ALL CEILINGS IN THE ENTIRE APARTMENT LOCATED AT APT 11R, 11th STORY, 2nd APARTMENT FROM WEST AT NORTH",
+    "issued": "2026-10-15",
+    "correctBy": "2027-01-18",
+    "correctByWas": null,
+    "daysLeft": 26,
+    "overdue": false,
+    "when": "correct by Jan 18, 2027 · 26 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-15",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-01",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19302603",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "11R",
+    "story": "11",
+    "text": "§ 27-2005 ADM CODE PROPERLY REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE VINYL FLOOR TILES IN THE 2nd ROOM FROM NORTH LOCATED AT APT 11R, 11th STORY, 2nd APARTMENT FROM WEST AT NORTH",
+    "issued": "2026-10-15",
+    "correctBy": "2027-01-18",
+    "correctByWas": null,
+    "daysLeft": 26,
+    "overdue": false,
+    "when": "correct by Jan 18, 2027 · 26 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-15",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-01",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19302623",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "10N",
+    "story": "10",
+    "text": "§ 27-2005 ADM CODE PROPERLY REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE VINYL FLOOR TILES IN THE 1st ROOM FROM NORTH LOCATED AT APT 10N, 10th STORY, 7th APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-15",
+    "correctBy": "2027-01-18",
+    "correctByWas": null,
+    "daysLeft": 26,
+    "overdue": false,
+    "when": "correct by Jan 18, 2027 · 26 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-15",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-01",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19302626",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "10N",
+    "story": "10",
+    "text": "§ 27-2017.3 HMC: TRACE AND REPAIR THE SOURCE AND ABATE THE VISIBLE MOLD CONDITION... LESS THAN 10SQ FT AT CEILING IN THE BATHROOM LOCATED AT APT 10N, 10th STORY, 7th APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-15",
+    "correctBy": "2027-01-18",
+    "correctByWas": null,
+    "daysLeft": 26,
+    "overdue": false,
+    "when": "correct by Jan 18, 2027 · 26 days left",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-10-15",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-01",
+    "work": {
+     "type": "mold",
+     "verdict": "specialist",
+     "label": "Mold"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Mold: needs a different kind of specialist; no visit is planned here.",
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19302627",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "10N",
+    "story": "10",
+    "text": "§ 27-2013 ADM CODE PAINT WITH LIGHT COLORED PAINT TO THE SATISFACTION OF THIS DEPARTMENT CEILING IN THE BATHROOM LOCATED AT APT 10N, 10th STORY, 7th APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-15",
+    "correctBy": "2027-01-18",
+    "correctByWas": null,
+    "daysLeft": 26,
+    "overdue": false,
+    "when": "correct by Jan 18, 2027 · 26 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-15",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-01",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19302639",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "10L",
+    "story": "10",
+    "text": "§ 27-2013 ADM CODE PAINT WITH LIGHT COLORED PAINT TO THE SATISFACTION OF THIS DEPARTMENT ALL WALLS AND ALL CEILINGS IN THE ENTIRE APARTMENT LOCATED AT APT 10L, 10th STORY, 5th APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-15",
+    "correctBy": "2027-01-18",
+    "correctByWas": null,
+    "daysLeft": 26,
+    "overdue": false,
+    "when": "correct by Jan 18, 2027 · 26 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-15",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-01",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19302641",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "10L",
+    "story": "10",
+    "text": "§ 27-2017.3 HMC: TRACE AND REPAIR THE SOURCE AND ABATE THE VISIBLE MOLD CONDITION... LESS THAN 10SQ FT AT CEILING IN THE BATHROOM LOCATED AT APT 10L, 10th STORY, 5th APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-15",
+    "correctBy": "2027-01-18",
+    "correctByWas": null,
+    "daysLeft": 26,
+    "overdue": false,
+    "when": "correct by Jan 18, 2027 · 26 days left",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-10-15",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-01",
+    "work": {
+     "type": "mold",
+     "verdict": "specialist",
+     "label": "Mold"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Mold: needs a different kind of specialist; no visit is planned here.",
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19302652",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "10A",
+    "story": "10",
+    "text": "§ 27-2005 ADM CODE PROPERLY REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE VINYL FLOOR TILES IN THE PRIVATE HALLWAY LOCATED AT APT 10A, 10th STORY, 4th APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-15",
+    "correctBy": "2027-01-18",
+    "correctByWas": null,
+    "daysLeft": 26,
+    "overdue": false,
+    "when": "correct by Jan 18, 2027 · 26 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-15",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-01",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19302656",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "10A",
+    "story": "10",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE WOOD CLOSET DOOR IN THE FOYER LOCATED AT APT 10A, 10th STORY, 4th APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-15",
+    "correctBy": "2027-01-18",
+    "correctByWas": null,
+    "daysLeft": 26,
+    "overdue": false,
+    "when": "correct by Jan 18, 2027 · 26 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-15",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-01",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19302657",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "10A",
+    "story": "10",
+    "text": "§ 27-2005 ADM CODE PROPERLY REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE VINYL FLOOR TILES IN THE KITCHEN LOCATED AT APT 10A, 10th STORY, 4th APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-15",
+    "correctBy": "2027-01-18",
+    "correctByWas": null,
+    "daysLeft": 26,
+    "overdue": false,
+    "when": "correct by Jan 18, 2027 · 26 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-15",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-01",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19308814",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "17G",
+    "story": "17",
+    "text": "§ 27-2013 ADM CODE PAINT WITH LIGHT COLORED PAINT TO THE SATISFACTION OF THIS DEPARTMENT ALL WALLS AND ALL CEILINGS IN THE ENTIRE APARTMENT LOCATED AT APT 17G, 17th STORY, 1st APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-16",
+    "correctBy": "2027-01-19",
+    "correctByWas": null,
+    "daysLeft": 27,
+    "overdue": false,
+    "when": "correct by Jan 19, 2027 · 27 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-02",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19308815",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "2S",
+    "story": "2",
+    "text": "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR WALLS AND CEILING IN THE BATHROOM LOCATED AT APT 2S, 2nd STORY, 3rd APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-16",
+    "correctBy": "2027-01-19",
+    "correctByWas": null,
+    "daysLeft": 27,
+    "overdue": false,
+    "when": "correct by Jan 19, 2027 · 27 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-02",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19308817",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "17G",
+    "story": "17",
+    "text": "§ 27-2005 ADM CODE PROPERLY REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE VINYL FOOR TILES IN THE KITCHEN LOCATED AT APT 17G, 17th STORY, 1st APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-16",
+    "correctBy": "2027-01-19",
+    "correctByWas": null,
+    "daysLeft": 27,
+    "overdue": false,
+    "when": "correct by Jan 19, 2027 · 27 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-02",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19308818",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "17G",
+    "story": "17",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE WOOD DOOR IN THE BATHROOM LOCATED AT APT 17G, 17th STORY, 1st APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-16",
+    "correctBy": "2027-01-19",
+    "correctByWas": null,
+    "daysLeft": 27,
+    "overdue": false,
+    "when": "correct by Jan 19, 2027 · 27 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-02",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19308819",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "17G",
+    "story": "17",
+    "text": "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR AT CEILING AND NORTH WALL IN THE BATHROOM LOCATED AT APT 17G, 17th STORY, 1st APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-16",
+    "correctBy": "2027-01-19",
+    "correctByWas": null,
+    "daysLeft": 27,
+    "overdue": false,
+    "when": "correct by Jan 19, 2027 · 27 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-02",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19308820",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "17G",
+    "story": "17",
+    "text": "§ 27-2026 ADM CODE REPAIR THE LEAKY AND/OR DEFECTIVE FAUCETS AT BATH TUB IN THE BATHROOM LOCATED AT APT 17G, 17th STORY, 1st APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-16",
+    "correctBy": "2027-01-19",
+    "correctByWas": null,
+    "daysLeft": 27,
+    "overdue": false,
+    "when": "correct by Jan 19, 2027 · 27 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-02",
+    "work": {
+     "type": "plumbing",
+     "verdict": "assign",
+     "label": "Plumbing",
+     "licence_register": "DOB license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19308824",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "17G",
+    "story": "17",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE WOOD CLOSET DOOR IN THE PRIVATE HALLWAY LOCATED AT APT 17G, 17th STORY, 1st APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-16",
+    "correctBy": "2027-01-19",
+    "correctByWas": null,
+    "daysLeft": 27,
+    "overdue": false,
+    "when": "correct by Jan 19, 2027 · 27 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-02",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19308829",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "17K",
+    "story": "17",
+    "text": "§ 27-2013 ADM CODE PAINT WITH LIGHT COLORED PAINT TO THE SATISFACTION OF THIS DEPARTMENT ALL WALLS AND ALL CEILINGS IN THE ENTIRE APARTMENT LOCATED AT APT 17K, 17th STORY, 4th APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-16",
+    "correctBy": "2027-01-19",
+    "correctByWas": null,
+    "daysLeft": 27,
+    "overdue": false,
+    "when": "correct by Jan 19, 2027 · 27 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-02",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19308840",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "16T",
+    "story": "16",
+    "text": "§ 27-2013 ADM CODE PAINT WITH LIGHT COLORED PAINT TO THE SATISFACTION OF THIS DEPARTMENT ALL WALLS AND ALL CEILINGS IN THE ENTIRE APARTMENT LOCATED AT APT 16T, 16th STORY, 2nd APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-16",
+    "correctBy": "2027-01-19",
+    "correctByWas": null,
+    "daysLeft": 27,
+    "overdue": false,
+    "when": "correct by Jan 19, 2027 · 27 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-02",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19308855",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "16T",
+    "story": "16",
+    "text": "§ 27-2005 ADM CODE PROPERLY REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE CAULKING AROUND BATH TUB IN THE BATHROOM LOCATED AT APT 16T, 16th STORY, 2nd APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-16",
+    "correctBy": "2027-01-19",
+    "correctByWas": null,
+    "daysLeft": 27,
+    "overdue": false,
+    "when": "correct by Jan 19, 2027 · 27 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-02",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19308856",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "16T",
+    "story": "16",
+    "text": "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR CEILING IN THE BATHROOM LOCATED AT APT 16T, 16th STORY, 2nd APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-16",
+    "correctBy": "2027-01-19",
+    "correctByWas": null,
+    "daysLeft": 27,
+    "overdue": false,
+    "when": "correct by Jan 19, 2027 · 27 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-02",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19308895",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "16U",
+    "story": "16",
+    "text": "§ 27-2017.3 HMC: TRACE AND REPAIR THE SOURCE AND ABATE THE VISIBLE MOLD CONDITION... LESS THAN 10SQ FT AT CEILING IN THE BATHROOM LOCATED AT APT 16U, 16th STORY, 3rd APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-16",
+    "correctBy": "2027-01-19",
+    "correctByWas": null,
+    "daysLeft": 27,
+    "overdue": false,
+    "when": "correct by Jan 19, 2027 · 27 days left",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-02",
+    "work": {
+     "type": "mold",
+     "verdict": "specialist",
+     "label": "Mold"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Mold: needs a different kind of specialist; no visit is planned here.",
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19308899",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "16U",
+    "story": "16",
+    "text": "§ 27-2013 ADM CODE PAINT WITH LIGHT COLORED PAINT TO THE SATISFACTION OF THIS DEPARTMENT CEILING IN THE BATHROOM LOCATED AT APT 16U, 16th STORY, 3rd APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-16",
+    "correctBy": "2027-01-19",
+    "correctByWas": null,
+    "daysLeft": 27,
+    "overdue": false,
+    "when": "correct by Jan 19, 2027 · 27 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-02",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19308909",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "16U",
+    "story": "16",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE ELECTRICAL OUTLET AT WEST WALL IN THE FOYER LOCATED AT APT 16U, 16th STORY, 3rd APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-10-16",
+    "correctBy": "2027-01-19",
+    "correctByWas": null,
+    "daysLeft": 27,
+    "overdue": false,
+    "when": "correct by Jan 19, 2027 · 27 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-02",
+    "work": {
+     "type": "electrical",
+     "verdict": "assign",
+     "label": "Electrical",
+     "licence_register": "DOB license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19308914",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "7R",
+    "story": "7",
+    "text": "§ 27-2013 ADM CODE PAINT WITH LIGHT COLORED PAINT TO THE SATISFACTION OF THIS DEPARTMENT AT CEILING IN THE BATHROOM LOCATED AT APT 7R, 7th STORY, 2nd APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-16",
+    "correctBy": "2027-01-19",
+    "correctByWas": null,
+    "daysLeft": 27,
+    "overdue": false,
+    "when": "correct by Jan 19, 2027 · 27 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-02",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19308930",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "16G",
+    "story": "16",
+    "text": "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR CEILING AND NORTH WALL IN THE BATHROOM LOCATED AT APT 16G, 16th STORY, 1st APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-16",
+    "correctBy": "2027-01-19",
+    "correctByWas": null,
+    "daysLeft": 27,
+    "overdue": false,
+    "when": "correct by Jan 19, 2027 · 27 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-02",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19308988",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "7R",
+    "story": "7",
+    "text": "§ 27-2017.3 HMC: TRACE AND REPAIR THE SOURCE AND ABATE THE VISIBLE MOLD CONDITION... LESS THAN 10 SQ. FT. AT CEILING CEILING IN THE BATHROOM LOCATED AT APT 7R, 7th STORY, 2nd APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-10-16",
+    "correctBy": "2027-01-19",
+    "correctByWas": null,
+    "daysLeft": 27,
+    "overdue": false,
+    "when": "correct by Jan 19, 2027 · 27 days left",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-02",
+    "work": {
+     "type": "mold",
+     "verdict": "specialist",
+     "label": "Mold"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Mold: needs a different kind of specialist; no visit is planned here.",
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19309032",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "9F",
+    "story": "9",
+    "text": "§ 27-2013 ADM CODE PAINT WITH LIGHT COLORED PAINT TO THE SATISFACTION OF THIS DEPARTMENT AT CEILING IN THE BATHROOM LOCATED AT APT 9F, 9th STORY, 2nd APARTMENT FROM EAST AT SOUTH",
+    "issued": "2026-10-16",
+    "correctBy": "2027-01-19",
+    "correctByWas": null,
+    "daysLeft": 27,
+    "overdue": false,
+    "when": "correct by Jan 19, 2027 · 27 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-10-16",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-02",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19302607",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "9P",
+    "story": "9",
+    "text": "§ 27-2017.3 HMC: TRACE AND REPAIR THE SOURCE AND ABATE THE VISIBLE MOLD CONDITION... LESS THAN 10 SQ.FT AT CEILING AND EAST WALL IN THE BATHROOM LOCATED AT APT 9P, 9th STORY, 1st APARTMENT FROM WEST AT NORTH",
+    "issued": "2026-10-19",
+    "correctBy": "2027-01-22",
+    "correctByWas": null,
+    "daysLeft": 30,
+    "overdue": false,
+    "when": "correct by Jan 22, 2027 · 30 days left",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-10-19",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-05",
+    "work": {
+     "type": "mold",
+     "verdict": "specialist",
+     "label": "Mold"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Mold: needs a different kind of specialist; no visit is planned here.",
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344328",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "11F",
+    "story": "11",
+    "text": "§ 27-2013 ADM CODE PAINT WITH LIGHT COLORED PAINT TO THE SATISFACTION OF THIS DEPARTMENT ALL WALLS AND ALL CEILINGS IN THE ENTIRE APARTMENT LOCATED AT APT 11F, 11th STORY, 2nd APARTMENT FROM EAST AT SOUTH",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344332",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "11F",
+    "story": "11",
+    "text": "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR EAST WALL IN THE 2nd BATHROOM FROM NORTH LOCATED AT APT 11F, 11th STORY, 2nd APARTMENT FROM EAST AT SOUTH",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344333",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "11F",
+    "story": "11",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE WOOD CLOSET DOORS IN THE 3rd ROOM FROM NORTH LOCATED AT APT 11F, 11th STORY, 2nd APARTMENT FROM EAST AT SOUTH",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344348",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "10R",
+    "story": "10",
+    "text": "§ 27-2013 ADM CODE PAINT WITH LIGHT COLORED PAINT TO THE SATISFACTION OF THIS DEPARTMENT ALL WALLS AND ALL CEILINGS IN THE ENTIRE APARTMENT LOCATED AT APT 10R, 10th STORY, 2nd APARTMENT FROM WEST AT NORTH",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344350",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "10R",
+    "story": "10",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE VANITY CABINET AT WASH BASIN IN THE 1st BATHROOM FROM NORTH LOCATED AT APT 10R, 10th STORY, 2nd APARTMENT FROM WEST AT NORTH",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344354",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "10R",
+    "story": "10",
+    "text": "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR NORTH WALL IN THE PRIVATE HALLWAY LOCATED AT APT 10R, 10th STORY, 2nd APARTMENT FROM WEST AT NORTH",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344356",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "10R",
+    "story": "10",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE WOOD CLOSET DPOOR IN THE PRIVATE HALLWAY LOCATED AT APT 10R, 10th STORY, 2nd APARTMENT FROM WEST AT NORTH",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344358",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "10R",
+    "story": "10",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE ELECTRICAL OUTLET AT WEST WALL IN THE 2nd ROOM FROM NORTH LOCATED AT APT 10R, 10th STORY, 2nd APARTMENT FROM WEST AT NORTH",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "electrical",
+     "verdict": "assign",
+     "label": "Electrical",
+     "licence_register": "DOB license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344373",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "6M",
+    "story": "6",
+    "text": "§ 27-2013 ADM CODE PAINT WITH LIGHT COLORED PAINT TO THE SATISFACTION OF THIS DEPARTMENT ALL WALLS AND ALL CEILINGS IN THE ENTIRE APARTMENT LOCATED AT APT 6M, 6th STORY, 6th APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344376",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "6M",
+    "story": "6",
+    "text": "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR CEILING IN THE BATHROOM LOCATED AT APT 6M, 6th STORY, 6th APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344377",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "6M",
+    "story": "6",
+    "text": "§ 27-2005 ADM CODE PROPERLY REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE VINYL FLOOR TILES IN THE KITCHEN LOCATED AT APT 6M, 6th STORY, 6th APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344388",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "6M",
+    "story": "6",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE WOOD DOOR IN THE BATHROOM LOCATED AT APT 6M, 6th STORY, 6th APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344389",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "6M",
+    "story": "6",
+    "text": "§ 27-2017.3 HMC: TRACE AND REPAIR THE SOURCE AND ABATE THE VISIBLE MOLD CONDITION... LESS THAN 10SQ FT AT CEILING IN THE BATHROOM LOCATED AT APT 6M, 6th STORY, 6th APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOTICE OF ISSUANCE SENT TO TENANT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "mold",
+     "verdict": "specialist",
+     "label": "Mold"
+    },
+    "plan": {
+     "offered": false,
+     "reason": "Mold: needs a different kind of specialist; no visit is planned here.",
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344392",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "8S",
+    "story": "8",
+    "text": "§ 27-2013 ADM CODE PAINT WITH LIGHT COLORED PAINT TO THE SATISFACTION OF THIS DEPARTMENT ALL WALLS AND ALL CEILINGS IN THE ENTIRE APARTMENT LOCATED AT APT 8S, 8th STORY, 1st APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344394",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "8S",
+    "story": "8",
+    "text": "§ 27-2005 ADM CODE PROPERLY REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE VINYL FLOOR TILES IN THE KITCHEN LOCATED AT APT 8S, 8th STORY, 1st APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344395",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "8S",
+    "story": "8",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE MECHANICAL STOPPER AT BATH TUB IN THE BATHROOM LOCATED AT APT 8S, 8th STORY, 1st APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344396",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "8S",
+    "story": "8",
+    "text": "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR CEILING IN THE BATHROOM LOCATED AT APT 8S, 8th STORY, 1st APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344405",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "4G",
+    "story": "4",
+    "text": "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR CEILING,NORTH AND EAST WALL IN THE BATHROOM LOCATED AT APT 4G, 4th STORY, 1st APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344407",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "4G",
+    "story": "4",
+    "text": "§ 27-2013 ADM CODE PAINT WITH LIGHT COLORED PAINT TO THE SATISFACTION OF THIS DEPARTMENT ALL WALLS AND ALL CEILINGS IN THE ENTIRE APARTMENT LOCATED AT APT 4G, 4th STORY, 1st APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344412",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "4G",
+    "story": "4",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE WOOD CLOSET DOOR IN THE PRIVATE HALLWAY LOCATED AT APT 4G, 4th STORY, 1st APARTMENT FROM SOUTH AT WEST",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344417",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "4S",
+    "story": "4",
+    "text": "§ 27-2005 ADM CODE PROPERLY REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE VINYL FLOOR TILES IN THE KITCHEN LOCATED AT APT 4S, 4th STORY, 1st APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344418",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "4S",
+    "story": "4",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE WOOD CLOSET DOORS IN THE PRIVATE HALLWAY LOCATED AT APT 4S, 4th STORY, 1st APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344420",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "4S",
+    "story": "4",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE ELECTRICAL OUTLET AT NORTH WALL IN THE 1st ROOM FROM NORTH LOCATED AT APT 4S, 4th STORY, 1st APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "electrical",
+     "verdict": "assign",
+     "label": "Electrical",
+     "licence_register": "DOB license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344423",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "4S",
+    "story": "4",
+    "text": "§ 27-2013 ADM CODE PAINT WITH LIGHT COLORED PAINT TO THE SATISFACTION OF THIS DEPARTMENT ALL WALLS AND ALL CEILINGS IN THE ENTIRE APARTMENT LOCATED AT APT 4S, 4th STORY, 1st APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344426",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "2B",
+    "story": "2",
+    "text": "§ 27-2005 ADM CODE PROPERLY REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE VINYL FLOOR TILES IN THE KITCHEN LOCATED AT APT 2B, 2nd STORY, 5th APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344429",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "2B",
+    "story": "2",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE DOOR KNOB IN THE 2nd ROOM FROM NORTH LOCATED AT APT 2B, 2nd STORY, 5th APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344430",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "2B",
+    "story": "2",
+    "text": "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE VANITY CABINET AT WASH BASIN IN THE BATHROOM LOCATED AT APT 2B, 2nd STORY, 5th APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "general_repair",
+     "verdict": "assign",
+     "label": "General repair",
+     "licence_register": "DCWP home improvement license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19344431",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "2B",
+    "story": "2",
+    "text": "§ 27-2026 ADM CODE REPAIR THE FLUSHING APPARATUS AND MAINTAIN SAME SO AS TO FLUSH EFFECTIVELY THE WATER CLOSET IN THE BATHROOM LOCATED AT APT 2B, 2nd STORY, 5th APARTMENT FROM NORTH AT EAST",
+    "issued": "2026-11-02",
+    "correctBy": "2027-02-05",
+    "correctByWas": null,
+    "daysLeft": 44,
+    "overdue": false,
+    "when": "correct by Feb 5, 2027 · 44 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-02",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-02-19",
+    "work": {
+     "type": "plumbing",
+     "verdict": "assign",
+     "label": "Plumbing",
+     "licence_register": "DOB license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   },
+   {
+    "id": "19404036",
+    "class": "A",
+    "classWord": "non-hazardous",
+    "apartment": "11E",
+    "story": "11",
+    "text": "§ 27-2026 ADM CODE RESET, SO AS TO SECURE A PROPER AND TIGHT CONNECTION, THE WATER CLOSET BOWL IN THE BATHROOM LOCATED AT APT 11E, 11th STORY, 1st APARTMENT FROM EAST AT SOUTH",
+    "issued": "2026-11-18",
+    "correctBy": "2027-02-21",
+    "correctByWas": null,
+    "daysLeft": 60,
+    "overdue": false,
+    "when": "correct by Feb 21, 2027 · 60 days left",
+    "movedNote": null,
+    "status": "NOV SENT OUT",
+    "statusDate": "2026-11-18",
+    "claimedFixed": false,
+    "doubtfulStatus": null,
+    "certifyBy": "2027-03-07",
+    "work": {
+     "type": "plumbing",
+     "verdict": "assign",
+     "label": "Plumbing",
+     "licence_register": "DOB license"
+    },
+    "plan": {
+     "offered": true,
+     "reason": null,
+     "target": "visit by the correct-by date"
+    }
+   }
+  ],
+  "counts": {
+   "total": 127,
+   "planable": 94,
+   "overdue": 59,
+   "claimedFixed": 3
+  }
+ },
+ "violationId": "19479968",
+ "licences": {
+  "SAMPLE-HIC-1001": {
+   "number": "SAMPLE-HIC-1001",
+   "status": "Active",
+   "expires": "2027-09-30",
+   "register": "sample register, not the city register"
+  },
+  "SAMPLE-HIC-2002": {
+   "number": "SAMPLE-HIC-2002",
+   "status": "Expired",
+   "expires": "2026-11-15",
+   "register": "sample register, not the city register"
+  }
+ },
+ "keys": {
+  "larkspur": [
+   {
+    "kty": "OKP",
+    "crv": "Ed25519",
+    "x": "MCIRIR_sWRhamUMFQAAc_oPdeUj6ZrLKL22wfS7Vh2E"
+   }
+  ],
+  "tenant-door": [
+   {
+    "kty": "OKP",
+    "crv": "Ed25519",
+    "x": "BfhZ7uJOXRH0cAS_HVHUVEKCwCjKVFLad4myk8ZuPJY"
+   }
+  ],
+  "thriftwell": [
+   {
+    "kty": "OKP",
+    "crv": "Ed25519",
+    "x": "zNSWCU8X_3iVAW_40oGFH49nfkJ5FXd3a-rERz0C-LA"
+   }
+  ]
+ },
+ "steps": [
+  {
+   "step": 1,
+   "seconds": 30,
+   "modelCalls": 6,
+   "requests": [
+    {
+     "partner": "larkspur",
+     "text": "Sealed offer for plaster_paint work in BROOKLYN, correct by 2027-01-01."
+    },
+    {
+     "partner": "thriftwell",
+     "text": "Sealed offer for plaster_paint work in BROOKLYN, correct by 2027-01-01."
+    }
+   ],
+   "answers": [
+    {
+     "partner": "larkspur",
+     "text": "offer=LK-4Z889M6H0A3W; trade=plaster_paint; borough=BROOKLYN; by=2027-01-01; usd=310; windows=2026-12-28T09:00,2026-12-28T13:00,2026-12-29T13:00; licence=SAMPLE-HIC-1001; valid=2026-12-25; sum=d390963f\n\nThe price is $310 for a 2-hour visit, with windows on 2026-12-28 at 09:00 and 13:00 and 2026-12-29 at 13:00; this offer is valid until 2026-12-25.",
+     "returned": [
+      {
+       "line": "offer=LK-4Z889M6H0A3W; trade=plaster_paint; borough=BROOKLYN; by=2027-01-01; usd=310; windows=2026-12-28T09:00,2026-12-28T13:00,2026-12-29T13:00; licence=SAMPLE-HIC-1001; valid=2026-12-25; sum=d390963f",
+       "signed": {
+        "statement": "{\"format\":\"accord-signed/1\",\"party\":\"larkspur\",\"sample\":true,\"day\":\"2026-12-23\",\"validUntil\":\"2026-12-25\",\"terms\":[{\"kind\":\"offer\",\"id\":\"LK-4Z889M6H0A3W\",\"usd\":310,\"windows\":[\"2026-12-28T09:00\",\"2026-12-28T13:00\",\"2026-12-29T13:00\"]}],\"licence\":\"SAMPLE-HIC-1001\",\"about\":{\"work\":\"plaster_paint\",\"borough\":\"BROOKLYN\",\"correctBy\":\"2027-01-01\"}}",
+        "sig": "8bjdEBiHSFPI7KtqWfvQXtLZz4fKTvGBQBu8sVDkenGBbNkbE_v7RKEVKmWyQLo3s7jrDipnAMcjQtZgWS5rAQ"
+       }
+      }
+     ]
+    },
+    {
+     "partner": "thriftwell",
+     "text": "offer=TW-4Z889M6QTZW6; trade=plaster_paint; borough=BROOKLYN; by=2027-01-01; usd=250; windows=2026-12-24T09:00,2026-12-24T13:00,2026-12-26T09:00; licence=SAMPLE-HIC-2002; valid=2026-12-25; sum=9027dcdd\n\nThe sealed price is $250 for a 2-hour visit, with windows on 2026-12-24 at 09:00 and 13:00 and 2026-12-26 at 09:00; this offer is valid until 2026-12-25.",
+     "returned": [
+      {
+       "line": "offer=TW-4Z889M6QTZW6; trade=plaster_paint; borough=BROOKLYN; by=2027-01-01; usd=250; windows=2026-12-24T09:00,2026-12-24T13:00,2026-12-26T09:00; licence=SAMPLE-HIC-2002; valid=2026-12-25; sum=9027dcdd",
+       "signed": {
+        "statement": "{\"format\":\"accord-signed/1\",\"party\":\"thriftwell\",\"sample\":true,\"day\":\"2026-12-23\",\"validUntil\":\"2026-12-25\",\"terms\":[{\"kind\":\"offer\",\"id\":\"TW-4Z889M6QTZW6\",\"usd\":250,\"windows\":[\"2026-12-24T09:00\",\"2026-12-24T13:00\",\"2026-12-26T09:00\"]}],\"licence\":\"SAMPLE-HIC-2002\",\"about\":{\"work\":\"plaster_paint\",\"borough\":\"BROOKLYN\",\"correctBy\":\"2027-01-01\"}}",
+        "sig": "B3SIdzJW__VXRz44RFBPPi-sm9-KZmeXHZEKSEcUpexJGCnGLFM5yYczKlZqwBfP2xWIYCXU-e381Jlm5v6QCg"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "step": 2,
+   "seconds": 18.4,
+   "modelCalls": 4,
+   "requests": [
+    {
+     "partner": "tenant-door",
+     "text": "Is the door of apt 8G open at 2026-12-28T09:00,2026-12-28T13:00,2026-12-29T13:00?"
+    }
+   ],
+   "answers": [
+    {
+     "partner": "tenant-door",
+     "text": "door=tenant-door; answers=2026-12-28T09:00=no,2026-12-28T13:00=yes,2026-12-29T13:00=no; sum=0f45efea\n\nOnly 2026-12-28T13:00 has someone available to open the door; please note this page doesn't confirm the apartment number.",
+     "returned": [
+      {
+       "line": "door=tenant-door; answers=2026-12-28T09:00=no,2026-12-28T13:00=yes,2026-12-29T13:00=no; sum=0f45efea",
+       "signed": {
+        "statement": "{\"format\":\"accord-signed/1\",\"party\":\"tenant-door\",\"sample\":true,\"day\":\"2026-12-23\",\"terms\":[{\"kind\":\"access\",\"answers\":{\"2026-12-28T09:00\":\"no\",\"2026-12-28T13:00\":\"yes\",\"2026-12-29T13:00\":\"no\"}}]}",
+        "sig": "8DEbPvb9euilz6gRjFZmi0Lme0r5s_venlzHaI2rMquhrmr6J2My_o7DdKEBNsdjvDd5ox3A9jrdsKdYW5OQBg"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "step": 3,
+   "seconds": 32.4,
+   "modelCalls": 4,
+   "requests": [
+    {
+     "partner": "larkspur",
+     "text": "Book window 2026-12-28T13:00 of offer LK-4Z889M6H0A3W, receipt hash 63350768ba68c6877d4eb91bda643f9b9096d09cb1f358bb6a76a7b1090cf962."
+    }
+   ],
+   "answers": [
+    {
+     "partner": "larkspur",
+     "text": "Booked.\n\n- Reference: LKB-3C9170\n- Window: 2026-12-28T13:00\n- Receipt hash: 63350768ba68c6877d4eb91bda643f9b9096d09cb1f358bb6a76a7b1090cf962"
+    }
+   ]
+  }
+ ],
+ "window": {
+  "partner": "larkspur",
+  "contractor": "Larkspur Repairs",
+  "work": "plaster and paint",
+  "when": "Mon Dec 28, 2026, 1 PM, 2 hours",
+  "price": "$310",
+  "license": "SAMPLE-HIC-1001 (sample)",
+  "receiptSha256": "63350768ba68c6877d4eb91bda643f9b9096d09cb1f358bb6a76a7b1090cf962",
+  "reference": "LKB-3C9170"
+ }
+}

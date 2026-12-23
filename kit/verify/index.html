@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Check an Accord receipt</title>
+<style>
+  :root { --ink: #1d232b; --muted: #5b6470; --line: #d6dbe1; --yes: #1f6b3a; --no: #9b2c1f; --bg: #fbfbfa; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  p.lead { color: var(--muted); margin: 0 0 20px; }
+  label { display: block; font-weight: 600; margin: 16px 0 6px; }
+  textarea, input[type=text] { width: 100%; box-sizing: border-box; font: 13px/1.4 ui-monospace, monospace; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  textarea { height: 180px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+  button { font: inherit; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--ink); background: var(--ink); color: #fff; cursor: pointer; }
+  button.plain { background: #fff; color: var(--ink); }
+  #verdict { margin-top: 24px; font-weight: 700; font-size: 1.1rem; }
+  #verdict.yes { color: var(--yes); } #verdict.no { color: var(--no); }
+  #lines { padding-left: 20px; } #lines li { margin: 4px 0; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Check an Accord receipt</h1>
+  <p class="lead">A receipt says what was agreed and from what. This page recomputes its SHA-256 hash and runs the solver again on the receipt's own data, in your browser: nothing is sent anywhere.</p>
+
+  <label for="file">Receipt file (JSON)</label>
+  <input id="file" type="file" accept=".json,application/json">
+  <label for="text">or paste the receipt</label>
+  <textarea id="text" spellcheck="false" placeholder='{"format":"accord-receipt/1", ...}'></textarea>
+  <label for="hash">The hash you were shown (SHA-256, 64 hex characters)</label>
+  <input id="hash" type="text" spellcheck="false" autocomplete="off">
+
+  <div class="row">
+    <button id="check" type="button">Check</button>
+    <button id="sample" type="button" class="plain">Load the sample receipt</button>
+  </div>
+
+  <div id="verdict" role="status"></div>
+  <ul id="lines"></ul>
+</main>
+<script type="module">
+  import { checkReceipt, readSample } from "./check.js";
+
+  const $ = (id) => document.getElementById(id);
+  const show = ({ verdict, tone, lines }) => {
+    $("verdict").textContent = verdict;
+    $("verdict").className = tone;
+    $("lines").replaceChildren(...lines.map((line) => Object.assign(document.createElement("li"), { textContent: line })));
+  };
+  let runs = 0;
+  // linkHash: the hash that came in one link with the receipt, not the one you were shown. The
+  // verdict before goes first, and only the last check started says its own. This page knows no
+  // party's site, so it checks the signatures of its sample receipt only, with the sample's keys.
+  async function run(linkHash = null) {
+    const mine = ++runs;
+    const text = $("text").value;
+    const hash = linkHash ?? $("hash").value;
+    show({ verdict: "", tone: "", lines: [] });
+    let result;
+    try {
+      result = await checkReceipt(text, hash, undefined, { fromLink: linkHash !== null, sample: await readSample() });
+    } catch (error) {
+      result = { verdict: "The receipt does not check out.", tone: "no", lines: [`The check stopped: ${error.message}`] };
+    }
+    if (mine === runs) show(result);
+  }
+  $("file").addEventListener("change", async () => {
+    const file = $("file").files[0];
+    if (file) { $("text").value = await file.text(); await run(); }
+  });
+  $("sample").addEventListener("click", async () => {
+    const [text, hash] = await Promise.all(["sample-receipt.json", "sample-receipt.sha256"].map(async (file) => (await fetch(file)).text()));
+    $("text").value = text;
+    $("hash").value = hash.trim();
+    await run();
+  });
+  $("check").addEventListener("click", () => run());
+  // A receipt or a hash changed by hand is not the one the verdict is of: the verdict goes, also
+  // that of a check which has not ended yet.
+  for (const id of ["text", "hash"]) {
+    $(id).addEventListener("input", () => {
+      runs += 1;
+      show({ verdict: "", tone: "", lines: [] });
+    });
+  }
+  // Another link opened in this tab changes the address's fragment only, and the browser does not
+  // load the page again: it starts again here, with that receipt.
+  window.addEventListener("hashchange", () => location.reload());
+  // A receipt handed over in the address: #receipt=<the receipt, base64url>&hash=<its hash>.
+  // The fragment stays in this browser: it is not sent with the page's request.
+  const given = new URLSearchParams(location.hash.slice(1));
+  if (given.get("receipt")) {
+    try {
+      const bytes = Uint8Array.from(atob(given.get("receipt").replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+      $("text").value = new TextDecoder().decode(bytes);
+    } catch {
+      $("text").value = "";
+    }
+    await run(given.get("hash"));
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "note": "Sample license register for the sample parties. These licenses are not in the city register.",
+  "licenses": [
+    {
+      "license_nbr": "SAMPLE-HIC-1001",
+      "business_name": "SAMPLE LARKSPUR REPAIRS",
+      "business_category": "Home Improvement Contractor",
+      "license_status": "Active",
+      "lic_expir_dd": "2027-09-30"
+    },
+    {
+      "license_nbr": "SAMPLE-HIC-2002",
+      "business_name": "SAMPLE THRIFTWELL REPAIRS",
+      "business_category": "Home Improvement Contractor",
+      "license_status": "Expired",
+      "lic_expir_dd": "2026-11-15"
+    }
+  ]
+}

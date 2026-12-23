@@ -1,0 +1,292 @@
+// Builds the party sites: one folder per data set in parties/sites/, ready for Cloudflare Pages
+// and for the local server (serve.mjs).
+//
+//   node parties/build.mjs [--out dist/parties] [--callers ORIGIN,ORIGIN] [--runtime DIR]
+//                          [--private DIR]
+//
+//   <out>/<id>/public/      the site: the role's template with the party's data filled in
+//   <out>/<id>/functions/   the role's server functions (Pages Functions)
+//   <out>/<id>/lib/         code the functions share
+//   <out>/<id>/party.json   the public profile (package.json marks the code as ES modules)
+//   <out>/<id>/known-parties.json   a tenant's page only: the public key each contractor signs with in
+//                           this build, by id. The page answers only about times signed with one of
+//                           them (lib/tenant.js), so after a contractor changes its key the tenant's
+//                           page is built and deployed together with it
+//   <out>/<id>/private/     the party's private terms and its signing key: read by the functions,
+//                           never served
+//
+// On Pages, deploy <out>/<id>/public from inside <out>/<id>, where functions/ is found.
+// --callers: origins of the sites allowed to call this site's shared actions (default: the
+// main site on its usual local address). --runtime: a copy of the agentic-web browser runtime,
+// copied into each site as runtime/; the assistant on the page needs it, the functions do not.
+// --private: a folder outside this repository with the private terms of the sites that go
+// online, DIR/<id>/ with the same files as parties/sites/<id>/private/. The files in this
+// repository are examples that anyone can read, so without --private the build is for a local
+// run and for the tests; with it, every party must have its own files there.
+// private/key.json is the key the party signs its answers with (make-key.mjs makes one). The
+// party file publishes its public part first, then the public keys the party used before
+// (previous in key.json). Without --private it also lists knownKeys of party.json, such as the key
+// of the same party's site online: a local site then stands by what that site signed. With
+// --private that list is not read, and no key of this repository is taken.
+// keysDir of buildParties(): a local build that takes only DIR/<id>/key.json from such a folder,
+// with the checks of --private, and keeps the example terms (scenario/run.mjs --party-keys).
+// A build writes over an earlier one and stops if the earlier one left files this build would
+// not write.
+
+import { chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { madeBy } from "../accord/signed.js";
+import { MAX_LISTS, MAX_STATEMENT } from "./lib/offered-times.js";
+import { publicKey, signStatement } from "./lib/sign.js";
+import { HORIZON_DAYS, MAX_WINDOWS } from "./lib/tenant.js";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_CALLERS = ["http://127.0.0.1:18080"];
+const UNSAFE = /["<>&\\`$]/;
+
+export async function buildParties({ out, callers = DEFAULT_CALLERS, runtime = null, privateDir = null, keysDir = null }) {
+  const parties = [];
+  for (const id of (await readdir(path.join(HERE, "sites"))).sort()) {
+    parties.push(await readParty(id, privateDir && path.join(privateDir, id), keysDir && path.join(keysDir, id)));
+  }
+  // For the tenant's page: the key each contractor's site signs with in this same build, and none of the
+  // others it publishes. Those are for receipts signed earlier; a list of times lives one day, and a key
+  // that was changed because somebody took it must not open the door.
+  const contractors = Object.fromEntries(parties.filter(({ party }) => party.role === "contractor").map(({ party, keys }) => [party.id, keys.slice(0, 1)]));
+  const built = [];
+  for (const read of parties) built.push(await buildParty(read, path.join(out, read.party.id), callers, runtime, contractors));
+  return built;
+}
+
+// A party's profile, the files that stay private with where each comes from, and its public keys.
+async function readParty(id, ownTerms, ownKey) {
+  const siteDir = path.join(HERE, "sites", id);
+  const party = await readJson(path.join(siteDir, "party.json"));
+  const examples = path.join(siteDir, "private");
+  const privateDir = ownTerms ?? examples;
+  const privateFiles = ownTerms ? await checkOwnTerms(id, examples, ownTerms) : await listFiles(examples);
+  if (ownKey) await checkOwnFile(id, examples, ownKey, "key.json");
+  const privateFile = (name) => path.join(ownKey && name === "key.json" ? ownKey : privateDir, name);
+  checkParty(id, party);
+  if (party.role === "contractor") {
+    const terms = await readJson(path.join(privateDir, "terms.json"));
+    const priced = Object.keys(terms.trades).sort().join();
+    if (priced !== [...party.trades].sort().join()) throw new Error(`${id}: private terms price ${priced}, the profile lists ${party.trades}`);
+  }
+  const key = await readKey(id, privateFile("key.json"));
+  const keys = [...new Set([key.x, ...key.previous, ...(ownTerms ? [] : party.knownKeys ?? [])])].map((x) => publicKey({ x }));
+  return { party, keys, terms: ownTerms ? "own" : "example", privateFiles: privateFiles.map((rel) => [rel, privateFile(rel)]) };
+}
+
+async function buildParty({ party, keys, terms, privateFiles }, dir, callers, runtime, contractors) {
+  const written = new Set();
+  // mode: the file's permissions, also when an earlier build left it with others.
+  const put = async (rel, content, mode = null) => {
+    await mkdir(path.dirname(path.join(dir, rel)), { recursive: true });
+    await writeFile(path.join(dir, rel), content, mode && { mode });
+    if (mode) await chmod(path.join(dir, rel), mode);
+    written.add(rel.split(path.sep).join("/"));
+  };
+
+  const template = path.join(HERE, "templates", party.role);
+  const { name: product } = await readJson(path.join(HERE, "..", "site.config.json"));
+  const values = fill(party, callers, product);
+  for (const rel of await listFiles(path.join(template, "public"))) {
+    const text = await readFile(path.join(template, "public", rel), "utf8");
+    await put(path.join("public", rel), text.replace(/\{\{(\w+)\}\}/g, (_, key) => {
+      if (!(key in values)) throw new Error(`${party.role}/public/${rel}: no value for {{${key}}}`);
+      return values[key];
+    }));
+  }
+  const { network } = await import(pathToFileURL(path.join(template, "network.mjs")));
+  const net = `${JSON.stringify(network(party), null, 2)}\n`;
+  await put(path.join("public", `${party.network}.network.json`), net);
+  await put(path.join("public", `${party.network}.hocon`),
+    `# ${party.name} assistant. Written by the party build from its role's network.mjs; JSON is valid HOCON.\n${net}`);
+  await put(path.join("public", ".well-known", "accord-party.json"), `${JSON.stringify(partyFile(party, keys), null, 2)}\n`);
+  if (runtime) {
+    for (const rel of await listFiles(runtime)) await put(path.join("public", "runtime", rel), await readFile(path.join(runtime, rel)));
+  }
+
+  for (const rel of await listFiles(path.join(template, "functions"))) {
+    await put(path.join("functions", rel), await readFile(path.join(template, "functions", rel)));
+  }
+  for (const rel of await listFiles(path.join(HERE, "lib"))) await put(path.join("lib", rel), await readFile(path.join(HERE, "lib", rel)));
+  // The page shows dates the way the main site does.
+  await put(path.join("public", "js", "when.js"), await readFile(path.join(HERE, "lib", "when.js")));
+  await put("package.json", `${JSON.stringify({ private: true, type: "module" }, null, 2)}\n`);
+  await put("party.json", await readFile(path.join(HERE, "sites", party.id, "party.json")));
+  if (party.role === "tenant") await put("known-parties.json", `${JSON.stringify(contractors, null, 2)}\n`);
+  for (const [rel, file] of privateFiles) await put(path.join("private", rel), await readFile(file), 0o600);
+
+  const stale = (await listFiles(dir)).map((rel) => rel.split(path.sep).join("/"))
+    .filter((rel) => !written.has(rel) && !rel.startsWith(".wrangler/"));
+  if (stale.length) throw new Error(`${dir} has files from an earlier build: ${stale.join(", ")}. Remove them and build again.`);
+  return { id: party.id, role: party.role, dir, terms };
+}
+
+// A party's private terms and key from outside this repository: the same files with the same
+// fields as its examples, and not one value left as in the examples.
+async function checkOwnTerms(id, examples, dir) {
+  const names = await listFiles(examples);
+  if ((await listFiles(dir)).join() !== names.join()) throw new Error(`${id}: --private needs ${path.join(dir, names.join(", "))}, and nothing else there`);
+  for (const name of names) await checkOwnFile(id, examples, dir, name);
+  return names;
+}
+
+// One such file.
+async function checkOwnFile(id, examples, dir, name) {
+  const [example, own] = [await readJson(path.join(examples, name)), await readJson(path.join(dir, name))];
+  if (Object.keys(own).sort().join() !== Object.keys(example).sort().join()) throw new Error(`${id}: ${name} needs the fields ${Object.keys(example).join(", ")}`);
+  if (name === "key.json") {
+    const shown = await exampleKeys();
+    if ([own.x, own.d, own.previous].flat().some((part) => shown.has(part))) throw new Error(`${id}: key.json is an example key, which anyone can read`);
+    return;
+  }
+  const same = [...privateValues(example)].filter((value) => privateValues(own).has(value));
+  if (same.length) throw new Error(`${id}: ${name} has values of the example, which anyone can read: ${same.join("; ")}`);
+}
+
+// Both parts of every party's example key, and the public parts of the ones before it.
+async function exampleKeys() {
+  const parts = new Set();
+  for (const id of await readdir(path.join(HERE, "sites"))) {
+    const { x, d, previous } = await readJson(path.join(HERE, "sites", id, "private", "key.json"));
+    for (const part of [x, d, ...previous]) parts.add(part);
+  }
+  return parts;
+}
+
+// 32 bytes in base64url as a JWK writes them, so that one key has one text.
+const isKeyPart = (text) => typeof text === "string" && text.length === 43 && Buffer.from(text, "base64url").toString("base64url") === text;
+
+// A party's signing key: { note, kty, crv, x, d, previous }. A trial signature shows that x, the
+// part that gets published, belongs to d: not every runtime refuses a key whose halves do not
+// fit when it reads it. No message quotes the key.
+async function readKey(id, file) {
+  const key = await readJson(file);
+  if (key.kty !== "OKP" || key.crv !== "Ed25519" || !Array.isArray(key.previous) || ![key.x, key.d, ...key.previous].every(isKeyPart)) {
+    throw new Error(`${id}: key.json is not an Ed25519 key as make-key.mjs writes it`);
+  }
+  if (key.previous.includes(key.d)) throw new Error(`${id}: key.json: previous has the private part of the key, and the build publishes that list`);
+  const fits = await signStatement({ trial: id }, key).then((signed) => madeBy(signed, [publicKey(key)]), () => false);
+  if (!fits) throw new Error(`${id}: key.json: x is not the public part of d`);
+  return key;
+}
+
+// What a private file gives away: each price and lowest price, the working hours or door times,
+// the closed days or days away.
+function privateValues({ trades = {}, calendar, hours = calendar?.hours, away = calendar?.closed }) {
+  return new Set([...Object.entries(trades).flatMap(([trade, { list, floor }]) => [`${trade} list ${list}`, `${trade} floor ${floor}`]),
+    `hours ${JSON.stringify(hours)}`, `days off ${JSON.stringify(away)}`]);
+}
+
+// The open file a party publishes about itself (/.well-known/accord-party.json). The licence
+// number is declared by the party; whoever reads it checks the number in a register. keys: the
+// public keys its signatures are checked with, the one it signs with now first.
+function partyFile(party, keys) {
+  const base = { format: "accord-party/1", id: party.id, role: party.role, name: party.name, ...(party.sample ? { sample: true } : {}), network: party.network, keys };
+  if (party.role === "contractor") {
+    return { ...base, licence: { ...party.licence, register: "sample register, not the city register" },
+      trades: party.trades, boroughs: party.boroughs };
+  }
+  return base;
+}
+
+// product: the main site's name; the first caller is the main site, which the page's foot links.
+function fill(party, callers, product) {
+  const values = {
+    name: party.name,
+    shortName: party.name.replace(/^Sample /, ""),
+    product,
+    home: `${callers[0].replace(/\/$/, "")}/`,
+    network: party.network,
+    desk: `${party.network}_desk`,
+    colour: party.colour,
+    callersJson: JSON.stringify(callers),
+  };
+  if (party.role === "contractor") {
+    Object.assign(values, {
+      licenceLabel: party.licence.label,
+      licenceNumber: party.licence.number,
+      tradesJson: JSON.stringify(party.trades),
+      boroughsJson: JSON.stringify(party.boroughs),
+      tradeList: sentenceCase(listWords(party.trades.map((t) => t.replace("_", " and ")))),
+      boroughList: listWords(party.boroughs.map(boroughName)),
+    });
+  } else {
+    Object.assign(values, { maxWindows: String(MAX_WINDOWS), horizonDays: String(HORIZON_DAYS), maxLists: String(MAX_LISTS), maxStatement: String(MAX_STATEMENT) });
+  }
+  return values;
+}
+
+function checkParty(id, party) {
+  const fail = (what) => { throw new Error(`parties/sites/${id}/party.json: ${what}`); };
+  if (party.id !== id) fail(`id must be "${id}", the folder name`);
+  if (!["contractor", "tenant"].includes(party.role)) fail(`unknown role "${party.role}"`);
+  for (const key of ["name", "network", "colour"]) if (typeof party[key] !== "string" || !party[key]) fail(`${key} is missing`);
+  if (!/^[a-z][a-z0-9_]{2,40}$/.test(party.network)) fail("network must be lower case letters, digits and _");
+  if (!/^#[0-9a-f]{6}$/i.test(party.colour)) fail("colour must be #rrggbb");
+  if (party.knownKeys !== undefined && !(Array.isArray(party.knownKeys) && party.knownKeys.every(isKeyPart))) fail("knownKeys must be a list of public keys, x of each as make-key.mjs prints it");
+  const texts = [party.name, party.licence?.label, party.licence?.number, ...(party.trades ?? []), ...(party.boroughs ?? [])];
+  if (texts.some((t) => t != null && UNSAFE.test(t))) fail("names may not contain quotes, < > & \\ ` or $");
+  if (party.role === "contractor") {
+    if (!/^[A-Z]{2,4}$/.test(party.offerPrefix ?? "")) fail("offerPrefix must be 2 to 4 capital letters");
+    if (!party.licence?.number || !party.licence?.label) fail("licence needs a label and a number");
+    if (!Array.isArray(party.trades) || party.trades.length < 1 || party.trades.length > 8) fail("1 to 8 trades");
+    if (party.trades.some((t) => !/^[a-z_]{1,32}$/.test(t))) fail("trades are lower case words joined by _");
+    if (!Array.isArray(party.boroughs) || party.boroughs.length < 1 || party.boroughs.length > 8) fail("1 to 8 boroughs");
+    if (!Number.isInteger(party.visitHours)) fail("visitHours must be a whole number");
+  }
+}
+
+function listWords(words) {
+  if (words.length < 3) return words.join(" and ");
+  return `${words.slice(0, -1).join(", ")}, and ${words.at(-1)}`;
+}
+
+function sentenceCase(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function boroughName(b) {
+  return b === "BRONX" ? "the Bronx" : b.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+async function readJson(file) {
+  const text = await readFile(file, "utf8");
+  try {
+    return JSON.parse(text);
+  } catch {
+    // The parser's own message quotes the file, which may be a private one.
+    throw new Error(`${file} is not JSON`);
+  }
+}
+
+// Every file below dir, as paths relative to it; none when dir does not exist.
+async function listFiles(dir) {
+  const entries = await readdir(dir, { withFileTypes: true, recursive: true }).catch((error) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  return entries.filter((e) => e.isFile())
+    .map((e) => path.relative(dir, path.join(e.parentPath ?? e.path, e.name)))
+    .sort();
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const option = (name) => {
+    const i = args.indexOf(name);
+    return i >= 0 ? args[i + 1] : null;
+  };
+  const out = path.resolve(option("--out") ?? path.join(HERE, "..", "dist", "parties"));
+  const callers = option("--callers")?.split(",").map((s) => s.trim()).filter(Boolean) ?? DEFAULT_CALLERS;
+  const runtime = option("--runtime") ? path.resolve(option("--runtime")) : null;
+  if (args.includes("--private") && !option("--private")) throw new Error("--private needs a folder");
+  const privateDir = option("--private") ? path.resolve(option("--private")) : null;
+  for (const site of await buildParties({ out, callers, runtime, privateDir })) {
+    console.log(`${site.role} ${site.id}: ${site.dir} (${site.terms === "own" ? "its own private terms" : "the example terms of this repository"})`);
+  }
+}

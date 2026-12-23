@@ -1,0 +1,451 @@
+// Open HPD violations by address, read from a dated static copy of NYC Open Data.
+// The same module runs in the browser and in Node. It never fetches by itself: the caller
+// passes fetchJson(url) -> Promise<{ data, bytes }>, so tests read files from disk.
+//
+// Files of the copy (copy/build_copy.py): meta.json, buildings.json, violations/<file>.json,
+// licenses/<last digit>.json. Dictionaries of the site: data/status-map.json,
+// data/work-types.json, data/street-aliases.json.
+//
+// Dates are "YYYY-MM-DD" strings in New York; "today" is New York's date on the visitor's
+// clock, so days left keep counting whatever the age of the copy.
+
+export const NEW_YORK = "America/New_York";
+export const CITY_SEARCH_URL = "https://hpdonline.nyc.gov/hpdonline/";
+export const officialBuildingUrl = (id) => `https://hpdonline.nyc.gov/hpdonline/building/${encodeURIComponent(id)}`;
+export const STALE_AFTER_DAYS = 3;          // a copy older than this gets a visible warning
+export const VALID_LICENSE_STATUSES = ["Active", "Ready for Renewal"];
+export const CLASS_WORDS = { A: "non-hazardous", B: "hazardous", C: "immediately hazardous" };
+export const BORO_NAMES = { 1: "Manhattan", 2: "Bronx", 3: "Brooklyn", 4: "Queens", 5: "Staten Island" };
+
+const DAY_MS = 86_400_000;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+// ---- dates ----
+
+export function nyToday(now = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: NEW_YORK, year: "numeric", month: "2-digit", day: "2-digit" })
+    .format(now);
+}
+
+export function daysBetween(from, to) {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
+}
+
+// "Jan 22", or "Jan 22, 2027" when the year is not today's.
+export function shortDate(date, today) {
+  const [y, m, d] = date.split("-").map(Number);
+  return `${MONTHS[m - 1]} ${d}${today && today.slice(0, 4) === String(y) ? "" : `, ${y}`}`;
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// ---- the copy's date and age ----
+
+export function copyAge(meta, today) {
+  return daysBetween(meta.copied_at_new_york.slice(0, 10), today);
+}
+
+// The source line: when the city last updated the dataset, when this copy was made, and a
+// warning when the copy is older than STALE_AFTER_DAYS. Days left are counted from today in
+// any case, so an old copy still shows overdue violations as overdue.
+export function sourceLine(meta, today) {
+  const age = copyAge(meta, today);
+  const portal = new Date(Date.parse(meta.dataset_modified));
+  const portalDay = Number.isNaN(portal.getTime()) ? meta.dataset_modified : shortDate(nyToday(portal));
+  const copied = meta.copied_at_new_york;
+  const [h, min] = copied.slice(11, 16).split(":").map(Number);
+  const copiedText = `${shortDate(copied.slice(0, 10))}, ${(h % 12) || 12}:${String(min).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+  const text = `NYC Open Data, HPD housing maintenance code violations. The city updated the dataset on ${portalDay}; `
+    + `this copy was made on ${copiedText} New York time. Open violations with a correct-by date from `
+    + `${shortDate(meta.scope_cutoff)} on: ${meta.rows.toLocaleString("en-US")} in ${meta.buildings.toLocaleString("en-US")} buildings.`;
+  const stale = age > STALE_AFTER_DAYS;
+  return {
+    text, age, stale, portalUpdated: portalDay, copiedAt: copiedText,
+    warning: stale ? `This copy is ${plural(age, "day")} old; statuses may have changed. Check the official building page.` : null,
+  };
+}
+
+// Three example buildings for today: of the candidates in meta.json, those with the most
+// correct-by dates still ahead today.
+export function pickExamples(meta, today, n = 3) {
+  return meta.examples
+    .map((e, i) => ({ e, i, ahead: e.correct_by_ahead.reduce((s, [d, k]) => s + (d >= today ? k : 0), 0) }))
+    .filter((x) => x.ahead > 0)
+    .sort((a, b) => b.ahead - a.ahead || a.i - b.i)
+    .slice(0, n)
+    .map(({ e, ahead }) => ({
+      id: String(e.buildingid), file: e.file, ahead,
+      label: `${e.housenumber} ${e.streetname}, ${titleCase(e.boro)}`,
+    }));
+}
+
+const titleCase = (s) => String(s || "").toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
+
+// ---- addresses ----
+
+const FIRST = { ST: "SAINT", STE: "SAINTE", AVE: "AVENUE", AV: "AVENUE", E: "EAST", W: "WEST", N: "NORTH",
+  S: "SOUTH", MT: "MOUNT", FT: "FORT", BCH: "BEACH" };
+const ANY = { ST: "STREET", STR: "STREET", AVE: "AVENUE", AV: "AVENUE", PL: "PLACE", BLVD: "BOULEVARD",
+  BL: "BOULEVARD", RD: "ROAD", DR: "DRIVE", PKWY: "PARKWAY", PKY: "PARKWAY", CT: "COURT", LN: "LANE",
+  TER: "TERRACE", TERR: "TERRACE", HWY: "HIGHWAY", EXPY: "EXPRESSWAY", SQ: "SQUARE", CIR: "CIRCLE",
+  TPKE: "TURNPIKE", PLZ: "PLAZA", CRES: "CRESCENT", BCH: "BEACH", HTS: "HEIGHTS", GDNS: "GARDENS",
+  EST: "ESTATE", WAY: "WAY", LOOP: "LOOP", ALY: "ALLEY", BDWY: "BROADWAY", BWAY: "BROADWAY" };
+const ORDINALS = { FIRST: "1", SECOND: "2", THIRD: "3", FOURTH: "4", FIFTH: "5", SIXTH: "6", SEVENTH: "7",
+  EIGHTH: "8", NINTH: "9", TENTH: "10", ELEVENTH: "11", TWELFTH: "12" };
+const STREET_TYPES = new Set(["STREET", "AVENUE", "PLACE", "BOULEVARD", "ROAD", "DRIVE", "PARKWAY", "COURT", "LANE",
+  "TERRACE"]);
+const DIRECTIONS = { N: "NORTH", S: "SOUTH", E: "EAST", W: "WEST" };
+const BOROS = { MANHATTAN: "1", "NEW YORK": "1", "NEW YORK CITY": null, NYC: null, BRONX: "2", "THE BRONX": "2",
+  BROOKLYN: "3", QUEENS: "4", "STATEN ISLAND": "5" };
+
+// The same normaliser runs on typed text and on the street names of the copy.
+export function normStreet(text) {
+  let t = String(text).toUpperCase().replace(/['’.]/g, "").replace(/[^A-Z0-9 ]+/g, " ").split(/\s+/).filter(Boolean);
+  if (t[0] === "THE" && t.length > 1) t = t.slice(1);
+  const out = t.map((w, i) => {
+    w = w.replace(/^(\d+)(ST|ND|RD|TH)$/, "$1");
+    if (ORDINALS[w]) return ORDINALS[w];
+    if (i === 0 && t.length > 1 && FIRST[w]) return FIRST[w];
+    if (i > 0 && ANY[w]) return ANY[w];
+    return w;
+  });
+  const last = out.length - 1;
+  if (out.length >= 3 && DIRECTIONS[out[last]] && STREET_TYPES.has(out[last - 1])) out[last] = DIRECTIONS[out[last]];
+  return out.join(" ");
+}
+
+// The key streets are compared by: spaces and JR removed (Mac Dougal = MacDougal, De Kalb = DeKalb).
+export const streetKey = (norm) => norm.split(" ").filter((w) => w !== "JR").join("");
+
+export function parseNumber(s) {
+  const m = String(s || "").toUpperCase().match(/^(\d+)[A-Z]?(?:-(\d+)[A-Z]?)?$/);
+  if (!m) return null;
+  return m[2] === undefined ? [Number(m[1])] : [Number(m[1]), Number(m[2])];
+}
+
+function cmp(a, b) {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+  return 0;
+}
+
+// 2: the same house number; 1: inside the building's range, on the same side of the street; 0: no.
+export function numberFits(typed, hn, lo, hi) {
+  if (String(typed).toUpperCase() === String(hn).toUpperCase()) return 2;
+  const n = parseNumber(typed), l = parseNumber(lo || hn), h = parseNumber(hi || hn);
+  if (!n || !l || !h || n.length !== l.length || l.length !== h.length) return 0;
+  if (cmp(n, l) < 0 || cmp(n, h) > 0) return 0;
+  const last = (x) => x[x.length - 1] % 2;
+  if (last(l) === last(h) && last(n) !== last(l)) return 0;
+  return 1;
+}
+
+const STATES = ("AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM "
+  + "NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY PR").split(" ");
+const STATE_NAMES = ["ALABAMA", "ALASKA", "ARIZONA", "ARKANSAS", "CALIFORNIA", "COLORADO", "CONNECTICUT", "DELAWARE",
+  "FLORIDA", "GEORGIA", "HAWAII", "IDAHO", "ILLINOIS", "INDIANA", "IOWA", "KANSAS", "KENTUCKY", "LOUISIANA", "MAINE",
+  "MARYLAND", "MASSACHUSETTS", "MICHIGAN", "MINNESOTA", "MISSISSIPPI", "MISSOURI", "MONTANA", "NEBRASKA", "NEVADA",
+  "NEW HAMPSHIRE", "NEW JERSEY", "NEW MEXICO", "NORTH CAROLINA", "NORTH DAKOTA", "OHIO", "OKLAHOMA", "OREGON",
+  "PENNSYLVANIA", "RHODE ISLAND", "SOUTH CAROLINA", "SOUTH DAKOTA", "TENNESSEE", "TEXAS", "UTAH", "VERMONT",
+  "VIRGINIA", "WASHINGTON", "WASHINGTON DC", "WEST VIRGINIA", "WISCONSIN", "WYOMING", "PUERTO RICO"];
+const ELSEWHERE = ["CANADA", "MEXICO", "UK", "UNITED KINGDOM", "ENGLAND", "SCOTLAND", "WALES", "IRELAND", "FRANCE",
+  "GERMANY", "SPAIN", "PORTUGAL", "ITALY", "NETHERLANDS", "BELGIUM", "SWITZERLAND", "AUSTRIA", "POLAND", "SWEDEN",
+  "NORWAY", "DENMARK", "FINLAND", "GREECE", "TURKEY", "ISRAEL", "UKRAINE", "INDIA", "PAKISTAN", "CHINA", "JAPAN",
+  "KOREA", "SOUTH KOREA", "SINGAPORE", "VIETNAM", "THAILAND", "INDONESIA", "PHILIPPINES", "MALAYSIA", "AUSTRALIA",
+  "NEW ZEALAND", "BRAZIL", "ARGENTINA", "CHILE", "COLOMBIA", "NIGERIA", "KENYA", "SOUTH AFRICA", "EGYPT", "UAE",
+  "UNITED ARAB EMIRATES", "LONDON", "PARIS", "BERLIN", "MADRID", "ROME", "AMSTERDAM", "DUBLIN", "TORONTO",
+  "VANCOUVER", "MONTREAL", "SYDNEY", "MELBOURNE", "TOKYO", "BANGALORE", "BENGALURU", "MUMBAI", "DELHI",
+  "LOS ANGELES", "SAN FRANCISCO", "CHICAGO", "SEATTLE", "BOSTON", "AUSTIN", "PHILADELPHIA", "MIAMI"];
+const NYC_ZIP_PREFIXES = ["100", "101", "102", "103", "104", "111", "112", "113", "114", "116"];
+const POSTCODE_ELSEWHERE = /(?:^| )(?:[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}|[A-Z]\d[A-Z] ?\d[A-Z]\d)$/;   // UK, Canada
+const hasName = (text, names) => names.some((n) => ` ${text} `.includes(` ${n} `));
+
+// Split typed text into house number, street, borough and ZIP code, and say whether it names a
+// place outside New York City: another state, a ZIP code outside the city, another country.
+// knownZips: the ZIP codes of the copy, which count as the city's (a few lie on its border).
+export function parseAddress(text, knownZips = null) {
+  // a range in brackets, as in the labels of suggestions: "19 (19–21) EAST 109 STREET"
+  let s = String(text).toUpperCase().replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
+  let zip = null, boro = null, outside = null, soft = false;
+  const note = (why) => { outside = outside || why; };
+  // a ZIP code: the last five-digit number after the first word (the first word is the house number)
+  const cut = s.indexOf(" ");
+  const z = cut > 0 ? s.slice(cut).match(/\b(\d{5})(?:-\d{4})?\b(?!.*\b\d{5}\b)/) : null;
+  if (z) {
+    zip = z[1];
+    s = (s.slice(0, cut) + s.slice(cut).replace(z[0], " ")).replace(/\s+/g, " ").replace(/ ,/g, ",").trim();
+    if (!NYC_ZIP_PREFIXES.includes(zip.slice(0, 3)) && !(knownZips && knownZips.has(zip))) {
+      note(`ZIP code ${zip} is outside New York City`);
+    }
+  }
+  const parts = s.split(",").map((p) => p.trim()).filter(Boolean);
+  let main = parts.shift() || "";
+  for (const p of parts) {
+    let w = p.replace(/\b(USA|US|UNITED STATES(?: OF AMERICA)?)\b/g, " ").replace(/\s+/g, " ").trim();
+    const st = w.match(/^(?:(.*) )?([A-Z]{2})$/);              // "NY", "BROOKLYN NY", "CUPERTINO CA"
+    if (st && STATES.includes(st[2])) { note(`${st[2]} is another state`); continue; }
+    if (st && st[2] === "NY") w = (st[1] || "").trim();
+    if (!w) continue;
+    if (w in BOROS) {
+      // "New York" is the postal name of Manhattan, but people also write it for other boroughs
+      if (BOROS[w] && (!boro || soft)) { boro = BOROS[w]; soft = w === "NEW YORK"; }
+    } else if (STATE_NAMES.includes(w)) note(`${titleCase(w)} is another state`);
+    else if (hasName(w, ELSEWHERE) || POSTCODE_ELSEWHERE.test(w)) note(`${titleCase(w)} is outside New York City`);
+  }
+  // a borough written at the end without a comma: "... ST BROOKLYN NY"
+  main = main.replace(/\s+NY$/, "");
+  for (const name of Object.keys(BOROS)) {
+    if (BOROS[name] && main.endsWith(" " + name) && main.split(" ").length > 3) {
+      if (!boro) { boro = BOROS[name]; soft = name === "NEW YORK"; }
+      main = main.slice(0, -name.length - 1);
+      break;
+    }
+  }
+  const m = main.match(/^(\d+[A-Z]?(?:\s*-\s*\d+[A-Z]?)?)\s+(.*)$/);
+  if (!m) return { number: null, street: normStreet(main), zip, boro, boroSoft: soft, outside };
+  return { number: m[1].replace(/\s+/g, ""), street: normStreet(m[2]), zip, boro, boroSoft: soft, outside };
+}
+
+// ---- violations ----
+
+export function correctBy(v) {
+  return { date: v.newcorrectbydate || v.originalcorrectbydate, was: v.newcorrectbydate ? v.originalcorrectbydate : null };
+}
+
+export function compileDictionaries({ statusMap, workTypes, streetAliases }) {
+  const rules = workTypes.rules.map((r) => ({ type: r.type, any: r.any.map((p) => new RegExp(p)) }));
+  const aliases = new Map();
+  for (const a of streetAliases.aliases) {
+    const key = streetKey(normStreet(a.name));
+    if (!aliases.has(key)) aliases.set(key, []);
+    aliases.get(key).push({ borough: a.borough, key: streetKey(normStreet(a.street)) });
+  }
+  return {
+    statusMap, workTypes, rules, aliases,
+    claimedIf: new RegExp(statusMap.rule_pattern.claimed_fixed_if),
+    unless: new RegExp(statusMap.rule_pattern.unless),
+  };
+}
+
+// Whether the owner has reported the violation as corrected; doubtful statuses are offered.
+export function statusOf(status, dicts) {
+  const known = dicts.statusMap.statuses[status];
+  const claimedFixed = known ? known.claimed_fixed : dicts.claimedIf.test(status) && !dicts.unless.test(status);
+  return { claimedFixed, doubtful: known?.doubtful ?? null, known: Boolean(known) };
+}
+
+// The kind of work, by the first rule of work-types.json whose pattern matches.
+export function workTypeOf(description, dicts) {
+  const text = String(description || "").toUpperCase().replace(/\u001a/g, " ");
+  for (const rule of dicts.rules) {
+    if (!rule.any.some((re) => re.test(text))) continue;
+    if (rule.type === null) return { type: null, verdict: "unmatched", label: "Not a repair job", notRepair: true };
+    return { type: rule.type, ...dicts.workTypes.types[rule.type] };
+  }
+  return { type: null, verdict: "unmatched", label: "Not in the repair list", notRepair: false };
+}
+
+// The city's apartment field also holds a few words that are not an apartment: the whole
+// building (BLDG, ENTIRE), a floor (1STFLO, 2NDFLO) or the basement (BASEME, BSMT).
+const WHOLE_BUILDING = new Set(["BLDG", "ENTIRE"]);
+const PLACES = { "1STFLO": "1st floor", "2NDFLO": "2nd floor", BASEME: "basement", BSMT: "basement" };
+
+// A violation with no apartment, or one the city marks as the whole building.
+export function wholeBuilding(apartment) {
+  const a = String(apartment ?? "").trim().toUpperCase();
+  return !a || WHOLE_BUILDING.has(a);
+}
+
+// Where the violation is, as the page shows it: label "Apartment 11E", "2nd floor",
+// "Basement" or "Whole building"; tenant: the household of that place.
+export function placeOf(apartment) {
+  const a = String(apartment ?? "").trim();
+  if (wholeBuilding(a)) return { whole: true, label: "Whole building", tenant: "Tenant" };
+  const named = PLACES[a.toUpperCase()];
+  if (!named) return { whole: false, label: `Apartment ${a}`, tenant: `Tenant of apartment ${a}`, apartment: a };
+  return { whole: false, label: named[0].toUpperCase() + named.slice(1), tenant: named === "basement" ? "Tenant in the basement" : `Tenant on the ${named}`, floor: named };
+}
+
+// Everything the page shows about one violation, and whether a visit can be planned for it.
+export function describeViolation(v, today, dicts) {
+  const due = correctBy(v);
+  const daysLeft = daysBetween(today, due.date);
+  const st = statusOf(v.currentstatus, dicts);
+  const work = workTypeOf(v.novdescription, dicts);
+  let when;
+  if (daysLeft > 0) when = `correct by ${shortDate(due.date, today)} · ${plural(daysLeft, "day")} left`;
+  else if (daysLeft === 0) when = `correct by ${shortDate(due.date, today)} · due today`;
+  else when = `overdue ${plural(-daysLeft, "day")} · was due ${shortDate(due.date, today)}`;
+  let reason = null;
+  if (st.claimedFixed) reason = `The owner has told the city this is corrected (status: ${v.currentstatus}); no visit is suggested.`;
+  else if (work.verdict === "specialist") reason = `${work.label}: needs a different kind of specialist; no visit is planned here.`;
+  else if (work.verdict !== "assign") reason = `${work.notRepair ? "Not a repair job" : "Not in the repair list"}; no visit is planned here.`;
+  return {
+    id: v.violationid, class: v.class, classWord: CLASS_WORDS[v.class] || "", apartment: v.apartment, story: v.story,
+    text: v.novdescription, issued: v.novissueddate,
+    correctBy: due.date, correctByWas: due.was, daysLeft, overdue: daysLeft < 0, when,
+    movedNote: due.was ? `correct-by date moved from ${shortDate(due.was, today)}` : null,
+    status: v.currentstatus, statusDate: v.currentstatusdate, claimedFixed: st.claimedFixed, doubtfulStatus: st.doubtful,
+    certifyBy: v.newcertifybydate || v.originalcertifybydate || null,
+    work, plan: { offered: reason === null, reason, target: daysLeft < 0 ? "earliest visit" : "visit by the correct-by date" },
+  };
+}
+
+// ---- licenses ----
+
+// Valid on the day of the visit: status Active or Ready for Renewal, and not expiring before that day.
+export function licenseOnDay(lic, day) {
+  if (!VALID_LICENSE_STATUSES.includes(lic.status)) return { valid: false, reason: `status ${lic.status}` };
+  if (!lic.expires) return { valid: false, reason: "no expiry date in the register" };
+  if (lic.expires < day) return { valid: false, reason: `expires ${shortDate(lic.expires)}, before the visit` };
+  return { valid: true, reason: `status ${lic.status}, expires ${shortDate(lic.expires)}` };
+}
+
+// ---- the copy ----
+
+export class NycCopy {
+  // copyBase: where the copy files are; dictBase: where the site's data/ files are.
+  constructor({ copyBase = "copy/", dictBase = "data/", fetchJson, now = () => new Date() }) {
+    this.copyBase = copyBase.replace(/\/?$/, "/");
+    this.dictBase = dictBase.replace(/\/?$/, "/");
+    this.fetchJson = fetchJson;
+    this.now = now;
+    this.requests = 0;      // requests for copy files
+    this.bytes = 0;
+    this.files = new Map();
+  }
+
+  async get(name) {
+    const r = await this.fetchJson(this.copyBase + name);
+    this.requests += 1;
+    this.bytes += r.bytes;
+    return r.data;
+  }
+
+  // On page open: meta.json for the source line and the examples, and the three dictionaries.
+  async open() {
+    const dict = (name) => this.fetchJson(this.dictBase + name).then((r) => r.data);
+    const [meta, statusMap, workTypes, streetAliases] = await Promise.all([
+      this.get("meta.json"), dict("status-map.json"), dict("work-types.json"), dict("street-aliases.json")]);
+    this.meta = meta;
+    this.dicts = compileDictionaries({ statusMap, workTypes, streetAliases });
+    return this;
+  }
+
+  today() { return nyToday(this.now()); }
+  source() { return sourceLine(this.meta, this.today()); }
+  examples(n = 3) { return pickExamples(this.meta, this.today(), n); }
+
+  async loadBuildings() {
+    if (this.list) return;
+    const b = await this.get("buildings.json");
+    this.streetNames = b.streets;
+    this.fileNames = b.files;
+    this.zips = new Set(b.files.map((f) => f.split("-")[1]));
+    const keys = b.streets.map((s) => streetKey(normStreet(s)));
+    this.list = b.rows.map((r) => ({ id: String(r[0]), street: r[1], file: r[2], violations: r[3],
+      hn: r[4], lo: r[5] || r[4], hi: r[6] || r[4] }));
+    this.byStreet = new Map();
+    for (const x of this.list) {
+      const k = keys[x.street];
+      if (!this.byStreet.has(k)) this.byStreet.set(k, []);
+      this.byStreet.get(k).push(x);
+    }
+  }
+
+  boroOf(x) { return this.fileNames[x.file].split("-")[0]; }
+
+  label(x) {
+    const [boro, zip] = this.fileNames[x.file].split("-");
+    const num = x.lo !== x.hi ? `${x.hn} (${x.lo}–${x.hi})` : x.hn;
+    return `${num} ${this.streetNames[x.street]}, ${BORO_NAMES[boro] || ""} ${zip === "nozip" ? "" : zip}`.trim();
+  }
+
+  // Buildings of the copy that match the typed text, best first. fit: 2 same number, 1 inside
+  // the range, 0 only the start of a number (a suggestion while typing).
+  suggest(text, limit = 8) {
+    const a = parseAddress(text, this.zips);
+    if (!a.street) return [];
+    const key = streetKey(a.street);
+    const pool = new Set(this.byStreet.get(key) || []);
+    const fromAlias = (al) => (this.byStreet.get(al.key) || []).filter((x) => this.boroOf(x) === al.borough);
+    for (const al of this.dicts.aliases.get(key) || []) for (const x of fromAlias(al)) pool.add(x);
+    const wholeStreet = pool.size > 0;
+    if (!wholeStreet) {
+      for (const [k, v] of this.byStreet) if (k.startsWith(key)) for (const x of v) pool.add(x);
+      for (const [k, list] of this.dicts.aliases) {
+        if (k.startsWith(key)) for (const al of list) for (const x of fromAlias(al)) pool.add(x);
+      }
+    }
+    const score = (useBoro) => {
+      const out = [];
+      for (const x of pool) {
+        const [boro, zip] = this.fileNames[x.file].split("-");
+        if ((useBoro && a.boro && boro !== a.boro) || (a.zip && zip !== a.zip)) continue;
+        let fit = 0;
+        if (a.number) {
+          fit = numberFits(a.number, x.hn, x.lo, x.hi);
+          if (!fit && !String(x.hn).startsWith(a.number)) continue;
+        }
+        out.push({ x, fit, score: fit * 10 + (wholeStreet ? 5 : 0) });
+      }
+      return out;
+    };
+    let scored = score(true);
+    if (a.boroSoft && !scored.some((p) => p.fit > 0)) scored = score(false);   // "New York" for another borough
+    scored.sort((p, q) => q.score - p.score || q.x.violations - p.x.violations);
+    return scored.slice(0, limit).map((p) => ({ ...p.x, fit: p.fit, label: this.label(p.x) }));
+  }
+
+  // The answer to a typed address: found, or one of three different "not found" answers.
+  async find(text) {
+    await this.loadBuildings();                            // its ZIP codes count as the city's
+    const a = parseAddress(text, this.zips);
+    if (a.outside) return { kind: "outside", address: a, why: a.outside };
+    if (!a.number || !a.street) return { kind: "unparsed", address: a };
+    const hits = this.suggest(text).filter((h) => h.fit > 0);
+    if (!hits.length) return { kind: "none", address: a };
+    return { kind: "found", hits, building: await this.building(hits[0]) };
+  }
+
+  // One building: a hit from suggest(), or an example from examples() (its file is known, so
+  // the list of buildings is not needed).
+  async building(x) {
+    const name = typeof x.file === "string" ? x.file : this.fileNames[x.file];
+    if (!this.files.has(name)) this.files.set(name, await this.get(`violations/${name}.json`));
+    const f = this.files.get(name);
+    const b = f.buildings[x.id];
+    if (!b) return null;
+    const address = Object.fromEntries(f.building_fields.map((k, i) => [k, b.address[i]]));
+    const today = this.today();
+    const violations = b.violations
+      .map((v) => Object.fromEntries(f.violation_fields.map((k, i) => [k, v[i]])))
+      .map((v) => describeViolation(v, today, this.dicts));
+    const range = address.lowhousenumber && address.lowhousenumber !== address.highhousenumber
+      ? ` (${address.lowhousenumber}–${address.highhousenumber})` : "";
+    return {
+      id: x.id, address, officialUrl: officialBuildingUrl(x.id),
+      label: `${address.housenumber}${range} ${address.streetname}, ${BORO_NAMES[address.boroid] || ""} ${address.zip || ""}`.trim(),
+      violations,
+      counts: {
+        total: violations.length, planable: violations.filter((v) => v.plan.offered).length,
+        overdue: violations.filter((v) => v.overdue).length, claimedFixed: violations.filter((v) => v.claimedFixed).length,
+      },
+    };
+  }
+
+  // A DCWP home improvement contractor license from the copy of the register, and whether it is
+  // valid on the given day. One request: the file of the number's last digit.
+  async license(number, day = this.today()) {
+    const digits = String(number || "").match(/\d+/)?.[0];
+    if (!digits) return { found: false, text: "That is not a license number." };
+    const f = await this.get(`licenses/${digits.at(-1)}.json`);
+    const row = f.rows.find((r) => Number(String(r[0]).match(/\d+/)?.[0]) === Number(digits));
+    const register = `the copy of the city register (DCWP, home improvement contractors; updated ${f.dataset_modified})`;
+    if (!row) return { found: false, number: digits, text: `No license ${digits} in ${register}.` };
+    const lic = Object.fromEntries(f.fields.map((k, i) => [k, row[i]]));
+    const found = { number: lic.license_nbr, name: lic.business_name, status: lic.license_status, expires: lic.lic_expir_dd };
+    const v = licenseOnDay(found, day);
+    return { found: true, ...found, day, valid: v.valid,
+      text: `${found.number}, ${found.name}: ${v.valid ? "valid" : "not valid"} on ${shortDate(day)} (${v.reason}).` };
+  }
+}

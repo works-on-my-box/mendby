@@ -1,0 +1,15 @@
+{
+  "note": "Private terms: read only by party.mjs, never served. Only the offer worked out from them leaves the server.",
+  "usd": 180,
+  "slots": {
+    "Mon": ["09:00", "14:00"],
+    "Tue": ["09:00"],
+    "Wed": ["14:00"],
+    "Thu": ["09:00", "14:00"],
+    "Fri": ["09:00"]
+  },
+  "closed": ["2027-01-18"],
+  "leadDays": 1,
+  "horizonDays": 21,
+  "show": 3
+}

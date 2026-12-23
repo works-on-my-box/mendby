@@ -1,0 +1,11 @@
+{
+  "note": "Example private door times of the sample tenant, for a local run and the tests; the site online runs on others. Read only by its server function; never served.",
+  "hours": {
+    "Mon": ["13:00"],
+    "Wed": ["09:00", "13:00"],
+    "Thu": ["09:00"],
+    "Fri": ["13:00"],
+    "Sat": ["09:00"]
+  },
+  "away": ["2026-12-16", "2026-12-24", "2026-12-25", "2026-12-31", "2027-01-01", "2027-01-08"]
+}

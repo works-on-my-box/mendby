@@ -1,0 +1,126 @@
+// What the board says, in the visitor's words, built from the same data the site's code
+// works with. The messages to the partner sites and what the assistant reads stay as the code
+// writes them; only the board's own lines are written here. The same module runs in Node for
+// the tests.
+
+import { placeOf } from "./nyc-copy.js";
+import { tradeFor } from "./repair.js";
+import { day, time } from "./when.js";
+
+const TRADE_WORDS = { plaster_paint: "plaster and paint", doors_floors: "doors and floors", carpentry: "carpentry" };
+// The trades a violation's text names; carpentry is the contractors' default for the rest of
+// general repair, not something the text says.
+const TRADE_TITLES = { plaster_paint: "Plaster and paint", doors_floors: "Doors and floors" };
+const tradeWords = (trade) => TRADE_WORDS[trade] ?? String(trade).replace(/_/g, " ");
+const titleCase = (s) => String(s).toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
+const boroughWords = (borough) => (borough === "BRONX" ? "the Bronx" : titleCase(borough));
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+// A violation in plain words, "Plaster and paint · Apartment 11E": its kind of work and where
+// it is. Null when the kind of work is not known (not a repair job, or not in the repair list):
+// the city's own text is then the only description.
+export function violationTitle(violation) {
+  if (!violation?.work?.type) return null;
+  const kind = TRADE_TITLES[tradeFor(violation)] ?? violation.work.label;
+  return `${kind} · ${placeOf(violation.apartment).label}`;
+}
+
+// "1f56ebdb…739558ed": a receipt's hash, short.
+export const shortHash = (sha256) => `${sha256.slice(0, 8)}…${sha256.slice(-8)}`;
+
+// A party's name as the board shows it: without the "Sample" its data carries, which the tag
+// next to the name says instead.
+export const isSample = (name) => /^Sample\b/.test(String(name));
+export const shownName = (name) => String(name).replace(/^Sample /, "");
+
+// "Sample license SAMPLE-HIC-1001 · active until Sep 30, 2027".
+export function licenseLine(c, { today }) {
+  const until = c.expires ? day(c.expires, { today }) : null;
+  const state = c.status == null ? "not in the register"
+    : c.status === "Active" || c.status === "Ready for Renewal" ? `${c.status === "Active" ? "active" : "ready for renewal"}${until ? ` until ${until}` : ""}`
+      : c.status === "Expired" ? `expired${until ? ` ${until}` : ""}` : c.status.toLowerCase();
+  return `${/^SAMPLE-/.test(c.number) ? "Sample license" : "License"} ${c.number} · ${state}`;
+}
+
+// The consent card's question and what the partner gets, for the request the code wrote to this
+// partner on this step. Null when the request is not exactly that one, spaces around it aside:
+// a changed one is not sent at all, and one from the open chat is on the card as it is.
+export function consentWords(repair, step, partnerId, requestText) {
+  const request = repair.requestTo(partnerId, step);
+  if (!request || request !== String(requestText ?? "").trim()) return null;
+  const partner = repair.partners.find((p) => p.id === partnerId);
+  const today = repair.today();
+  if (step === 1) {
+    return { title: `Ask ${shownName(partner.name)} for a sealed offer?`,
+      gets: `It gets: the kind of work (${tradeWords(repair.trade)}), the borough (${titleCase(repair.borough)}) and the deadline (${day(repair.violation.correctBy, { today })}). Not your address, your limit or your name.` };
+  }
+  if (step === 2) {
+    const place = placeOf(repair.apartment);
+    const named = request.startsWith("Is the door of apt ");
+    const times = repair.askedWindows.map((w) => time(w, { today })).join("; ");
+    return { title: "Ask the tenant's page about the door?",
+      gets: `It gets: ${named ? `the apartment (${place.floor ?? place.apartment}) and ` : ""}${plural(repair.askedWindows.length, "visit time")} — ${times}, `
+        + "with the contractors' signed lists of the times they offered, so it can see that these times were really offered. It answers yes or no for each. Not the price." };
+  }
+  const d = repair.receipt.receipt.decision;
+  return { title: `Ask ${shownName(partner.name)} to book the visit?`,
+    gets: `It gets: the visit time (${time(d.window, { today })}), its own offer number and this agreement's receipt code. You confirm and type your contact details in its own window, not here.` };
+}
+
+// Why a contractor's offer is not usable, or its line was refused: one sentence.
+export function offerWhy(problems, { today }) {
+  if (!problems.length) return "";
+  const first = problems[0];
+  if (first.kind === "changed") return "Offer refused: the offer line was changed on the way, so it does not match what the contractor's site wrote.";
+  if (first.kind === "other-license") return "Offer refused: the license number on the offer is not the one its site declares.";
+  if (first.kind === "other-site") return "Offer refused: this offer line is another contractor's.";
+  if (first.kind === "not-given") return "Offer refused: the contractor's site did not give this offer line.";
+  if (first.kind === "unsigned") return "Offer refused: the contractor's site did not sign this offer.";
+  if (first.kind === "signature") return "Offer refused: the signature on this offer does not fit the key on the contractor's site.";
+  if (first.kind === "no-key") return "Offer refused: the contractor's signing key could not be read from its site. Press step 1 again.";
+  if (first.kind === "day") return "Offer refused: the contractor's site signed this offer on a later day than today on this computer. Check the computer's date.";
+  if (first.kind === "no-list") return "Offer refused: it came without the signed list of its times, which the tenant's page asks for.";
+  if (first.kind === "browser") return "Offer refused: this browser cannot check signatures. Update the browser, or see the example run.";
+  if (first.kind === "expired") return `Offer refused: the offer was valid until ${day(first.valid, { today })}.`;
+  if (first.kind === "trade") return `Offer refused: the offer is for ${tradeWords(first.trade)} work, and this repair needs ${tradeWords(first.needed)}.`;
+  if (first.kind === "borough") return `Offer refused: the offer is for work in ${boroughWords(first.borough)}, and this building is in ${boroughWords(first.needed)}.`;
+  if (first.kind === "by") return `Offer refused: the offer was worked out for a deadline of ${day(first.by, { today })}, and this violation's deadline is ${day(first.needed, { today })}.`;
+  const why = problems.map((p) => {
+    if (p.kind === "price") return `$${p.usd} is over your limit of $${p.limit}`;
+    if (p.kind === "deadline") return `none of its times is by the deadline (${day(p.date, { today })})`;
+    if (p.reason === "not-found") return "its license number is not in the register";
+    if (p.reason === "expires") return `its license expires on ${day(p.expires, { today })}, before the offered times`;
+    if (p.status === "Expired") return p.expires ? `its license expired on ${day(p.expires, { today })}` : "its license has expired";
+    return `its license status is ${p.status}`;
+  });
+  return `Not usable: ${why.join("; ")}.`;
+}
+
+// No visit fits: what would change that, and the refusals no change can fix.
+export function outcomeWords(outcome, repair) {
+  const today = repair.today();
+  const nameOf = (offerId) => shownName([...repair.offers.values()].find((o) => o.offerId === offerId)?.name ?? "A contractor");
+  const lines = [];
+  for (const g of outcome.gaps ?? []) {
+    if (g.kind === "maxPrice") lines.push(`Raise your limit by $${g.raiseUsd} and an offer fits.`);
+    if (g.kind === "deadline") lines.push(`The earliest offered time is ${plural(g.laterDays, "day")} after the deadline.`);
+  }
+  for (const f of outcome.facts ?? []) {
+    if (f.kind === "credential") lines.push(`${nameOf(f.offer)}: ${offerWhy([{ ...f, kind: "license" }], { today }).replace(/^Not usable: /, "")}`);
+    if (f.kind === "access") {
+      const declined = f.windows.filter((w) => repair.answers?.[w] === "no");
+      if (declined.length === 1) lines.push("The tenant said no to the one time we asked about.");
+      if (declined.length > 1) lines.push(`The tenant said no to all ${declined.length} times we asked about.`);
+    }
+    if (f.kind === "offer") lines.push("No offered time is today or later.");
+  }
+  return `No visit fits yet. ${lines.length ? lines.join(" ") : "None of the offered times works."}`;
+}
+
+// "Why this one", under the picked visit.
+export function whyThisOne(repair, visit) {
+  const overdue = Boolean(visit.deadlines?.[0]?.overdueDays);
+  const terms = ["your limit", ...(overdue ? [] : ["the deadline"]), "a valid license", ...(repair.doorNeeded ? ["the tenant's yes"] : [])];
+  const list = `${terms.slice(0, -1).join(", ")} and ${terms.at(-1)}`;
+  return `${overdue ? "The deadline has passed, so this is the earliest time" : "The earliest time"} that fits ${list}.`;
+}

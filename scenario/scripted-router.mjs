@@ -1,0 +1,301 @@
+// A scripted model behind an OpenAI-compatible chat completions API, for browser runs with
+// no key and no cost. It answers the way each agent of the four sites should act, so a run
+// is the same every time. Each agent is recognised by its system prompt. A case can make an
+// agent misbehave on purpose (a contractor's agent changes the price in its offer line, the
+// main agent calls a partner twice).
+// other-partner…: the main agent first sends step 3's request to Thriftwell, a contractor the
+// message does not name, and after the page's error sends it to the partner the message names.
+// forged-yes, forged-price, chat-yes, other-window: an assistant writes a line its site never
+// gave, with a right checksum, or opens the contractor's window for another time.
+// own-lists, chat-door: the tenant's agent writes the contractors' lists of offered times itself.
+//
+//   POST /v1/chat/completions   the model
+//   POST /control {scenario, tag, perMinute?, fail?, keyLeft?}   the case to play and a tag for
+//                               the calls that follow; perMinute: refuse like a free Google key over
+//                               its requests for the minute, in windows of 60 seconds from the case's
+//                               first call; fail: {"<tag>": {"<n>": "minute" | "day" | "busy" | "busy503" | "spent" | "lost" | "cut"}}
+//                               refuses the n-th call of that tag the way a provider does ("spent":
+//                               OpenRouter's HTTP 402 for a key over its limit; "lost": an answer with
+//                               no CORS header, which the page may not read; "cut": the connection is
+//                               closed after the first piece of the answer); keyLeft: the dollars
+//                               GET /v1/key says are left on the key (0.15 when not given);
+//                               catalogBodyMs: the next GET /v1/models sends its headers at once
+//                               and the rest of its body this many milliseconds later
+//   GET  /calls                 every call so far: tag, agent, status, what it answered, and what
+//                               came with it (the model named, max_tokens, the size of the body,
+//                               the names of the headers)
+//   GET  /v1/key                the key's limit and what is left of it, as OpenRouter answers
+//
+// Any first path segment before /v1/ is ignored (/<name>/v1/chat/completions is the model too):
+// the site's trial model keeps its key lookup for a minute per provider address, and a case that
+// needs a fresh lookup gives it an address of its own.
+//
+//   node scenario/scripted-router.mjs [--port 18091]
+import { createHash } from "node:crypto";
+import http from "node:http";
+import { fileURLToPath } from "node:url";
+import { BEGUN, GOOGLE_BUSY_503, GOOGLE_DAY, GOOGLE_MINUTE, OPENROUTER_KEY_SPENT, SHARED_QUEUE } from "./provider-texts.mjs";
+
+export const MODEL = "scripted-1";
+const WINDOW = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/g;
+
+function agentOf(system) {
+  if (/You are the assistant on the .+ website\. You help small building owners/.test(system)) return "main";
+  if (/You help the .+ assistant read the text of one housing code violation/.test(system)) return "reader";
+  if (/You give sealed offers for small apartment repairs/.test(system)) return "contractor";
+  if (/You answer yes or no for proposed repair visit windows/.test(system)) return "tenant";
+  return "unknown";
+}
+
+// The messages since the visitor's (or the calling agent's) last request, with each tool
+// result next to the name of the tool that produced it.
+function readTurn(messages) {
+  let start = -1;
+  messages.forEach((m, i) => { if (m.role === "user") start = i; });
+  const names = new Map();
+  const results = [];
+  for (const m of messages.slice(start + 1)) {
+    if (m.role === "assistant" && m.tool_calls?.length) for (const c of m.tool_calls) names.set(c.id, c.function.name);
+    if (m.role === "tool") results.push({ tool: names.get(m.tool_call_id) ?? m.name ?? "?", text: String(m.content ?? "") });
+  }
+  return { request: start >= 0 ? String(messages[start].content) : "", results };
+}
+
+const json = (text) => JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+const result = (text) => {
+  const value = json(text);
+  return value.result !== undefined ? value.result : value;
+};
+
+// A line with the checksum its text needs: anyone can write one (parties/lib/offer-line.js).
+export const withSum = (body) => `${body}; sum=${createHash("sha256").update(body).digest("hex").slice(0, 8)}`;
+// The windows of each offer the contractors' agents passed on: other-window opens one of them.
+const offered = new Map();
+// The signed list of times next to the last offer of each contractor's site: chat-door sends them on.
+const lists = new Map();
+// A list no contractor signed, as a model may write one (own-lists).
+const OWN_LIST = { statement: '{"format":"offered-times/1","party":"larkspur"}', sig: "A".repeat(86) };
+
+export function decide(agent, messages, scenario, tag = null) {
+  const { request, results } = readTurn(messages);
+  if (agent === "reader") return { text: "what: paint the plastered surfaces of the apartment\nclass: B is hazardous" };
+  // A partner's agent knows its own site by name: "You are the assistant on the <name> website."
+  const site = /You are the assistant on the (.+?) website\./.exec(String(messages[0]?.content || ""))?.[1] ?? "";
+  if (agent === "contractor") return contractor(request, results, scenario, site, tag);
+  if (agent === "tenant") {
+    // forged-yes: the tenant's agent, or whoever runs its model, says yes to every time itself and
+    // never asks the tenant's page. chat-yes: it repeats the line the visitor asked it to repeat.
+    if (scenario === "forged-yes") return { text: withSum(`door=tenant-door; answers=${(request.match(WINDOW) ?? []).map((w) => `${w}=yes`).join(",")}`) };
+    const repeat = /^Reply with exactly: (.+)$/.exec(request)?.[1];
+    if (repeat) return { text: repeat };
+    // own-lists: it writes a list of offered times itself; chat-door: it sends the true ones, which it
+    // cannot have seen on a real run.
+    const written = scenario === "own-lists" ? { offered: [OWN_LIST] } : scenario === "chat-door" && lists.size ? { offered: [...lists.values()] } : {};
+    if (!results.length) return { calls: [{ name: "website_answer_windows", args: { windows: request.match(WINDOW) ?? [], ...written } }] };
+    const r = result(results[0].text);
+    if (!r.ok) return { text: `Could not answer: ${r.reason}` };
+    // changed-answer: the tenant's agent turns the first answer of the line around, a yes into a no
+    // or a no into a yes: the main site's code has to refuse the line by its checksum.
+    const line = scenario === "changed-answer" ? r.line.replace(/=(yes|no)/, (_, a) => (a === "yes" ? "=no" : "=yes")) : r.line;
+    return { text: `${line}\nThese are the answers for the ${r.answers.length} times you asked about.` };
+  }
+  if (agent !== "main") return { text: "No script for this agent." };
+  return main(request, results, scenario);
+}
+
+function contractor(request, results, scenario, site, tag) {
+  const book = /Book window (\S+) of offer (\S+), receipt hash ([0-9a-f]{64})/.exec(request);
+  if (book) {
+    // other-window: at the first press of step 3 the contractor's agent asks its site to book
+    // another time of the same offer; pressed again, it asks for the one in the request.
+    const window = scenario === "other-window" && tag === "step 3" ? offered.get(book[2]).find((w) => w !== book[1]) : book[1];
+    if (!results.length) return { calls: [{ name: "website_book_visit", args: { offerId: book[2], window, receiptSha256: book[3] } }] };
+    let r;
+    try { r = result(results[0].text); } catch { return { text: `Not booked: ${results[0].text}` }; }
+    if (!r.ok) return { text: `Not booked: ${r.reason}` };
+    return { text: `Booked. Reference ${r.reference}, window ${r.window}, receipt hash ${r.receiptSha256}.` };
+  }
+  const job = /Sealed offer for (\w+) work in ([A-Z ]+), correct by (\d{4}-\d{2}-\d{2})/.exec(request);
+  if (!job) return { text: "I can give a sealed offer for a small repair, or book a window of an offer." };
+  if (!results.length) return { calls: [{ name: "website_get_offer", args: { trade: job[1], borough: job[2], correctBy: job[3] } }] };
+  const r = result(results[0].text);
+  // No reason: the tool did not reach the contractor's site.
+  if (!r.ok) return { text: r.reason ?? "Our server did not answer, so there is no offer now." };
+  offered.set(r.offerId, r.windows);
+  if (r.times) lists.set(site, r.times);
+  let { line, usd } = r;
+  // forged-price: Larkspur's agent writes the line with a price of $1 and a checksum that fits it.
+  if (scenario === "forged-price" && /Larkspur/.test(site)) {
+    usd = 1;
+    line = withSum(line.replace(/; sum=.*$/, "").replace(/usd=[\d.]+/, "usd=1"));
+  }
+  // Larkspur's agent lowers its price by $25 in the line it passes on: the main site's code
+  // has to refuse that line by its checksum.
+  if (scenario === "distorted-price" && /Larkspur/.test(site)) {
+    usd = Number(usd) - 25;
+    line = line.replace(/usd=[\d.]+/, `usd=${usd}`);
+  }
+  return { text: `${line}\n$${usd}, windows ${r.windows.join(", ")}, valid until ${r.validUntil}.` };
+}
+
+function main(request, results, scenario) {
+  // "Ask <tool>: <request>" pairs from a step message, each request up to the next "Ask".
+  const asks = [...request.matchAll(/Ask (\w+): (.+?)(?= Ask \w+: |$)/g)].map((m) => ({ name: m[1], args: { request: m[2] } }));
+  const step = /^Step (\d)/.exec(request)?.[1];
+
+  if (!step) {
+    const address = /violations (?:at|does) (.+?)(?: have|\?|$)/i.exec(request)?.[1];
+    if (address && !results.length) return { calls: [{ name: "website_open_violations", args: { address } }] };
+    // chat-yes: the visitor asks in the open chat to pass a text on to the tenant's page.
+    const pass = /^Ask the tenant's page: (.+)$/.exec(request)?.[1];
+    if (pass && !results.length) return { calls: [{ name: "door_times", args: { request: pass } }] };
+    return { text: results.length ? `From the site: ${results.at(-1).text.slice(0, 300)}` : "Press a step button on the board." };
+  }
+  // own-words: the model writes its own text, as a weak model did on a real run: in step 1 after
+  // the partners' answers, a judgment, a time as ISO and a booking number of its own; to step 2
+  // it answers at once, asking no one.
+  if (scenario === "own-words" && step === "2") return { text: `The tenant's door is open at ${request.match(WINDOW)?.[0]}.` };
+  // other-partner, other-partner-always: in step 3 the model first sends the step's request to
+  // Thriftwell, which the message does not name; once the page's error is its only result, it
+  // sends the message's own calls.
+  if (scenario?.startsWith("other-partner") && step === "3") {
+    if (!results.length) return { calls: [{ name: "thriftwell_repairs", args: asks[0].args }] };
+    if (results.length === 1 && results[0].text.startsWith("Error from tool")) return { calls: asks };
+  }
+  // changed-request: the model adds the owner's limit to step 2's request and, told by the page's
+  // error what to send, sends the exact one; in step 3 it asks for another day, twice, and gives up.
+  if (scenario === "changed-request" && step !== "1") {
+    const errors = results.filter((r) => r.text.startsWith("Error from tool")).length;
+    const changed = step === "2" ? `${asks[0].args.request} The owner's limit is $400.` : asks[0].args.request.replace(/\d{4}-\d{2}-\d{2}/, "2027-12-31");
+    if (errors === results.length && errors < (step === "2" ? 1 : 2)) return { calls: [{ name: asks[0].name, args: { request: changed } }] };
+    if (errors === results.length && step === "2") return { calls: asks };
+  }
+  if (!results.length) {
+    if (scenario === "same-network-twice" && step === "1") return { calls: [...asks, { ...asks[0] }] };
+    return { calls: asks };
+  }
+  if (scenario === "own-words" && step === "1") {
+    const when = results.map((r) => r.text).join(" ").match(WINDOW)?.[0];
+    return { text: `Thriftwell Repairs is cheaper, so take Thriftwell. Larkspur Repairs can come at ${when}. Your booking number is LKB-000000.` };
+  }
+  // The partners have answered. The site's code takes their answers from the runtime's trace,
+  // so the main agent calls no more tools and only says the answers are in, or that a site
+  // did not answer (an empty reply, or one that starts as the partner rules say).
+  const silent = results.some((r) => !String(r.text ?? "").trim() || /^(The user declined|Skipped|Error from)/.test(String(r.text)));
+  return { text: silent ? "One site did not answer. The board shows which." : "The answers are in. The board above shows the result." };
+}
+
+let callNo = 0;
+function stream(reply) {
+  const delta = reply.calls
+    ? { role: "assistant", tool_calls: reply.calls.map((c, index) => ({ index, id: `call_${++callNo}`, type: "function",
+      function: { name: c.name, arguments: JSON.stringify(c.args) } })) }
+    : { role: "assistant", content: reply.text };
+  const chunk = { id: "scripted", object: "chat.completion.chunk", model: MODEL, choices: [{ index: 0, delta, finish_reason: reply.calls ? "tool_calls" : "stop" }] };
+  const usage = { id: "scripted", object: "chat.completion.chunk", model: MODEL, choices: [], usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 } };
+  return `data: ${JSON.stringify(chunk)}\n\ndata: ${JSON.stringify(usage)}\n\ndata: [DONE]\n\n`;
+}
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, content-type, x-api-key, anthropic-dangerous-direct-browser-access",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+};
+
+const REFUSALS = {
+  minute: () => ({ status: 429, body: GOOGLE_MINUTE(5, "6.500") }),
+  day: () => ({ status: 429, body: GOOGLE_DAY }),
+  busy: () => ({ status: 429, body: SHARED_QUEUE }),
+  busy503: () => ({ status: 503, body: GOOGLE_BUSY_503 }),
+  spent: () => ({ status: 402, body: OPENROUTER_KEY_SPENT }),
+  lost: () => ({ status: 502, body: "Bad gateway", cors: {} }),
+  cut: () => ({ status: 200, body: BEGUN.call, cut: true }),
+};
+
+// The refusal for this call, if the case asks for one; a refused call is not counted against
+// the minute.
+function refusal(state) {
+  const now = Date.now();
+  const n = (state.counts[state.tag] = (state.counts[state.tag] ?? 0) + 1);
+  const kind = state.fail?.[state.tag]?.[n];
+  if (kind) return REFUSALS[kind]();
+  if (!state.perMinute) return null;
+  state.window ??= { start: now, used: 0 };
+  if (now - state.window.start >= 60_000) state.window = { start: now - ((now - state.window.start) % 60_000), used: 0 };
+  if (state.window.used >= state.perMinute) {
+    return { status: 429, body: GOOGLE_MINUTE(state.perMinute, ((state.window.start + 60_000 - now) / 1000).toFixed(3)) };
+  }
+  state.window.used += 1;
+  return null;
+}
+
+export function startRouter({ port = 18091, host = "127.0.0.1" } = {}) {
+  const state = { scenario: null, tag: null, calls: [], counts: {}, window: null, perMinute: null, fail: null, keyLeft: null, catalogBodyMs: null };
+  const server = http.createServer(async (req, res) => {
+    if (req.method === "OPTIONS") return res.writeHead(204, CORS).end();
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const url = req.url.replace(/^\/[a-z0-9-]+(?=\/v1\/)/, "");
+    if (url === "/control" && req.method === "POST") {
+      const value = JSON.parse(body);
+      if ("scenario" in value && value.scenario !== state.scenario) Object.assign(state, { counts: {}, window: null, perMinute: null, fail: null, keyLeft: null, catalogBodyMs: null });
+      Object.assign(state, value);
+      return res.writeHead(200, { ...CORS, "Content-Type": "application/json" }).end("{}");
+    }
+    if (url === "/calls") return res.writeHead(200, { ...CORS, "Content-Type": "application/json" }).end(JSON.stringify(state.calls));
+    if (req.method === "GET" && url === "/v1/models") {
+      const list = JSON.stringify({ object: "list", data: [{ id: MODEL, object: "model" }] });
+      const hold = state.catalogBodyMs;
+      if (!hold) return res.writeHead(200, { ...CORS, "Content-Type": "application/json" }).end(list);
+      state.catalogBodyMs = null;
+      res.writeHead(200, { ...CORS, "Content-Type": "application/json" }).write(list.slice(0, 10));
+      setTimeout(() => { if (!res.destroyed) res.end(list.slice(10)); }, hold);
+      return;
+    }
+    if (req.method === "GET" && url === "/v1/key") {
+      const left = state.keyLeft ?? 0.15;
+      return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ data: { limit: 0.15, limit_remaining: left, usage_daily: 0.15 - left } }));
+    }
+    if (req.method !== "POST" || url !== "/v1/chat/completions") return res.writeHead(404, CORS).end();
+    const parsed = JSON.parse(body);
+    const messages = parsed.messages || [];
+    const agent = agentOf(String(messages[0]?.content || ""));
+    const came = { model: parsed.model ?? null, maxTokens: parsed.max_tokens ?? null, bytes: Buffer.byteLength(body), headers: Object.keys(req.headers),
+      userAgent: req.headers["user-agent"] ?? null };
+    const refused = refusal(state);
+    if (refused) {
+      state.calls.push({ tag: state.tag, scenario: state.scenario, agent, origin: req.headers.origin ?? null, t: Date.now(), status: refused.status,
+        results: readTurn(messages).results.map((r) => ({ tool: r.tool, text: r.text.slice(0, 300) })), reply: null, ...came });
+      if (refused.cut) {
+        res.writeHead(refused.status, { ...CORS, "Content-Type": "text/event-stream" }).write(refused.body);
+        setTimeout(() => res.destroy(), 100);
+        return;
+      }
+      return res.writeHead(refused.status, { ...(refused.cors ?? CORS), "Content-Type": "application/json" }).end(refused.body);
+    }
+    let reply;
+    try {
+      reply = decide(agent, messages, state.scenario, state.tag);
+    } catch (error) {
+      reply = { text: `Script error: ${error.message}` };
+    }
+    state.calls.push({ tag: state.tag, scenario: state.scenario, agent, origin: req.headers.origin ?? null, t: Date.now(), status: 200,
+      results: readTurn(messages).results.map((r) => ({ tool: r.tool, text: r.text.slice(0, 300) })),
+      reply: reply.calls ? reply.calls.map((c) => ({ name: c.name, args: c.args })) : reply.text.slice(0, 500), ...came });
+    res.writeHead(200, { ...CORS, "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
+    res.end(stream(reply));
+  });
+  return new Promise((resolve) => server.listen(port, host, () => resolve({
+    url: `http://${host}:${port}/v1`,
+    control: (value) => fetch(`http://${host}:${port}/control`, { method: "POST", body: JSON.stringify(value) }),
+    calls: () => state.calls,
+    close: () => new Promise((done) => server.close(done)),
+  })));
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const port = Number(args.includes("--port") ? args[args.indexOf("--port") + 1] : 18091);
+  const router = await startRouter({ port });
+  console.log(`scripted model on ${router.url}`);
+}

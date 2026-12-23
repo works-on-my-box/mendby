@@ -1,0 +1,90 @@
+// The built main site as Pages serves it (here through the local server, which reads the same
+// _headers and 404.html): a missing path is a 404 with the site's page, and the headers are
+// the ones serve_site.mjs of the agentic-web repository sends.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { startSite } from "../../parties/serve.mjs";
+import { buildSite, pagePolicy } from "../build.mjs";
+
+const out = fileURLToPath(new URL("../../dist/test-site-serve/", import.meta.url));
+const runtime = fileURLToPath(new URL("../../runtime/", import.meta.url));
+let site;
+let built;
+
+before(async () => {
+  built = await buildSite({ out, runtime });
+  site = await startSite(out, { port: 0 });
+});
+after(() => site?.close());
+
+test("a missing path answers 404 with the site's own page, never the first screen", async () => {
+  const index = await readFile(`${out}public/index.html`, "utf8");
+  for (const pathname of ["/no-such-file.json", "/.well-known/accord-party.json", "/_headers", "/js/none.js"]) {
+    const response = await fetch(site.origin + pathname);
+    const text = await response.text();
+    assert.equal(response.status, 404, pathname);
+    assert.notEqual(text, index, pathname);
+    assert.match(text, /<h1>Not found<\/h1>/, pathname);
+    assert.ok(text.includes(`>${built.name}</a>`) && !text.includes("%NAME%"), pathname);
+  }
+});
+
+test("headers: nothing is cached, the public agent files are open to other sites, the sandbox worker is locked down", async () => {
+  const get = async (pathname) => {
+    const response = await fetch(site.origin + pathname);
+    assert.equal(response.status, 200, pathname);
+    return response.headers;
+  };
+  for (const pathname of ["/agent-manifest.json", "/links.json", "/agent-mcp.json", `/${built.network}.network.json`,
+    "/.well-known/nsdeploy.json", "/.well-known/nsdeploy-agent.json"]) {
+    const headers = await get(pathname);
+    assert.equal(headers.get("access-control-allow-origin"), "*", pathname);
+    assert.equal(headers.get("cache-control"), "no-store", pathname);
+  }
+  for (const pathname of ["/", "/js/board.js", "/data/status-map.json"]) {
+    const headers = await get(pathname);
+    assert.equal(headers.get("access-control-allow-origin"), null, pathname);
+    assert.equal(headers.get("cache-control"), "no-store", pathname);
+    assert.equal(headers.get("x-frame-options"), null, pathname);
+  }
+  const worker = await get("/runtime/sandbox-worker.js");
+  assert.equal(worker.get("content-security-policy"), "default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'");
+});
+
+test("the site's own pages: scripts from its files only, Trusted Types, any https: provider, frames of its partners only, framed by no one", async () => {
+  const policy = pagePolicy(built.partners);
+  const peers = [...new Set(built.partners.map((p) => new URL(p.url).origin))];
+  // Here the partners are on this computer: two by name, and the tenant's door on [::1], which a
+  // policy cannot name, by its scheme.
+  assert.deepEqual(peers, ["http://localhost:18081", "http://[::1]:18083", "http://localhost:18082"]);
+  assert.equal(policy, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    + "connect-src 'self' https: http://localhost:* http://127.0.0.1:* http://localhost:18081 http: http://localhost:18082; img-src 'self' data:; "
+    + "frame-src 'self' http://localhost:18081 http: http://localhost:18082; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; "
+    + "require-trusted-types-for 'script'; trusted-types agentify-website site-page");
+  for (const pathname of ["/", "/index.html", "/about.html", "/verify/", "/verify/index.html"]) {
+    const response = await fetch(site.origin + pathname);
+    assert.equal(response.status, 200, pathname);
+    assert.equal(response.headers.get("content-security-policy"), policy, pathname);
+    assert.equal(response.headers.get("cache-control"), "no-store", pathname);
+    // No inline script: each page runs its own script file.
+    assert.doesNotMatch(await response.text(), /<script(?![^>]*\bsrc=)[^>]*>/, pathname);
+  }
+  // Other sites frame the bridge and read the agent files: no page policy there.
+  for (const pathname of ["/bridge/action-bridge.html", "/agent-manifest.json", "/js/board.js"]) {
+    assert.equal((await fetch(site.origin + pathname)).headers.get("content-security-policy"), null, pathname);
+  }
+  // Published, with the partners on their https: sites: they are named, and no http: is left
+  // but a model server on the visitor's own computer.
+  const live = pagePolicy([{ url: "https://larkspur.example/larkspur_repairs" }, { url: "https://door.example/door_times" }]);
+  assert.match(live, /; connect-src 'self' https: http:\/\/localhost:\* http:\/\/127\.0\.0\.1:\* https:\/\/larkspur\.example https:\/\/door\.example; /);
+  assert.match(live, /; frame-src 'self' https:\/\/larkspur\.example https:\/\/door\.example; /);
+  assert.doesNotMatch(live, /\bhttp: /);
+  // The Pages paths of the same pages carry the same policy.
+  const headers = await readFile(`${out}public/_headers`, "utf8");
+  for (const pathname of ["/", "/index.html", "/about", "/about.html", "/verify/", "/verify/index.html"]) {
+    assert.ok(headers.includes(`\n${pathname}\n  Content-Security-Policy: ${policy}\n`), pathname);
+  }
+  assert.doesNotMatch(headers, /%[A-Z_]+%/);
+});

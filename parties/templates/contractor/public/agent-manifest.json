@@ -1,0 +1,76 @@
+{
+  "brand": "{{name}} Assistant",
+  "networks": [
+    {
+      "name": "{{network}}",
+      "front_man": "{{desk}}",
+      "hocon": "./{{network}}.network.json",
+      "description": "Get a sealed offer for a small apartment repair, and book a visit window.",
+      "tags": [
+        "agentified-website"
+      ],
+      "sample_queries": [
+        "What would it cost to refit a closet door in Brooklyn, correct by 2027-02-07?",
+        "Quote plaster and paint work in Queens, correct by 2027-01-20.",
+        "Which visit windows do you have for a door saddle replacement in Brooklyn?",
+        "Can you remove lead paint?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Local agents and page-local actions only."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "{{network}}",
+    "front_man": "{{desk}}",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "{{colour}}"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "{{network}}",
+        "front_man": "{{desk}}",
+        "aliases": [
+          "{{network}}",
+          "{{desk}}"
+        ],
+        "url": "{{network}}"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_offer",
+      "book_visit"
+    ]
+  }
+}

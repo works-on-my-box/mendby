@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "how_to_match": "Both the typed street and the street names of the copy go through the same normaliser of the page (abbreviations spelled out, ordinal words and suffixes to numbers, a leading THE dropped, a direction letter after a street type spelled out, then spaces and JR removed for the comparison). That already joins MacDougal and Mac Dougal, DeKalb and De Kalb, First Avenue and 1 Avenue, Park Ave S and Park Avenue South. The entries below cover the rest: a street typed as `name` also finds the buildings the copy lists under `street` in `borough` (1 Manhattan, 2 Bronx, 3 Brooklyn, 4 Queens, 5 Staten Island).",
+  "aliases": [
+    {"name": "Avenue of the Americas", "borough": "1", "street": "6 AVENUE", "kind": "other name"},
+    {"name": "Malcolm X Boulevard", "borough": "1", "street": "LENOX AVENUE", "kind": "other name"},
+    {"name": "Adam Clayton Powell Jr Boulevard", "borough": "1", "street": "ADAM C POWELL BOULEVARD", "kind": "other spelling"},
+    {"name": "Adam Clayton Powell Boulevard", "borough": "1", "street": "ADAM C POWELL BOULEVARD", "kind": "other spelling"},
+    {"name": "Adam C Powell Boulevard", "borough": "1", "street": "ADAM CLAYTON POWELL JR BOULEVARD", "kind": "other spelling"},
+    {"name": "Martin Luther King Jr Boulevard", "borough": "1", "street": "WEST 125 STREET", "kind": "other name"},
+    {"name": "Duke Ellington Boulevard", "borough": "1", "street": "WEST 106 STREET", "kind": "other name"},
+    {"name": "Loisaida Avenue", "borough": "1", "street": "AVENUE C", "kind": "other name"},
+    {"name": "CPW", "borough": "1", "street": "CENTRAL PARK WEST", "kind": "abbreviation"},
+    {"name": "Dr Martin Luther King Jr Boulevard", "borough": "2", "street": "UNIVERSITY AVENUE", "kind": "other name"},
+    {"name": "Martin Luther King Jr Boulevard", "borough": "2", "street": "UNIVERSITY AVENUE", "kind": "other name"},
+    {"name": "MLK Boulevard", "borough": "2", "street": "UNIVERSITY AVENUE", "kind": "other name"},
+    {"name": "Grand Concourse Boulevard", "borough": "2", "street": "GRAND CONCOURSE", "kind": "extra street type"},
+    {"name": "St Raymonds Avenue", "borough": "2", "street": "ST RAYMOND AVENUE", "kind": "other spelling"},
+    {"name": "St Raymond Avenue", "borough": "2", "street": "ST RAYMONDS AVENUE", "kind": "other spelling"},
+    {"name": "Reid Avenue", "borough": "3", "street": "MALCOLM X BOULEVARD", "kind": "former name"},
+    {"name": "Sumner Avenue", "borough": "3", "street": "MARCUS GARVEY BOULEVARD", "kind": "former name"},
+    {"name": "Avenue of Puerto Rico", "borough": "3", "street": "GRAHAM AVENUE", "kind": "other name"}
+  ]
+}

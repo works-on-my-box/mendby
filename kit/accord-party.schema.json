@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Accord party file",
+  "description": "The open file a party publishes about itself at /.well-known/accord-party.json, served with Access-Control-Allow-Origin: * so any site can read it. Everything in it is a claim by the party: a reader checks a declared licence number in the register its own rules name. Nothing private goes in it. Fields for a role, such as trades or an apartment, may be added.",
+  "type": "object",
+  "required": ["format", "role", "name"],
+  "properties": {
+    "format": { "const": "accord-party/1" },
+    "id": { "type": "string", "minLength": 1, "maxLength": 64, "description": "The id the party gives itself in its answers." },
+    "role": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "sample": { "type": "boolean", "description": "true for a demonstration party that is not a real business." },
+    "endpoint": { "type": "string", "pattern": "^(/|https://)", "description": "Where the party answers POST requests for its terms: a path on the same site, or an https URL." },
+    "network": { "type": "string", "pattern": "^[a-z][a-z0-9_]{2,40}$", "description": "The party's agent network name, when agents reach it through an agent-network runtime instead of an endpoint." },
+    "keys": {
+      "description": "The party's public keys, Ed25519 as JWK. A statement the party signed is checked with them: one of them must have made the signature. A key stays in the list for as long as receipts signed with it should still check.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kty", "crv", "x"],
+        "properties": {
+          "kty": { "const": "OKP" },
+          "crv": { "const": "Ed25519" },
+          "x": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" }
+        }
+      }
+    },
+    "licence": {
+      "description": "A licence or other credential the party declares.",
+      "type": "object",
+      "required": ["number"],
+      "properties": {
+        "label": { "type": "string" },
+        "number": { "type": "string", "minLength": 1 },
+        "register": { "type": "string", "description": "Which register the number is in, in words." }
+      }
+    }
+  }
+}

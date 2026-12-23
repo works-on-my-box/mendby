@@ -1,0 +1,107 @@
+// What the assistant runs on: the visitor's own AI provider ("set"), the site's trial model
+// while no provider is connected ("trial"), or nothing yet ("needed"; the reason: the trial
+// allowance is used up for today, the trial model is off, or the site has none). The panel at
+// the top of the board says so and offers the ways on: connect a provider in one press (the
+// runtime's own Connect buttons, pressed for the visitor), paste a key in the model settings,
+// or see the example run. The trial band locks nothing; the panel for "needed" is where a step
+// pressed without a provider leads.
+import { SITE_MODEL, SITE_NAME } from "./site-config.js";
+import { trustedHtml } from "./trusted-html.js";
+
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const NAME = esc(SITE_NAME);
+const EXAMPLE = '<p class="kp-example">No AI account at hand? <a class="button-link" href="#recorded-run">See an example run</a></p>';
+const STATUS = {
+  set: "Assistant ready.",
+  trial: `Assistant connected on ${SITE_NAME}'s trial model.`,
+  needed: "The assistant needs your AI provider key. Add it in AI model settings below.",
+};
+// A phone's width: the trial band's way to one's own provider is folded there, open elsewhere.
+const NARROW = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(max-width: 600px)") : null;
+const fold = () => {
+  const own = document.querySelector("#key-panel .kp-own");
+  if (own) own.open = !NARROW?.matches;
+};
+NARROW?.addEventListener?.("change", fold);
+const NOTE = {
+  own: "Nothing goes to a partner site until you press Allow on its card. The assistant runs on the AI provider you connect; your messages and this page's data go to that provider.",
+  trial: `Nothing goes to a partner site until you press Allow on its card. The assistant is running on ${SITE_NAME}'s trial model: your messages and this page's data go through ${SITE_NAME}'s server to that model. Connect your own AI provider and they go only to it.`,
+};
+
+// The panel's words for a state and reason.
+function panel(state, reason) {
+  if (state === "trial") {
+    // On a phone the band's first line is enough to start: the way to one's own provider folds
+    // under "Use your own AI provider", so the owner's limit stays on the first screen.
+    return `<p class="kp-title">Trial model on: ${esc(SITE_MODEL?.label ?? "")}, paid for by ${NAME} — a small daily allowance shared by all visitors.</p>`
+      + '<details class="kp-own" open><summary>Use your own AI provider</summary>'
+      + `<p class="kp-line">${NAME} is made to run on your own AI provider: you pick the model, you see the cost, and ${NAME} never sees your key.</p>`
+      + "%ACTIONS%</details>"
+      + '<p class="kp-small"><a href="about.html#privacy">What the trial model gets</a> · <a href="#recorded-run">See an example run</a></p>';
+  }
+  if (reason === "used-up") {
+    // The allowance comes back at midnight UTC, which is 7 PM in New York until daylight saving
+    // time starts on Mar 14, 2027 (8 PM from then on).
+    return '<p class="kp-title">Today\'s trial allowance is used up. Connect your AI provider to run the three steps.</p>'
+      + `<p class="kp-line">${NAME}'s assistant then runs on your own AI account: you pick the model and you see the cost. ${NAME} never sees your key. The trial allowance comes back at 7 PM New York time.</p>`
+      + `%ACTIONS%${EXAMPLE}`;
+  }
+  return '<p class="kp-title">Connect your AI provider to run the three steps.</p>'
+    + `<p class="kp-line">${NAME}'s assistant runs on your own AI account: you pick the model and you see the cost. ${NAME} never sees your key.</p>`
+    + `%ACTIONS%${EXAMPLE}`;
+}
+
+// The ways to connect: a button for each Connect button the runtime drew (it draws them on an
+// https page or this computer's own address, in a tab of its own), and the key field. An Otari
+// account belongs to one region, and each region has its own sign-in.
+function actions() {
+  const connect = [["otari", "#ns-connect-otari", "Connect with Otari (US)"], ["otari-eu", "#ns-connect-otari-eu", "Connect with Otari (EU)"],
+    ["openrouter", "#ns-connect-openrouter", "Connect with OpenRouter — free model"]]
+    .filter(([, runtime]) => document.querySelector(runtime))
+    .map(([id, , label]) => `<button type="button" data-connect="${id}">${label}</button>`);
+  return `<div class="key-actions">${connect.join("")}<button type="button" class="link" id="open-settings">Paste a key instead</button></div>`;
+}
+
+export const Access = {
+  state: "set",
+  reason: "",
+
+  get trial() {
+    return this.state === "trial";
+  },
+
+  // state: "set" | "trial" | "needed"; reason, for "needed": "used-up", "off" or "" (no trial model).
+  set(state, reason = "") {
+    this.state = state;
+    this.reason = state === "needed" ? reason : "";
+    if (typeof document === "undefined") return;
+    document.body.dataset.key = state;
+    document.body.dataset.trial = this.reason;
+    const box = document.querySelector("#key-panel");
+    if (box) {
+      box.hidden = state === "set";
+      box.dataset.state = state;
+      box.innerHTML = trustedHtml(state === "set" ? "" : panel(state, this.reason).replace("%ACTIONS%", actions()));
+      fold();
+    }
+    const status = document.querySelector("#assistant-status");
+    if (status) status.textContent = STATUS[state];
+    const note = document.querySelector("#assistant-note-text");
+    if (note) note.textContent = state === "trial" ? NOTE.trial : NOTE.own;
+  },
+
+  // A step pressed with no provider: the panel, with what to do first.
+  lead() {
+    const box = document.querySelector("#key-panel");
+    if (!box) return;
+    box.scrollIntoView({ block: "nearest" });
+    box.focus();
+  },
+};
+
+if (typeof document !== "undefined") {
+  document.addEventListener("click", (ev) => {
+    const id = ev.target.closest?.("[data-connect]")?.dataset.connect;
+    if (id) document.querySelector(`#ns-connect-${id}`)?.click();
+  });
+}

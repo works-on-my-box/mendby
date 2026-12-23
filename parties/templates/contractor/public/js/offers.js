@@ -1,0 +1,41 @@
+// Talks to this contractor's own server. Prices and the calendar are worked out there from
+// terms that never reach the browser; the browser only ever sees the sealed offer.
+export const TRADES = {{tradesJson}};
+export const BOROUGHS = {{boroughsJson}};
+
+const API = new URL("../api/", import.meta.url);
+
+async function post(name, body) {
+  const response = await fetch(new URL(name, API), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`The contractor's server answered ${response.status}.`);
+  return response.json();
+}
+
+export function requestOffer(input) {
+  return post("offer", input);
+}
+
+export function lookUpOffer(offerId) {
+  return post("offer-lookup", { offerId });
+}
+
+export function bookVisit(input) {
+  return post("book", input);
+}
+
+export const OFFER_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["trade", "borough", "correctBy"],
+  properties: {
+    trade: { type: "string", enum: TRADES, description: "The kind of work." },
+    borough: { type: "string", enum: BOROUGHS, description: "The NYC borough of the building." },
+    correctBy: { type: "string", format: "date", description: "The legal correct-by date, YYYY-MM-DD." },
+  },
+};
+
+export const OFFER_DESCRIPTION = "Get this contractor's sealed offer for one job: the price, three visit windows, the licence number and the offer line. The price is final for these terms: asking again with the same terms on the same day returns the same offer with the same id. Changes nothing.";

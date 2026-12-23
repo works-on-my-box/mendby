@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "source_field": "novdescription",
+  "how_to_match": "Upper-case the description and replace the control character U+001A with a space. Walk the rules in order; the first rule with a pattern that matches wins. Patterns are regular expressions that read the same in JavaScript and Python. A rule with type null marks a job that is not a repair (a notice, a filing, a record request, cleaning, removal of rubbish or stored items); it is shown as not in the repair list. No match also means not in the repair list.",
+  "types": {
+    "general_repair": {"verdict": "assign", "label": "General repair", "licence_register": "DCWP home improvement license"},
+    "plumbing": {"verdict": "assign", "label": "Plumbing", "licence_register": "DOB license"},
+    "electrical": {"verdict": "assign", "label": "Electrical", "licence_register": "DOB license"},
+    "lead": {"verdict": "specialist", "label": "Lead paint"},
+    "pests": {"verdict": "specialist", "label": "Pests"},
+    "heat_hot_water": {"verdict": "specialist", "label": "Heat and hot water"},
+    "gas": {"verdict": "specialist", "label": "Gas"},
+    "mold": {"verdict": "specialist", "label": "Mold"}
+  },
+  "verdicts": {"assign": "a visit can be planned", "specialist": "needs a different kind of specialist; no visit is planned", "unmatched": "not in the repair list; no visit is planned"},
+  "rules": [
+    {
+      "type": null,
+      "note": "not a repair job: notices, signs, filings, records, cleaning, removal of rubbish or stored items",
+      "any": ["\\bPOST(ED)?\\b", "\\bFILE (PLANS|WITH)\\b", "\\bRECORDS?\\b", "CERTIFICATE OF (INSPECTION|OCCUPANCY)", "\\bREGISTRATION\\b", "MAINTAIN ON THE PREMISES A COPY", "\\bLEGALIZE\\b", "TELEPHONE NUMBER", "\\bCLEANSE\\b", "\\bDISINFECT", "ACCUMULATION OF (REFUSE|RUBBISH|GARBAGE)", "\\bENCUMBRANC", "RECEPTACLES FOR THE DEPOSIT OF GARBAGE", "EXCESSIVE STORAGE", "\\bDISCONTINUE\\b"]
+    },
+    {
+      "type": "lead",
+      "any": ["\\bLEAD[- ]BASED\\b", "\\bLEAD PAINT", "\\bLEAD CONTENT\\b", "\\bLEAD DOCS\\b", "27-2056", "LOCAL LAW 1 OF 2004"]
+    },
+    {
+      "type": "pests",
+      "any": ["INFESTATION", "\\bMICE\\b", "\\bRATS?\\b", "ROACH", "BED ?BUGS?", "\\bVERMIN\\b", "\\bPESTS?\\b", "\\bANTS\\b", "\\bFLIES\\b", "RODENT", "27-2017\\.4", "27-2018", "27-2021\\.4"]
+    },
+    {
+      "type": "mold",
+      "any": ["\\bMOU?LD\\b", "27-2017\\.3"]
+    },
+    {
+      "type": "heat_hot_water",
+      "any": ["\\bHEAT\\b(?! (RISER|PIPE))", "\\bHEATING\\b", "\\bHOT ?WATER\\b", "RADIATOR", "TEMPERATURE REPORTING DEVICE", "27-2029", "27-2031", "27-2028"]
+    },
+    {
+      "type": "gas",
+      "any": ["SUPPLY OF GAS", "\\bNO GAS\\b", "\\bGAS (LEAK|LINE|PIPE|PIPING|SERVICE|VALVE|ODOR|METER)", "27-2070"]
+    },
+    {
+      "type": "electrical",
+      "any": ["ELECTRIC", "\\bWIRING\\b", "\\bWIRES?\\b", "\\bOUTLETS?\\b", "\\bLIGHT(ING)? ?FIX", "\\bLIGHTS? ?SWITCH", "\\bLIGHT OF\\b", "\\bLIGHTING\\b", "\\bLIGHTS\\b", "SENSOR LIGHT", "\\bLIGHT BULBS?\\b", "\\bSWITCH(ES)?\\b", "\\bBULBS?\\b", "\\d+ WATTS"]
+    },
+    {
+      "type": "general_repair",
+      "note": "a sink, tub, pipe or roof named as the place of a non-plumbing job",
+      "any": ["\\bROOF", "\\bGROUT", "\\bCABINET", "\\bCOUNTER ?TOP", "\\bTILES?\\b", "\\bCAULK", "\\bPLASTER", "\\bPAINT", "ESCUTCHEON"]
+    },
+    {
+      "type": "plumbing",
+      "any": ["PLUMBING", "WATER LEAK", "\\bLEAK(Y|ING|S)\\b", "\\bDRAIN", "\\bPIPES?\\b", "\\bFAUCETS?\\b", "\\bTOILETS?\\b", "WATER CLOSET", "\\bFLUSH", "\\bSEWER", "\\bWASTE LINE", "\\bSOIL LINE", "\\bVENT LINE", "\\bCOLD WATER\\b", "WATER SUPPLY", "\\b(SINK|BATH ?TUB|SHOWER|WASH ?BASIN)S? (STOPPER|SPOUT|HANDLE|TRAP|FAUCET|DRAIN|VALVE|DIVERTER|BODY|HEAD)", "\\bSHOWER ?HEAD", "\\bTRAPS?\\b", "27-2026", "27-2024", "\\bSECURE THE LOOSE (THE )?(WASH ?BASIN|SINK)", "\\bRISERS?\\b"]
+    },
+    {
+      "type": "general_repair",
+      "any": ["\\bREPAIR", "\\bREPLACE", "\\bREFIT\\b", "\\bINSTALL", "\\bPAINT", "\\bPLASTER", "\\bFLOOR", "\\bDOORS?\\b", "\\bWINDOWS?\\b", "\\bCEILING", "\\bWALLS?\\b", "\\bTILES?\\b", "\\bSTAIRS?\\b", "\\bSTEPS?\\b", "\\bRAILINGS?\\b", "\\bBANISTER", "\\bLOCKS?\\b", "PEEP ?HOLE", "CHAIN GUARD", "WINDOW GUARD", "SMOKE DETECT", "CARBON MONOXIDE", "VENTILATION", "\\bCABINETS?\\b", "\\bCOUNTER", "\\bROOF", "\\bBRICK", "\\bMASONRY", "CHIMNEY", "\\bCONCRETE", "FIRE ESCAPE", "DROP ?LADDER", "\\bRUST\\b", "\\bWEATHER ?STRIP", "\\bSASH", "\\bSCREENS?\\b", "\\bMIRROR\\b", "\\bMAILBOX", "MAIL RECEPTACLES", "SLIDE BOLT"]
+    }
+  ],
+  "unmatched": {"verdict": "unmatched"}
+}

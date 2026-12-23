@@ -1,0 +1,9 @@
+{
+  "id": "tenant-door",
+  "role": "tenant",
+  "name": "Sample tenant",
+  "sample": true,
+  "network": "door_times",
+  "colour": "#5a3d6b",
+  "knownKeys": ["BfhZ7uJOXRH0cAS_HVHUVEKCwCjKVFLad4myk8ZuPJY"]
+}

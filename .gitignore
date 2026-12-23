@@ -1,0 +1,9 @@
+dist/
+node_modules/
+.wrangler/
+__pycache__/
+# The files the steps of kit/README.md make in the root.
+/my-terms.json
+/my-receipt.json
+/my-deal.json
+/check-party.mjs

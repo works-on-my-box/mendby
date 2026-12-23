@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "source_field": "currentstatus",
+  "rule": "A status that contains CERTIFIED and contains neither INVALID nor FALSE means the owner has told the city that the violation is corrected. Such a violation is not offered for a visit by default. Every other status is offered, including the doubtful ones marked below. The status is always shown on the page exactly as the city wrote it.",
+  "rule_pattern": {"claimed_fixed_if": "\\bCERTIFIED\\b", "unless": "\\b(INVALID|FALSE)\\b"},
+  "statuses": {
+    "NOV SENT OUT": {"claimed_fixed": false},
+    "CIV14 MAILED": {"claimed_fixed": false},
+    "NOTICE OF ISSUANCE SENT TO TENANT": {"claimed_fixed": false},
+    "NOV CERTIFIED ON TIME": {"claimed_fixed": true},
+    "NOV CERTIFIED LATE": {"claimed_fixed": true},
+    "VIOLATION WILL BE REINSPECTED": {"claimed_fixed": false, "doubtful": "the wording says a new inspection is planned; it does not say whether the owner reported a fix"},
+    "FIRST NO ACCESS TO RE- INSPECT VIOLATION": {"claimed_fixed": false, "doubtful": "the wording says an inspector could not get in to check again; it does not say whether the owner reported a fix"},
+    "SECOND NO ACCESS TO RE-INSPECT VIOLATION": {"claimed_fixed": false, "doubtful": "the same, the second time"},
+    "NOT COMPLIED WITH": {"claimed_fixed": false},
+    "INVALID CERTIFICATION": {"claimed_fixed": false},
+    "FALSE CERTIFICATION": {"claimed_fixed": false},
+    "CERTIFICATION POSTPONMENT GRANTED": {"claimed_fixed": false, "doubtful": "the wording says the owner was given more time; it does not say a fix was reported"},
+    "CERTIFICATION POSTPONMENT DENIED": {"claimed_fixed": false},
+    "DEFECT LETTER ISSUED": {"claimed_fixed": false, "doubtful": "the wording says a defect letter was sent; it does not say a fix was reported"},
+    "VIOLATION REOPEN": {"claimed_fixed": false},
+    "LEAD DOCS SUBMITTED, ACCEPTABLE": {"claimed_fixed": false, "doubtful": "the wording says lead paint documents were filed and found acceptable; close to a reported fix, but CERTIFIED is not in it"}
+  }
+}

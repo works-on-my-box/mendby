@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>%NAME% · open housing violations by address</title>
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="site.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <a class="brand" href="./">%NAME%</a>
+    <span class="tagline">Housing-code repairs · New York City</span>
+  </div>
+</header>
+
+<div class="wrap layout">
+<h1 id="intro-heading" class="page-title">Get a rental repair done before its legal deadline.</h1>
+<div class="col-main">
+  <section class="intro" aria-labelledby="intro-heading">
+    <form id="search" autocomplete="off" role="search">
+      <label for="q">Owner or tenant: type the address.</label>
+      <div class="search-row">
+        <input id="q" list="suggestions" placeholder="e.g. 19 E 109th St">
+        <button type="submit">Show</button>
+      </div>
+      <datalist id="suggestions"></datalist>
+    </form>
+    <p id="examples" class="examples">Examples: </p>
+    <p id="source" class="source">Loading the copy…</p>
+    <p id="stale" class="notice" hidden></p>
+  </section>
+
+  <main id="answer" aria-live="polite"></main>
+</div>
+
+<aside class="col-side">
+  <section id="board" hidden aria-labelledby="board-heading">
+    <header class="board-head">
+      <h2 id="board-heading" tabindex="-1">Repair visit</h2>
+      <p id="board-sub"></p>
+      <div id="board-violation"></div>
+    </header>
+    <p class="sandbox-band"><b>Partner sandbox.</b> Until real contractors connect their sites, two sample contractors and a sample tenant page stand in, so you can run the whole path. The violations, the deadlines and the city's license register are real. <a href="about.html#for-contractors">How a contractor connects</a></p>
+    <div id="key-panel" class="key-panel" tabindex="-1" hidden></div>
+    <div id="recorded-run" class="example-band" tabindex="-1" role="region" aria-label="Example run" hidden></div>
+    <div class="row" data-row="owner"><h3>Owner</h3>
+      <label class="limit">Limit for this repair, USD <input id="owner-limit" type="number" min="0" step="1"></label>
+      <label class="limit-range" hidden>Try another limit <input id="owner-limit-range" type="range" min="0" max="800" step="5"></label>
+      <p id="owner-status"></p></div>
+    <div class="row" data-row="contractors"><h3>Contractors</h3><div id="contractor-cards"></div></div>
+    <div class="row" data-row="tenant"><h3>Tenant's door</h3><div id="tenant-card"></div></div>
+    <p class="steps"><button type="button" data-step="1"></button><button type="button" data-step="2"></button><button type="button" data-step="3"></button></p>
+    <div id="board-activity" role="status" tabindex="-1" hidden></div>
+    <p id="board-message" role="status"></p>
+    <p id="board-result"></p>
+  </section>
+  <section class="board-empty" aria-label="Repair visit">
+    <h2>Repair visit</h2>
+    <p class="board-empty-sub">Three yeses needed: your limit, a licensed contractor, the tenant's door.</p>
+    <ol class="empty-rows">
+      <li><b>Owner</b><span>a limit for this repair</span></li>
+      <li><b>Contractors</b><span>two sealed offers, licenses checked</span></li>
+      <li><b>Tenant's door</b><span>yes or no for exact times</span></li>
+    </ol>
+    <p>Pick a violation and press <b>Plan the repair</b>.</p>
+  </section>
+
+  <section id="assistant" aria-labelledby="assistant-heading">
+    <h2 id="assistant-heading">Assistant</h2>
+    <p class="assistant-start">Ask about an address, for example “Which violations are open at 19 E 109th St?”</p>
+    <div id="assistant-consents"></div>
+    <p id="assistant-status" role="status">Connecting the assistant…</p>
+    <p class="assistant-note"><span id="assistant-note-text">Nothing goes to a partner site until you press Allow on its card. The assistant runs on the AI provider you connect; your messages and this page's data go to that provider.</span> <a href="about.html#how-it-works">How it works</a></p>
+    <p id="provider-line" role="alert" hidden></p>
+    <div id="agent-app">
+      <details id="settings-panel" class="drawer">
+        <summary>AI model settings</summary>
+        <div data-ns-slot="settings"></div>
+      </details>
+      <details id="chat-panel" class="drawer">
+        <summary>Chat with the assistant</summary>
+        <div data-ns-slot="header"></div>
+        <div data-ns-slot="chat"></div>
+        <div data-ns-slot="agents"></div>
+      </details>
+    </div>
+  </section>
+</aside>
+</div>
+
+<footer class="wrap footer">
+  <section class="licence-check" aria-labelledby="licence-heading">
+    <h2 id="licence-heading">Check a contractor license</h2>
+    <form id="license-form" autocomplete="off">
+      <label>DCWP license number <input id="license-number" size="16" placeholder="e.g. 2001234-DCWP"></label>
+      <label>on <input id="license-day" type="date"></label>
+      <button type="submit">Check</button>
+    </form>
+    <p id="license"></p>
+  </section>
+  <p id="stats" hidden></p>
+</footer>
+<footer class="wrap site-foot">
+  <nav aria-label="About %NAME%"><a href="about.html#how-it-works">How it works</a> · <a href="about.html#real-and-sample">Real and sample</a> · <a href="about.html#privacy">Privacy</a> · <a href="about.html#for-contractors">For contractors and developers</a>%SOURCE_LINK%%CONTACT_LINK%</nav>
+  <p>%NAME% is not affiliated with the City of New York, HPD or DCWP. Nothing here is legal advice; check the official building page before acting.</p>
+</footer>
+
+<script type="module" src="main.js"></script>
+</body>
+</html>

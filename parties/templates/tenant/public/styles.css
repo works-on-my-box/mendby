@@ -1,0 +1,54 @@
+/* A party's site. Every sample party has the same template in two colours, its own and ink,
+   and the band that says it is a sample stays on screen. */
+:root { --party: {{colour}}; --ink: #121826; --muted: #4a5363; --line: #cfd4dc; --bg: #f5f5f3; }
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--ink); background: var(--bg); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+a { color: var(--party); }
+:focus-visible { outline: 3px solid var(--party); outline-offset: 2px; }
+.sample-band {
+  position: sticky; top: 0; z-index: 10; padding: 6px 16px; text-align: center;
+  background: var(--ink); color: #fff; font-size: 13.5px; font-weight: 600;
+}
+header { background: var(--party); color: #fff; }
+header .in { max-width: 760px; margin: 0 auto; padding: 18px 20px; }
+header strong { display: block; font-size: 22px; line-height: 1.2; }
+header .note { color: #fff; font-size: 14px; }
+main { max-width: 760px; margin: 0 auto; padding: 24px 20px 48px; }
+h1 { font-size: 26px; line-height: 1.2; margin: 0 0 12px; }
+h2 { font-size: 18px; line-height: 1.25; margin: 0 0 4px; }
+.note { color: var(--muted); font-size: 0.9rem; }
+code { font: 0.92em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+#assistant { margin-top: 24px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+#assistant-status { margin: 6px 0 0; font-weight: 600; font-size: 14px; }
+#agent-app { --ns-primary: var(--party); --ns-accent: var(--party); --ns-border: var(--line); --ns-muted: var(--muted); min-height: 360px; }
+/* The assistant is folded, as on the main site: the visitor opens it. */
+.drawer { margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.drawer > summary { display: flex; justify-content: space-between; padding: 10px 12px; list-style: none; font-weight: 600; cursor: pointer; }
+.drawer > summary::-webkit-details-marker { display: none; }
+.drawer > summary::after { content: "+"; color: var(--muted); font-weight: 700; }
+.drawer[open] > summary::after { content: "\2212"; }
+.drawer[open] > summary { border-bottom: 1px solid var(--line); }
+footer { max-width: 760px; margin: 0 auto; padding: 0 20px 32px; font-size: 14px; color: var(--muted); }
+#agent-app .ns-aicon { display: none; }
+#agent-app .ns-header { flex-wrap: wrap; padding: 8px 12px; }
+#agent-app .ns-title { font-size: 15px; }
+@media (max-width: 600px) {
+  .sample-band { font-size: 12.5px; }
+  main { padding: 18px 16px 40px; }
+  h1 { font-size: 23px; }
+  #assistant { padding: 12px; }
+}
+
+/* The contractor's own window, where the visitor checks the visit and books it */
+.visit-window { max-width: 560px; margin: 0 auto; padding: 24px 20px 40px; }
+.visit-window dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 14px 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.visit-window dt { font-weight: 600; color: var(--muted); }
+.visit-window dd { margin: 0; }
+.visit-window .hash { font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; }
+.visit-window label { display: block; margin: 10px 0; font-weight: 600; }
+.visit-window input { display: block; width: 100%; height: 42px; margin-top: 4px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 6px; font: inherit; }
+.visit-window button { height: 44px; margin: 6px 8px 0 0; padding: 0 18px; border: 2px solid var(--party); border-radius: 6px; font: inherit; font-weight: 700; cursor: pointer; }
+.visit-window button[type="submit"] { background: var(--party); color: #fff; }
+.visit-window button.cancel { background: #fff; color: var(--party); }
+.visit-window .error { color: #a31b1b; }
+.visit-window .done { font-size: 1.3rem; font-weight: 600; }

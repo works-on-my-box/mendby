@@ -1,0 +1,127 @@
+{
+  "asOf": "2026-12-07",
+  "decision": {
+    "deadlines": [
+      {
+        "date": "2026-12-18",
+        "party": "owner",
+        "spareDays": 9
+      }
+    ],
+    "offer": "LK-4Y889KRVD1FX",
+    "party": "larkspur",
+    "usd": 310,
+    "window": "2026-12-09T09:00"
+  },
+  "format": "accord-receipt/1",
+  "parties": [
+    {
+      "id": "larkspur",
+      "role": "contractor",
+      "sample": true,
+      "signed": {
+        "sig": "d7D_qGY80i-nsAIRxj425XYy_BbxQWUdWaNXOxKrbXOPui0fgWYMyYTkNdzBZBBg7r-7nI0rRAQuqr2D2WrpAQ",
+        "statement": "{\"format\":\"accord-signed/1\",\"party\":\"larkspur\",\"sample\":true,\"day\":\"2026-12-07\",\"validUntil\":\"2026-12-09\",\"terms\":[{\"kind\":\"offer\",\"id\":\"LK-4Y889KRVD1FX\",\"usd\":310,\"windows\":[\"2026-12-09T09:00\",\"2026-12-09T13:00\",\"2026-12-10T09:00\"]}],\"licence\":\"SAMPLE-HIC-1001\",\"about\":{\"work\":\"plaster_paint\",\"borough\":\"BROOKLYN\",\"correctBy\":\"2026-12-18\"}}"
+      },
+      "terms": [
+        {
+          "credential": {
+            "expires": "2027-09-30",
+            "number": "SAMPLE-HIC-1001",
+            "status": "Active"
+          },
+          "id": "LK-4Y889KRVD1FX",
+          "kind": "offer",
+          "usd": 310,
+          "windows": [
+            "2026-12-09T09:00",
+            "2026-12-09T13:00",
+            "2026-12-10T09:00"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "owner",
+      "role": "owner",
+      "terms": [
+        {
+          "date": "2026-12-18",
+          "kind": "deadline"
+        },
+        {
+          "kind": "credential",
+          "label": "Home improvement contractor license",
+          "statuses": [
+            "Active",
+            "Ready for Renewal"
+          ]
+        },
+        {
+          "kind": "maxPrice",
+          "visibility": "private"
+        }
+      ]
+    },
+    {
+      "id": "tenant-door",
+      "role": "tenant",
+      "sample": true,
+      "signed": {
+        "sig": "DxRS5OE5nyd9uQfwa_dZsSt5bx9DsWRsxGtNkWvY56l-YaTbyaAY6_94wPqwY8Ea7uWga3NX8vFvM3bwmmc3BQ",
+        "statement": "{\"format\":\"accord-signed/1\",\"party\":\"tenant-door\",\"sample\":true,\"day\":\"2026-12-07\",\"terms\":[{\"kind\":\"access\",\"answers\":{\"2026-12-08T09:00\":\"no\",\"2026-12-08T13:00\":\"no\",\"2026-12-09T09:00\":\"yes\",\"2026-12-09T13:00\":\"yes\",\"2026-12-10T09:00\":\"yes\"}}]}"
+      },
+      "terms": [
+        {
+          "answers": {
+            "2026-12-08T09:00": "no",
+            "2026-12-08T13:00": "no",
+            "2026-12-09T09:00": "yes",
+            "2026-12-09T13:00": "yes",
+            "2026-12-10T09:00": "yes"
+          },
+          "kind": "access"
+        }
+      ]
+    },
+    {
+      "id": "thriftwell",
+      "role": "contractor",
+      "sample": true,
+      "signed": {
+        "sig": "DL3-rWfGfgHuYpyQsYf8_jqMmbvEuQ9Bi96mawNDTJGdr_9Yb8m1X1awbSJe6S1p-qdchN9tHTjCl50axx54DA",
+        "statement": "{\"format\":\"accord-signed/1\",\"party\":\"thriftwell\",\"sample\":true,\"day\":\"2026-12-07\",\"validUntil\":\"2026-12-09\",\"terms\":[{\"kind\":\"offer\",\"id\":\"TW-4Y889KRBT7AG\",\"usd\":225,\"windows\":[\"2026-12-08T09:00\",\"2026-12-08T13:00\",\"2026-12-09T09:00\"]}],\"licence\":\"SAMPLE-HIC-2002\",\"about\":{\"work\":\"plaster_paint\",\"borough\":\"BROOKLYN\",\"correctBy\":\"2026-12-18\"}}"
+      },
+      "terms": [
+        {
+          "credential": {
+            "expires": "2026-11-15",
+            "number": "SAMPLE-HIC-2002",
+            "status": "Expired"
+          },
+          "id": "TW-4Y889KRBT7AG",
+          "kind": "offer",
+          "usd": 225,
+          "windows": [
+            "2026-12-08T09:00",
+            "2026-12-08T13:00",
+            "2026-12-09T09:00"
+          ]
+        }
+      ]
+    }
+  ],
+  "solver": "accord-solver/1.0.0",
+  "sources": [
+    {
+      "name": "Sample license register",
+      "note": "sample licenses, not in the city register"
+    }
+  ],
+  "subject": {
+    "borough": "BROOKLYN",
+    "correctBy": "2026-12-18",
+    "sample": true,
+    "work": "plaster_paint"
+  }
+}

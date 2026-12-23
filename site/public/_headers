@@ -1,0 +1,36 @@
+# Response headers, in the format of Cloudflare Pages; the local server reads the same file.
+# The headers serve_site.mjs of the agentic-web repository sends: nothing is cached, other sites
+# read the public agent files, the sandbox worker gets a strict policy.
+/*
+  Cache-Control: no-store
+/agent-manifest.json
+  Access-Control-Allow-Origin: *
+/links.json
+  Access-Control-Allow-Origin: *
+/agent-mcp.json
+  Access-Control-Allow-Origin: *
+/%NETWORK%.network.json
+  Access-Control-Allow-Origin: *
+/.well-known/nsdeploy.json
+  Access-Control-Allow-Origin: *
+/.well-known/nsdeploy-agent.json
+  Access-Control-Allow-Origin: *
+/runtime/sandbox-worker.js
+  Content-Security-Policy: default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'
+# The site's own pages: a Content-Security-Policy that site/build.mjs writes in (pagePolicy):
+# scripts from this site's files only, with Trusted Types for the HTML they write; the
+# visitor's AI provider at any https: address; frames of this site and its partners only; no
+# other site may frame these pages. Pages serves index.html at / and about.html at /about; the
+# local server asks by file name.
+/
+  Content-Security-Policy: %PAGE_CSP%
+/index.html
+  Content-Security-Policy: %PAGE_CSP%
+/about
+  Content-Security-Policy: %PAGE_CSP%
+/about.html
+  Content-Security-Policy: %PAGE_CSP%
+/verify/
+  Content-Security-Policy: %PAGE_CSP%
+/verify/index.html
+  Content-Security-Policy: %PAGE_CSP%
