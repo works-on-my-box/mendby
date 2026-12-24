@@ -950,6 +950,9 @@ async function exampleCase() {
     await page.waitForSelector("#recorded-run:not([hidden])", { timeout: 10_000 });
     await page.waitForTimeout(300);
     out.started = await exampleState(page);
+    await page.evaluate(() => document.body.click());
+    await page.waitForTimeout(300);
+    out.clicked = await exampleState(page);
     out.played = await playExample(page);
     // Check this receipt: the check page, in a tab of its own, with the receipt from the address's fragment.
     const tab = context.waitForEvent("page");
@@ -1219,8 +1222,8 @@ async function exampleFromLine(page) {
   return { line, started, exited: await exampleState(page) };
 }
 
-// After the booking on the live board, the owner's limit is lowered below the price, then
-// raised back: what the board says each time, and any error of the page.
+// After the booking on the live board, a click on an empty place of the page; then the owner's limit
+// is lowered below the price, then raised back: what the board says each time, and any error of the page.
 async function limitAfterBooking(page) {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -1235,10 +1238,12 @@ async function limitAfterBooking(page) {
     await page.waitForTimeout(400);
     return board();
   };
+  await page.evaluate(() => document.body.click());
+  const picked = { rows: await page.locator("[data-violation][data-selected]").count(), errors: [...errors] };
   const booked = await board();
   const lowered = await limit(100);
   const raised = await limit(400);
-  return { booked, lowered, raised, errors };
+  return { picked, booked, lowered, raised, errors };
 }
 
 // The page stays open past the last day of the offers it has, and the visitor presses the step
@@ -1850,6 +1855,7 @@ const CASES = {
     checks: (r) => {
       const a = r.after ?? {};
       return [
+        [`a click on an empty place of the page leaves the planned violation marked in the list, no page error (${a.picked?.rows}; ${a.picked?.errors})`, a.picked?.rows === 1 && !a.picked.errors.length],
         [`booked at $400 (${a.booked?.booked})`, /^LKB-[0-9A-F]{6}$/.test(a.booked?.booked ?? "") && a.booked.next === "done"],
         [`lowered to $100: no agreement, in words, and no booking (${a.lowered?.result})`, /^No visit fits yet\. Raise your limit by \$\d+ and an offer fits\./.test(a.lowered?.result ?? "")
           && a.lowered.owner === "No: nothing fits yet. The reason is below." && a.lowered.booked === "" && a.lowered.receipt === ""],
@@ -2191,6 +2197,7 @@ const CASES = {
           r.before.key === "needed" && r.started.on && EXAMPLE_BAND.test(r.started.band) && r.started.focus === "recorded-run" && r.started.hash === "#recorded-run"
           && r.started.building === EXAMPLE.building?.id && r.started.selected === EXAMPLE.violationId && r.started.address === EXAMPLE.building?.label
           && r.started.panel === null && r.started.rangeShown],
+        ["a click on an empty place of the page leaves the example on", r.clicked.on && r.clicked.selected === EXAMPLE.violationId],
         ...examplePlayed(r.played),
         [`no model runs in the example: the assistant's line is "${QUIET}", its settings stay folded, no call for a key, from the start to the booking`
           + ` (before: "${r.before.assistant}", settings ${r.before.settingsOpen ? "open" : "folded"})`,

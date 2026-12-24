@@ -112,12 +112,14 @@ function stats(t0, r0, bytes) {
 
 document.addEventListener("click", (ev) => {
   const el = ev.target;
-  if (el.dataset.example !== undefined) openExample(Number(el.dataset.example));
+  // The buttons only: the page's body has data-example while the example run plays, and data-plan
+  // once a violation is planned.
+  if (el.matches("button[data-example]")) openExample(Number(el.dataset.example));
   if (el.dataset.hit !== undefined) {
     ev.preventDefault();
     copy.building(current[Number(el.dataset.hit)]).then(showBuilding);
   }
-  if (el.dataset.plan !== undefined) {
+  if (el.matches("button[data-plan]")) {
     // In the example run the list is the recorded building's: a violation planned there is
     // planned live, from today's copy.
     if (Example.on) return Example.exit({ live: el.dataset.plan });
