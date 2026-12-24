@@ -13,6 +13,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const citySearch = `<a href="${CITY_SEARCH_URL}">Search the city's site (HPD Online)</a>`;
 let current = [];
 let shown = null;
+let opened = ""; // the building and violation of the page's address that the page is open on
 
 function exampleButtons() {
   return copy.examples().map((e, i) =>
@@ -133,6 +134,7 @@ document.addEventListener("click", (ev) => {
     url.searchParams.set("q", shown.label);
     url.searchParams.set("plan", el.dataset.plan);
     history.replaceState(history.state, "", url);
+    opened = `${shown.label}|${el.dataset.plan}`;
     // The keyboard goes on from the board, not from the rest of the list.
     $("board-heading").focus({ preventScroll: true });
   }
@@ -167,8 +169,7 @@ document.body.dataset.ready = "1";
 
 // The address names a building (q) and a violation to plan (plan): open them. After a provider's
 // sign-in the assistant puts the page's address back only once it has booted, so this runs
-// again then.
-let opened = "";
+// again then; a repair planned by the visitor in the meantime is on the board already.
 async function fromAddress() {
   const p = new URLSearchParams(location.search);
   const q = p.get("q");
@@ -176,7 +177,7 @@ async function fromAddress() {
   if (!q || `${q}|${plan}` === opened || Example.on) return;
   opened = `${q}|${plan}`;
   await answer(q);
-  [...document.querySelectorAll("[data-plan]")].find((b) => b.dataset.plan === plan)?.click();
+  [...document.querySelectorAll("button[data-plan]")].find((b) => b.dataset.plan === plan)?.click();
 }
 document.addEventListener("assistant-ready", () => fromAddress());
 await fromAddress();

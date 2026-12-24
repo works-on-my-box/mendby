@@ -1222,6 +1222,39 @@ async function exampleFromLine(page) {
   return { line, started, exited: await exampleState(page) };
 }
 
+// The assistant's files come late, as on a slow connection: only once the visitor has planned a
+// repair and set a limit. Whether the list is drawn anew, and what is left of both.
+async function lateAssistant() {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 1400 } });
+  let go = null;
+  const planned = new Promise((done) => { go = done; });
+  await context.route("**/runtime/index.js", async (route) => {
+    await planned;
+    await route.continue();
+  });
+  const out = { csp: watchPolicy(context), errors: [] };
+  try {
+    const page = await context.newPage();
+    page.on("pageerror", (e) => out.errors.push(e.message));
+    await page.goto(`${MAIN}/?q=${encodeURIComponent(target.building.label)}`, { waitUntil: "commit" });
+    await page.click(`button[data-plan="${target.violation.id}"]`, { timeout: 30_000 });
+    await page.fill("#owner-limit", "437");
+    await page.dispatchEvent("#owner-limit", "change");
+    const look = () => page.evaluate(async () => ({ booted: Boolean(document.body.dataset.key), sameList: document.querySelector("#answer [data-violation]").dataset.seen === "yes",
+      selected: document.querySelector("[data-violation][data-selected] [data-plan]")?.dataset.plan ?? null, plans: (await import("/js/page.js")).repair.plans,
+      limit: document.querySelector("#owner-limit").value }));
+    await page.evaluate(() => { document.querySelector("#answer [data-violation]").dataset.seen = "yes"; });
+    out.early = await look();
+    go();
+    await page.waitForFunction(() => document.body.dataset.key, null, { timeout: 30_000 });
+    await page.waitForTimeout(700);
+    out.later = await look();
+  } finally {
+    await context.close();
+  }
+  return out;
+}
+
 // After the booking on the live board, a click on an empty place of the page; then the owner's limit
 // is lowered below the price, then raised back: what the board says each time, and any error of the page.
 async function limitAfterBooking(page) {
@@ -1850,6 +1883,15 @@ const CASES = {
   },
   // The live board after the booking: the limit lowered below the price says "no agreement" in
   // words and drops the booking; the limit raised back works the visit out again.
+  "late-assistant": {
+    custom: lateAssistant,
+    checks: (r) => [
+      ["the repair was planned before the assistant was there", !r.early.booted && r.early.selected === target.violation.id && r.later.booted],
+      [`once it is there, the list and the plan are the same, the violation marked and the limit kept (${JSON.stringify(r.later)})`,
+        r.later.sameList && r.later.selected === target.violation.id && r.later.plans === r.early.plans && r.later.limit === "437"],
+      [`no page error (${r.errors})`, !r.errors.length],
+    ],
+  },
   "limit-after-booking": {
     run: { after: limitAfterBooking },
     checks: (r) => {
