@@ -139,3 +139,32 @@ export function whyThisOne(repair, visit) {
   const list = `${terms.slice(0, -1).join(", ")} and ${terms.at(-1)}`;
   return `${overdue ? "The deadline has passed, so this is the earliest time" : "The earliest time"} that fits ${list}.`;
 }
+
+// The conversation as the assistant reads it before a step's message: without the steps sent before
+// it and without every turn that ended in one of the two fixed lines. The runtime keeps of a turn the
+// visitor's text and the assistant's last words, not its calls, so an earlier step reads as "a step's
+// message is answered with that line", and a model then answers the next step with the line, asking
+// no one. history: the runtime's turns, [{ role, content }]; sent: the texts of the steps' messages
+// the board has sent; fixed: the two lines. A text with no answer yet stays.
+export function withoutSteps(history, sent, fixed) {
+  const kept = [];
+  let turn = [];
+  for (const entry of history) {
+    turn.push(entry);
+    if (entry?.role !== "assistant") continue;
+    const step = fixed.includes(String(entry.content ?? "").trim()) || turn.some((e) => e?.role === "user" && sent.has(String(e.content ?? "").trim()));
+    if (!step) kept.push(...turn);
+    turn = [];
+  }
+  return [...kept, ...turn];
+}
+
+// Whether a step's message ended with no site asked and nothing in the way of asking again: the
+// assistant answered (answers: its model calls that came back) and called no tool at all (tools: the
+// results it got, a call the page stopped among them), so no card was shown (cards), no partner
+// answered (heard) and no partner's page returned anything (returned); the provider refused nothing
+// and asks for no wait (trouble, notice, hold); and the violation is the one the message began with
+// (moved).
+export function noSiteAsked({ step, moved, cards, heard, returned, tools, answers, trouble, notice, hold }) {
+  return Boolean(step) && !moved && !cards && !heard && !returned && !tools && answers > 0 && !trouble && !notice && !hold;
+}

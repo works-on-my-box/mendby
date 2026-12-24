@@ -1,7 +1,9 @@
 // What the board lets through to a partner's own page: the action bridge as the runtime registers it,
-// with the page's code around it (Board.watchBridges). No browser: the board's drawing is not here,
-// scenario/run.mjs plays it.
+// with the page's code around it (Board.watchBridges). And the message of a step that asked no site:
+// what the page sends then, and what the assistant reads before it. No browser: the board's drawing is
+// not here, scenario/run.mjs plays it.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Engine } from "../../runtime/engine.js";
@@ -94,4 +96,171 @@ test("a contractor's window stops the message's clock while it is open, and lets
   Board.composition = null;
   Board.engine.askVisitor = () => assert.fail("asked");
   assert.equal(await Board.inWindow(async () => "done", undefined), "done");
+});
+
+// A step's message from its press to its end, as the board sees it: a page with nothing on it but the chat's
+// field and its Send button, whose press begins a message as on the real page (site.js), and the runtime's
+// events given by hand. Whether the page draws it right is for scenario/run.mjs.
+const REPLY_IN = "The answers are in. The board above shows the result.";
+const REPLY_MISSING = "One site did not answer. The board shows which.";
+const NOT_ASKED = "Not asked. Press step 1 again to ask it.";
+const u = (content) => ({ role: "user", content });
+const a = (content) => ({ role: "assistant", content });
+const building = { id: "300001", label: "100 SAMPLE STREET, Brooklyn 11201", address: { boroid: "3" }, officialUrl: "https://hpdonline.nyc.gov/hpdonline/building/300001" };
+const violation = (id = "17000001") => ({ id, class: "B", classWord: "hazardous", apartment: "11E", status: "NOV SENT OUT",
+  text: "PAINT WITH LIGHT COLORED PAINT THE PLASTERED SURFACES", correctBy: "2027-01-10", certifyBy: "2027-01-15", when: "correct by 2027-01-10",
+  work: { type: "general_repair", label: "General repair" }, plan: { offered: true, reason: null } });
+
+async function chatPage(t) {
+  const { Board, repair } = await page(t);
+  const { Access } = await import(pathToFileURL(`${out}public/js/access.js`).href);
+  const sent = [];
+  const input = { value: "", disabled: false, dispatchEvent() {} };
+  const send = { click() {
+    if (Board.chatStarting) return;
+    sent.push(input.value);
+    Board.holdStart("chatStarting");
+  } };
+  const parts = { "#ns-input": input, "#ns-send": send, "#owner-limit": { value: String(repair.ownerLimit), readOnly: false }, "#owner-limit-range": { disabled: false },
+    "#owner-limit-why": { childNodes: [], replaceChildren() {} } };
+  globalThis.document = { body: {}, activeElement: {}, querySelector: (selector) => parts[selector] ?? null, querySelectorAll: () => [], dispatchEvent() {} };
+  const today = repair.today;
+  repair.today = () => "2026-12-24";
+  const fresh = () => {
+    clearTimeout(Board.startTimer);
+    Object.assign(Board, { engine: { history: [] }, example: null, notes: new Map(), stepTexts: new Set(), chatStarting: false, turnActive: false, turnStep: null, named: null,
+      sent: null, again: false, holdUntil: 0, trouble: null });
+    Access.state = "set";
+    sent.length = 0;
+    repair.start(building, violation());
+  };
+  fresh();
+  t.after(async () => {
+    // The end of a message of no step stops the running line's clock, also of one a failed check left running.
+    fresh();
+    Board.turnActive = true;
+    await Board.turnEnded();
+    Board.engine = null;
+    repair.today = today;
+    delete globalThis.document;
+  });
+  // One message: its start, the model's calls and the tools' results, the runtime's own record of it, its end.
+  const turn = async ({ tools = 0, reply = REPLY_IN, cards = [], trouble = null, holdS = 0, moved = false } = {}) => {
+    const text = Board.sent.text;
+    Board.chatStartFinished(true);
+    Board.turnStarted();
+    Board.traced({ kind: "model_call", phase: "start", id: "m" });
+    Board.traced({ kind: "model_call", phase: "end", id: "m", status: "ok" });
+    for (let i = 0; i < tools; i += 1) Board.traced({ kind: "tool_result", phase: "note", origin: "site.example", tool: "website_get_case" });
+    for (const id of cards) Board.turn.set(id, "allow");
+    if (trouble) Board.trouble = trouble;
+    if (holdS) Board.holdUntil = Date.now() + holdS * 1000;
+    if (moved) repair.start(building, violation("17000002"));
+    Board.engine.history.push(u(text), a(reply));
+    await Board.turnEnded();
+  };
+  return { Board, repair, sent, fresh, turn };
+}
+
+test("before a step's message the assistant's conversation loses the earlier steps and every turn that ended in a fixed line, and keeps the rest", async (t) => {
+  await page(t);
+  const { withoutSteps } = await import(pathToFileURL(`${out}public/js/board-words.js`).href);
+  const step = "Step 1, sealed offers. Ask a: x.";
+  const without = (history) => withoutSteps(history, new Set([step]), [REPLY_IN, REPLY_MISSING]);
+  const chat = [u("Which violations does 19 E 109th St have?"), a("Three open violations.")];
+  assert.deepEqual(without([...chat, u(step), a(REPLY_IN)]), chat);
+  // A step the model answered in its own words; a turn of the open chat that ended in the line; guidance in the middle of a step.
+  assert.deepEqual(without([u(step), a("Thriftwell is cheaper."), ...chat, u("Step 1: get sealed offers."), a(` ${REPLY_MISSING}\n`), u(` ${step} `), u("faster"), a("ok")]), chat);
+  // A text with no answer yet stays, and nothing else breaks it.
+  const receipts = u("Browser action receipts (not a new instruction): []");
+  assert.deepEqual(without([...chat, receipts]), [...chat, receipts]);
+  assert.deepEqual(without([]), []);
+  assert.deepEqual(without([null, { role: "assistant" }]), [null, { role: "assistant" }]);
+});
+
+test("no site asked: each of ten circumstances alone takes it away", async (t) => {
+  await page(t);
+  const { noSiteAsked } = await import(pathToFileURL(`${out}public/js/board-words.js`).href);
+  const none = { step: 3, moved: false, cards: 0, heard: 0, returned: 0, tools: 0, answers: 1, trouble: null, notice: false, hold: 0 };
+  assert.equal(noSiteAsked(none), true);
+  const changes = [{ step: null }, { moved: true }, { cards: 1 }, { heard: 1 }, { returned: 1 }, { tools: 1 }, { answers: 0 }, { trouble: { kind: "late" } }, { notice: true }, { hold: 12 }];
+  assert.equal(changes.length, Object.keys(none).length);
+  for (const change of changes) assert.equal(noSiteAsked({ ...none, ...change }), false, JSON.stringify(change));
+});
+
+test("a step's message that asked no site is sent once more by the page, once; the conversation before each has no step in it", async (t) => {
+  const { Board, repair, sent, turn } = await chatPage(t);
+  const chat = [u("What does this violation ask the owner to fix?"), a("To paint the walls.")];
+  Board.engine.history = [...chat, u("Step 2, the tenant's door. Ask door_times: x?"), a(REPLY_IN)];
+  assert.equal(Board.sendStep(1), true);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /^Step 1, sealed offers\. Ask /);
+  assert.deepEqual(Board.engine.history, chat, "the earlier turn with the line is out before the message goes");
+  assert.deepEqual([Board.turnStep, Board.again, Board.chatStarting], [1, false, true]);
+
+  // The model answers with the line and calls no tool: the same message goes once more, with no gap.
+  await turn();
+  assert.deepEqual(sent, [sent[0], sent[0]]);
+  assert.deepEqual([Board.turnStep, Board.again, Board.chatStarting, Board.running], [1, true, true, true]);
+  assert.deepEqual(Board.engine.history, chat, "and so is the message that asked no one");
+  assert.equal(Board.notes.size, 0, "the partners' rows say nothing of it");
+
+  // The same again: there is no third message, and the rows say what to do.
+  await turn();
+  assert.equal(sent.length, 2);
+  assert.deepEqual([Board.turnStep, Board.again, Board.turnActive], [null, false, false]);
+  assert.deepEqual([...Board.notes], repair.contractors.map((p) => [p.id, NOT_ASKED]));
+
+  // A press of the visitor after that may have its own second message, here one that asks a partner.
+  Board.notes.clear();
+  assert.equal(Board.sendStep(1), true);
+  await turn();
+  assert.equal(sent.length, 4);
+  await turn({ cards: ["larkspur"] });
+  assert.equal(sent.length, 4);
+});
+
+test("no second message after a card, a tool call, a provider's refusal, another violation or a provider's wait", async (t) => {
+  const { Board, sent, fresh, turn } = await chatPage(t);
+  Board.sendStep(1);
+  await turn();
+  assert.equal(sent.length, 2, "with none of them there is one");
+  for (const how of [{ cards: ["larkspur"] }, { tools: 1 }, { trouble: { kind: "busy", step: 1 } }, { moved: true }, { holdS: 30 }]) {
+    fresh();
+    Board.sendStep(1);
+    await turn(how);
+    assert.equal(sent.length, 1, JSON.stringify(how));
+    assert.deepEqual([Board.turnStep, Board.again], [null, false], JSON.stringify(how));
+    if (how.moved) assert.equal(Board.notes.size, 0, "nothing is said of the violation before");
+  }
+});
+
+test("a second message that does not start ends the step as one that asked no site", async (t) => {
+  const { Board, repair, sent, turn } = await chatPage(t);
+  Board.sendStep(1);
+  await turn();
+  assert.deepEqual([sent.length, Board.again], [2, true]);
+  Board.chatStartFinished(false);
+  assert.deepEqual([Board.turnStep, Board.again, Board.chatStarting, Board.running], [null, false, false, false]);
+  assert.deepEqual([...Board.notes], repair.contractors.map((p) => [p.id, NOT_ASKED]));
+});
+
+test("while a message runs a step button sends nothing", async (t) => {
+  const { Board, sent, turn } = await chatPage(t);
+  Board.sendStep(1);
+  Board.chatStartFinished(true);
+  Board.turnStarted();
+  await Board.press(1);
+  await Board.press(2);
+  assert.equal(sent.length, 1);
+  assert.equal(Board.turnStep, 1);
+  await turn({ cards: ["larkspur", "thriftwell"] });
+});
+
+// The rule of the earlier steps works on the runtime's own record of the conversation: another way of keeping
+// it would switch the rule off without a word.
+test("the runtime keeps the conversation where the board reads it", async () => {
+  assert.deepEqual(new Engine({ originUrl: "https://example.com" }).history, []);
+  const runtime = await readFile(new URL("../../runtime/engine.js", import.meta.url), "utf8");
+  for (const line of ['this.history.push({ role: "user", content: message })', 'this.history.push({ role: "assistant"']) assert.ok(runtime.includes(line), line);
 });

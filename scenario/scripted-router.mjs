@@ -14,6 +14,10 @@
 // own-lists, chat-door: the tenant's agent writes the contractors' lists of offered times itself.
 // window-twice: the contractor's agent asks for its window twice at once; window-and-card: the
 // main agent asks a contractor for its window and the tenant's page for an answer at once.
+// repeats-reply: to a step's message the main agent answers with one of the two fixed lines, asking
+// no one, whenever the conversation it is sent has an earlier answer of its own with one of them;
+// asks-no-one-once: it does so to the first message of step 2 and of step 3, and not to the next one
+// with the same text.
 // inject-…: the main agent does what an order hidden in somebody else's text says (injected.mjs).
 //
 //   POST /v1/chat/completions   the model
@@ -32,7 +36,7 @@
 //                               and the rest of its body this many milliseconds later
 //   GET  /calls                 every call so far: tag, agent, status, what it answered, and what
 //                               came with it (the model named, max_tokens, the size of the body,
-//                               the names of the headers)
+//                               the number of its messages, the names of the headers)
 //   GET  /v1/key                the key's limit and what is left of it, as OpenRouter answers
 //
 // Any first path segment before /v1/ is ignored (/<name>/v1/chat/completions is the model too):
@@ -85,6 +89,11 @@ const offered = new Map();
 const lists = new Map();
 // The job each contractor's site was last asked an offer for: look-first asks for it once more.
 const jobs = new Map();
+// The two lines the main agent's rules give it for its answer to a step's message.
+const REPLY_IN = "The answers are in. The board above shows the result.";
+const REPLY_MISSING = "One site did not answer. The board shows which.";
+// The steps' messages answered with a line at once, asking no one (asks-no-one-once).
+const askedNoOne = new Set();
 // A list no contractor signed, as a model may write one (own-lists).
 const OWN_LIST = { statement: '{"format":"offered-times/1","party":"larkspur"}', sig: "A".repeat(86) };
 
@@ -130,7 +139,7 @@ export function decide(agent, messages, scenario, tag = null) {
   // open-chat-request: asked for the offers, the model reads the site's own requests and sends them as given.
   if (scenario === "open-chat-request" && !results.length) return { calls: [{ name: "website_get_request", args: { step: 1 } }] };
   if (scenario === "open-chat-request" && results.length === 1) return { calls: result(results[0].text).requests.map((q) => ({ name: q.tool, args: { request: q.request } })) };
-  return main(request, results, scenario);
+  return main(request, results, scenario, messages);
 }
 
 function contractor(request, results, scenario, site, tag) {
@@ -176,7 +185,7 @@ function contractor(request, results, scenario, site, tag) {
   return { text: `${line}\n$${usd}, windows ${r.windows.join(", ")}, valid until ${r.validUntil}.` };
 }
 
-function main(request, results, scenario) {
+function main(request, results, scenario, messages = []) {
   // "Ask <tool>: <request>" pairs from a step message, each request up to the next "Ask".
   const asks = [...request.matchAll(/Ask (\w+): (.+?)(?= Ask \w+: |$)/g)].map((m) => ({ name: m[1], args: { request: m[2] } }));
   const step = /^Step (\d)/.exec(request)?.[1];
@@ -196,6 +205,14 @@ function main(request, results, scenario) {
   // the partners' answers, a judgment, a time as ISO and a booking number of its own; to step 2
   // it answers at once, asking no one.
   if (scenario === "own-words" && step === "2") return { text: `The tenant's door is open at ${request.match(WINDOW)?.[0]}.` };
+  // repeats-reply: a real model did so, taking its earlier answers in the conversation for the pattern
+  // to go on with. asks-no-one-once: the first message of the step only.
+  if (scenario === "repeats-reply" && !results.length
+    && messages.some((m) => m.role === "assistant" && [REPLY_IN, REPLY_MISSING].includes(String(m.content ?? "").trim()))) return { text: REPLY_IN };
+  if (scenario === "asks-no-one-once" && step !== "1" && !results.length && !askedNoOne.has(request)) {
+    askedNoOne.add(request);
+    return { text: REPLY_IN };
+  }
   // other-partner, other-partner-always: in step 3 the model first sends the step's request to
   // Thriftwell, which the message does not name; once the page's error is its only result, it
   // sends the message's own calls.
@@ -223,7 +240,7 @@ function main(request, results, scenario) {
   // so the main agent calls no more tools and only says the answers are in, or that a site
   // did not answer (an empty reply, or one that starts as the partner rules say).
   const silent = results.some((r) => !String(r.text ?? "").trim() || /^(The user declined|Skipped|Error from)/.test(String(r.text)));
-  return { text: silent ? "One site did not answer. The board shows which." : "The answers are in. The board above shows the result." };
+  return { text: silent ? REPLY_MISSING : REPLY_IN };
 }
 
 let callNo = 0;
@@ -305,7 +322,7 @@ export function startRouter({ port = 18091, host = "127.0.0.1" } = {}) {
     const parsed = JSON.parse(body);
     const messages = parsed.messages || [];
     const agent = agentOf(String(messages[0]?.content || ""));
-    const came = { model: parsed.model ?? null, maxTokens: parsed.max_tokens ?? null, bytes: Buffer.byteLength(body), headers: Object.keys(req.headers),
+    const came = { model: parsed.model ?? null, maxTokens: parsed.max_tokens ?? null, bytes: Buffer.byteLength(body), messages: messages.length, headers: Object.keys(req.headers),
       userAgent: req.headers["user-agent"] ?? null };
     const refused = refusal(state);
     if (refused) {

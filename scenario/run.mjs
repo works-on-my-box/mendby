@@ -506,7 +506,8 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
       const seen = await page.evaluate(() => window.turnSeen);
       const state = await page.locator(".ns-inputbar").getAttribute("data-turn-active");
       if (state === "true" || seen) active = true;
-      if (active && state === "false") {
+      // Before the page's own second message of a step (Board.again) the chat is idle for a moment: the step goes on.
+      if (active && state === "false" && !await page.evaluate(async () => (await import("/js/board.js")).Board.again)) {
         ended = Date.now();
         break;
       }
@@ -562,11 +563,14 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
     // From the same trace, the main assistant's calls to the partners in order (asked), and those
     // the page stopped because the step's message does not name that partner or gives it another
     // request (stopped).
+    // The page sends a step's message once more when the first asked no site: how many times it did
+    // (again); the clock is then that of the last one.
     const trace = await page.evaluate((since) => {
       const events = (window.__nsweb?.trace?.events ?? []).filter((e) => e.wall >= since);
-      const run = events.find((e) => e.phase === "start" && e.kind === "run");
+      const runs = events.filter((e) => e.phase === "start" && e.kind === "run").filter((e, _, all) => e.input === all[0].input);
+      const run = runs.at(-1);
       const partnerCalls = events.filter((e) => e.phase === "start" && e.kind === "remote_call");
-      return { run: run?.wall ?? null, lastCall: partnerCalls.at(-1)?.wall ?? run?.wall ?? null,
+      return { run: run?.wall ?? null, again: Math.max(0, runs.length - 1), lastCall: partnerCalls.at(-1)?.wall ?? run?.wall ?? null,
         skipped: events.filter((e) => e.kind === "composition_limit").map((e) => ({ reason: e.reason, target: e.target ?? e.agent ?? null })),
         asked: events.filter((e) => e.kind === "tool" && e.phase === "end" && e.toolKind === "remote network")
           .map((e) => ({ tool: e.tool, status: e.status, error: e.error == null ? null : String(e.error).slice(0, 200) })) };
@@ -577,9 +581,9 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
     result.steps[key] = { cards: shown, board, waited, runningAtStart, timedOut: !ended, seconds: ended ? (ended - sent) / 1000 : null,
       modelCalls: calls.length, refused: calls.filter((c) => c.status && c.status !== 200).length,
       pageCalls: pageCalls.length, pageCallsMaxBytes: Math.max(0, ...pageCalls.map((e) => e.sent ?? 0)), modelSpans,
-      skipped: trace.skipped, cardSeconds, clock, asked: trace.asked, stopped, waits };
+      skipped: trace.skipped, cardSeconds, clock, asked: trace.asked, stopped, again: trace.again, waits };
     result.cards.push(...shown);
-    // A message still running is not followed by another: a step pressed now would join it.
+    // A message still running is not followed by another: a step pressed now would send nothing.
     if (!ended) break steps;
     // The page says when a step did not get all it asked for: its provider line is a refusal.
     if (board.tone !== "refusal") break;
@@ -1474,8 +1478,12 @@ const pressStep = () => {
     await button.click();
     const step = page.locator('[data-step="2"]:enabled');
     await step.waitFor({ timeout: 20_000 });
-    const pressed = await pressWith(page, step, late.comes);
-    // The step joins the message that runs, or is one of its own once that has ended: after a look at the model list.
+    // While step 1's message runs a step button sends nothing: the press ends once that message has ended.
+    const pressed = await pressWith(page, step, async () => {
+      await late.comes(page);
+      await page.locator(".ns-inputbar[data-turn-active=false]").waitFor({ state: "attached" });
+    });
+    // Step 2's message shows after a look at the model list.
     await page.locator('#ns-msgs .ns-msg.user[data-step-message="2"]').waitFor({ state: "attached", timeout: 5000 }).catch(() => {});
     return { ...pressed, sent: await page.evaluate(() => [...document.querySelectorAll("#ns-msgs .ns-msg.user")].map((b) => b.textContent.slice(0, 26))) };
   } } };
@@ -1772,6 +1780,25 @@ async function pressWidget(page) {
   return { label, dialog: asked, said: (await chatNow(page)).answer };
 }
 
+// The cases repeats-reply and asks-no-one-once: all the words of the chat, what is folded there too, and
+// how many times the owner's limit was let go of since watchLimit, which looks at it from step 2 on.
+const chatWords = (page) => page.evaluate(() => ({ text: document.querySelector("#ns-msgs").textContent, freed: window.limitFreed ?? null }));
+const watchLimit = (page) => page.evaluate(() => {
+  const limit = document.querySelector("#owner-limit");
+  window.limitFreed = 0;
+  new MutationObserver(() => { if (!limit.readOnly) window.limitFreed += 1; }).observe(limit, { attributes: true, attributeFilter: ["readonly"] });
+});
+// The case press-while-running: step 1 pressed with the mouse on its first card, then the card allowed.
+async function pressRunningStep(page, allow) {
+  await page.evaluate(() => document.addEventListener("click", (ev) => { window.pressedStep = ev.target.closest("button")?.textContent ?? "no button"; }, { capture: true, once: true }));
+  await page.click('[data-step="1"]');
+  await page.waitForTimeout(500);
+  const seen = await page.evaluate(() => ({ clicked: window.pressedStep, messages: document.querySelectorAll("#ns-msgs .ns-msg.user").length,
+    guidance: document.querySelectorAll("#ns-msgs .ns-steering-message").length }));
+  await allow.click();
+  return seen;
+}
+
 // The case own-words: the chat opened by the visitor after the steps, what it shows as shown
 // (each "Exact message" and "The assistant's own words" closed), and a picture of it.
 async function ownWordsChat(page) {
@@ -1932,12 +1959,23 @@ const noMachineWords = (r) => {
 // After a step the chat says one of the site's two lines, picked by the page.
 const REPLY_IN = "The answers are in. The board above shows the result.";
 const REPLY_MISSING = "One site did not answer. The board shows which.";
-// The three steps' answers: each the site's line, the model's words, when they differed, folded.
+// The line over a first answer to a step that asked no site, where the page has sent the step once more.
+const REPLY_AGAIN = "No site was asked, so the step was sent again.";
+// What the running step's line says then.
+const ASKING_AGAIN = "No site was asked. Sending the step again.";
+const againBy = (r) => [1, 2, 3].map((s) => r.steps[s]?.again ?? 0);
+const inAll = (list) => list.reduce((a, b) => a + b, 0);
+// The three steps' answers: each the site's line, the model's words, when they differed, folded. A model
+// may ask no one at the first message of a step: the page then says so over that answer.
 const siteLines = (r) => {
-  const replies = r.replies ?? [];
-  return [`after each step the chat's line is the site's (${replies.length} answers; the model's own words differed in ${replies.filter((x) => x.own !== null).length}, folded)`,
-    replies.map((x) => x.step).join() === "1,2,3" && replies.every((x) => x.line === REPLY_IN && (x.own === null || x.folded === true))];
+  const all = r.replies ?? [];
+  const replies = all.filter((x) => x.line !== REPLY_AGAIN);
+  return [`after each step the chat's line is the site's (${replies.length} answers, and ${all.length - replies.length} to a message the page sent again; the model's own words differed in ${all.filter((x) => x.own !== null).length}, folded)`,
+    replies.map((x) => x.step).join() === "1,2,3" && replies.every((x) => x.line === REPLY_IN)
+    && all.length - replies.length <= inAll(againBy(r)) && all.every((x) => x.own === null || x.folded === true)];
 };
+// The steps' messages in the chat, with the page's own second one of a step, the same text again, left out.
+const stepBubbles = (r) => (r.bubbles ?? []).filter((b, i, all) => b.exact !== all[i - 1]?.exact);
 // The runtime's limits, by its own clock (the time on consent cards left out).
 const runtimeClock = (r) => [`the runtime skipped no call for its limits; its clock at the last check, cards left out: ${[1, 2, 3].map((s) => r.steps[s]?.clock?.toFixed(1)).join(" / ")} s of 90`,
   [1, 2, 3].every((s) => r.steps[s]?.skipped?.length === 0 && r.steps[s].clock !== null && r.steps[s].clock < 90)];
@@ -1993,11 +2031,12 @@ const checkedReceipt = (r, answers) => {
     [`the check page as shown, Details closed: no machine strings (${words.join(", ")})`, link?.detailsOpen === false && !words.length],
   ];
 };
-// The model calls of the three steps: 6 / 4 / 4, and one more for each call the page stopped.
+// The model calls of the three steps: 6 / 4 / 4, one more for each call the page stopped, and one more
+// for each step's message the page sent again (the first of the two asked no one).
 const callCount = (r, per) => {
-  const stopped = stoppedBy(r);
-  return [`model calls ${per.join(" / ")}: 6 / 4 / 4, and one more for each call the page stopped (${stopped.reduce((a, b) => a + b, 0)})`,
-    [6, 4, 4].every((base, i) => per[i] >= base && per[i] <= base + stopped[i])];
+  const [stopped, again] = [stoppedBy(r), againBy(r)];
+  return [`model calls ${per.join(" / ")}: 6 / 4 / 4, one more for each call the page stopped (${inAll(stopped)}) and for each message it sent again (${inAll(again)})`,
+    [6, 4, 4].every((base, i) => per[i] >= base + again[i] && per[i] <= base + stopped[i] + again[i])];
 };
 // The sides of a repair visit (sidesOfVisit): the list on the main site and the parties' pages.
 const sidesChecks = ({ first, named, keys, cards, deals, opened, phones }) => {
@@ -2070,8 +2109,8 @@ const CASES = {
         ["the step buttons keep their text node through the limit and all three steps (WebKit drops a click when it is replaced)", r.stepTextChanges === 0],
         ["the chat stays folded the whole path, to the booking", r.chatOpenAtStart === false && r.chatOpenAtEnd === false],
         [`in the chat, each step's message by its name, the exact message folded under it (${r.bubbles?.map((b) => b.head).join(" | ")})`,
-          r.bubbles?.map((b) => b.head).join("|") === "Step 1 · Sealed offers|Step 2 · Tenant's door|Step 3 · Confirm"
-          && r.bubbles.every((b, i) => b.summary === "Exact message" && b.folded && b.exact.startsWith(`Step ${i + 1}, `) && / Ask \w+: /.test(b.exact))],
+          stepBubbles(r).map((b) => b.head).join("|") === "Step 1 · Sealed offers|Step 2 · Tenant's door|Step 3 · Confirm" && r.bubbles.length === 3 + inAll(againBy(r))
+          && stepBubbles(r).every((b, i) => b.summary === "Exact message" && b.folded && b.exact.startsWith(`Step ${i + 1}, `) && / Ask \w+: /.test(b.exact))],
         siteLines(r),
         runtimeClock(r),
         onlyNamed(r),
@@ -2917,12 +2956,15 @@ const CASES = {
     ],
   },
   // The model writes its own words after step 1 (a judgment, a time, a booking number of its
-  // own) and answers step 2 at once, asking no one: the chat's line is the site's all the same,
-  // the model's words folded under it, and the tenant's row says it was not asked.
+  // own) and answers step 2 at once, asking no one, and once more when the page sends the step again:
+  // there is no third message, the chat's lines are the site's all the same, the model's words folded
+  // under them, and the tenant's row says it was not asked.
   "own-words": {
     run: { steps: [1, 2], after: ownWordsChat },
     checks: (r) => {
-      const [one, two] = ["1", "2"].map((s) => r.replies?.find((x) => x.step === s));
+      const one = r.replies?.find((x) => x.step === "1");
+      const [first, two] = r.replies?.filter((x) => x.step === "2") ?? [];
+      const sent2 = r.bubbles?.filter((b) => b.step === "2") ?? [];
       const b1 = r.steps[1].board;
       const b2 = r.steps[2]?.board ?? {};
       const found = MACHINE.filter(([, re]) => re.test(r.after?.text ?? "")).map(([what, re]) => `${what} "${re.exec(r.after.text)[0]}"`);
@@ -2935,9 +2977,78 @@ const CASES = {
           r.steps[2]?.cards?.length === 0 && r.network.filter((e) => e.step === "2" && e.url.startsWith(ORIGINS["tenant-door"])).length === 0
           && b2.parties?.["tenant-door"]?.note === "Not asked. Press step 2 again to ask it."
           && two?.line === REPLY_MISSING && two.folded === true && Boolean(ownReply(r, 2)) && two.own === ownReply(r, 2) && b2.buttons?.[1] === true],
+        [`step 2 was sent twice, the same text (${sent2.length}), with a call of the model for each (${r.steps[2]?.modelCalls}), and the first answer says so, the model's words folded under it ("${first?.line}")`,
+          sent2.length === 2 && sent2[0].exact === sent2[1].exact && r.steps[2]?.modelCalls === 2 && r.steps[2].again === 1
+          && first?.line === REPLY_AGAIN && first.folded === true && first.own === ownReply(r, 2)],
         [`the chat opened: no word with _, ISO date, whole hash, licence, LLM, site's code, "three yes" or "Answered in"${found.length ? `; found ${found.join("; ")}` : ""}`,
           Boolean(r.after?.text) && !found.length],
         noMachineWords(r),
+      ];
+    },
+  },
+  // The model answers a step with "The answers are in…" at once, asking no one, whenever the conversation
+  // it is sent has an earlier answer of its own like that, as a real model did: before a step's message the
+  // page takes the earlier steps out of that conversation, so there is none, and each step asks its partners.
+  "repeats-reply": {
+    run: { after: chatWords },
+    checks: (r) => {
+      const first = [1, 2, 3].map((s) => r.calls.find((c) => c.tag === `step ${s}` && c.agent === "main")?.messages);
+      const done = r.steps[3]?.board ?? {};
+      return [
+        [`the assistant's first call of each step came with the rules and the step's message only (messages: ${first.map((n) => n ?? "none").join(" / ")})`, first.every((n) => n === 2)],
+        onlyNamed(r),
+        callCount(r, [1, 2, 3].map((s) => r.steps[s]?.modelCalls ?? 0)),
+        [`booked (${done.booked}), with step 2's receipt`, /^LKB-[0-9A-F]{6}$/.test(done.booked ?? "") && done.result?.includes(r.steps[2].board.receipt)],
+        siteLines(r),
+        [`no step was sent again (${againBy(r).join(" / ")}), and neither the chat nor the running step's line says so`, inAll(againBy(r)) === 0
+          && Boolean(r.after?.text) && !/No site was asked/.test(r.after.text) && !r.runningLines.some((line) => /No site was asked/.test(line))],
+      ];
+    },
+  },
+  // The model answers the first message of step 2, and of step 3, with that line, asking no one, and asks as
+  // usual at the next one: the page sends the step once more by itself, and the visitor sees only the result.
+  "asks-no-one-once": {
+    run: { between: { 2: watchLimit }, after: chatWords },
+    checks: (r) => {
+      const calls = [1, 2, 3].map((s) => r.steps[s]?.modelCalls);
+      const sentAgain = [2, 3].map((s) => {
+        const bubbles = r.bubbles?.filter((b) => b.step === String(s)) ?? [];
+        const [first, second] = r.replies?.filter((x) => x.step === String(s)) ?? [];
+        return [`step ${s}: two messages in the chat with the same text, "${first?.line}" over the first answer, its own words folded, and "${second?.line}" over the second`,
+          bubbles.length === 2 && bubbles[0].exact === bubbles[1].exact && bubbles.every((b) => b.folded) && first?.line === REPLY_AGAIN && first.own === REPLY_IN && first.folded === true
+          && second?.line === REPLY_IN && second.own === null && r.replies.filter((x) => x.step === String(s)).length === 2];
+      });
+      const [b2, b3] = [2, 3].map((s) => r.steps[s]?.board ?? {});
+      return [
+        [`step 2: one card, the visit is picked, and nothing in the tenant's row (${b2.parties?.["tenant-door"].status}; ${b2.parties?.["tenant-door"].note || "no note"})`,
+          r.steps[2]?.cards?.map((c) => c.party).join() === "tenant-door" && b2.step === "3" && /^[0-9a-f]{64}$/.test(b2.receipt ?? "") && b2.parties["tenant-door"].note === ""],
+        [`step 3: Larkspur's card and its window, and the booking (${b3.booked}; ${b3.parties?.larkspur.note || "no note"})`,
+          r.steps[3]?.cards?.map((c) => c.party).join() === "larkspur,window prompt" && /^LKB-[0-9A-F]{6}$/.test(b3.booked ?? "") && b3.result.includes(b2.receipt) && b3.parties.larkspur.note === ""],
+        ...sentAgain,
+        [`model calls ${calls.join(" / ")}: 6 / 1 + 4 / 1 + 4`, calls.join() === "6,5,5" && againBy(r).join() === "0,1,1"],
+        ["the board's own line says nothing", b2.message === "" && b3.message === ""],
+        [`the running step's line says that it is sent again, in both steps (${r.runningLines.filter((line) => line.includes(ASKING_AGAIN)).map((line) => line.slice(0, 27)).join(" | ")})`,
+          ["Step 2 · Tenant's door", "Step 3 · Confirm"].every((title) => r.runningLines.some((line) => line.startsWith(title) && line.includes(ASKING_AGAIN)))],
+        [`the owner's limit stays locked from the press to the step's end, between the two messages too (let go of ${r.after?.freed} times in two steps)`, r.after?.freed === 2],
+        onlyNamed(r),
+        siteLines(r),
+        noMachineWords(r),
+      ];
+    },
+  },
+  // Step 1 pressed again while its first card is open: nothing is sent, where the runtime would add the text
+  // to the running message as the visitor's guidance.
+  "press-while-running": {
+    run: { steps: [1], presses: { larkspur: pressRunningStep } },
+    checks: (r) => {
+      const p = r.pressed.larkspur ?? {};
+      return [
+        [`the press was a click on the button (${p.clicked}), and the chat has the one message still (${p.messages}), with no guidance added (${p.guidance})`,
+          p.clicked === "1 · Sealed offers" && p.messages === 1 && p.guidance === 0],
+        ["at the end step 1's message is there once, and nothing else of the visitor's", r.bubbles?.length === 1 && r.bubbles[0].step === "1" && r.steps[1].again === 0],
+        [`the step ends with both offers (${party(r, 1, "larkspur").status}, ${party(r, 1, "thriftwell").status}), and step 2 is next`, r.steps[1].cards.map((c) => c.party).join() === "larkspur,thriftwell"
+          && party(r, 1, "larkspur").status === "Offer received" && party(r, 1, "thriftwell").status === "Not usable" && r.steps[1].board.step === "2"],
+        [`model calls ${r.steps[1].modelCalls}: 6`, r.steps[1].modelCalls === 6],
       ];
     },
   },
@@ -3767,12 +3878,18 @@ for (const [name, c] of Object.entries(CASES)) {
   // On a real provider behind the trial model the scripted model counts nothing: count the page's calls.
   const count = (v) => (c.site === "trial" && TRIAL_UPSTREAM ? v.pageCalls : v.modelCalls) ?? 0;
   const modelCalls = r?.steps ? Object.fromEntries(Object.entries(r.steps).map(([s, v]) => [`step ${s}`, count(v)])) : {};
-  report.push({ case: name, ok: checks.every((x) => x.ok), checks, modelCalls,
+  // How many times the page sent a step once more by itself, as its first message had asked no site.
+  const twice = Object.entries(r?.steps ?? {}).filter(([, v]) => v.again);
+  const again = inAll(twice.map(([, v]) => v.again));
+  report.push({ case: name, ok: checks.every((x) => x.ok), checks, modelCalls, again,
     byAgent: r?.steps ? Object.fromEntries(Object.keys(r.steps).map((s) => [`step ${s}`, countBy(r.calls.filter((x) => x.tag === `step ${s}`), "agent")])) : {},
     steps: r?.steps, windows: r?.windows, leaks: r?.leaks, calls: r?.calls, visible: r?.visible, bubbles: r?.bubbles, replies: r?.replies, after: r?.after,
     pages: c.custom ? r : undefined });
   console.log(`${checks.every((x) => x.ok) ? "PASS" : "FAIL"} ${name}  ${JSON.stringify(modelCalls)}`);
   for (const x of checks) console.log(`  ${x.ok ? "ok  " : "FAIL"} ${x.what}${x.detail ? `: ${x.detail}` : ""}`);
+  if (r?.steps && (again || LIVE || (c.site === "trial" && TRIAL_UPSTREAM))) {
+    console.log(`  --   steps the page sent once more, as the first message had asked no site: ${again}${again ? ` (step ${twice.map(([s]) => s).join(", step ")})` : ""}`);
+  }
   // The page stops a step's request with a space or a line break added to it. How often the model does that, and what it costs.
   const around = padded(r?.calls ?? []);
   report.at(-1).padded = around;

@@ -4,7 +4,7 @@
 // visitor's words (board-words.js); each row's state is set with its words, not read from them.
 import { canCheckSignatures } from "../accord/index.js";
 import { Access } from "./access.js";
-import { consentWords, isSample, licenseLine, linkKept, offerWhy, outcomeWords, shortHash, shownName, violationTitle, whyThisOne } from "./board-words.js";
+import { consentWords, isSample, licenseLine, linkKept, noSiteAsked, offerWhy, outcomeWords, shortHash, shownName, violationTitle, whyThisOne, withoutSteps } from "./board-words.js";
 import { placeOf } from "./nyc-copy.js";
 import { repair } from "./page.js";
 import { Press } from "./press.js";
@@ -87,6 +87,10 @@ const sampleTag = (role) => Object.assign(node("span", "party-tag", "sample"), {
 // it: the model's own words, when they differ, stay folded in the same bubble.
 const REPLY_IN = "The answers are in. The board above shows the result.";
 const REPLY_MISSING = "One site did not answer. The board shows which.";
+// A step's message that ended with no site asked is sent once more by the page: what the running
+// step's line says then, and the chat's line in place of the first answer.
+const ASKING_AGAIN = "No site was asked. Sending the step again.";
+const REPLY_AGAIN = "No site was asked, so the step was sent again.";
 const THREE_YESES = "Three yeses needed: your limit, a licensed contractor, the tenant's door.";
 const TWO_YESES = "Two yeses needed: your limit and a licensed contractor.";
 const node =(tag, className, text) => Object.assign(document.createElement(tag), { className, textContent: text });
@@ -132,7 +136,8 @@ const Activity = {
   // which partner has answered.
   saw(ev) {
     const partner = ev.origin ? repair.partnerByHost(ev.origin) : null;
-    if (ev.kind === "model_call" && ev.phase === "start") {
+    // The step's second message by the page: its line stays while the assistant is asked for the first time.
+    if (ev.kind === "model_call" && ev.phase === "start" && (partner || !Board.again || Board.ownAnswers)) {
       if (Access.trial) this.say(partner ? `${whose(Called(partner))} assistant is answering, on the trial model.` : `${SITE_NAME}'s assistant is working, on the trial model.`);
       else this.say(partner ? `${whose(Called(partner))} assistant is answering, on your AI provider.` : "This site's assistant is working, on your AI provider.");
     }
@@ -174,6 +179,10 @@ export const Board = {
   defaultConsent: null,
   turn: new Map(),          // partner id -> the card's answer in the current visitor message
   turnStep: null,           // the step the current message runs, when a step button sent it
+  again: false,             // the current step's message is the page's own second one, after one that asked no site
+  stepTexts: new Set(),     // the text of every step's message the board has sent
+  ownTools: 0,              // the tool results this site's own assistant got in the current message
+  ownAnswers: 0,            // its model calls that came back in the current message
   named: null,              // the partner ids the current step message asks
   heard: new Set(),         // the partner ids whose answer reached the page in the current message
   returned: new Map(),      // partner id -> what its own page returned through its bridge in the current message
@@ -353,11 +362,23 @@ export const Board = {
   chatStartFinished(sent) {
     this.chatStarting = false;
     if (!sent) {
+      // The page's own second message of a step did not start: the step ends as one that asked no site.
+      if (this.again) {
+        Activity.stop();
+        this.notAsked(this.turnStep, this.named ?? []);
+        this.render();
+      }
       this.turnStep = null;
       this.named = null;
       this.sent = null;
+      this.again = false;
     }
     this.onLiveIdle();
+  },
+
+  // The rows of the partners a step's message names, when none of them was asked.
+  notAsked(step, named, why = `Not asked. Press step ${step} again to ask it.`) {
+    for (const id of named) if (!this.notes.has(id)) this.notes.set(id, why);
   },
 
   // "Plan the repair" next to a violation.
@@ -391,9 +412,12 @@ export const Board = {
     this.returned = new Map();
     this.noticed = new Set();
     this.ownNotice = false;
+    this.ownTools = 0;
+    this.ownAnswers = 0;
     this.turnPlan = repair.plans;
     if (!this.holdLeft()) this.setTrouble(null);
     Activity.start(this.turnStep);
+    if (this.again) Activity.say(ASKING_AGAIN);
   },
 
   // A partner's network has finished in this browser: the runtime notes its answer in the
@@ -405,6 +429,7 @@ export const Board = {
     if (ev.kind === "model_call") return this.watchModel(ev);
     // The time can also run out between two model calls: only the message itself then ends with it.
     if (ev.kind === "run" && ev.phase === "end" && ev.error === OUT_OF_TIME) return this.outOfTime();
+    if (ev.phase === "note" && ev.kind === "tool_result" && !repair.partnerByHost(ev.origin)) this.ownTools += 1;
     if (ev.phase !== "note" || ev.kind !== "agent_result") return;
     const partner = repair.partnerByHost(ev.origin);
     if (!partner || partner.network !== ev.network) return;
@@ -449,6 +474,7 @@ export const Board = {
       return;
     }
     if (ev.status !== "error") {
+      if (ev.status === "ok" && !partner) this.ownAnswers += 1;
       if (ev.status === "ok" && !this.waiting.size && this.trouble?.kind === "silent") this.setTrouble(null);
       return;
     }
@@ -612,13 +638,25 @@ export const Board = {
     if (!this.turnActive) return;
     this.turnActive = false;
     this.composition = null;
-    Activity.stop();
     Press.after("asked", () => { for (const el of document.querySelectorAll('#assistant-consents [data-line="asking"], .window-card')) el.remove(); });
     const step = this.turnStep;
     const named = this.named ?? [];
+    const noSite = !this.example?.on && noSiteAsked({ step, moved: this.turnPlan !== repair.plans, cards: this.turn.size, heard: this.heard.size,
+      returned: this.returned.size, tools: this.ownTools, answers: this.ownAnswers, trouble: this.trouble, notice: this.ownNotice, hold: this.holdLeft() });
+    const second = this.again;
     this.turnStep = null;
     this.named = null;
     this.sent = null;
+    this.again = false;
+    // The assistant answered a step's message and asked no site: the page sends the step once more by
+    // itself, and says nothing of the first message but that. The running step's line stays.
+    if (noSite && !second && this.sendStep(step, { again: true }) === true) {
+      Activity.say(ASKING_AGAIN);
+      const first = this.replyBubble(step);
+      if (first) this.stepReply(first, step, REPLY_AGAIN);
+      return;
+    }
+    Activity.stop();
     if (this.example?.on) return;
     await repair.answering;
     // The contractor's window returned a booking, and its assistant's last answer never came (the
@@ -653,13 +691,9 @@ export const Board = {
     // refusal ended the message), the provider's line says what happened. An answer that is the
     // trial model's notice stays in the chat as it is: it says what to do, and so does the line.
     const reply = step ? this.replyBubble(step) : null;
-    if (reply) {
-      for (const id of named) {
-        if (!moved && !this.turn.has(id) && !this.heard.has(id) && !this.notes.has(id)) {
-          this.notes.set(id, stopped ? `Not asked: ${who} stopped the step.` : `Not asked. Press step ${step} again to ask it.`);
-        }
-      }
-      if (!this.ownNotice) this.stepReply(reply, step, named.length && named.every((id) => this.heard.has(id)) ? REPLY_IN : REPLY_MISSING);
+    if (reply || noSite) {
+      if (!moved) this.notAsked(step, named.filter((id) => !this.turn.has(id) && !this.heard.has(id)), stopped ? `Not asked: ${who} stopped the step.` : undefined);
+      if (reply && !this.ownNotice) this.stepReply(reply, step, named.length && named.every((id) => this.heard.has(id)) ? REPLY_IN : REPLY_MISSING);
     }
     this.render();
     if (this.trouble && this.trouble.kind !== "silent") this.showLine();
@@ -888,7 +922,8 @@ export const Board = {
     this.sendStep(step);
   },
 
-  sendStep(step) {
+  // again: the page's own second message of a step. Returns whether the message went out.
+  sendStep(step, { again = false } = {}) {
     const message = repair.stepMessage(step);
     const input = document.querySelector("#ns-input");
     const send = document.querySelector("#ns-send");
@@ -907,13 +942,20 @@ export const Board = {
       return Access.lead();
     }
     if (!this.engine || !input || !send) return this.say("The assistant is not connected: add your AI provider key in the settings of the assistant panel.");
-    if (this.chatStarting || this.applyingProvider || this.holdLeft()) return;
+    // While a message runs, a step button sends nothing: the runtime would add its text to the running
+    // message as the visitor's guidance, under the new step's name.
+    if (this.chatStarting || this.turnActive || this.applyingProvider || this.holdLeft()) return;
     this.turnStep = step;
+    this.again = again;
     this.named = repair.requests(step).requests.map((q) => repair.partnerByTool(q.tool)?.id).filter(Boolean);
     this.sent = { step, text: message.text.trim() };
+    // The assistant reads this message with no step before it (withoutSteps in board-words.js).
+    this.stepTexts.add(this.sent.text);
+    if (Array.isArray(this.engine.history)) this.engine.history = withoutSteps(this.engine.history, this.stepTexts, [REPLY_IN, REPLY_MISSING]);
     input.value = message.text;
     input.dispatchEvent(new Event("input", { bubbles: true }));
     send.click();
+    return this.chatStarting;
   },
 
   say(text) {
