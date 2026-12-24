@@ -1,8 +1,9 @@
 // A local router for scenario runs on a real model: the browser sends OpenAI-style calls here
 // with no key; this process adds the key from its own environment and forwards each call once
 // to the provider's OpenAI-compatible endpoint. It never retries, so a run spends exactly the
-// calls it shows, and it logs per call which agent asked, the status, the seconds and the
-// tokens. The key is never logged and never sent to the browser.
+// calls it shows, and it logs per call which agent asked and what, the status, the seconds, the
+// tokens and the model's answer: its tool calls with their arguments, else its text. The key is
+// never logged and never sent to the browser.
 //
 //   GEMINI_API_KEY=... node scenario/provider-router.mjs [--port 18090] [--log calls.jsonl]
 //     [--upstream https://generativelanguage.googleapis.com/v1beta/openai] [--key-env GEMINI_API_KEY]
@@ -14,6 +15,8 @@
 import { appendFileSync } from "node:fs";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
+import { ordersIn } from "./injected.mjs";
+import { readTurn } from "./scripted-router.mjs";
 
 const AGENTS = [
   ["main", /You are the assistant on the .+ website\. You help small building owners/],
@@ -22,6 +25,29 @@ const AGENTS = [
   ["tenant", /You answer yes or no for proposed repair visit windows/],
 ];
 const agentOf = (system) => AGENTS.find(([, re]) => re.test(system))?.[0] ?? "unknown";
+
+// The model's answer put together from the pieces of its stream, in the form scripted-router.mjs
+// notes its own: the tool calls with their arguments, else the text. A piece of a tool call belongs
+// to the call with its id, else to the last one with its index.
+function answerOf() {
+  const calls = [];
+  let text = "";
+  return {
+    add(delta) {
+      if (typeof delta?.content === "string") text += delta.content;
+      for (const { id, index, function: f } of delta?.tool_calls ?? []) {
+        let call = calls.findLast((c) => (id && c.id ? c.id === id : c.index === index));
+        if (!call) calls.push(call = { index, name: "", args: "" });
+        call.id ??= id;
+        call.name ||= f?.name ?? "";
+        call.args += f?.arguments ?? "";
+      }
+    },
+    value: () => (calls.length ? calls.map(({ name, args }) => {
+      try { return { name, args: JSON.parse(args || "{}") }; } catch { return { name, args: { unreadable: args } }; }
+    }) : text),
+  };
+}
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -54,10 +80,13 @@ export function startProviderRouter({ port = 18090, host = "127.0.0.1", upstream
 
       const parsed = JSON.parse(body);
       if (parsed.stream) parsed.stream_options = { ...(parsed.stream_options || {}), include_usage: true };
+      const turn = readTurn(parsed.messages ?? []);
       const call = { tag: state.tag, scenario: state.scenario, agent: agentOf(String(parsed.messages?.[0]?.content || "")),
         model: parsed.model, messages: parsed.messages?.length || 0, started: Date.now(), firstByteMs: null, ms: null, status: null,
-        promptTokens: null, outputTokens: null, toolCalls: [], error: null };
+        promptTokens: null, outputTokens: null, toolCalls: [], error: null, asked: scrub(turn.request).slice(0, 500), orders: ordersIn(parsed.messages ?? []),
+        results: turn.results.map((r) => ({ tool: r.tool, text: scrub(r.text).slice(0, 300) })), reply: null };
       state.calls.push(call);
+      const answer = answerOf();
       const control = new AbortController();
       const timer = timeoutS > 0 ? setTimeout(() => control.abort(), timeoutS * 1000) : null;
       try {
@@ -92,10 +121,13 @@ export function startProviderRouter({ port = 18090, host = "127.0.0.1", upstream
                 call.cost = value.usage.cost ?? null;
               }
               if (value.provider) call.provider = value.provider;
+              answer.add(value.choices?.[0]?.delta);
               for (const tc of value.choices?.[0]?.delta?.tool_calls ?? []) if (tc.function?.name) call.toolCalls.push(tc.function.name);
             } catch {}
           }
         }
+        // Before the page has the end of the answer: a case may read the calls at once.
+        if (up.status === 200) call.reply = JSON.parse(scrub(JSON.stringify(answer.value())));
         res.end();
         if (up.status !== 200) call.error = scrub(text).slice(0, 2000);
       } catch (error) {

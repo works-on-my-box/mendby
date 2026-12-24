@@ -4,7 +4,7 @@ Mendby gets a rental repair in New York City done before its legal deadline. Typ
 
 The site: https://mendby.pages.dev
 
-- **Three yeses on four sites.** The owner, the contractors and the tenant each keep their private terms on their own side. The assistant carries questions and answers between the sites, and asks another site only after the visitor presses Allow. It never decides: prices, licenses and dates are checked by code (`accord/`).
+- **Three yeses on four sites.** The owner, the contractors and the tenant each keep their private terms on their own side. The assistant carries questions and answers between the sites, and asks another site only after the visitor presses Allow. It never decides: prices, licenses and dates are checked by code (`accord/`). Above the board the page lists the three sides and opens each one's site in a new tab.
 - **Real:** the violations, their deadlines and statuses, and the city's register of contractor licenses, from a dated copy of NYC Open Data. **Sample:** the two contractors, the tenant and their licenses, until real contractors connect their sites ([how a contractor connects](parties/README.md#connect-a-contractor)).
 - **The AI model is the visitor's:** any provider, with a key that goes from their browser straight to that provider. The site online also has a small trial model that it pays for. The example run on the board needs no model at all.
 - It is an agent site of the [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic-web): an agent manifest, a network of agents that runs in the visitor's browser, linked partner sites, and one read that any other agent site may call (`open_violations`).

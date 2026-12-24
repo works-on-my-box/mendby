@@ -4,15 +4,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { Engine } from "../../runtime/engine.js";
+import { DeadlineClock } from "../../runtime/runner.js";
 import { buildSite } from "../build.mjs";
 
-test("the tenant's page gets the contractors' lists with step 2 only, for the times of the call, and never what the model wrote in their place", async (t) => {
+const out = fileURLToPath(new URL("../../dist/test-site-board/", import.meta.url));
+const { partners } = await buildSite({ out });
+async function page(t) {
   // The page starts to read its copy of the city's data as it loads; nothing here needs it.
   t.mock.method(globalThis, "fetch", () => new Promise(() => {}));
-  const out = fileURLToPath(new URL("../../dist/test-site-board/", import.meta.url));
-  const { partners } = await buildSite({ out });
   const load = (file) => import(pathToFileURL(`${out}public/js/${file}`).href);
-  const [{ Board }, { repair }] = [await load("board.js"), await load("page.js")];
+  return { Board: (await load("board.js")).Board, repair: (await load("page.js")).repair };
+}
+
+test("the tenant's page gets the contractors' lists with step 2 only, for the times of the call, and never what the model wrote in their place", async (t) => {
+  const { Board, repair } = await page(t);
 
   // Two offers on the board, with their lists; the limit has left only Larkspur's times to ask about.
   const list = (id) => ({ statement: `${id}'s list`, sig: "s" });
@@ -56,4 +62,36 @@ test("the tenant's page gets the contractors' lists with step 2 only, for the ti
   const job = { trade: "carpentry", offered: written };
   await share("larkspur", "get_offer")(job);
   assert.equal(got.pop(), job);
+});
+
+test("a contractor's window stops the message's clock while it is open, and lets the next card through however it ends", async (t) => {
+  const { Board } = await page(t);
+  Board.engine = new Engine({ originUrl: "https://example.com" });
+  const composition = { deadline: Date.now() + 90_000 };
+  composition.clock = new DeadlineClock(composition);
+  Board.composition = composition;
+  const card = () => Board.engine.askVisitor(async () => "allow", composition);
+
+  // A window that is never done or closed: over when the action's own time is up.
+  const action = new AbortController();
+  const open = Board.inWindow(() => new Promise(() => {}), action.signal);
+  const next = card();
+  await new Promise((done) => setTimeout(done, 20));
+  assert.notEqual(composition.clock.pausedAt, null, "the clock stands still");
+  action.abort();
+  await assert.rejects(open, /stopped/);
+  assert.equal(await next, "allow");
+  assert.equal(composition.clock.pausedAt, null, "the clock goes on");
+
+  // One whose time was up before its turn came is not opened.
+  await assert.rejects(Board.inWindow(() => assert.fail("opened"), AbortSignal.abort()), /stopped/);
+  // One the contractor's site refuses.
+  await assert.rejects(Board.inWindow(async () => { throw new Error("Action bridge closed; outcome unknown."); }, new AbortController().signal), /bridge closed/);
+  assert.equal(await card(), "allow");
+  composition.clock.end();
+
+  // With no message known it runs as it is, past the runtime's row of cards.
+  Board.composition = null;
+  Board.engine.askVisitor = () => assert.fail("asked");
+  assert.equal(await Board.inWindow(async () => "done", undefined), "done");
 });

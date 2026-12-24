@@ -7,14 +7,24 @@
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="site.js"></script>
 </head>
-<body>
+<body id="from-main">
   <div class="sample-band">Sample contractor site in the {{product}} partner sandbox — not a real company.</div>
   <header><div class="in"><strong>{{shortName}}</strong></div></header>
   <main>
+    {{sides}}
     <h1>Small apartment repairs in New York City</h1>
     <p>{{tradeList}}. We work in {{boroughList}}.</p>
     <p>Sample license <code>{{licenceNumber}}</code></p>
     <p>Ask for a sealed offer: one price and three visit times.</p>
+    <section class="in-visit" aria-labelledby="in-visit-heading">
+      <h2 id="in-visit-heading">This site in a repair visit</h2>
+      <dl>
+        <dt>It is asked</dt><dd>for a sealed offer. Its server takes the kind of work, the borough and the legal deadline. No address, no owner's limit, no name.</dd>
+        <dt>It answers</dt><dd>one price, three visit times and its license number, signed with this site's key. With them goes a signed list of the times alone, for the tenant's page.</dd>
+        <dt>It books</dt><dd>the picked visit in its own window, where the visitor types a contact name and phone. The site that asked gets the booking reference, never those details.</dd>
+        <dt>It keeps</dt><dd>its price list, its lowest price and its calendar on its own server. Other sites get only its offers.</dd>
+      </dl>
+    </section>
     <section id="assistant" aria-labelledby="assistant-heading">
       <h2 id="assistant-heading">Assistant</h2>
       <p class="note">Your messages and this page's data go to the AI provider you choose in the settings below.</p>

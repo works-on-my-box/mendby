@@ -1,10 +1,11 @@
 // Which provider a pasted key is for (runtime/ui.js, providerForApiKey): the settings panel fills
-// in that provider's address and model. The longest prefix wins.
+// in that provider's address and model. The longest prefix wins; an older OpenAI key is known by
+// the mark inside it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { providerForApiKey } from "../../runtime/ui.js";
 
-test("each key prefix finds its provider; an older OpenAI key (sk-) finds OpenAI, and the longer sk- prefixes keep theirs", () => {
+test("each key prefix finds its provider", () => {
   // Each key is its prefix and "test": nothing here looks like a real key.
   const keys = [
     ["otk_", "Otari", "https://api.otari.ai/api/v1"],
@@ -15,7 +16,6 @@ test("each key prefix finds its provider; an older OpenAI key (sk-) finds OpenAI
     ["sk-or-", "OpenRouter", "https://openrouter.ai/api/v1"],
     ["sk-proj-", "OpenAI", "https://api.openai.com/v1"],
     ["sk-svcacct-", "OpenAI", "https://api.openai.com/v1"],
-    ["sk-", "OpenAI", "https://api.openai.com/v1"],
     ["sk-ant-", "Anthropic", "https://api.anthropic.com/v1"],
   ];
   for (const [prefix, name, router] of keys) {
@@ -28,4 +28,16 @@ test("each key prefix finds its provider; an older OpenAI key (sk-) finds OpenAI
   assert.notEqual(providerForApiKey("otk_v1_eu_test"), providerForApiKey("otk_test"));
   // A key with no known prefix is the visitor's to place: no provider.
   for (const key of ["", "abc", "s", "sk", "SK-0123", "key-0123"]) assert.equal(providerForApiKey(key), null, key);
+});
+
+test("an older OpenAI key, sk- with OpenAI's mark inside, finds OpenAI; any other sk- key, such as one of a visitor's own gateway, finds no provider", () => {
+  // Put together from parts, so no scanner takes a line of this file for a key.
+  const mark = ["T3Blbk", "FJ"].join("");
+  const older = (start) => `${start}${"x".repeat(20)}${mark}${"x".repeat(20)}`;
+  const provider = providerForApiKey(` ${older("sk-")} `);
+  assert.equal(provider?.name, "OpenAI");
+  assert.equal(provider.router, "https://api.openai.com/v1");
+  for (const key of ["sk-test", `sk-${"x".repeat(48)}`, `sk-${mark}`, older("key-"), ` x${older("sk-")}`]) assert.equal(providerForApiKey(key), null, key);
+  // The longer prefixes keep their providers, whatever is inside the key.
+  assert.equal(providerForApiKey(older("sk-or-")).router, "https://openrouter.ai/api/v1");
 });

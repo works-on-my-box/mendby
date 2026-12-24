@@ -4,10 +4,10 @@
 // visitor's words (board-words.js); each row's state is set with its words, not read from them.
 import { canCheckSignatures } from "../accord/index.js";
 import { Access } from "./access.js";
-import { consentWords, isSample, licenseLine, offerWhy, outcomeWords, shortHash, shownName, violationTitle, whyThisOne } from "./board-words.js";
+import { consentWords, isSample, licenseLine, linkKept, offerWhy, outcomeWords, shortHash, shownName, violationTitle, whyThisOne } from "./board-words.js";
 import { placeOf } from "./nyc-copy.js";
 import { repair } from "./page.js";
-import { fullRefusal, keepRefusals, readRefusal, SITE_NOTICE_MODEL } from "./provider-refusal.js";
+import { fullRefusal, keepRefusals, OUT_OF_TIME, readRefusal, SITE_NOTICE_MODEL } from "./provider-refusal.js";
 import { MAX_REQUEST } from "./repair.js";
 import { SITE_NAME } from "./site-config.js";
 import { trustedHtml } from "./trusted-html.js";
@@ -19,6 +19,10 @@ const STEP_TITLES = { 1: "1 · Sealed offers", 2: "2 · Tenant's door", 3: "3 ·
 const PROVIDER_SILENT_MS = 60_000;
 // How long a press of Send, a widget or Save and start may hold the controls without a turn.
 const START_HOLD_MS = 30_000;
+// What a card cannot show: an invisible character, or any blank but a single space between words.
+const UNSEEN = /[\p{C}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\u2800]|(?! )\p{Zs}|^ | $| {2}/u;
+const UNSEEN_NOTE = "Not asked: the request had characters in it that a card cannot show, so nothing was sent.";
+const NO_BUTTON = "Nothing was sent: a button in the chat cannot ask a partner's site. Use the steps, or ask in the chat.";
 const DECLINED = "Declined: this site was not contacted.";
 // What a contractor's assistant reads when it tries to open a window for anything but the picked visit.
 const NO_WINDOW = "No window was opened: this is not the picked visit. Nothing was booked.";
@@ -102,7 +106,7 @@ const base64url = (text) => btoa(String.fromCharCode(...new TextEncoder().encode
 const checkHref = (receipt) => `verify/#receipt=${base64url(receipt.text)}&hash=${receipt.sha256}`;
 
 // "A step is running": which step, the time since it was sent and what it waits for now, so
-// a slow model (a free one takes up to two minutes for a step) never looks like a frozen page.
+// a slow model (a step gets up to 90 seconds) never looks like a frozen page.
 const SLOW_AFTER_S = 20;
 const SHOW_TIME_AFTER_S = 10;
 // How long the board waits for a contractor's window to open before the chat takes over.
@@ -147,7 +151,7 @@ const Activity = {
       el.innerHTML = trustedHtml(`<span class="activity-bar" aria-hidden="true"></span><p class="activity-title"><b></b> <span class="elapsed" aria-live="off"></span></p>`
         + `<p class="activity-now"></p><p class="activity-slow" hidden></p>`);
     }
-    draw($(".activity-slow", el), Access.trial ? "The trial model can take up to a minute for a step." : "Some AI providers take up to two minutes for a step.");
+    draw($(".activity-slow", el), Access.trial ? "The trial model can take up to a minute for a step." : "Some AI providers are slow: a step gets 90 seconds, not counting your time on a card or in a window.");
     const s = Math.floor((Date.now() - this.since) / 1000);
     draw($(".activity-title b", el), this.title);
     // The time since the step was sent shows from 10 seconds on: before that the line of what it
@@ -169,10 +173,11 @@ export const Board = {
   returned: new Map(),      // partner id -> what its own page returned through its bridge in the current message
   noticed: new Set(),       // the partner ids whose model gave the trial model's notice in the current message
   ownNotice: false,         // the latest model call of this site's own agents gave the trial model's notice
+  composition: null,        // the runtime's limits of the current message, its clock among them
   turnPlan: undefined,      // the plan (repair.plans) the current message began in: its answers are for that one
   always: new Set(),        // the partner ids whose card the visitor answered with Always allow
   notes: new Map(),         // partner id -> a line the board shows under the partner
-  trouble: null,            // the provider line: { kind: "silent" | "not-reached" | "broke-off" }, or a refusal read by readRefusal
+  trouble: null,            // the provider line: { kind: "silent" | "late" | "not-reached" | "broke-off" }, or a refusal read by readRefusal
   holdUntil: 0,             // until when the provider has said a new request would be refused
   canCheck: null,           // whether this browser can check the partners' signatures; null until it is known
   example: null,            // the example run (js/example.js); while it plays, the steps are its own
@@ -187,9 +192,17 @@ export const Board = {
     canCheckSignatures().then((can) => { this.canCheck = can; });
     this.defaultConsent = engine.onConsent;
     engine.onConsent = (info) => this.trackLive(this.consent(info));
+    // The limits of the message the runtime asks the visitor for, for a contractor's window later in
+    // the same message (inWindow).
+    const askVisitor = engine.askVisitor.bind(engine);
+    engine.askVisitor = (ask, composition) => {
+      this.composition = composition;
+      return askVisitor(ask, composition);
+    };
     if (typeof window !== "undefined" && window.fetch) this.refusalText = keepRefusals(window);
     engine.trace.addEventListener("event", (ev) => this.traced(ev.detail));
     this.watchBridges(engine.actions);
+    this.guardChat(engine);
     const bar = document.querySelector(".ns-inputbar");
     if (bar) {
       const watcher = new MutationObserver(() => {
@@ -222,17 +235,60 @@ export const Board = {
         const picked = definition.name === "book_visit" && repair.isPickedVisit(partner.id, args);
         if (definition.effect !== "read" && !picked) return { ok: false, reason: NO_WINDOW };
         const returned = this.returned;
-        const value = await execute(partner.id === repair.tenant.id && definition.name === "answer_windows" ? this.withOffered(args) : args, context);
+        const run = () => execute(partner.id === repair.tenant.id && definition.name === "answer_windows" ? this.withOffered(args) : args, context);
+        const value = definition.effect === "read" ? await run() : await this.inWindow(run, context?.signal);
         returned.set(partner.id, [...(returned.get(partner.id) ?? []), value]);
         return value;
       });
     };
   },
 
+  // A partner's action that opens the partner's own window: the time in it is the visitor's, as on a
+  // consent card, so the message's 90 seconds stand still until the window is done or closed. The
+  // runtime counts so for its own cards and dialogs (engine.askVisitor) and not for this window, so
+  // the page runs it as one of them; a card or another window of the message then waits for it.
+  // Whatever runs there holds back every later card, so it ends with the action's own time limit
+  // (signal) in any case. To be taken out once the runtime itself opens the window through
+  // askVisitor: the two would wait for each other.
+  inWindow(run, signal) {
+    if (!this.composition) return run();
+    return this.engine.askVisitor(() => new Promise((resolve, reject) => {
+      const stop = () => reject(new Error("The action was stopped; outcome unknown."));
+      if (signal?.aborted) return stop();
+      signal?.addEventListener("abort", stop, { once: true });
+      run().then(resolve, reject);
+    }), this.composition);
+  },
+
   // The tenant's page's action as the site's code sends it: offered is the code's own, or not there.
   withOffered({ offered, ...args }) {
     const lists = this.turnStep === 2 ? repair.offeredTimes(args.windows) : [];
     return lists.length ? { ...args, offered: lists } : args;
+  },
+
+  // The assistant's answers in the chat. Somebody else's text can tell it what to write there, so
+  // nothing it writes may ask another site past a card. A link to an address this site does not
+  // link itself becomes plain text with the whole address (linkKept); the chat is watched, so a
+  // bubble that the runtime draws again is looked at again before the browser shows it. And a button
+  // or a form the assistant draws runs no action: the runtime would send it to a partner's site after
+  // a dialog of its own, which cannot show everything in it.
+  guardChat(engine) {
+    const chat = $("#ns-msgs");
+    engine.onActionConfirm = async () => {
+      chat?.append(node("div", "ns-msg bot", NO_BUTTON));
+      return false;
+    };
+    if (!chat) return;
+    const known = { site: location.origin, pages: repair.partners.map((p) => p.page) };
+    const look = () => {
+      for (const link of chat.querySelectorAll("a[href]")) {
+        if (linkKept(link.href, known)) continue;
+        const words = link.textContent;
+        link.replaceWith(words === link.href ? words : `${words} (${link.href})`);
+      }
+    };
+    look();
+    new MutationObserver(look).observe(chat, { childList: true, subtree: true, attributes: true, attributeFilter: ["href"] });
   },
 
   get liveBusy() {
@@ -319,6 +375,8 @@ export const Board = {
     if (this.example?.on) return;
     Activity.saw(ev);
     if (ev.kind === "model_call") return this.watchModel(ev);
+    // The time can also run out between two model calls: only the message itself then ends with it.
+    if (ev.kind === "run" && ev.phase === "end" && ev.error === OUT_OF_TIME) return this.outOfTime();
     if (ev.phase !== "note" || ev.kind !== "agent_result") return;
     const partner = repair.partnerByHost(ev.origin);
     if (!partner || partner.network !== ev.network) return;
@@ -335,9 +393,9 @@ export const Board = {
 
   // The visitor's AI provider: a call it refused, one whose answer the browser did not give to
   // the page, one whose answer broke off, or one that has not answered for a minute (the runtime
-  // waits for it with no time limit). A refusal is read from the provider's own text; the line
-  // saying what the visitor can do comes once the message has ended, when the board knows what the
-  // step got, and the step buttons wait as long as the provider said.
+  // waits for it until the message's 90 seconds run out: outOfTime). A refusal is read from the
+  // provider's own text; the line saying what the visitor can do comes once the message has ended,
+  // when the board knows what the step got, and the step buttons wait as long as the provider said.
   watchModel(ev) {
     this.waiting ??= new Map();
     if (ev.phase === "start") {
@@ -365,6 +423,7 @@ export const Board = {
       if (ev.status === "ok" && !this.waiting.size && this.trouble?.kind === "silent") this.setTrouble(null);
       return;
     }
+    if (ev.error === OUT_OF_TIME) return this.outOfTime();
     const refused = this.refusalText(ev.error);
     if (!refused) {
       const kind = this.refusalText.unheard?.(ev.error);
@@ -385,6 +444,13 @@ export const Board = {
     if (read.holdS) this.hold(refused.at + read.holdS * 1000);
     this.trouble = { ...read, step: this.turnStep };
     if (!this.turnActive) this.setTrouble(this.trouble);
+  },
+
+  // The message's 90 seconds of its agents' time ran out: the runtime stops the model calls that still
+  // run, here and at the partners, and starts no other, so the message ends. It is known by the
+  // runtime's words: the error's name is not the same in every browser.
+  outOfTime() {
+    this.trouble = { kind: "late", step: this.turnStep };
   },
 
   setTrouble(trouble) {
@@ -457,6 +523,9 @@ export const Board = {
       parts = words.endsWith(" or ") ? [words, run, "."] : [words];
     } else if (t.kind === "silent") {
       parts = [`Your AI provider has not answered for ${PROVIDER_SILENT_MS / 1000} seconds. ${SWITCH_} and reload the page, or `, run, "."];
+    } else if (t.kind === "late") {
+      parts = [`${got}${Access.trial ? "The trial model" : "Your AI provider"} did not finish within the 90 seconds each message gets. `
+        + `Try ${label}${again}, ${Access.trial ? "connect your own AI provider" : SWITCH}, or `, run, "."];
     } else if (t.kind === "not-reached") {
       parts = [got + NOT_REACHED];
     } else if (t.kind === "broke-off") {
@@ -511,6 +580,7 @@ export const Board = {
   async turnEnded() {
     if (!this.turnActive) return;
     this.turnActive = false;
+    this.composition = null;
     Activity.stop();
     for (const line of document.querySelectorAll('#assistant-consents [data-line="asking"]')) line.remove();
     const step = this.turnStep;
@@ -676,7 +746,7 @@ export const Board = {
   // runtime after the card: the board answers it without asking the visitor again (the same
   // answer as the first card).
   // Outside a step, in the open chat, every request gets a card with its whole text, Allow and
-  // Decline; one too long for the card is not sent.
+  // Decline; one too long for the card, or with something in it that the card cannot show, is not sent.
   // Always allow is for the steps' own requests only. It is kept by the page, and the runtime
   // only ever gets allow or decline: once the runtime has "always" for a host it no longer asks
   // the page, and a later message could then reach a partner with no check at all.
@@ -710,6 +780,11 @@ export const Board = {
     }
     if (live && !step && text.length > MAX_REQUEST) {
       throw new Error(`Requests to partner sites are at most ${MAX_REQUEST} characters, so the card shows all of it: nothing was sent.`);
+    }
+    if (live && !step && UNSEEN.test(text)) {
+      this.notes.set(partner.id, UNSEEN_NOTE);
+      this.render();
+      throw new Error("The card has to show the whole request, so it may have no invisible character, no line break and only single spaces between words: nothing was sent.");
     }
     if (earlier) {
       this.notes.set(partner.id, "A second request in the same message was skipped; it asks each partner once per step.");
@@ -806,7 +881,7 @@ export const Board = {
   layout() {
     $("#assistant-consents").innerHTML = trustedHtml(repair.partners.map(p => `<div class="consent-slot" data-for="${esc(p.id)}"></div>`).join(""));
     const card = (p) => `<div class="party" data-party="${esc(p.id)}"><div class="party-head"><b class="party-name">${esc(shownName(p.name))}</b>
-      <a href="${esc(p.page)}">its site</a> <span class="party-status"></span></div><div class="party-offer"></div><div class="party-note"></div><div class="consent-slot"></div></div>`;
+      <a href="${esc(p.page)}#from-main" target="_blank" rel="noopener">its site<span class="new-tab" aria-hidden="true">↗</span><span class="vh"> (opens in a new tab)</span></a> <span class="party-status"></span></div><div class="party-offer"></div><div class="party-note"></div><div class="consent-slot"></div></div>`;
     $("#contractor-cards").innerHTML = trustedHtml(repair.contractors.map(card).join(""));
     $("#tenant-card").innerHTML = trustedHtml(card(repair.tenant));
     for (const p of repair.contractors) if (isSample(p.name)) $(`[data-party="${p.id}"] .party-name`).append(sampleTag(p.role));

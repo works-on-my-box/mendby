@@ -40,6 +40,11 @@ export const CATALOG_MAX_MS = 20_000;
 // visitor's state, the allowance used up, the trial model off or busy, answered with HTTP 200 as
 // the model's own answer. The runtime's trace names it as the model that answered.
 export const SITE_NOTICE_MODEL = "site-notice";
+// What the runtime's trace says of a message whose agents' 90 seconds ran out (runtime/runner.js,
+// OUT_OF_TIME): it stops their model calls then, whatever the provider was doing. Kept here too,
+// since the page loads the runtime later than this module, and works without it; a test compares
+// the two.
+export const OUT_OF_TIME = "The agents did not finish within the 90 seconds each message gets. Try again, or if your AI model is slow, choose a faster one in ⚙ AI model settings.";
 
 // "41.968s", "16h27m22.1s", "1m30s", "820ms": seconds, or null.
 export function durationSeconds(token) {
@@ -63,7 +68,7 @@ export function retrySeconds(text) {
 // characters. The reply is JSON with the words in error.message, error, message or detail
 // (Google puts it in a list), or plain text. null when there are none to show: an HTML page,
 // JSON without them, a reply cut off in the middle. The visitor's key, when the provider repeats
-// it, is cut out first, as newer versions of the runtime do in the chat.
+// it, is cut out first, as the runtime does in the chat.
 function firstSentence(text, key) {
   let raw = String(text ?? "").trim();
   // With no reply kept, the text is the runtime's short message: only what it quotes is the
@@ -123,10 +128,9 @@ export function readRefusal(status, text, key = "") {
 
 // The runtime reports a refused model call as a short message with the status in brackets,
 // "The AI provider at <host> has reached its limit (HTTP 429). …", and at most the first
-// sentence of the provider's text, which leaves out the limit and the time to wait (an older
-// runtime wrote "LLM HTTP <status>: <first 300 characters>", which can stop before them). The
+// sentence of the provider's text, which leaves out the limit and the time to wait. The
 // page keeps the whole text of each refused chat call that goes through this window's fetch,
-// and finds it again by the status (in the older form, by that beginning). The site's trial
+// and finds it again by the status. The site's trial
 // model refuses a request that is not the site's own, or too long, in one plain sentence, which
 // the runtime shows as it is, with its code in X-Site-Model: the page finds it by the sentence
 // and keeps the code. A visitor's state (used up, off, busy) the trial model answers with HTTP
@@ -154,7 +158,10 @@ export function keepRefusals(win) {
       init = { ...init, signal: AbortSignal.timeout(CATALOG_MAX_MS) };
     }
     const response = await send(input, init).catch((error) => {
-      if (url.endsWith("/chat/completions") && error?.name !== "AbortError") {
+      // A call that was stopped, by the visitor or because the message's 90 seconds ran out
+      // (OUT_OF_TIME), says nothing of the provider: its own signal has aborted.
+      const stopped = error?.name === "AbortError" || (init?.signal ?? input?.signal)?.aborted;
+      if (url.endsWith("/chat/completions") && !stopped) {
         noAnswer = true;
         setTimeout(() => { noAnswer = false; });
       }
@@ -180,16 +187,9 @@ export function keepRefusals(win) {
 
 export function fullRefusal(error, kept = []) {
   const said = String(error ?? "");
-  const m = /^LLM HTTP (\d{3}): ([\s\S]*)$/.exec(said);
-  if (!m) {
-    const trial = said && kept.findLast((k) => k.siteModel && k.text.slice(0, 300) === said);
-    if (trial) return trial;
-    // Runtime after agentic-web #169: "The AI provider at … has reached its limit (HTTP 429). …"
-    const status = Number(/\(HTTP (\d{3})\)/.exec(said)?.[1]);
-    if (!status) return null;
-    return kept.findLast((k) => k.status === status && !k.siteModel) ?? { status, text: said, at: Date.now(), siteModel: null };
-  }
-  const status = Number(m[1]);
-  const whole = kept.findLast((k) => k.status === status && k.text.startsWith(m[2]));
-  return whole ?? { status, text: m[2], at: Date.now(), siteModel: null };
+  const trial = said && kept.findLast((k) => k.siteModel && k.text.slice(0, 300) === said);
+  if (trial) return trial;
+  const status = Number(/\(HTTP (\d{3})\)/.exec(said)?.[1]);
+  if (!status) return null;
+  return kept.findLast((k) => k.status === status && !k.siteModel) ?? { status, text: said, at: Date.now(), siteModel: null };
 }

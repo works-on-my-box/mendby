@@ -9,8 +9,8 @@
 // sandboxed coded tool, REST/toolbox tool, remote fetched-and-run network) executes
 // identically regardless of which loop drives it. The engine selects via ctx.useLangGraph.
 
-import { ChatMessageType, filterSlyData, allowedDownstreamSly, parseExternalAgent } from "./kernel.js";
-import { actionContext, proposalRefs } from "./actions.js";
+import { ChatMessageType, filterSlyData, allowedDownstreamSly, allowedFromDownstreamSly, parseExternalAgent } from "./kernel.js";
+import { actionContext, pickSlyData, proposalRefs } from "./actions.js";
 import { parseAgentResponse, agentPresentationContext, normalizePresentation, consolidateIntakePresentations } from "./cruse.js";
 import { applyPendingSteering, runInterruptibleModelCall } from "./turn-control.js";
 import { assertModelForRouter, effectiveModel } from "./model.js";
@@ -67,7 +67,7 @@ export function remoteIsInChain(ref, baseOrigin, chain = []) {
 // a check that did not count would let two calls to one partner both ask.
 export function consumeRemoteBudget(composition, targetKey, now = Date.now()) {
   if (!composition) return null;
-  if (now >= composition.deadline) return "the composition deadline was reached";
+  if (timeIsUp(composition, now)) return "the composition deadline was reached";
   if (composition.remoteCalls >= composition.maxRemoteCalls) {
     return `the per-query limit of ${composition.maxRemoteCalls} third-party calls was reached`;
   }
@@ -89,12 +89,114 @@ export function releaseRemoteBudget(composition, targetKey) {
 
 export function consumeAgentBudget(composition, now = Date.now()) {
   if (!composition) return null;
-  if (now >= composition.deadline) return "the 90-second query deadline was reached";
+  if (timeIsUp(composition, now)) return "the 90-second query deadline was reached";
   if (composition.agentCalls >= composition.maxAgentCalls) {
     return `the per-query limit of ${composition.maxAgentCalls} agent invocations was reached`;
   }
   composition.agentCalls += 1;
   return null;
+}
+
+// Whether a message's 90 seconds are up for a call that would start now. The message's
+// clock answers when it has one, so a call that starts while the visitor has a dialog
+// open is not skipped as late, as a model call running then is not stopped.
+function timeIsUp(composition, now) {
+  return composition.clock ? composition.clock.isUp(now) : now >= composition.deadline;
+}
+
+// What the visitor reads when a message's 90 seconds run out before its agents finish.
+export const OUT_OF_TIME = "The agents did not finish within the 90 seconds each message gets. Try again, or if your AI model is slow, choose a faster one in ⚙ AI model settings.";
+
+// The message's deadline as a signal for its model calls, on this site and in partner
+// networks. It aborts when the agents' 90 seconds are up, so a model call still running
+// stops there and a later one fails at once. The time the visitor spends on a dialog is
+// theirs: Engine.askVisitor pauses the clock while one is open, moves the deadline on by
+// as long, and resumes it.
+export class DeadlineClock {
+  constructor(composition) {
+    this.composition = composition;
+    this.controller = new AbortController();
+    this.signal = this.controller.signal;
+    this.timer = null;
+    this.pausedAt = null;
+    this.ended = false;
+    this.resume();
+  }
+
+  // Run the clock to the deadline, or abort the signal if the deadline has passed.
+  resume() {
+    this.stopTimer();
+    this.pausedAt = null;
+    if (this.ended || this.signal.aborted) return;
+    const left = this.composition.deadline - Date.now();
+    if (left > 0) this.timer = setTimeout(() => this.resume(), left);
+    else this.controller.abort(new DOMException(OUT_OF_TIME, "TimeoutError"));
+  }
+
+  // Stop the clock, as while the visitor has a dialog open. Its time stands where it
+  // stopped until it resumes.
+  pause() {
+    this.stopTimer();
+    if (this.pausedAt === null) this.pausedAt = Date.now();
+  }
+
+  // Whether the message's 90 seconds are up at `now` by this clock: at once when it has
+  // stopped the message's calls, and by the time it stopped at while it is paused.
+  isUp(now = Date.now()) {
+    return this.signal.aborted || (this.pausedAt ?? now) >= this.composition.deadline;
+  }
+
+  // The message is done. Stop for good, so no timer outlives it.
+  end() {
+    this.ended = true;
+    this.stopTimer();
+  }
+
+  stopTimer() {
+    clearTimeout(this.timer);
+    this.timer = null;
+  }
+}
+
+// Run one model call within the message's deadline. Its signal aborts at the deadline,
+// together with steering's for the top front agent, and a call that would start after
+// the deadline fails at once. A call stopped at the deadline fails with the reason,
+// whatever error its client gives for an aborted request. Both runners call their model
+// through this; the LangChain runner gets it as helpers.runInterruptibleModelCall.
+export function runModelCallInTime(composition, turnControl, invoke) {
+  const deadline = composition?.clock?.signal;
+  if (!deadline) return runInterruptibleModelCall(turnControl, invoke);
+  return runInterruptibleModelCall(turnControl, async (steering) => {
+    deadline.throwIfAborted();
+    const either = steering ? eitherSignal(steering, deadline) : null;
+    try {
+      return await invoke(either ? either.signal : deadline);
+    } catch (error) {
+      throw deadline.aborted ? deadline.reason : error;
+    } finally {
+      either?.release();
+    }
+  });
+}
+
+// A signal that aborts when either of two does, with that one's reason, and a function
+// that stops it following them once the call is over. AbortSignal.any does the first,
+// but Safari has it only from 17.4, and iPhones that stop at iOS 16 never get it.
+function eitherSignal(a, b) {
+  const either = new AbortController();
+  const follow = () => either.abort(a.aborted ? a.reason : b.reason);
+  if (a.aborted || b.aborted) follow();
+  else {
+    a.addEventListener("abort", follow, { once: true });
+    b.addEventListener("abort", follow, { once: true });
+  }
+  return {
+    signal: either.signal,
+    release: () => {
+      a.removeEventListener("abort", follow);
+      b.removeEventListener("abort", follow);
+    },
+  };
 }
 
 // Rough per-1M-token prices [input, output] for cost estimates. Approximate.
@@ -216,13 +318,15 @@ export async function buildToolTable(ctx, spec, chain, parentSpan) {
       const name = safeName(parseExternalAgent(ref, ctx.baseOrigin).agentName);
       const host = hostOfUrl(ref);
       const label = ctx.network.linkLabels?.[ref] || name;
-      toolByName.set(name, { kind: "remote", url: ref, label });
+      // callerSpec is the agent that has this tool. Its allow rules decide the sly_data
+      // that goes to the partner and comes back.
+      toolByName.set(name, { kind: "remote", url: ref, label, callerSpec: spec });
       toolSchemas.push(schemaFor(name, { description: `Hand off to the ${label} network. Provide a natural-language request.` }));
     } else if (c.kind === "link") {
       // A dangling HOCON reference remains callable. Resolution is deferred until
       // the model actually selects it, at which point the UI asks for a peer URL.
       const name = safeName(ref);
-      toolByName.set(name, { kind: "link", reference: ref });
+      toolByName.set(name, { kind: "link", reference: ref, callerSpec: spec });
       toolSchemas.push(schemaFor(name, {
         description: `Hand off to the linked agent network "${ref}". If it is not linked yet, ask the developer for its nsDeploy site URL.`,
       }));
@@ -462,11 +566,23 @@ export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
       throw new Error("Website action is not callable by this agent.");
     }
     const plan = ctx.actions.prepare({ kind: "action", action: entry.ref, arguments: args });
+    // The private keys the action reads go with the call, outside the model's arguments.
+    plan[0].slyData = pickSlyData(ctx.slyData, registered.slyData.reads);
     // A partner's write is confirmed in the partner's own window, not on this page.
     const confirm = registered.effect === "irreversible" && ctx.isTop
       ? ctx.confirmWebsiteActions : async () => true;
     const receipts = await ctx.actions.execute(plan, confirm, crypto.randomUUID());
-    return receipts?.[0] || { action: entry.ref, status: "cancelled", message: "Customer declined; nothing was submitted." };
+    const receipt = receipts?.[0];
+    if (!receipt) return { action: entry.ref, status: "cancelled", message: "Customer declined; nothing was submitted." };
+    // What the action wrote to sly_data stays in this network's sly_data. The model gets
+    // the receipt without it, and the trace shows only the key names.
+    if (receipt.slyData) {
+      const written = pickSlyData(receipt.slyData, registered.slyData.writes);
+      ctx.slyData = Object.assign(ctx.slyData || {}, written);
+      delete receipt.slyData;
+      trace.note("sly_data_written", { parent: parentSpan, origin: ctx.displayOrigin, action: registered.name, keys: Object.keys(written) });
+    }
+    return receipt;
   }
 
   if (entry.kind === "agent") {
@@ -521,7 +637,7 @@ export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
   if (entry.kind === "link") {
     const target = await ctx.resolveLink(entry.reference, parentSpan);
     if (!target) return `The user did not link '${entry.reference}'. Continue without it.`;
-    return dispatchToolCall(ctx, { kind: "remote", url: target, label: entry.reference }, args, parentSpan, chain);
+    return dispatchToolCall(ctx, { kind: "remote", url: target, label: entry.reference, callerSpec: entry.callerSpec }, args, parentSpan, chain);
   }
 
   if (entry.kind === "remote") {
@@ -571,13 +687,23 @@ export async function dispatchToolCall(ctx, entry, args, parentSpan, chain) {
       }
       throw err;
     }
-    const downstreamSly = filterSlyData(ctx.slyData, allowedDownstreamSly(ctx.network.getAgentSpec(ctx.frontMan)) || []);
+    // As in neuro-san, the agent that makes the call sets the sly_data rules for it.
+    const callerSpec = entry.callerSpec || ctx.network.getAgentSpec(ctx.frontMan);
+    const downstreamSly = filterSlyData(ctx.slyData, allowedDownstreamSly(callerSpec) || []);
     const request = {
       user_message: { type: ChatMessageType.HUMAN, text: requestText },
       sly_data: downstreamSly,
       chat_filter: { chat_filter_type: "MINIMAL" },
     };
-    const result = await session.invoke(request, { parentSpan, chain, composition: ctx.composition });
+    const { result, slyData: returned } = await session.invoke(request, { parentSpan, chain, composition: ctx.composition });
+    // Keep only the fields this agent accepts back (allow.from_downstream). They join this
+    // call's sly_data, never the text the model reads. "__proto__" would change the
+    // object's prototype instead of adding a field, so it is skipped.
+    const accepted = filterSlyData(returned, allowedFromDownstreamSly(callerSpec));
+    for (const [key, value] of Object.entries(accepted)) if (key !== "__proto__") ctx.slyData[key] = value;
+    if (Object.keys(accepted).length) {
+      trace.note("sly_data_accepted", { parent: parentSpan, origin: ctx.displayOrigin, peerOrigin: host, keys: Object.keys(accepted) });
+    }
     for (const ref of proposalRefs(result)) ctx.allowedActionRefs?.add(ref);
     return result;
   }
@@ -633,7 +759,8 @@ export async function runAgent(ctx, agentName, userText, parentSpan, chain) {
   const raw = ctx.externalRunner
     ? await ctx.externalRunner(local, agentName, userText, parentSpan, chain, {
       buildToolTable, dispatchToolCall, executeToolCalls, schemaFor, argsToText,
-      applyPendingSteering, runInterruptibleModelCall,
+      applyPendingSteering,
+      runInterruptibleModelCall: (turnControl, invoke) => runModelCallInTime(ctx.composition, turnControl, invoke),
     })
     : await runAgentManual(local, agentName, userText, parentSpan, chain);
   const result = parseAgentResponse(raw, source);
@@ -677,12 +804,13 @@ export async function runAgentManual(ctx, agentName, userText, parentSpan, chain
     const maxSteps = Math.min(spec.max_steps || network.config.max_steps || 12, ctx.maxSteps || Infinity);
 
     let finalText = "";
+    let answered = false;
     for (let step = 0; step < maxSteps; step++) {
       if (isTopFrontMan) {
         applyPendingSteering(ctx.turnControl, (text) => messages.push({ role: "user", content: text }));
       }
       const onContentDelta = isTopFrontMan ? (t) => ctx.onAnswerDelta?.(t) : undefined;
-      const attempt = await runInterruptibleModelCall(isTopFrontMan ? ctx.turnControl : null, (signal) =>
+      const attempt = await runModelCallInTime(ctx.composition, isTopFrontMan ? ctx.turnControl : null, (signal) =>
         llm.chat({ model, messages, tools: toolSchemas, origin, parentSpan: agentSpan, onContentDelta, signal }));
       if (attempt.interrupted) {
         step -= 1; // steering retries the same model step; it is not an agent step
@@ -695,6 +823,7 @@ export async function runAgentManual(ctx, agentName, userText, parentSpan, chain
       }
       if (res.toolCalls.length === 0) {
         finalText = res.content;
+        answered = true;
         break;
       }
       messages.push({ role: "assistant", content: res.content || null, tool_calls: res.toolCalls });
@@ -709,6 +838,11 @@ export async function runAgentManual(ctx, agentName, userText, parentSpan, chain
         messages.push({ role: "tool", tool_call_id: result.id, name: result.name, content: result.content });
         trace.note("tool_result", { parent: agentSpan, origin, tool: result.name, preview: result.content.slice(0, 200), type: ChatMessageType.AGENT_TOOL_RESULT });
       }
+    }
+    // A model that called tools on every step never answered. Fail, so the caller does
+    // not take an empty answer for one.
+    if (!answered) {
+      throw new Error(`Agent ${agentName} used all ${maxSteps} of its steps on tool calls and gave no answer.`);
     }
 
     trace.end(agentSpan, { answerChars: finalText.length });

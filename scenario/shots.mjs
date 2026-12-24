@@ -467,8 +467,7 @@ const FLOWS = {
     await context.close();
   },
   // A step that is running on a provider that does not answer: after 25 seconds the board shows
-  // the step, the time and that a free model can take two minutes; after a minute, the
-  // provider line.
+  // the step, the time and that a step gets 90 seconds; after a minute, the provider line.
   async running(size) {
     const { context, page, width } = await open(size, { key: "fault" });
     await faults.mode("silent");

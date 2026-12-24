@@ -7,13 +7,21 @@
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="site.js"></script>
 </head>
-<body>
+<body id="from-main">
   <div class="sample-band">Sample tenant page in the {{product}} partner sandbox — not a real household.</div>
   <header><div class="in"><strong>Door times</strong></div></header>
   <main>
+    {{sides}}
     <h1>When can someone open the door?</h1>
     <p>This sample page stands in for the tenant of the apartment being repaired.</p>
-    <p>A repair visit asks about exact times that a contractor has offered and gets yes or no for each. The door times themselves are not published, and nothing else about the household leaves this page.</p>
+    <section class="in-visit" aria-labelledby="in-visit-heading">
+      <h2 id="in-visit-heading">This page in a repair visit</h2>
+      <dl>
+        <dt>It is asked</dt><dd>by a repair site, about exact visit times. The request must bring the contractors' signed lists of the times they offered today; without one, or for any other time, this page gives no answer.</dd>
+        <dt>It answers</dt><dd>yes or no for each time: at most {{maxWindows}} times a request, up to {{horizonDays}} days ahead, signed with this page's key.</dd>
+        <dt>It keeps</dt><dd>the door times themselves: they never leave as a list, and the contractors' lists carry no price. Asked day after day, the answers still add up to the usual hours.</dd>
+      </dl>
+    </section>
     <section id="assistant" aria-labelledby="assistant-heading">
       <h2 id="assistant-heading">Assistant</h2>
       <p class="note">Your messages and this page's data go to the AI provider you choose in the settings below.</p>

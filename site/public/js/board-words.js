@@ -3,7 +3,7 @@
 // writes them; only the board's own lines are written here. The same module runs in Node for
 // the tests.
 
-import { placeOf } from "./nyc-copy.js";
+import { CITY_SEARCH_URL, officialBuildingUrl, placeOf } from "./nyc-copy.js";
 import { DOOR_DAYS, tradeFor } from "./repair.js";
 import { day, time } from "./when.js";
 
@@ -43,11 +43,12 @@ export function licenseLine(c, { today }) {
 }
 
 // The consent card's question and what the partner gets, for the request the code wrote to this
-// partner on this step. Null when the request is not exactly that one, spaces around it aside:
-// a changed one is not sent at all, and one from the open chat is on the card as it is.
+// partner on this step. Null for any other text, also for that request with a space added: the card
+// would not show the space, and spaces can carry a number. With no step running it is always null:
+// a request from the open chat goes on the card as it is.
 export function consentWords(repair, step, partnerId, requestText) {
-  const request = repair.requestTo(partnerId, step);
-  if (!request || request !== String(requestText ?? "").trim()) return null;
+  const request = step ? repair.requestTo(partnerId, step) : null;
+  if (!request || request !== String(requestText ?? "")) return null;
   const partner = repair.partners.find((p) => p.id === partnerId);
   const today = repair.today();
   if (step === 1) {
@@ -65,6 +66,15 @@ export function consentWords(repair, step, partnerId, requestText) {
   const d = repair.receipt.receipt.decision;
   return { title: `Ask ${shownName(partner.name)} to book the visit?`,
     gets: `It gets: the visit time (${time(d.window, { today })}), its own offer number and this agreement's receipt code. You confirm and type your contact details in its own window, not here.` };
+}
+
+// Whether a link the assistant wrote may be clicked: only this site's own pages, the partners' pages
+// and the city's pages that this site links itself, each with exactly that address. Anything added to
+// an address goes to whoever runs that site, and the assistant knows the owner's limit.
+// site: this site's origin; pages: the partners' pages.
+export function linkKept(href, { site, pages }) {
+  return href.startsWith(`${site}/`) || pages.includes(href) || [CITY_SEARCH_URL, "https://portal.311.nyc.gov/"].includes(href)
+    || (/\/\d+$/.test(href) && href === officialBuildingUrl(href.split("/").at(-1)));
 }
 
 // Why a contractor's offer is not usable, or its line was refused: one sentence.

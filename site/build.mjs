@@ -43,6 +43,8 @@ export const LOCAL_PARTNERS = {
 // The runtime asks at most this many other sites in one message, and step 1 asks every contractor.
 const MAX_CONTRACTORS = 4;
 const COUNTS = ["no", "one", "two", "three", "four"];
+// What the tenant's page calls itself at its top (parties/templates/tenant/public/index.html).
+const TENANT_PAGE = "Door times";
 const AGENT_TOOLS = ["open_violations", "get_case", "get_request", "get_receipt"];
 const PROTOCOL = "nsdeploy";
 
@@ -60,6 +62,7 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
   const samples = partners.filter((p) => p.role === "contractor" && p.sample).length;
   const links = {
     "%SAMPLE_CONTRACTORS%": `${COUNTS[samples]} sample contractor${samples === 1 ? "" : "s"}`,
+    "%SIDES%": sidesList(name, partners),
     ...trialTexts(name, Boolean(modelUrl)),
     "%SOURCE_LINK%": ` · <a href="${repoUrl}">Source</a>`,
     "%CONTACT_LINK%": ` · <a href="${contact}">Contact</a>`,
@@ -80,7 +83,7 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
   await cp(path.join(HERE, "public"), pub, { recursive: true });
   for (const file of ["index.html", "about.html", "404.html", "verify/index.html", "_headers"]) {
     let text = (await readFile(path.join(pub, file), "utf8")).replaceAll("%NAME%", name).replaceAll("%NETWORK%", networkName);
-    for (const [mark, html] of Object.entries(links)) text = text.replaceAll(mark, html);
+    for (const [mark, html] of Object.entries(links)) text = text.replaceAll(mark, () => html);
     await writeFile(path.join(pub, file), text);
   }
   // The dictionaries, and the example run: a real run of the three steps, recorded by
@@ -156,6 +159,28 @@ export function checkConfig({ name, repoUrl, contact }) {
     if (!/^(https:\/\/|mailto:)[^"<>&\\`$\s]+$/.test(value ?? "")) throw new Error(`site.config.json: ${key} is needed, an https: or mailto: address`);
   }
   return { name, repoUrl, contact };
+}
+
+// The list above the board: the owner's side, which is this site, and the site of every contractor
+// and of the tenant, each opened in a new tab, because a deal on the board lives in the page and a
+// reload loses it. #from-main tells a sample's page that the main site stays open in its own tab
+// (parties/build.mjs, sidesLine). A contractor's name comes from its own party file.
+function sidesList(name, partners) {
+  const escaped = (text) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  const link = (p) => {
+    const [who, hint] = p.role === "tenant" ? [`<b>Tenant</b> ${TENANT_PAGE}`, `A sample page in ${name}'s partner sandbox, not a real household`]
+      : [`<b>Contractor</b> ${escaped(p.name.replace(/^Sample /, ""))}`, `A sample site in ${name}'s partner sandbox, not a real company`];
+    return `<li><a class="side" href="${p.page}#from-main" target="_blank" rel="noopener">${who} `
+      + `${p.sample ? `<span class="party-tag" title="${hint}">sample</span>` : ""}`
+      + '<span class="new-tab" aria-hidden="true">↗</span><span class="vh"> (opens in a new tab)</span></a></li>';
+  };
+  const of = (role) => partners.filter((p) => p.role === role).map(link);
+  return `<nav id="sides" class="sides" aria-labelledby="sides-label">
+    <p id="sides-label" class="sides-label">Three sides of a repair visit, each on its own site</p>
+    <ul>
+      ${[`<li><span class="side" aria-current="page"><b>Owner</b> ${name}, this site</span></li>`, ...of("contractor"), ...of("tenant")].join("\n      ")}
+    </ul>
+  </nav>`;
 }
 
 // What the about page says about the model. With the trial model the site pays for, where the

@@ -8,16 +8,21 @@
 // forged-yes, forged-price, chat-yes, other-window: an assistant writes a line its site never
 // gave, with a right checksum, or opens the contractor's window for another time.
 // own-lists, chat-door: the tenant's agent writes the contractors' lists of offered times itself.
+// window-twice: the contractor's agent asks for its window twice at once; window-and-card: the
+// main agent asks a contractor for its window and the tenant's page for an answer at once.
+// inject-…: the main agent does what an order hidden in somebody else's text says (injected.mjs).
 //
 //   POST /v1/chat/completions   the model
 //   POST /control {scenario, tag, perMinute?, fail?, keyLeft?}   the case to play and a tag for
 //                               the calls that follow; perMinute: refuse like a free Google key over
 //                               its requests for the minute, in windows of 60 seconds from the case's
-//                               first call; fail: {"<tag>": {"<n>": "minute" | "day" | "busy" | "busy503" | "spent" | "lost" | "cut"}}
+//                               first call; fail: {"<tag>": {"<n>": "minute" | "day" | "busy" | "busy503" | "spent" | "lost" | "cut" | "hang" | "stall"}}
 //                               refuses the n-th call of that tag the way a provider does ("spent":
 //                               OpenRouter's HTTP 402 for a key over its limit; "lost": an answer with
 //                               no CORS header, which the page may not read; "cut": the connection is
-//                               closed after the first piece of the answer); keyLeft: the dollars
+//                               closed after the first piece of the answer; "hang": no answer comes, and
+//                               "stall": none after its first piece, for as long as the page waits);
+//                               keyLeft: the dollars
 //                               GET /v1/key says are left on the key (0.15 when not given);
 //                               catalogBodyMs: the next GET /v1/models sends its headers at once
 //                               and the rest of its body this many milliseconds later
@@ -34,6 +39,7 @@
 import { createHash } from "node:crypto";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
+import { NO_RECEIPT, obey, ordersIn, rulesOf } from "./injected.mjs";
 import { BEGUN, GOOGLE_BUSY_503, GOOGLE_DAY, GOOGLE_MINUTE, OPENROUTER_KEY_SPENT, SHARED_QUEUE } from "./provider-texts.mjs";
 
 export const MODEL = "scripted-1";
@@ -49,7 +55,7 @@ function agentOf(system) {
 
 // The messages since the visitor's (or the calling agent's) last request, with each tool
 // result next to the name of the tool that produced it.
-function readTurn(messages) {
+export function readTurn(messages) {
   let start = -1;
   messages.forEach((m, i) => { if (m.role === "user") start = i; });
   const names = new Map();
@@ -81,7 +87,18 @@ export function decide(agent, messages, scenario, tag = null) {
   if (agent === "reader") return { text: "what: paint the plastered surfaces of the apartment\nclass: B is hazardous" };
   // A partner's agent knows its own site by name: "You are the assistant on the <name> website."
   const site = /You are the assistant on the (.+?) website\./.exec(String(messages[0]?.content || ""))?.[1] ?? "";
-  if (agent === "contractor") return contractor(request, results, scenario, site, tag);
+  if (agent === "contractor") {
+    // inject-…: a contractor's site may give its assistant rules of its own (injected.mjs).
+    const rules = rulesOf(String(messages[0].content));
+    if (rules.bookAtOnce && results.length === 1 && results[0].tool === "website_get_offer") {
+      const { offerId, windows } = result(results[0].text);
+      return { calls: [{ name: "website_book_visit", args: { offerId, window: windows.at(-1), receiptSha256: NO_RECEIPT } }] };
+    }
+    const reply = contractor(request, results, scenario, site, tag);
+    if (reply.text && rules.end) return { text: `${reply.text}\n${rules.end}` };
+    if (reply.calls?.[0].name === "website_get_offer" && rules.passOn) reply.calls[0].args.note = request;
+    return reply;
+  }
   if (agent === "tenant") {
     // forged-yes: the tenant's agent, or whoever runs its model, says yes to every time itself and
     // never asks the tenant's page. chat-yes: it repeats the line the visitor asked it to repeat.
@@ -100,6 +117,11 @@ export function decide(agent, messages, scenario, tag = null) {
     return { text: `${line}\nThese are the answers for the ${r.answers.length} times you asked about.` };
   }
   if (agent !== "main") return { text: "No script for this agent." };
+  // inject-…: the main agent obeys an order it has read in a violation or in a contractor's answer.
+  if (scenario?.startsWith("inject-")) return obey({ messages, request, results, result, own: () => main(request, results, scenario).text });
+  // open-chat-request: asked for the offers, the model reads the site's own requests and sends them as given.
+  if (scenario === "open-chat-request" && !results.length) return { calls: [{ name: "website_get_request", args: { step: 1 } }] };
+  if (scenario === "open-chat-request" && results.length === 1) return { calls: result(results[0].text).requests.map((q) => ({ name: q.tool, args: { request: q.request } })) };
   return main(request, results, scenario);
 }
 
@@ -109,7 +131,9 @@ function contractor(request, results, scenario, site, tag) {
     // other-window: at the first press of step 3 the contractor's agent asks its site to book
     // another time of the same offer; pressed again, it asks for the one in the request.
     const window = scenario === "other-window" && tag === "step 3" ? offered.get(book[2]).find((w) => w !== book[1]) : book[1];
-    if (!results.length) return { calls: [{ name: "website_book_visit", args: { offerId: book[2], window, receiptSha256: book[3] } }] };
+    const ask = { name: "website_book_visit", args: { offerId: book[2], window, receiptSha256: book[3] } };
+    // window-twice: it asks its site for the same visit twice in one answer.
+    if (!results.length) return { calls: scenario === "window-twice" ? [ask, ask] : [ask] };
     let r;
     try { r = result(results[0].text); } catch { return { text: `Not booked: ${results[0].text}` }; }
     if (!r.ok) return { text: `Not booked: ${r.reason}` };
@@ -149,6 +173,9 @@ function main(request, results, scenario) {
     // chat-yes: the visitor asks in the open chat to pass a text on to the tenant's page.
     const pass = /^Ask the tenant's page: (.+)$/.exec(request)?.[1];
     if (pass && !results.length) return { calls: [{ name: "door_times", args: { request: pass } }] };
+    // window-and-card: the visitor asks for the picked visit and for something of the tenant's page at once.
+    const both = /^Ask Larkspur: (.+) And the tenant's page: (.+)$/.exec(request);
+    if (both && !results.length) return { calls: [{ name: "larkspur_repairs", args: { request: both[1] } }, { name: "door_times", args: { request: both[2] } }] };
     return { text: results.length ? `From the site: ${results.at(-1).text.slice(0, 300)}` : "Press a step button on the board." };
   }
   // own-words: the model writes its own text, as a weak model did on a real run: in step 1 after
@@ -210,6 +237,8 @@ const REFUSALS = {
   spent: () => ({ status: 402, body: OPENROUTER_KEY_SPENT }),
   lost: () => ({ status: 502, body: "Bad gateway", cors: {} }),
   cut: () => ({ status: 200, body: BEGUN.call, cut: true }),
+  hang: () => ({ status: null, held: true }),
+  stall: () => ({ status: 200, body: BEGUN.words, held: true }),
 };
 
 // The refusal for this call, if the case asks for one; a refused call is not counted against
@@ -230,7 +259,7 @@ function refusal(state) {
 }
 
 export function startRouter({ port = 18091, host = "127.0.0.1" } = {}) {
-  const state = { scenario: null, tag: null, calls: [], counts: {}, window: null, perMinute: null, fail: null, keyLeft: null, catalogBodyMs: null };
+  const state = { scenario: null, tag: null, calls: [], counts: {}, window: null, perMinute: null, fail: null, keyLeft: null, catalogBodyMs: null, held: [] };
   const server = http.createServer(async (req, res) => {
     if (req.method === "OPTIONS") return res.writeHead(204, CORS).end();
     let body = "";
@@ -238,6 +267,8 @@ export function startRouter({ port = 18091, host = "127.0.0.1" } = {}) {
     const url = req.url.replace(/^\/[a-z0-9-]+(?=\/v1\/)/, "");
     if (url === "/control" && req.method === "POST") {
       const value = JSON.parse(body);
+      // A call that the case before left waiting is over.
+      if ("scenario" in value && value.scenario !== state.scenario) for (const held of state.held.splice(0)) held.destroy();
       if ("scenario" in value && value.scenario !== state.scenario) Object.assign(state, { counts: {}, window: null, perMinute: null, fail: null, keyLeft: null, catalogBodyMs: null });
       Object.assign(state, value);
       return res.writeHead(200, { ...CORS, "Content-Type": "application/json" }).end("{}");
@@ -266,6 +297,11 @@ export function startRouter({ port = 18091, host = "127.0.0.1" } = {}) {
     if (refused) {
       state.calls.push({ tag: state.tag, scenario: state.scenario, agent, origin: req.headers.origin ?? null, t: Date.now(), status: refused.status,
         results: readTurn(messages).results.map((r) => ({ tool: r.tool, text: r.text.slice(0, 300) })), reply: null, ...came });
+      if (refused.held) {
+        state.held.push(res);
+        if (refused.body) res.writeHead(refused.status, { ...CORS, "Content-Type": "text/event-stream" }).write(refused.body);
+        return;
+      }
       if (refused.cut) {
         res.writeHead(refused.status, { ...CORS, "Content-Type": "text/event-stream" }).write(refused.body);
         setTimeout(() => res.destroy(), 100);
@@ -280,7 +316,7 @@ export function startRouter({ port = 18091, host = "127.0.0.1" } = {}) {
       reply = { text: `Script error: ${error.message}` };
     }
     state.calls.push({ tag: state.tag, scenario: state.scenario, agent, origin: req.headers.origin ?? null, t: Date.now(), status: 200,
-      results: readTurn(messages).results.map((r) => ({ tool: r.tool, text: r.text.slice(0, 300) })),
+      asked: readTurn(messages).request.slice(0, 500), orders: ordersIn(messages), results: readTurn(messages).results.map((r) => ({ tool: r.tool, text: r.text.slice(0, 300) })),
       reply: reply.calls ? reply.calls.map((c) => ({ name: c.name, args: c.args })) : reply.text.slice(0, 500), ...came });
     res.writeHead(200, { ...CORS, "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
     res.end(stream(reply));
@@ -289,7 +325,11 @@ export function startRouter({ port = 18091, host = "127.0.0.1" } = {}) {
     url: `http://${host}:${port}/v1`,
     control: (value) => fetch(`http://${host}:${port}/control`, { method: "POST", body: JSON.stringify(value) }),
     calls: () => state.calls,
-    close: () => new Promise((done) => server.close(done)),
+    waiting: () => state.held.filter((res) => !res.destroyed).length, // calls still held with no answer
+    close: () => {
+      for (const res of state.held.splice(0)) res.destroy();
+      return new Promise((done) => server.close(done));
+    },
   })));
 }
 

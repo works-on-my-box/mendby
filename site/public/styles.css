@@ -119,6 +119,25 @@ button.chip:hover { border-color: var(--accent); color: var(--accent); }
 .not-found p { margin: 0 0 10px; }
 .not-found p:last-child { margin: 0; }
 
+/* The sides of a repair visit, above the board: this site and the sites it asks. */
+.sides { margin-bottom: 12px; font-size: 13.5px; scroll-margin-top: 12px; }
+.sides-label { margin: 0 0 6px; font-weight: 600; }
+.sides ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.side {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-height: 32px; padding: 4px 10px;
+  border: 1px solid #8b94a3; border-radius: 6px; background: var(--surface); color: var(--ink); text-decoration: none;
+}
+.side b { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.side .party-tag { margin-left: 0; }
+.side .new-tab { color: var(--muted); }
+a.side:hover { border-color: var(--accent); color: var(--accent); }
+.side[aria-current] { border-color: #b6c7da; background: var(--accent-weak); }
+/* The way back from the page of a side leads here. */
+.sides:target .side[aria-current] { box-shadow: 0 0 0 3px var(--accent-weak); }
+@media (max-width: 600px) {
+  .side { min-height: 40px; }
+}
+
 /* The board "three yes", and its place-holder before a violation is picked */
 #board, .board-empty { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
 #board:not([hidden]) + .board-empty { display: none; }
@@ -309,8 +328,9 @@ body[data-key="needed"] #assistant-status::before { background: var(--no); }
 /* In the example run no model runs: the status is a calm line, never a call to connect one. */
 body[data-example] #assistant-status::before { background: #9aa2ae; }
 .assistant-note { margin: 6px 0 10px; font-size: 13px; color: var(--muted); }
-/* The provider line is read out next to the settings; on screen the board's own line shows it. */
-#provider-line { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Read out, not shown: the provider line next to the settings (on screen the board's own line shows
+   it), and that a link opens a new tab (on screen an arrow). */
+#provider-line, .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #agent-app { --ns-primary: var(--accent); --ns-accent: var(--accent); --ns-font: inherit; --ns-border: var(--line); --ns-muted: var(--muted); --ns-panelbg: #fafbfc; }
 #agent-app .drawer { margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 14px; }
 #agent-app .drawer > summary {
@@ -384,7 +404,7 @@ body[data-example] #assistant-status::before { background: #9aa2ae; }
   .layout { grid-template-columns: minmax(0, 1fr); gap: 20px; padding-top: 18px; }
 }
 @media (max-width: 600px) {
-  .wrap { padding: 0 16px; }
+  .wrap { padding-left: 16px; padding-right: 16px; }
   .tagline { font-size: 13px; }
   .page-title { font-size: 24px; margin-bottom: -4px; }
   #search button { padding: 0 16px; }

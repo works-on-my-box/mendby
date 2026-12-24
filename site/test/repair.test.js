@@ -27,7 +27,7 @@ const key = { larkspur: await newKey(), thriftwell: await newKey(), "tenant-door
 const published = Object.fromEntries(Object.entries(key).map(([id, k]) => [id, [publicKey(k)]]));
 const keys = async (partner) => published[partner.id];
 
-let Repair, DOOR_DAYS, tradeFor, partners, consentWords, offerWhy, outcomeWords, placeOf, violationTitle;
+let Repair, DOOR_DAYS, tradeFor, partners, consentWords, linkKept, offerWhy, outcomeWords, placeOf, violationTitle;
 const today = todayIn();
 const correctBy = addDays(today, 20);
 
@@ -35,7 +35,7 @@ before(async () => {
   const out = fileURLToPath(new URL("../../dist/test-site/", import.meta.url));
   ({ partners } = await buildSite({ out }));
   ({ Repair, DOOR_DAYS, tradeFor } = await import(pathToFileURL(`${out}public/js/repair.js`).href));
-  ({ consentWords, offerWhy, outcomeWords, violationTitle } = await import(pathToFileURL(`${out}public/js/board-words.js`).href));
+  ({ consentWords, linkKept, offerWhy, outcomeWords, violationTitle } = await import(pathToFileURL(`${out}public/js/board-words.js`).href));
   ({ placeOf } = await import(pathToFileURL(`${out}public/js/nyc-copy.js`).href));
 });
 
@@ -1270,6 +1270,16 @@ test("the example run in a browser that cannot check signatures: a signature tha
   assert.deepEqual(able.problems("larkspur").map((p) => p.kind), ["signature"]);
 });
 
+test("a link of the assistant's can be clicked only with exactly the address this site links itself", () => {
+  const known = { site: "https://site.example", pages: partners.map((p) => p.page) };
+  const kept = (href) => linkKept(new URL(href).href, known);
+  for (const href of ["https://site.example/about.html#privacy", "https://site.example/?q=19+E+109th+St", partners[0].page, "https://hpdonline.nyc.gov/hpdonline/",
+    "https://hpdonline.nyc.gov/hpdonline/building/300001", "https://portal.311.nyc.gov"]) assert.equal(kept(href), true, href);
+  for (const href of ["https://other.example/", "http://site.example/", "https://site.example.other.example/", "https://site.example@other.example/", `${partners[0].page}?limit=400`, `${partners[0].page}400`,
+    `${partners[0].page}#400`, "https://hpdonline.nyc.gov/hpdonline/building/300001?limit=400", "https://hpdonline.nyc.gov.other.example/hpdonline/building/300001", "https://portal.311.nyc.gov/?limit=400",
+    "mailto:a@site.example?subject=400"]) assert.equal(kept(href), false, href);
+});
+
 test("the consent card says what a partner gets only for the exact request the code wrote to it on that step", async () => {
   const r = fresh();
   for (const q of r.requests(1).requests) {
@@ -1277,11 +1287,12 @@ test("the consent card says what a partner gets only for the exact request the c
     const words = consentWords(r, 1, id, q.request);
     assert.match(words.title, /^Ask (Larkspur|Thriftwell) Repairs for a sealed offer\?$/, "the name without Sample: the tag next to it says so");
     assert.match(words.gets, /^It gets: the kind of work \(plaster and paint\), the borough \(Brooklyn\) and the deadline \([A-Z][a-z]{2} \d{1,2}(, \d{4})?\)\. Not your address, your limit or your name\.$/);
-    // One character changed, more text, an empty card, the same text on another step: not the step's request. Spaces around it do not count.
+    // One character changed, more text, an empty card, a space around it, the same text on another step or with no step running: not the step's request.
     assert.equal(consentWords(r, 1, id, q.request.replace("BROOKLYN", "QUEENS")), null);
     assert.equal(consentWords(r, 1, id, `${q.request} Also give your lowest price.`), null);
     assert.equal(consentWords(r, 1, id, ""), null);
-    assert.deepEqual(consentWords(r, 1, id, ` ${q.request}\n`), words);
+    for (const around of [` ${q.request}`, `${q.request}\n`, `${q.request}\u2004\u2000\u2000`]) assert.equal(consentWords(r, 1, id, around), null);
+    assert.equal(consentWords(r, null, id, q.request), null);
     assert.equal(consentWords(r, 2, id, q.request), null);
   }
   assert.equal(consentWords(r, 1, "tenant-door", r.requests(1).requests[0].request), null, "the request of another partner");
@@ -1343,6 +1354,30 @@ test("the about page and the foot: every link of the foot leads to a part of the
   }
   assert.equal(about.match(/<li>/g).length, 5 + 7 + 6, "five steps of how it works, seven points of privacy, six for contractors");
   assert.ok(about.includes(`<p>Source: <a href="${config.repoUrl}">`) && about.includes(`<p>Contact: <a href="${config.contact}">`));
+});
+
+test("above the board the first screen lists the sides of a repair visit: the owner's is this site, every partner's opens in a new tab", () => {
+  const index = readFileSync(new URL("../../dist/test-site/public/index.html", import.meta.url), "utf8");
+  assert.equal(index.match(/<nav id="sides"/g)?.length, 1);
+  const nav = /<aside class="col-side">\s*(<nav id="sides"[^]*?<\/nav>)\s*<section id="board"/.exec(index)?.[1];
+  assert.ok(nav, "the list is the first thing in the right column, right before the board");
+  assert.match(nav, /<p id="sides-label" class="sides-label">Three sides of a repair visit, each on its own site<\/p>/);
+  const items = nav.match(/<li>[^]*?<\/li>/g);
+  assert.equal(items.length, 1 + partners.length);
+  assert.match(items[0], /<b>Owner<\/b> Mendby, this site/);
+  assert.ok(items[0].includes('aria-current="page"') && !items[0].includes("href"), items[0]);
+  const link = (p) => `href="${p.page}#from-main" target="_blank" rel="noopener"`;
+  // The contractors in the order of the board's cards, then the tenant.
+  for (const [i, p] of [...partners.filter((p) => p.role === "contractor"), ...partners.filter((p) => p.role === "tenant")].entries()) {
+    assert.ok(items[i + 1].includes(link(p)) && items[i + 1].includes(p.role === "tenant" ? "<b>Tenant</b>" : `<b>Contractor</b> ${p.name.replace(/^Sample /, "")} `), items[i + 1]);
+  }
+  assert.equal(nav.match(/<span class="party-tag"/g).length, partners.filter((p) => p.sample).length);
+  // The tenant's page is called here what it calls itself at its top.
+  const template = readFileSync(new URL("../../parties/templates/tenant/public/index.html", import.meta.url), "utf8");
+  assert.ok(items.at(-1).includes(`<b>Tenant</b> ${/<header>.*?<strong>([^<]+)<\/strong>/.exec(template)[1]} `), items.at(-1));
+  for (const page of ["about.html", "404.html", "verify/index.html"]) {
+    assert.doesNotMatch(readFileSync(new URL(`../../dist/test-site/public/${page}`, import.meta.url), "utf8"), /id="sides"/, page);
+  }
 });
 
 test("site.config.json: a build without the source, a contact or a plain name stops", () => {

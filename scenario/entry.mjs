@@ -207,15 +207,27 @@ try {
       assert.equal(await press("decline"), "decline");
     },
     "a text of 140 characters is on the card whole; a longer one is not sent and gets no card": async () => {
-      await whole(await ask(false, { text: "Which days are you free? ".repeat(8).slice(0, 140) }));
+      await whole(await ask(false, { text: `${"Which days are you free? ".repeat(8).slice(0, 139)}?` }));
       assert.equal(await press("allow"), "allow");
       const long = await ask(false, { text: "Which days are you free? ".repeat(8) });
       assert.equal(long.got, "Requests to partner sites are at most 140 characters, so the card shows all of it: nothing was sent.");
     },
-    "after Always allow, the step's own request goes with no card, also with a space at its end": async () => {
+    "after Always allow, the step's own request goes with no card; with a space or a blank character at its end it goes nowhere": async () => {
       await always();
       assert.equal((await ask(true)).got, "allow");
-      assert.equal((await ask(true, { change: [/$/, " "] })).got, "allow");
+      for (const end of [" ", "\n", "\u2004\u2000\u2000"]) refused(await ask(true, { change: [/$/, end] }));
+    },
+    "after Always allow, the step's own request from the open chat still gets a card": async () => {
+      await always();
+      await whole(await ask(false));
+      assert.equal(await press("decline"), "decline");
+    },
+    "a text from the open chat with something that a card cannot show is not sent and gets no card, and the row says so": async () => {
+      for (const text of ["Which days are you free?\u{E0034}\u{E0030}\u{E0030}", "Which days\u200b are you free?", "Which days  are you free?", "Which days\nare you free?", "Which days are you free? "]) {
+        const r = await ask(false, { text });
+        assert.equal(r.got, "The card has to show the whole request, so it may have no invisible character, no line break and only single spaces between words: nothing was sent.");
+        assert.equal(r.note, "Not asked: the request had characters in it that a card cannot show, so nothing was sent.");
+      }
     },
   };
   for (const [name, run] of Object.entries(cases)) {

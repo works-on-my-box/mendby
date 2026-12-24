@@ -116,6 +116,9 @@ test("a contractor that runs its own site: the main site's side builds with its 
   const built = path.join(theirs, "dist/parties/fernhill");
   const file = await json(path.join(built, "public/.well-known/accord-party.json"));
   assert.deepEqual([file.sample, file.licence.register], [undefined, "DCWP register of home improvement contractors"]);
+  // The line about the sides is only on a sample's page; what the template's functions do is on every page.
+  const page = await readFile(path.join(built, "public/index.html"), "utf8");
+  assert.ok(!page.includes('class="sides"') && page.includes('<section class="in-visit"') && !page.includes("{{"), page);
 
   const dir = await clone("main");
   const site = path.join(dir, "parties/sites/fernhill");
@@ -127,6 +130,8 @@ test("a contractor that runs its own site: the main site's side builds with its 
   await node(dir, "parties/build.mjs");
   await node(dir, "site/build.mjs");
   await assert.rejects(stat(path.join(dir, "dist/parties/fernhill")), { code: "ENOENT" });
+  const side = /<a class="side" href="http:\/\/localhost:18084\/#from-main"[^]*?<\/a>/.exec(await readFile(path.join(dir, "dist/site/public/index.html"), "utf8"))?.[0] ?? "";
+  assert.ok(side.includes("<b>Contractor</b>") && !side.includes("party-tag"), `among the sides, with no sample tag: ${side}`);
   await agree(dir, { ...Object.fromEntries(IDS.slice(0, 3).map((id) => [id, path.join(dir, "dist/parties", id)])), fernhill: built });
 
   // What the build does not take in such a party file.

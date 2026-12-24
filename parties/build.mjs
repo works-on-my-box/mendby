@@ -230,6 +230,7 @@ function fill(party, callers, product) {
     colour: party.colour,
     callersJson: JSON.stringify(callers),
   };
+  values.sides = party.sample ? sidesLine(party.role, values) : "";
   if (party.role === "contractor") {
     Object.assign(values, {
       licenceLabel: party.licence.label,
@@ -243,6 +244,14 @@ function fill(party, callers, product) {
     Object.assign(values, { maxWindows: String(MAX_WINDOWS), horizonDays: String(HORIZON_DAYS), maxLists: String(MAX_LISTS), maxStatement: String(MAX_STATEMENT) });
   }
   return values;
+}
+
+// The first line of a sample's page: whose side of a repair visit it is, and the way to the list of
+// the sides on the main site. Its second sentence shows only at #from-main, the address the main
+// site opens this page with in a new tab.
+function sidesLine(role, { product, home }) {
+  return `<nav class="sides" aria-label="Sides of a repair visit"><p><b>${role === "tenant" ? "Tenant's" : "Contractor's"} side</b> of a repair visit on ${product}. `
+    + `<a href="${home}#sides">See the owner's side and the other sites on ${product}</a></p><p class="came">${product} stays open in its own tab, as you left it.</p></nav>`;
 }
 
 function checkParty(id, party) {

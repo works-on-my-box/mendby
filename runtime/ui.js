@@ -1,7 +1,8 @@
 // ui.js — the themeable chat + execution-trace inspector.
 // Changed by agentic-web. See README.md in this folder for what changed.
-// Changed again in this repository: agentic-web #299 (a sign-in for each Otari region) on top of the
-// file of its commit f977c39, and a pasted key that starts with "sk-" is taken for OpenAI.
+// Changed again in this repository, on top of the file of its commit 287d599: agentic-web #365 (an
+// older OpenAI key is known by the mark inside it) and #360 (Delete setup also stops this page from
+// using the setup's key), neither merged there yet.
 //
 // Renders three surfaces from the trace bus: a chat pane, a live network/origin
 // graph, and a chronological execution log. Businesses restyle via CSS variables
@@ -93,9 +94,10 @@ export const API_KEY_PROVIDERS = [
     keyUrl: "https://platform.openai.com/api-keys",
     router: "https://api.openai.com/v1",
     model: "gpt-5.5",
-    // "sk-" is an older OpenAI key. The longest prefix wins, so "sk-ant-" and "sk-or-" keys
-    // still go to Anthropic and OpenRouter.
-    keyPrefixes: ["sk-proj-", "sk-svcacct-", "sk-"],
+    keyPrefixes: ["sk-proj-", "sk-svcacct-"],
+    // Older OpenAI keys start with only "sk-", and so do the keys of some other providers
+    // and gateways. The mark after the first 20 characters tells OpenAI's keys apart.
+    keyPattern: /^sk-[A-Za-z0-9]{20}T3BlbkFJ/,
     accessNote: "Billing may be required",
   },
   {
@@ -109,7 +111,8 @@ export const API_KEY_PROVIDERS = [
 ];
 
 // The provider whose longest prefix matches the key, so an Otari EU key finds the EU
-// entry and not the general "otk_" one.
+// entry and not the general "otk_" one. A key that no prefix matches is tried on the
+// providers' key patterns.
 export function providerForApiKey(apiKey) {
   const key = String(apiKey || "").trim();
   let match = null;
@@ -122,7 +125,7 @@ export function providerForApiKey(apiKey) {
       }
     }
   }
-  return match;
+  return match ?? API_KEY_PROVIDERS.find((provider) => provider.keyPattern?.test(key)) ?? null;
 }
 
 // The providers shown as buttons in the settings panel.
@@ -251,6 +254,9 @@ fieldset.ns-w-row{min-width:0;margin:0;padding:0;border:0}
 .ns-inputbar[data-turn-active="true"] .ns-input{box-shadow:0 0 0 2px color-mix(in srgb,var(--ns-primary,#2563eb) 12%,transparent)}
 .ns-send.ns-send-steering{background:var(--ns-accent,var(--ns-primary,#2563eb))}
 .ns-msg.user.ns-steering-message{outline:1px solid color-mix(in srgb,currentColor 35%,transparent);outline-offset:-3px}
+.ns-msg.bot.ns-private-note{border:1px dashed var(--ns-border,#c8c8c8);background:transparent}
+.ns-private-note strong{display:block;font-size:13px;margin-bottom:4px}
+.ns-private-note .ns-private-value{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:600;letter-spacing:.03em}
 .ns-right{display:flex;flex-direction:column;gap:12px;min-height:0}
 .ns-graph{border:1px solid var(--ns-border,#e2e2e2);border-radius:10px;padding:10px;font-size:13px}
 .ns-graph h3,.ns-log h3{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--ns-muted,#888)}
@@ -658,7 +664,8 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     input.value = "";
     addBubble(msgs, "user", text);
     currentBot = null;
-    const stream = engine.streamTurn(text, { interaction, slyData: { backend_token: "demo-customer-token-123" } });
+    // The engine adds the private context it keeps for this chat.
+    const stream = engine.streamTurn(text, { interaction });
     activeTurnStream = stream;
     setTurnInputState(true);
     try {
@@ -676,6 +683,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
       renderMarkdown(currentBot, clean);
       if (!clean) currentBot.remove();
       renderPresentation(msgs, result.presentation, runUserTurn, result.turnId);
+      renderPrivateNote(msgs, result.privateData);
       requestAnimationFrame(() => { msgs.scrollTop = msgs.scrollHeight; });
     } catch (err) {
       turnStatusController.clear();
@@ -1468,9 +1476,17 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
     const id = profileEl.value;
     if (!id) return;
     const oldName = profileStore.profiles.find((p) => p.id === id)?.name || "setup";
+    const inUse = loadTabByokSetup(selectedProfile).key;
     profileStore = deleteByokProfile(id);
     selectedProfile = getSelectedByokProfile(profileStore);
     refreshProfileOptions(profileStore.selectedId);
+    if (inUse && loadTabByokSetup(selectedProfile).key !== inUse) {
+      // The page runs with the deleted setup's key. Start it again without that key,
+      // as Save and start reloads to apply a setup.
+      setProfileHint(`Deleted setup "${oldName}". Reloading...`);
+      location.reload();
+      return;
+    }
     setProfileHint(`Deleted setup "${oldName}".`);
   });
   refreshHint();
@@ -1534,6 +1550,27 @@ function addBubble(msgs, cls, text) {
   msgs.appendChild(el);
   msgs.scrollTop = msgs.scrollHeight;
   return el;
+}
+
+// Show the visitor the private context this turn kept or changed, such as a booking
+// code. The agents never see it: it is sly_data, kept by the engine for this chat.
+// Plain text only, since a partner site wrote the values.
+function renderPrivateNote(msgs, changes) {
+  if (!Array.isArray(changes) || !changes.length) return;
+  const note = addBubble(msgs, "bot", "");
+  note.classList.add("ns-private-note");
+  const heading = document.createElement("strong");
+  heading.textContent = "Private to you. The assistant can't see this.";
+  note.append(heading);
+  for (const change of changes) {
+    const line = document.createElement("div");
+    const label = String(change.key).replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
+    const value = document.createElement("span");
+    value.className = "ns-private-value";
+    value.textContent = typeof change.value === "string" ? change.value : JSON.stringify(change.value);
+    line.append(`${label}: `, value);
+    note.append(line);
+  }
 }
 
 // --- CRUSE generative-UI: parse a fenced ```cruse-ui {json}``` block ---------

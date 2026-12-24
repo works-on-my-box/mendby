@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ProviderError } from "../../runtime/provider-error.js";
-import { CATALOG_MAX_MS, durationSeconds, fullRefusal, keepRefusals, readRefusal, retrySeconds, SITE_NOTICE_MODEL } from "../public/js/provider-refusal.js";
+import { OUT_OF_TIME as RUNTIME_OUT_OF_TIME } from "../../runtime/runner.js";
+import { CATALOG_MAX_MS, durationSeconds, fullRefusal, keepRefusals, OUT_OF_TIME, readRefusal, retrySeconds, SITE_NOTICE_MODEL } from "../public/js/provider-refusal.js";
 import { ANTHROPIC_NO_CREDIT, GOOGLE_BAD_KEY, GOOGLE_DAY, GOOGLE_MINUTE, GOOGLE_BUSY_503, GOOGLE_NO_MODEL, OPENAI_BAD_KEY, OPENAI_NO_QUOTA, OPENROUTER_BAD_KEY, OPENROUTER_KEY_LIMIT, OPENROUTER_KEY_SPENT,
   OPENROUTER_NO_ENDPOINT, OPENROUTER_NO_MESSAGES, OPENROUTER_NO_MODEL, OPENROUTER_NO_TOOLS, OTARI_BAD_KEY, OTARI_BLOCKED, OTARI_BUDGET, OTARI_MODEL_CLOSED, OTARI_NO_FUNDS, OTARI_NO_PRICE,
   OTARI_OTHER_REGION, SHARED_QUEUE, QUOTA } from "../../scenario/provider-texts.mjs";
@@ -126,6 +127,21 @@ test("a call the visitor stopped, a model list with no answer and any other erro
   }
 });
 
+test("a call stopped because the message's 90 seconds ran out is not taken for one with no answer, whatever error the browser gives", async () => {
+  const said = async (error, signal) => {
+    const { win, lookup } = failing(() => { throw error; });
+    await assert.rejects(win.fetch("https://api.openai.com/v1/chat/completions", { method: "POST", signal }));
+    return lookup.unheard(error.message);
+  };
+  const deadline = new DOMException(OUT_OF_TIME, "TimeoutError");
+  for (const error of [deadline, new TypeError("Failed to fetch"), new DOMException("The operation was aborted.", "AbortError")]) {
+    assert.equal(await said(error, AbortSignal.abort(deadline)), null, error.message);
+  }
+  assert.equal(await said(new TypeError("Failed to fetch"), new AbortController().signal), "not-reached", "before that, it is one");
+  // The page knows such a message by the runtime's words for it, which it keeps too.
+  assert.equal(OUT_OF_TIME, RUNTIME_OUT_OF_TIME);
+});
+
 test("the visitor's key is cut out of the provider's sentence, before the sentence is cut to its length", () => {
   const KEY = "visitor-key.0123456789+/=";
   const said = (message, key = KEY) => readRefusal(401, JSON.stringify({ error: { message } }), key).said;
@@ -170,19 +186,15 @@ test("with no reply kept, the provider's sentence is the one the runtime's short
   assert.equal(read(short).said, null);
 });
 
-test("the runtime keeps 300 characters, which stop before the limit: the page finds the whole text again", async () => {
+test("the page keeps a refusal's whole text and leaves the reply for the runtime to read; an error with no status in brackets is no refusal", async () => {
   const body = GOOGLE_MINUTE(5, 41.968080746);
-  const shown = `LLM HTTP 429: ${body.slice(0, 300)}`;
-  assert.equal(readRefusal(429, body.slice(0, 300)).kind, "limit");
   const win = { fetch: async () => new Response(body, { status: 429 }) };
   const lookup = keepRefusals(win);
   const response = await win.fetch("http://127.0.0.1:18090/v1/chat/completions", { method: "POST" });
   assert.equal(await response.text(), body);
-  const whole = lookup(shown);
-  assert.equal(whole.text, body);
-  assert.equal(readRefusal(whole.status, whole.text).kind, "minute");
+  assert.equal(lookup("The AI provider at 127.0.0.1:18090 has reached its limit (HTTP 429).").text, body);
   assert.equal(lookup("Couldn't connect to the AI router"), null);
-  assert.equal(fullRefusal("LLM HTTP 503: x").text, "x");
+  assert.equal(fullRefusal("LLM HTTP 503: x"), null);
 });
 
 test("the site's trial model refuses in one plain sentence with its code in X-Site-Model: the page finds it by the sentence and keeps the code", async () => {
@@ -193,7 +205,7 @@ test("the site's trial model refuses in one plain sentence with its code in X-Si
   const found = lookup(said);
   assert.equal(found.siteModel, "used-up");
   assert.equal(found.status, 429);
-  // Any other error with no LLM HTTP prefix is not a refusal the page reads.
+  // Any other error with no status in it is not a refusal the page reads.
   assert.equal(lookup("A model is required for 127.0.0.1:18080."), null);
   assert.equal(fullRefusal(said), null, "without the kept response there is nothing to go by");
 });
@@ -220,9 +232,8 @@ test("the trial model's notice of a visitor's state comes with HTTP 200: the pag
   assert.equal(SITE_NOTICE_MODEL, "site-notice");
 });
 
-// After agentic-web #169 the runtime shows a short message instead of "LLM HTTP": the status in
-// "(HTTP 429)" and the first sentence of the provider's text, as its ProviderHttpError makes them
-// from the bodies above.
+// The runtime shows a short message: the status in "(HTTP 429)" and the first sentence of the
+// provider's text, as its ProviderHttpError makes them from the bodies above.
 const SHORT_429 = 'The AI provider at generativelanguage.googleapis.com has reached its limit (HTTP 429). Wait a minute and try again, or choose another provider in ⚙ AI model settings. It said: "You exceeded your current quota, please check your plan and billing details."';
 const SHORT_503 = 'The AI provider at generativelanguage.googleapis.com is busy or unavailable (HTTP 503). Try again in a moment. It said: "This model is currently experiencing high demand."';
 
@@ -231,17 +242,14 @@ for (const [name, status, body, short, kind] of [
   ["over its limit for the day", 429, GOOGLE_DAY, SHORT_429, "day"],
   ["short of capacity", 503, GOOGLE_BUSY_503, SHORT_503, "busy"],
 ]) {
-  test(`the runtime's short message after #169, a free Google key ${name}: read as the old "LLM HTTP" one`, async () => {
-    const read = async (shown) => {
-      const win = { fetch: async () => new Response(body, { status }) };
-      const lookup = keepRefusals(win);
-      await win.fetch("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", { method: "POST" });
-      const whole = lookup(shown);
-      return readRefusal(whole.status, whole.text);
-    };
-    const old = await read(`LLM HTTP ${status}: ${body.slice(0, 300)}`);
-    assert.equal(old.kind, kind);
-    assert.deepEqual(await read(short), old);
+  test(`the runtime's short message, a free Google key ${name}: read by the provider's whole text`, async () => {
+    const win = { fetch: async () => new Response(body, { status }) };
+    const lookup = keepRefusals(win);
+    await win.fetch("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", { method: "POST" });
+    const whole = lookup(short);
+    const read = readRefusal(whole.status, whole.text);
+    assert.equal(read.kind, kind);
+    assert.deepEqual(read, readRefusal(status, body));
     // Without the kept text only the status and the short message are left.
     const alone = fullRefusal(short);
     assert.equal(alone.status, status);

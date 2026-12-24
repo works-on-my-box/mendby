@@ -17,6 +17,17 @@ main { max-width: 760px; margin: 0 auto; padding: 24px 20px 48px; }
 h1 { font-size: 26px; line-height: 1.2; margin: 0 0 12px; }
 h2 { font-size: 18px; line-height: 1.25; margin: 0 0 4px; }
 .note { color: var(--muted); font-size: 0.9rem; }
+/* A sample's page: whose side of a repair visit it is, and the way back; .came only for a visitor
+   the main site sent here (#from-main is the body). */
+.sides { margin: 0 0 20px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font-size: 14.5px; }
+.sides p { margin: 0; }
+.sides .came { display: none; margin-top: 4px; color: var(--muted); }
+body:target .came { display: block; }
+/* What the site is asked, answers and keeps */
+.in-visit { margin-top: 24px; }
+.in-visit dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 10px 0 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.in-visit dt { font-weight: 600; color: var(--muted); }
+.in-visit dd { margin: 0; }
 code { font: 0.92em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
 #assistant { margin-top: 24px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 #assistant-status { margin: 6px 0 0; font-weight: 600; font-size: 14px; }
@@ -36,6 +47,8 @@ footer { max-width: 760px; margin: 0 auto; padding: 0 20px 32px; font-size: 14px
   .sample-band { font-size: 12.5px; }
   main { padding: 18px 16px 40px; }
   h1 { font-size: 23px; }
+  .in-visit dl { grid-template-columns: 1fr; gap: 0; }
+  .in-visit dd + dt { margin-top: 10px; }
   #assistant { padding: 12px; }
 }
 

@@ -12,6 +12,7 @@ import { addDays, dayName, todayIn } from "../lib/dates.js";
 import { answerStatement, readAnswerLine } from "../lib/answer-line.js";
 import { offerStatement, readOfferLine } from "../lib/offer-line.js";
 import { newKey, signStatement } from "../lib/sign.js";
+import { HORIZON_DAYS, MAX_WINDOWS } from "../lib/tenant.js";
 import { startSite } from "../serve.mjs";
 
 const HASH = "0123456789abcdef".repeat(4);
@@ -174,6 +175,24 @@ test("the tenant's tool names today and the coming week in New York, as its serv
   const { ANSWER_DESCRIPTION } = await import(pathToFileURL(path.join(sites["tenant-door"].dir, "public/js/door-times.js")).href);
   const days = [0, 1, 2, 3, 4, 5, 6, 7].map((d) => addDays(todayIn(), d)).map((date) => `${dayName(date)} ${date}`);
   assert.ok(ANSWER_DESCRIPTION.includes(`Today in New York is ${days[0]}; the coming week: ${days.slice(1).join(", ")}.`), ANSWER_DESCRIPTION);
+});
+
+test("each sample page says whose side of a repair visit it is, leads to the list of the sides on the main site, and says what it is asked, answers and keeps", async () => {
+  for (const site of Object.values(sites)) {
+    const { text } = await fetchText(site, "/index.html");
+    const tenant = site.role === "tenant";
+    assert.match(text, /<body id="from-main">/);
+    const line = /<main>\s*<nav class="sides" aria-label="Sides of a repair visit">([^]*?)<\/nav>/.exec(text)?.[1] ?? "";
+    assert.ok(line.includes(`<b>${tenant ? "Tenant's side" : "Contractor's side"}</b> of a repair visit on Mendby.`), `${site.id}: ${line}`);
+    assert.ok(line.includes('href="http://127.0.0.1:18080/#sides"') && !line.includes("target="), line);
+    const block = /<section class="in-visit"[^]*?<\/section>\s*(?=<section id="assistant")/.exec(text)?.[0] ?? "";
+    const labels = [...block.matchAll(/<dt>([^<]+)<\/dt>/g)].map((m) => m[1]);
+    assert.deepEqual(labels, ["It is asked", "It answers", ...(tenant ? [] : ["It books"]), "It keeps"], site.id);
+    if (tenant) assert.ok(block.includes(`at most ${MAX_WINDOWS} times a request, up to ${HORIZON_DAYS} days ahead`), block);
+    for (const rel of await readdir(path.join(site.dir, "public"), { recursive: true })) {
+      if (/\.(html|css)$/.test(rel)) assert.ok(!(await readFile(path.join(site.dir, "public", rel), "utf8")).includes("{{"), `${site.id} ${rel}`);
+    }
+  }
 });
 
 test("each party publishes /.well-known/accord-party.json, open to other sites", async () => {
