@@ -481,20 +481,27 @@ const pickedRepair = async () => {
   return r;
 };
 
-test("step 2 counts only the answer line the tenant's own page returned in this message, whoever wrote a right one", async () => {
+test("step 2 takes the answer from what the tenant's own page returned in this message: a line it did not give counts for nothing, and its own stands whatever the assistant wrote", async () => {
   const NOT_GIVEN = "Answer refused: the tenant's page did not give this answer line. Press step 2 again to ask it.";
   const r = fresh();
   await r.takeAnswer("larkspur", await lineOf("larkspur"));
   // A line with a right checksum that nobody's server wrote, and what the tenant's page did return.
   const yes = answerLine(r.askedWindows.map((w) => [w, "yes"]));
   const real = answerLine(r.askedWindows.map((w) => [w, "no"]));
-  for (const returned of [[], await given(real), [{ ok: false }], [null, "yes"]]) {
+  for (const returned of [[], [{ ok: false }], [null, "yes"]]) {
     assert.deepEqual(await r.takeAnswer("tenant-door", yes, { returned }), { ok: false, reason: NOT_GIVEN });
     assert.equal(r.receipt, null);
     assert.equal(r.answers, null);
     assert.equal(r.step, 2);
     assert.equal(r.rejected.get("tenant-door"), NOT_GIVEN, "the board shows the tenant's row as refused");
   }
+  // The page's own answer, a no to every time, stands under a yes that the assistant made up.
+  const stands = fresh();
+  await stands.takeAnswer("larkspur", await lineOf("larkspur"));
+  const no = await stands.takeAnswer("tenant-door", yes, { returned: await given(real) });
+  assert.deepEqual([no.ok, no.agreed], [true, false]);
+  assert.ok(Object.values(stands.answers).every((a) => a === "no"));
+  assert.deepEqual([stands.receipt, stands.rejected.has("tenant-door")], [null, false]);
   const picked = await r.takeAnswer("tenant-door", `${yes}\nYes to all.`, { returned: await given(real, yes) });
   assert.equal(picked.agreed, true);
   assert.equal(r.rejected.has("tenant-door"), false);
@@ -508,18 +515,21 @@ test("step 2 counts only the answer line the tenant's own page returned in this 
   assert.equal((await chat.takeAnswer("tenant-door", yes, { inStep: false, returned: await given(yes) })).agreed, true);
 });
 
-test("step 1 counts only the offer line the contractor's own site returned: one with another price and a right checksum is refused", async () => {
+test("step 1 takes the offer from what the contractor's own site returned: a line with another price and a right checksum counts for nothing", async () => {
   const r = fresh();
   const real = await lineOf("larkspur");
   const body = real.replace(/; sum=.*$/, "").replace(/usd=[\d.]+/, "usd=1");
   const forged = `${body}; sum=${sha256(body).slice(0, 8)}`;
-  for (const returned of [await given(real), []]) {
-    assert.equal((await r.takeAnswer("larkspur", forged, { returned })).ok, false);
-    assert.equal(r.offers.size, 0);
-    assert.deepEqual(r.problems("larkspur"), [{ kind: "not-given" }]);
-    assert.equal(offerWhy(r.problems("larkspur"), { today }), "Offer refused: the contractor's site did not give this offer line.");
-    assert.match(r.offerVerdicts().verdicts[0].verdict, /did not give/, "the assistant reads why too");
-  }
+  assert.equal((await r.takeAnswer("larkspur", forged, { returned: [] })).ok, false);
+  assert.equal(r.offers.size, 0);
+  assert.deepEqual(r.problems("larkspur"), [{ kind: "not-given" }]);
+  assert.equal(offerWhy(r.problems("larkspur"), { today }), "Offer refused: the contractor's site did not give this offer line.");
+  assert.match(r.offerVerdicts().verdicts[0].verdict, /did not give/, "the assistant reads why too");
+  // The site gave its offer: that one is on the board, at its own price, whatever the assistant wrote.
+  assert.equal((await r.takeAnswer("larkspur", forged, { returned: await given(real) })).ok, true);
+  assert.equal(r.offers.get("larkspur").usd, Number(/usd=([\d.]+)/.exec(real)[1]));
+  assert.deepEqual(r.problems("larkspur"), []);
+  assert.equal(r.step, 2);
   assert.equal((await r.takeAnswer("larkspur", `${real}\n$310.`, { returned: await given(real) })).ok, true);
   assert.deepEqual(r.problems("larkspur"), []);
   assert.equal(r.step, 2);
@@ -1008,11 +1018,13 @@ test("an answer does not land on another violation planned before it came in, or
 
 // The servers of the partners, with their own code and the keys above: a contractor's offer made on a
 // day (0 is today), and what the tenant's page answers today to step 2 as the page asks it, the times
-// of the step and the contractors' lists the page has for them. This tenant is home at every time.
+// of the step and the contractors' lists the page has for them. This tenant is home at every time;
+// with the door nobody, at none.
 const offerOf = (id, on = 0, over = {}) => makeOffer({ trade: "plaster_paint", borough: "BROOKLYN", correctBy, ...over }, party[id], terms[id], addDays(today, on), key[id]);
 const home = { hours: Object.fromEntries(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => [d, ["09:00", "13:00"]])), away: [] };
-const doorAnswer = (r, { windows = r.askedWindows, offered = r.offeredTimes(windows) } = {}) =>
-  answerWithLine({ windows, offered }, party["tenant-door"], home, published, today, key["tenant-door"]);
+const nobody = { hours: {}, away: [] };
+const doorAnswer = (r, { windows = r.askedWindows, offered = r.offeredTimes(windows), door = home } = {}) =>
+  answerWithLine({ windows, offered }, party["tenant-door"], door, published, today, key["tenant-door"]);
 const listsOf = (r) => r.offeredTimes(r.askedWindows ?? []);
 const take = (r, id, offer) => r.takeAnswer(id, offer.line, { returned: [offer] });
 
@@ -1178,7 +1190,7 @@ test("an offer of today takes the ones of an earlier day off the board: step 2 g
   assert.ok(whole.receipt);
 });
 
-test("the tenant's row quotes only a refusal that the tenant's page itself returned in the message, and only when the page gave no line", async () => {
+test("the tenant's row quotes only a refusal that the tenant's page itself returned in the message, and only when the page gave no line, and above the assistant's words", async () => {
   const lark = await offerOf("larkspur");
   const r = fresh();
   await take(r, "larkspur", lark);
@@ -1196,12 +1208,12 @@ test("the tenant's row quotes only a refusal that the tenant's page itself retur
   // A line of the page in the same message stands above a refusal next to it, whichever came first.
   const no = answerLine(r.askedWindows.map((w) => [w, "no"]));
   for (const returned of [[refused, ...await given(no)], [...await given(no), refused]]) {
-    assert.deepEqual(await r.takeAnswer("tenant-door", "No answer.", { returned }), { ok: false, reason: NO_LINE });
-    assert.equal((await r.takeAnswer("tenant-door", yes, { returned })).reason, "Answer refused: the tenant's page did not give this answer line. Press step 2 again to ask it.");
-    const taken = fresh();
-    await take(taken, "larkspur", lark);
-    assert.equal((await taken.takeAnswer("tenant-door", no, { returned })).ok, true);
-    assert.deepEqual([taken.answers === null, taken.rejected.size, taken.outcome.agreed], [false, 0, false]);
+    for (const words of ["No answer.", yes, no]) {
+      const taken = fresh();
+      await take(taken, "larkspur", lark);
+      assert.equal((await taken.takeAnswer("tenant-door", words, { returned })).ok, true, words);
+      assert.deepEqual([Object.values(taken.answers).every((a) => a === "no"), taken.rejected.size, taken.outcome.agreed], [true, 0, false]);
+    }
   }
   // Somebody else's text: one line, at most 160 characters, no sign in it that turns the line around.
   const said = async (reason) => (await r.takeAnswer("tenant-door", "x", { returned: [{ ok: false, reason }] })).reason;
@@ -1213,6 +1225,237 @@ test("the tenant's row quotes only a refusal that the tenant's page itself retur
   r.noteAsked("tenant-door", "allowed");
   assert.deepEqual(await r.takeAnswer("tenant-door", refused.reason, { inStep: false, returned: [refused] }), { ok: false });
   assert.equal(r.rejected.has("tenant-door"), false);
+});
+
+// What a step takes when the partner's own page has returned its line: a board with both contractors'
+// offers, both licenses valid, asked as the board asks (step), and one with a visit picked.
+const bothOffers = async () => {
+  const r = fresh(400);
+  r.lookUpLicence = async (number) => ({ number, status: "Active", expires: null, register: "sample register" });
+  for (const id of ["larkspur", "thriftwell"]) await take(r, id, await offerOf(id));
+  return r;
+};
+const visitPicked = async () => {
+  const r = await bothOffers();
+  const answered = await doorAnswer(r);
+  assert.equal((await r.takeAnswer("tenant-door", answered.line, { step: 2, returned: [answered] })).agreed, true);
+  return r;
+};
+// The board as a later answer may change it.
+const stateOf = (r) => structuredClone({ step: r.step, offers: [...r.offers], rejected: r.rejected, refusals: r.refusals, answers: r.answers, signed: r.doorSigned, receipt: r.receipt, visit: r.visit(), booking: r.booking });
+// The same offer at $1 with a checksum that fits it: a line anyone can write.
+const atOneDollar = (line) => {
+  const body = line.replace(/; sum=.*$/, "").replace(/usd=[\d.]+/, "usd=1");
+  return `${body}; sum=${sha256(body).slice(0, 8)}`;
+};
+const DOOR_NOT_GIVEN = "Answer refused: the tenant's page did not give this answer line. Press step 2 again to ask it.";
+const DOOR_OTHER_TIMES = "Answer refused: the tenant's page answered for other times than the ones it was asked about. Press step 2 again to ask it.";
+const NO_LINE_WORDS = "Only some of these times work; someone can open the door then.";
+
+test("step 2 takes the tenant's answer from what its page returned and signed, whatever its assistant wrote: no line, no words, a no in words", async () => {
+  for (const words of [NO_LINE_WORDS, "", "No.", "I do not answer."]) {
+    const r = await bothOffers();
+    const answered = await doorAnswer(r);
+    assert.equal((await r.takeAnswer("tenant-door", words, { step: 2, returned: [answered] })).agreed, true, words);
+    assert.equal(r.rejected.has("tenant-door"), false);
+    assert.deepEqual(r.doorSigned, answered.signed);
+    assert.equal(await allSigned(r), "larkspur=signed tenant-door=signed thriftwell=signed");
+  }
+});
+
+test("step 1 takes a contractor's offer from what its site returned and signed, whatever its assistant wrote", async () => {
+  const lark = await offerOf("larkspur");
+  for (const words of ["The price is $310 for a 2-hour visit.", ""]) {
+    const r = fresh(400);
+    assert.equal((await r.takeAnswer("larkspur", words, { step: 1, returned: [lark] })).ok, true, words);
+    assert.deepEqual(r.offers.get("larkspur").signed, lark.signed);
+    assert.deepEqual(r.offeredTimes(lark.windows), [lark.times]);
+    assert.deepEqual(r.problems("larkspur"), []);
+  }
+});
+
+test("a changed line or a made-up one in the assistant's words changes nothing once the partner's page has returned its own", async () => {
+  // The tenant's page signed a no to every time, and the assistant made up a yes with a right checksum.
+  const r = await bothOffers();
+  const real = await doorAnswer(r, { door: nobody });
+  const got = await r.takeAnswer("tenant-door", answerLine(r.askedWindows.map((w) => [w, "yes"])), { step: 2, returned: [real] });
+  assert.deepEqual([got.ok, got.agreed], [true, false]);
+  assert.ok(Object.values(r.answers).every((a) => a === "no"));
+  assert.equal(r.receipt, null);
+  // One answer of its line turned around: the checksum no longer fits.
+  const turned = await bothOffers();
+  const answered = await doorAnswer(turned);
+  assert.equal((await turned.takeAnswer("tenant-door", answered.line.replace("=yes", "=no"), { step: 2, returned: [answered] })).agreed, true);
+  assert.deepEqual(turned.answers, Object.fromEntries(answered.answers.map((a) => [a.window, a.answer])));
+  // A contractor's price of $1 with a right checksum, and one of $285 with a wrong one.
+  const lark = await offerOf("larkspur");
+  for (const words of [atOneDollar(lark.line), lark.line.replace(/usd=(\d+)/, "usd=285")]) {
+    const o = fresh(400);
+    assert.equal((await o.takeAnswer("larkspur", words, { step: 1, returned: [lark] })).ok, true, words);
+    assert.equal(o.offers.get("larkspur").usd, lark.usd);
+    assert.doesNotMatch(JSON.stringify(o.view()), /"priceUsd":(1|285),/);
+  }
+});
+
+test("when the partner's page returned no line, the assistant's words count for nothing, and the reasons are the old ones", async () => {
+  const r = await bothOffers();
+  const yes = answerLine(r.askedWindows.map((w) => [w, "yes"]));
+  for (const returned of [[], [{ ok: false }], [null, "yes"], [{ ok: true, line: 5 }], [{ ok: true, line: "door=tenant-door; answers=x; sum=00000000" }]]) {
+    assert.deepEqual(await r.takeAnswer("tenant-door", yes, { step: 2, returned }), { ok: false, reason: DOOR_NOT_GIVEN });
+    assert.deepEqual(await r.takeAnswer("tenant-door", NO_LINE_WORDS, { step: 2, returned }), { ok: false, reason: NO_LINE });
+    assert.deepEqual([r.answers, r.receipt, r.step], [null, null, 2]);
+  }
+  const refused = await doorAnswer(r, { offered: [] });
+  assert.match((await r.takeAnswer("tenant-door", yes, { step: 2, returned: [refused] })).reason, /^Answer refused: the tenant's page said: “This page answers a repair site/);
+  const o = fresh(400);
+  assert.equal((await o.takeAnswer("larkspur", atOneDollar(await lineOf("larkspur")), { step: 1, returned: [] })).ok, false);
+  assert.deepEqual(o.problems("larkspur"), [{ kind: "not-given" }]);
+  assert.match((await o.takeAnswer("thriftwell", "Sorry, we do not quote this trade.", { step: 1, returned: [{ ok: false, reason: "We do not quote this." }] })).reason, /^No offer line in the answer: “Sorry/);
+});
+
+test("the tenant's page asked twice in one message: the latest answer for exactly the times asked counts, and parts are not put together", async () => {
+  const board = await bothOffers();
+  const asked = board.askedWindows;
+  assert.ok(asked.length >= 3, `${asked.length} times`);
+  const exact = await doorAnswer(board);
+  const part1 = await doorAnswer(board, { windows: asked.slice(0, 1) });
+  const part2 = await doorAnswer(board, { windows: asked.slice(1) });
+  const refused = await doorAnswer(board, { offered: [] });
+  assert.deepEqual([exact.ok, part1.ok, part2.ok, refused.ok], [true, true, true, false]);
+  const answer = async (returned, words = NO_LINE_WORDS) => {
+    const r = await bothOffers();
+    return [r, await r.takeAnswer("tenant-door", words, { step: 2, returned })];
+  };
+  // The same times twice; the exact answer next to one for other times or a refusal, wherever it stands.
+  for (const returned of [[exact, exact], [exact, part1], [part1, exact], [refused, exact], [exact, refused], [part1, exact, refused, part2]]) {
+    const [r, got] = await answer(returned);
+    assert.equal(got.agreed, true, returned.map((v) => v.line ?? "refusal").join(" | "));
+    assert.deepEqual(r.doorSigned, exact.signed);
+  }
+  // In two parts, one signature each: the receipt has room for one on all the answers.
+  const [parts, got] = await answer([part1, part2]);
+  assert.deepEqual(got, { ok: false, reason: DOOR_OTHER_TIMES });
+  assert.deepEqual([parts.answers, parts.receipt, parts.step, parts.rejected.get("tenant-door")], [null, null, 2, DOOR_OTHER_TIMES]);
+  // For other times only, a right line in the words does not help: the page did not give it.
+  assert.deepEqual((await answer([part2], answerLine(asked.map((w) => [w, "yes"]))))[1], { ok: false, reason: DOOR_OTHER_TIMES });
+  // The exact answer with a signature that does not fit, next to a good one for other times: the reason is the exact one's.
+  assert.equal((await answer([{ ...exact, signed: part1.signed }, part1]))[1].reason, "Answer refused: the signature on this answer does not fit the key on the tenant's page. Press step 2 again to ask it.");
+  // Two exact ones, signed yesterday and today: the latest counts.
+  const stale = { ...exact, signed: await signed(exact.line, { on: addDays(today, -1) }) };
+  assert.equal((await answer([stale, exact]))[1].agreed, true);
+  assert.match((await answer([exact, stale]))[1].reason, /signed this answer on another day/);
+  // A line of another door.
+  const other = { ok: true, line: answerLine(asked.map((w) => [w, "yes"]), "other-door"), signed: exact.signed };
+  assert.equal((await answer([other]))[1].reason, "Answer refused: this answer line is not from the tenant's page.");
+});
+
+test("a contractor's site asked twice in one message: the latest offer for this work, borough and deadline counts, and another contractor's line from it does not", async () => {
+  const lark = await offerOf("larkspur");
+  const carpentry = await offerOf("larkspur", 0, { trade: "carpentry" });
+  const queens = await offerOf("larkspur", 0, { borough: "QUEENS" });
+  assert.notEqual(carpentry.offerId, lark.offerId);
+  for (const returned of [[carpentry, lark], [lark, carpentry], [queens, lark, carpentry], [{ ok: false, reason: "We do not quote \"x\" work." }, lark], [lark, lark]]) {
+    const r = fresh(400);
+    assert.equal((await r.takeAnswer("larkspur", "Here are the offers.", { step: 1, returned })).ok, true);
+    assert.equal(r.offers.get("larkspur").offerId, lark.offerId);
+    assert.deepEqual([r.problems("larkspur"), r.rejected.size, r.refusals.size], [[], 0, 0]);
+  }
+  // Two for this work, the price changed between the calls: the site books only the later one.
+  const dearer = await makeOffer({ trade: "plaster_paint", borough: "BROOKLYN", correctBy }, party.larkspur,
+    { ...terms.larkspur, trades: { ...terms.larkspur.trades, plaster_paint: { list: 330, floor: 300 } } }, today, key.larkspur);
+  assert.ok(dearer.usd > lark.usd);
+  for (const [returned, latest] of [[[lark, dearer], dearer], [[dearer, lark], lark]]) {
+    const r = fresh(400);
+    assert.equal((await r.takeAnswer("larkspur", lark.line, { step: 1, returned })).ok, true);
+    assert.equal(r.offers.get("larkspur").offerId, latest.offerId);
+  }
+  // None for this work: refused with the latest one's reason.
+  const r = fresh(400);
+  assert.equal((await r.takeAnswer("larkspur", lark.line, { step: 1, returned: [queens, carpentry] })).ok, false);
+  assert.deepEqual(r.problems("larkspur"), [{ kind: "trade", trade: "carpentry", needed: "plaster_paint" }]);
+  // Larkspur's offer from Thriftwell's page is taken for neither.
+  const t = fresh(400);
+  assert.equal((await t.takeAnswer("thriftwell", "", { step: 1, returned: [lark] })).ok, false);
+  assert.deepEqual([t.offers.size, t.problems("thriftwell"), t.problems("larkspur")], [0, [{ kind: "other-site" }], []]);
+  // An offer for this work with a signature that does not fit is refused for it, not passed over.
+  const u = fresh(400);
+  assert.equal((await u.takeAnswer("larkspur", "", { step: 1, returned: [{ ...lark, signed: carpentry.signed }, carpentry] })).ok, false);
+  assert.deepEqual(u.problems("larkspur").map((p) => p.kind), ["signature"]);
+});
+
+test("step 3 reads nothing but the booking: an offer the contractor's site returned on the way leaves the picked visit and its receipt", async () => {
+  const r = await visitPicked();
+  const before = stateOf(r);
+  const who = r.receipt.receipt.decision.party;
+  const again = await offerOf(who);
+  const cancelled = { ok: false, reason: "The visitor chose not to book." };
+  for (const words of ["Not booked: The visitor chose not to book.", `The offer is ${again.line}. The visitor chose not to book.`]) {
+    const got = await r.takeAnswer(who, words, { step: 3, returned: [again, cancelled] });
+    assert.equal(got.ok, false);
+    assert.match(got.reason, /^Not booked\. The contractor's site answered: /);
+    assert.deepEqual(stateOf(r), before);
+  }
+  // At the end of a message the board takes a booking whose assistant never answered (turnEnded): one with no price, next to the offer, books nothing.
+  assert.equal((await r.takeAnswer(who, "", { step: 3, returned: [again, windowGave(r, { usd: undefined })] })).ok, false);
+  assert.deepEqual(stateOf(r), before);
+  assert.equal((await r.takeAnswer(who, "Booked.", { step: 3, returned: [again, windowGave(r)] })).ok, true);
+  assert.equal(r.booking.reference, referenceOf(r));
+});
+
+test("an offer asked for in the open chat once the visit is booked leaves the booking, the visit and the receipt", async () => {
+  const r = await visitPicked();
+  const who = r.receipt.receipt.decision.party;
+  assert.equal((await r.takeAnswer(who, "Booked.", { step: 3, returned: [windowGave(r)] })).ok, true);
+  const before = stateOf(r);
+  for (const id of ["larkspur", "thriftwell"]) {
+    const offer = await offerOf(id);
+    assert.deepEqual(await r.takeAnswer(id, offer.line, { inStep: false, returned: [offer] }), { ok: false }, id);
+    assert.deepEqual(stateOf(r), before, id);
+  }
+  const v = r.view();
+  assert.deepEqual([v.step, v.booking.reference, v.visit?.contractor, v.receiptSha256], ["done", referenceOf(r), partners.find((p) => p.id === who).name, r.receipt.sha256]);
+});
+
+test("in the open chat nothing has changed: the assistant's answer has to carry the line its page returned", async () => {
+  const r = await bothOffers();
+  const answered = await doorAnswer(r);
+  assert.deepEqual(await r.takeAnswer("tenant-door", NO_LINE_WORDS, { inStep: false, returned: [answered] }), { ok: false });
+  assert.deepEqual([r.answers, r.receipt, r.rejected.size], [null, null, 0]);
+  const no = answerLine(r.askedWindows.map((w) => [w, "no"]));
+  assert.notEqual(no, answered.line);
+  assert.deepEqual(await r.takeAnswer("tenant-door", no, { inStep: false, returned: [answered] }), { ok: false, reason: DOOR_NOT_GIVEN });
+  assert.equal((await r.takeAnswer("tenant-door", answered.line, { inStep: false, returned: [answered] })).agreed, true);
+  const o = fresh(400);
+  const lark = await offerOf("larkspur");
+  assert.match((await o.takeAnswer("larkspur", "The price is $310.", { inStep: false, returned: [lark] })).reason, /^No offer line in the answer/);
+  assert.equal(o.offers.size, 0);
+  assert.equal((await o.takeAnswer("larkspur", lark.line, { inStep: false, returned: [lark] })).ok, true);
+});
+
+test("an answer to an earlier plan, or for the times of an earlier limit, is not taken from the page either", async () => {
+  const r = await bothOffers();
+  const answered = await doorAnswer(r);
+  const before = r.plans;
+  r.start(building, violation({ id: "17000002", apartment: "2B" }));
+  assert.deepEqual(await r.takeAnswer("tenant-door", NO_LINE_WORDS, { step: 2, returned: [answered], plan: before }), { ok: false });
+  assert.deepEqual(await r.takeAnswer("larkspur", "", { step: 1, returned: [await offerOf("larkspur")], plan: before }), { ok: false });
+  assert.deepEqual([r.offers.size, r.rejected.size, r.answers], [0, 0, null]);
+  // A new limit while the tenant's page was being asked: its answer is for the times of the old one.
+  const l = await bothOffers();
+  const old = await doorAnswer(l);
+  await l.setOwnerLimit(l.offers.get("thriftwell").usd);
+  assert.ok(l.askedWindows.length < old.answers.length, "fewer times are possible under the new limit");
+  assert.deepEqual(await l.takeAnswer("tenant-door", old.line, { step: 2, returned: [old] }), { ok: false, reason: DOOR_OTHER_TIMES });
+  assert.deepEqual([l.answers, l.receipt, l.step], [null, null, 2]);
+});
+
+test("with nothing known of what the page returned, the line is read from the words as before", async () => {
+  const r = fresh();
+  const lark = await offerOf("larkspur");
+  assert.equal((await r.takeAnswer("larkspur", `${lark.line}\n$310.`)).ok, true);
+  assert.deepEqual(await r.takeAnswer("tenant-door", "Nobody is home."), { ok: false, reason: NO_LINE });
+  assert.equal((await r.takeAnswer("tenant-door", answerLine(r.askedWindows.map((w) => [w, "yes"])))).agreed, true);
+  assert.equal(r.doorSigned, null);
 });
 
 test("a browser that does not know Ed25519 takes no signed answer, and the refusal says so", async (t) => {

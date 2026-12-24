@@ -100,6 +100,8 @@ button.chip:hover { border-color: var(--accent); color: var(--accent); }
 .violation[data-overdue] .due { color: var(--no); }
 .moved { font-size: 13px; color: var(--muted); margin: 4px 0 0; }
 .v-text { margin: 8px 0 10px; font-size: 14.5px; line-height: 1.45; }
+/* The city writes whole web addresses in some violations: one word, wider than a small phone. */
+.v-text, .bv-text { overflow-wrap: anywhere; }
 .v-meta { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 0; font-size: 14px; }
 .v-meta dt { color: var(--muted); font-size: 12px; }
 .v-meta dd { margin: 0; font-weight: 600; }
@@ -180,6 +182,11 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 .row h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
 .limit { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 14px; }
 #owner-limit { width: 110px; height: 38px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 6px; font: inherit; }
+/* While a step runs: the field read only, and why next to it. */
+#owner-limit[readonly] { border-color: #8b94a3; background: var(--wait-bg); }
+.limit-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+#owner-limit-why { flex: 1 1 88px; margin: 0; font-size: 12.5px; line-height: 1.3; color: var(--muted); }
+#owner-limit-why:empty { display: none; }
 #owner-status { margin: 8px 0 0; padding-left: 10px; border-left: 4px solid #9aa2ae; font-size: 14px; }
 .row[data-state="yes"] #owner-status { border-color: var(--yes); color: var(--yes); }
 .row[data-state="no"] #owner-status { border-color: var(--no); color: var(--no); }

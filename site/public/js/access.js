@@ -5,6 +5,7 @@
 // runtime's own Connect buttons, pressed for the visitor), paste a key in the model settings,
 // or see the example run. The trial band locks nothing; the panel for "needed" is where a step
 // pressed without a provider leads.
+import { Press } from "./press.js";
 import { SITE_MODEL, SITE_NAME } from "./site-config.js";
 import { trustedHtml } from "./trusted-html.js";
 
@@ -77,6 +78,12 @@ export const Access = {
     if (typeof document === "undefined") return;
     document.body.dataset.key = state;
     document.body.dataset.trial = this.reason;
+    Press.after("panel", () => this.draw());
+  },
+
+  // The panel, and the assistant's status and note under the board.
+  draw() {
+    const { state } = this;
     const box = document.querySelector("#key-panel");
     if (box) {
       box.hidden = state === "set";

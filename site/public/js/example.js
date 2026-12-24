@@ -11,6 +11,7 @@ import { Board } from "./board.js";
 import { shortHash } from "./board-words.js";
 import { shortDate } from "./nyc-copy.js";
 import { ready, repair } from "./page.js";
+import { Press } from "./press.js";
 import { trustedHtml } from "./trusted-html.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -44,7 +45,7 @@ export const Example = {
     if (Board.liveBusy) return;
     let record, canCheck;
     try {
-      [record, canCheck] = await Promise.all([load(), repair.canCheck(), ready]);
+      [record, canCheck] = await Promise.all([load(), repair.canCheck(), ready, Press.over()]);
     } catch {
       Board.say("The example run could not be loaded. Reload the page to try again.");
       return;
@@ -152,8 +153,9 @@ export const Example = {
   },
 
   async restore(live) {
-    // A recorded answer or limit change already in the solver can still write to the repair.
-    await Promise.allSettled([repair.answering, this.limiting]);
+    // A recorded answer or limit change already in the solver can still write to the repair, and
+    // the board is drawn only once the press on Exit is over.
+    await Promise.allSettled([repair.answering, this.limiting, Press.over()]);
     this.on = false;
     this.exiting = null;
     const { saved, record } = this;
@@ -236,13 +238,15 @@ export const Example = {
       }
     }
     // The keyboard goes on to the next step, else to what the steps ended with.
-    const next = document.querySelector(`#board [data-step="${repair.step}"]:enabled`);
-    const ended = $("#board-result");
-    if (next) next.focus();
-    else if (ended?.textContent) {
-      ended.tabIndex = -1;
-      ended.focus();
-    }
+    Press.after("focus", () => {
+      const next = document.querySelector(`#board [data-step="${repair.step}"]:enabled`);
+      const ended = $("#board-result");
+      if (next) next.focus();
+      else if (ended?.textContent) {
+        ended.tabIndex = -1;
+        ended.focus();
+      }
+    });
   },
 
   // Step 3: where a live run opens the contractor's own window, a card with what that window

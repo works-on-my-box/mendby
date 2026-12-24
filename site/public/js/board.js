@@ -7,6 +7,7 @@ import { Access } from "./access.js";
 import { consentWords, isSample, licenseLine, linkKept, offerWhy, outcomeWords, shortHash, shownName, violationTitle, whyThisOne } from "./board-words.js";
 import { placeOf } from "./nyc-copy.js";
 import { repair } from "./page.js";
+import { Press } from "./press.js";
 import { fullRefusal, keepRefusals, OUT_OF_TIME, readRefusal, SITE_NOTICE_MODEL } from "./provider-refusal.js";
 import { MAX_REQUEST } from "./repair.js";
 import { SITE_NAME } from "./site-config.js";
@@ -24,6 +25,7 @@ const UNSEEN = /[\p{C}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\u2800]|(?! )\
 const UNSEEN_NOTE = "Not asked: the request had characters in it that a card cannot show, so nothing was sent.";
 const NO_BUTTON = "Nothing was sent: a button in the chat cannot ask a partner's site. Use the steps, or ask in the chat.";
 const DECLINED = "Declined: this site was not contacted.";
+const LIMIT_LOCKED = "Locked while a step runs.";
 // What a contractor's assistant reads when it tries to open a window for anything but the picked visit.
 const NO_WINDOW = "No window was opened: this is not the picked visit. Nothing was booked.";
 const NO_SIGNATURES = "This browser cannot check the partner sites' signatures, so the three steps cannot run in it. Update the browser, or see the example run.";
@@ -142,11 +144,15 @@ const Activity = {
     for (const card of document.querySelectorAll("[data-asking]")) card.removeAttribute("data-asking");
     const el = $("#board-activity");
     this.hadFocus = Boolean(el) && document.activeElement === el;
-    if (el) el.hidden = true;
+    this.draw();
   },
   draw() {
     const el = $("#board-activity");
-    if (!el || !this.since) return;
+    if (!el || Press.holds("activity", () => this.draw())) return;
+    if (!this.since) {
+      el.hidden = true;
+      return;
+    }
     if (!el.firstChild) {
       el.innerHTML = trustedHtml(`<span class="activity-bar" aria-hidden="true"></span><p class="activity-title"><b></b> <span class="elapsed" aria-live="off"></span></p>`
         + `<p class="activity-now"></p><p class="activity-slow" hidden></p>`);
@@ -208,7 +214,7 @@ export const Board = {
       const watcher = new MutationObserver(() => {
         if (this.chatStarting && $("#ns-input").disabled) this.chatStartFinished(false);
         if (bar.dataset.turnActive === "true") this.turnStarted();
-        else if (this.turnActive) this.trackLive(this.turnEnded());
+        else if (this.turnActive) this.trackLive(this.ending = this.turnEnded());
         else this.onLiveIdle();
       });
       watcher.observe(bar, { attributes: true, attributeFilter: ["data-turn-active"] });
@@ -296,6 +302,22 @@ export const Board = {
       || Boolean($(".ns-inputbar[data-turn-active=true], #ns-input:disabled"));
   },
 
+  // A step or a message of the open chat runs: from its press until what it brought is on the board.
+  get running() {
+    return this.chatStarting || this.turnActive || this.liveWork.has(this.ending);
+  },
+
+  // The owner's limit stays the same while one runs: what it sends, and the booking it brings back from
+  // the contractor's window, were worked out with that limit. Read only, not disabled: the field keeps
+  // the focus, and what is in it can still be read. The example run, with nothing live, has its own rule.
+  lockLimit() {
+    const limit = $("#owner-limit");
+    if (!limit) return;
+    limit.readOnly = this.running;
+    $("#owner-limit-range").disabled = this.running;
+    Press.after("limit", () => draw($("#owner-limit-why"), this.running ? LIMIT_LOCKED : ""));
+  },
+
   trackLive(work) {
     this.liveWork.add(work);
     const finished = () => {
@@ -306,7 +328,10 @@ export const Board = {
     return work;
   },
 
+  // Idle, the example run may take the board over (example.js): not from under a press.
   onLiveIdle() {
+    this.lockLimit();
+    if (Press.holds("idle", () => this.onLiveIdle())) return;
     if (!this.liveBusy) document.dispatchEvent(new Event("board-live-idle"));
   },
 
@@ -315,6 +340,7 @@ export const Board = {
   // list that never answers, a runtime line the page does not know) lets them go by itself.
   holdStart(flag) {
     this[flag] = true;
+    this.lockLimit();
     clearTimeout(this.startTimer);
     this.startTimer = setTimeout(() => {
       if (!this[flag]) return;
@@ -346,6 +372,7 @@ export const Board = {
 
   // A booking comes back only when the new limit gives the receipt it was made for.
   async setLimit(value) {
+    if (this.running) return this.render();
     this.booked = repair.booking ?? this.booked;
     repair.booking = null;
     const result = await repair.setOwnerLimit(value);
@@ -358,6 +385,7 @@ export const Board = {
   turnStarted() {
     if (this.turnActive || this.example?.on) return;
     this.turnActive = true;
+    this.lockLimit();
     this.turn = new Map();
     this.heard = new Set();
     this.returned = new Map();
@@ -383,7 +411,8 @@ export const Board = {
     // The trial model's notice is not the partner's answer: the partner's row stays as it was.
     if (this.noticed.has(partner.id)) return;
     if (String(ev.text ?? "").trim()) this.heard.add(partner.id);
-    repair.takeAnswer(partner.id, ev.text, { inStep: Boolean(this.turnStep), returned: this.returned.get(partner.id) ?? [], plan: this.turnPlan }).then((r) => {
+    repair.takeAnswer(partner.id, ev.text, { inStep: Boolean(this.turnStep), step: this.turnStep, returned: this.returned.get(partner.id) ?? [], plan: this.turnPlan }).then((r) => {
+      if (r.ok) this.heard.add(partner.id);
       if (!r.ok && r.reason) this.notes.set(partner.id, r.reason);
       // A new offer on the board: what the tenant's page said of the ones before it is over.
       if (r.ok && r.results) this.notes.delete(repair.tenant.id);
@@ -468,7 +497,8 @@ export const Board = {
   hold(until) {
     this.holdUntil = until;
     clearInterval(this.ticker);
-    this.ticker = setInterval(() => {
+    const tick = () => {
+      if (Press.holds("count", tick)) return;
       const left = this.holdLeft();
       this.render();
       for (const count of document.querySelectorAll("[data-count]")) count.textContent = clock(left);
@@ -476,7 +506,8 @@ export const Board = {
         clearInterval(this.ticker);
         this.showLine();
       }
-    }, 1000);
+    };
+    this.ticker = setInterval(tick, 1000);
     this.render();
   },
 
@@ -501,7 +532,7 @@ export const Board = {
   // which screen readers do not read out each second.
   showLine() {
     const line = $("#provider-line");
-    if (!line) return;
+    if (!line || Press.holds("message", () => this.showLine())) return;
     const t = this.trouble;
     const next = repair.step;
     const { got, done, missing } = t?.step ? this.progress(t.step) : { got: "", done: false };
@@ -582,13 +613,12 @@ export const Board = {
     this.turnActive = false;
     this.composition = null;
     Activity.stop();
-    for (const line of document.querySelectorAll('#assistant-consents [data-line="asking"]')) line.remove();
+    Press.after("asked", () => { for (const el of document.querySelectorAll('#assistant-consents [data-line="asking"], .window-card')) el.remove(); });
     const step = this.turnStep;
     const named = this.named ?? [];
     this.turnStep = null;
     this.named = null;
     this.sent = null;
-    for (const card of document.querySelectorAll(".window-card")) card.remove();
     if (this.example?.on) return;
     await repair.answering;
     // The contractor's window returned a booking, and its assistant's last answer never came (the
@@ -596,7 +626,7 @@ export const Board = {
     // open chat, and that contractor did answer.
     for (const [id, returned] of repair.booking ? [] : this.returned) {
       if (this.notes.has(id) || !returned.some((v) => v?.ok === true && v.reference)) continue;
-      const taken = await repair.takeAnswer(id, "", { returned });
+      const taken = await repair.takeAnswer(id, "", { returned, step: 3 });
       if (taken.ok) this.heard.add(id);
       else this.notes.set(id, taken.reason);
     }
@@ -636,7 +666,8 @@ export const Board = {
     // A keyboard visitor waited on the running step's line, which is gone now, or lost the focus
     // with a closed card or window: it goes to the next step that can be sent, else to what the
     // step ended with.
-    if (Activity.hadFocus || document.activeElement === document.body) {
+    Press.after("focus", () => {
+      if (!Activity.hadFocus && document.activeElement !== document.body) return;
       Activity.hadFocus = false;
       const next = document.querySelector(`#board [data-step="${repair.step}"]:enabled`);
       const ended = [...document.querySelectorAll("#board-message, #board-result")].find((el) => el.textContent);
@@ -645,7 +676,7 @@ export const Board = {
         ended.tabIndex = -1;
         ended.focus();
       }
-    }
+    });
   },
 
   // The assistant asks the visitor something in the chat (such as to open a contractor's window).
@@ -708,30 +739,33 @@ export const Board = {
     if (!slot || !open) return false;
     const name = shownName(partner.name);
     const title = `${name} opens its own window to confirm the visit.`;
-    slot.innerHTML = trustedHtml(`<div class="window-card" role="group" aria-label="${esc(title)}">`
-      + `<p class="consent-title" tabindex="-1"><b>${esc(name)}</b> opens its own window to confirm the visit.</p>`
-      + '<button type="button" data-open-window>Open the window</button></div>');
-    const card = $(".window-card", slot);
     const opened = () => Boolean(prompt.querySelector(".ns-consent-done"));
-    // The prompt is done once the window opened or the step stopped: the card goes with it.
-    new MutationObserver((records, watch) => {
-      if (!opened()) return;
-      watch.disconnect();
-      card.remove();
-    }).observe(prompt, { childList: true, subtree: true });
-    $("[data-open-window]", card).addEventListener("click", () => {
-      open.click();
-      if (opened()) return Activity.say(`Waiting for ${whose(name)} window.`);
-      setTimeout(() => {
-        if (opened() || !prompt.isConnected) return;
-        const panel = document.querySelector("#chat-panel");
-        if (panel) panel.open = true;
-        this.askedInChat();
-        open.focus();
-      }, WINDOW_WAIT_MS);
+    Press.after("window", () => {
+      if (opened()) return;
+      slot.innerHTML = trustedHtml(`<div class="window-card" role="group" aria-label="${esc(title)}">`
+        + `<p class="consent-title" tabindex="-1"><b>${esc(name)}</b> opens its own window to confirm the visit.</p>`
+        + '<button type="button" data-open-window>Open the window</button></div>');
+      const card = $(".window-card", slot);
+      // The prompt is done once the window opened or the step stopped: the card goes with it.
+      new MutationObserver((records, watch) => {
+        if (!opened()) return;
+        watch.disconnect();
+        Press.after(card, () => card.remove());
+      }).observe(prompt, { childList: true, subtree: true });
+      $("[data-open-window]", card).addEventListener("click", () => {
+        open.click();
+        if (opened()) return Activity.say(`Waiting for ${whose(name)} window.`);
+        setTimeout(() => Press.after("chat", () => {
+          if (opened() || !prompt.isConnected) return;
+          const panel = document.querySelector("#chat-panel");
+          if (panel) panel.open = true;
+          this.askedInChat();
+          open.focus();
+        }), WINDOW_WAIT_MS);
+      });
+      Activity.say(`Waiting for you to open ${whose(name)} window, on the card in its row.`);
+      $("[data-open-window]", card).focus();
     });
-    Activity.say(`Waiting for you to open ${whose(name)} window, on the card in its row.`);
-    $("[data-open-window]", card).focus();
     return true;
   },
 
@@ -756,6 +790,8 @@ export const Board = {
   async consent(info, exampleSignal) {
     // The caller identifies the recording. A live request never uses its cards or approvals.
     const live = !exampleSignal;
+    // A card in one row moves the ones below it: it waits for the press on them to end.
+    if (Press.pointer !== null) await Press.over();
     if (exampleSignal?.aborted || (live && this.example?.on)) return "decline";
     const partner = repair.partnerByHost(info.peerOrigin);
     const beforePlan = $("#board").hidden;
@@ -844,6 +880,14 @@ export const Board = {
     return decision === "always" ? "allow" : decision;
   },
 
+  // A step button. A limit that was typed and not given yet, the focus still in its field (a click of a
+  // screen reader takes no focus), goes with the step, as it does once the field is left.
+  async press(step) {
+    const limit = $("#owner-limit").value;
+    if (!this.running && !this.example?.on && Number(limit) !== repair.ownerLimit) await this.trackLive(this.setLimit(limit));
+    this.sendStep(step);
+  },
+
   sendStep(step) {
     const message = repair.stepMessage(step);
     const input = document.querySelector("#ns-input");
@@ -874,7 +918,7 @@ export const Board = {
 
   say(text) {
     const line = $("#board-message");
-    if (line) line.textContent = text;
+    if (line && !Press.holds("message", () => this.say(text))) line.textContent = text;
   },
 
   // One card per partner, in its row, from the build's list of partners.
@@ -890,7 +934,7 @@ export const Board = {
 
   render() {
     const board = $("#board");
-    if (!board) return;
+    if (!board || Press.holds("board", () => this.render())) return;
     if (!this.laidOut) this.layout();
     const v = repair.view();
     board.hidden = !v.violation;
@@ -1039,12 +1083,12 @@ export const Board = {
 if (typeof document !== "undefined") {
   document.addEventListener("click", (ev) => {
     const step = ev.target.closest?.("[data-step]");
-    if (step) Board.sendStep(Number(step.dataset.step));
+    if (step) Board.press(Number(step.dataset.step));
     const copy = ev.target.closest?.("[data-copy-receipt]");
     if (copy && repair.receipt) {
       const done = (text) => {
         copy.textContent = text;
-        setTimeout(() => { copy.textContent = "Copy"; }, 2000);
+        setTimeout(() => Press.after("copy", () => { copy.textContent = "Copy"; }), 2000);
       };
       navigator.clipboard?.writeText(repair.receipt.sha256).then(() => done("Copied"), () => done("Copy failed: open Details"));
     }

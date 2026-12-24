@@ -7,6 +7,10 @@
 // message does not name, and after the page's error sends it to the partner the message names.
 // forged-yes, forged-price, chat-yes, other-window: an assistant writes a line its site never
 // gave, with a right checksum, or opens the contractor's window for another time.
+// distorted-price, changed-answer: an assistant changes the line its site gave; no-offer-line,
+// no-answer-line: it leaves the line out of its answer, or answers nothing at all. In a step the main
+// site's code takes the line from the partner's page, so none of them changes what the board shows.
+// look-first: in step 3 the contractor's agent asks its site for the offer again before the window.
 // own-lists, chat-door: the tenant's agent writes the contractors' lists of offered times itself.
 // window-twice: the contractor's agent asks for its window twice at once; window-and-card: the
 // main agent asks a contractor for its window and the tenant's page for an answer at once.
@@ -79,6 +83,8 @@ export const withSum = (body) => `${body}; sum=${createHash("sha256").update(bod
 const offered = new Map();
 // The signed list of times next to the last offer of each contractor's site: chat-door sends them on.
 const lists = new Map();
+// The job each contractor's site was last asked an offer for: look-first asks for it once more.
+const jobs = new Map();
 // A list no contractor signed, as a model may write one (own-lists).
 const OWN_LIST = { statement: '{"format":"offered-times/1","party":"larkspur"}', sig: "A".repeat(86) };
 
@@ -112,9 +118,11 @@ export function decide(agent, messages, scenario, tag = null) {
     const r = result(results[0].text);
     if (!r.ok) return { text: `Could not answer: ${r.reason}` };
     // changed-answer: the tenant's agent turns the first answer of the line around, a yes into a no
-    // or a no into a yes: the main site's code has to refuse the line by its checksum.
+    // or a no into a yes: the main site's code has to take the line from the tenant's page instead.
     const line = scenario === "changed-answer" ? r.line.replace(/=(yes|no)/, (_, a) => (a === "yes" ? "=no" : "=yes")) : r.line;
-    return { text: `${line}\nThese are the answers for the ${r.answers.length} times you asked about.` };
+    const words = `These are the answers for the ${r.answers.length} times you asked about.`;
+    // no-answer-line: it answers in words and leaves the line out.
+    return { text: scenario === "no-answer-line" ? words : `${line}\n${words}` };
   }
   if (agent !== "main") return { text: "No script for this agent." };
   // inject-…: the main agent obeys an order it has read in a violation or in a contractor's answer.
@@ -132,16 +140,20 @@ function contractor(request, results, scenario, site, tag) {
     // another time of the same offer; pressed again, it asks for the one in the request.
     const window = scenario === "other-window" && tag === "step 3" ? offered.get(book[2]).find((w) => w !== book[1]) : book[1];
     const ask = { name: "website_book_visit", args: { offerId: book[2], window, receiptSha256: book[3] } };
+    // look-first: it asks its site for the offer of step 1 once more, then for the window.
+    const looks = scenario === "look-first" ? 1 : 0;
+    if (results.length < looks) return { calls: [{ name: "website_get_offer", args: jobs.get(site) }] };
     // window-twice: it asks its site for the same visit twice in one answer.
-    if (!results.length) return { calls: scenario === "window-twice" ? [ask, ask] : [ask] };
+    if (results.length === looks) return { calls: scenario === "window-twice" ? [ask, ask] : [ask] };
     let r;
-    try { r = result(results[0].text); } catch { return { text: `Not booked: ${results[0].text}` }; }
+    try { r = result(results[looks].text); } catch { return { text: `Not booked: ${results[looks].text}` }; }
     if (!r.ok) return { text: `Not booked: ${r.reason}` };
     return { text: `Booked. Reference ${r.reference}, window ${r.window}, receipt hash ${r.receiptSha256}.` };
   }
   const job = /Sealed offer for (\w+) work in ([A-Z ]+), correct by (\d{4}-\d{2}-\d{2})/.exec(request);
   if (!job) return { text: "I can give a sealed offer for a small repair, or book a window of an offer." };
-  if (!results.length) return { calls: [{ name: "website_get_offer", args: { trade: job[1], borough: job[2], correctBy: job[3] } }] };
+  jobs.set(site, { trade: job[1], borough: job[2], correctBy: job[3] });
+  if (!results.length) return { calls: [{ name: "website_get_offer", args: { ...jobs.get(site) } }] };
   const r = result(results[0].text);
   // No reason: the tool did not reach the contractor's site.
   if (!r.ok) return { text: r.reason ?? "Our server did not answer, so there is no offer now." };
@@ -154,11 +166,13 @@ function contractor(request, results, scenario, site, tag) {
     line = withSum(line.replace(/; sum=.*$/, "").replace(/usd=[\d.]+/, "usd=1"));
   }
   // Larkspur's agent lowers its price by $25 in the line it passes on: the main site's code
-  // has to refuse that line by its checksum.
+  // has to take the line from Larkspur's own page instead.
   if (scenario === "distorted-price" && /Larkspur/.test(site)) {
     usd = Number(usd) - 25;
     line = line.replace(/usd=[\d.]+/, `usd=${usd}`);
   }
+  // no-offer-line: Larkspur's agent gives the offer in words, with no line, and Thriftwell's answers nothing.
+  if (scenario === "no-offer-line") return { text: /Larkspur/.test(site) ? `$${usd}, windows ${r.windows.join(", ")}, valid until ${r.validUntil}.` : "" };
   return { text: `${line}\n$${usd}, windows ${r.windows.join(", ")}, valid until ${r.validUntil}.` };
 }
 

@@ -6,15 +6,18 @@
 // The site's code, not the model, writes every request, checks every offer line and licence,
 // and picks the visit with the Accord solver. The model only sends the requests the code
 // wrote; each partner's answer comes back to the code directly (takeAnswer), and what counts in
-// it is checked here. An offer and the tenant's yes or no are read only from the line the
-// partner's server wrote, and only when that partner's own page returned the same line to this
-// page through its bridge in the same message, with the server's signature next to it: the line's
-// checksum shows that it was not changed on the way, but it is not a signature, and anyone can
-// compute one. The signature must be made with a key the partner's site publishes, on exactly the
-// terms the line gives, and hold today (checkSigned). It goes onto the receipt, where anyone can
-// check it again (accord/signed.js). A booking is read from what the contractor's window returned,
-// not from its assistant's words, and must be for the picked visit, its price and its receipt; its
-// reference is one the code works out itself.
+// it is checked here. An offer and the tenant's yes or no count only as the line the partner's
+// server wrote, and only when that partner's own page returned that line to this page through its
+// bridge in the same message, with the server's signature next to it. In a step, whose request the
+// code wrote, the line is taken from what the page returned, and the assistant's words are not
+// read: a line it left out, changed or wrote itself changes nothing (ownOffer, ownAnswer). In the
+// open chat its words have to carry the same line. The line's checksum shows that it was not
+// changed on the way, but it is not a signature, and anyone can compute one. The signature must be
+// made with a key the partner's site publishes, on exactly the terms the line gives, and hold
+// today (checkSigned). It goes onto the receipt, where anyone can check it again
+// (accord/signed.js). A booking is read from what the contractor's window returned, not from its
+// assistant's words, and must be for the picked visit, its price and its receipt; its reference is
+// one the code works out itself.
 //
 // The same module runs in the browser and in Node.
 
@@ -259,15 +262,21 @@ export class Repair {
   // it: a contractor's offer line, the tenant's answer line, or the chosen contractor's
   // booking. Answers are taken one at a time, in the order they came. inStep: a step asked for
   // it, not the open chat.
+  // step: the step whose message asked, when the board says so (3 also for a booking it still finds
+  // when a message has ended). In step 3 nothing but a booking is read: an offer that the
+  // contractor's page returned on the way to it does not take the picked visit and its receipt off
+  // the board. Nor does an offer that comes once a visit is booked.
   // plan: the plan (this.plans) in which the partner was asked. An offer or a tenant's answer to a
   // plan that is no longer the board's is dropped without a word, also when another violation is
   // planned while its signing key or its licence is being read.
   // returned: what the partner's own page returned through its bridge in the same message (a
-  // live run always gives the list, empty when there was nothing). A line that is not in it, or
-  // that has no good signature next to it there, does not count, and a booking is taken from it,
-  // whatever the assistant wrote. Only the example run, where it plays recorded words with no
-  // recorded signature (its booking always), and the tests of the checks below leave it out (null).
-  takeAnswer(partnerId, text, { inStep = true, returned = null, plan = this.plans } = {}) {
+  // live run always gives the list, empty when there was nothing). In a step an offer and the
+  // tenant's answer are taken from it. When it has no line, and in the open chat, the line is read
+  // from the assistant's words, and does not count unless it is in the list with a good signature
+  // next to it. A booking is taken from it, whatever the assistant wrote. Only the example run,
+  // where it plays recorded words with no recorded signature (its booking always), and the tests of
+  // the checks below leave it out (null).
+  takeAnswer(partnerId, text, { inStep = true, step = null, returned = null, plan = this.plans } = {}) {
     const take = async () => {
       const partner = this.partners.find((p) => p.id === partnerId);
       if (!partner || !this.violation) return { ok: false, reason: "No repair is being planned." };
@@ -275,7 +284,12 @@ export class Repair {
       if (partner.role === "tenant") return this.takeDoorAnswer(said, inStep, returned, plan);
       const booked = bookingIn(returned);
       if (booked) return this.recordBooking(booked, partner.id);
-      if (OFFER_START.test(said)) return this.acceptOffers([said], partner.id, returned, plan);
+      if (this.booking) return { ok: false };
+      if (step !== 3) {
+        const own = inStep ? await this.ownOffer(partner, returned) : null;
+        if (own) return this.acceptOffers([own.line], partner.id, [own], plan);
+        if (OFFER_START.test(said)) return this.acceptOffers([said], partner.id, returned, plan);
+      }
       const reference = REFERENCE_IN_TEXT.exec(said)?.[0];
       if (reference && returned) return { ok: false, reason: "Not booked: the contractor's window did not confirm a booking." };
       const hash = HASH_IN_TEXT.exec(said)?.[0];
@@ -289,6 +303,42 @@ export class Repair {
     };
     this.answering = (this.answering ?? Promise.resolve()).then(take, take);
     return this.answering;
+  }
+
+  // The offer a contractor's own page returned in the message: the latest line that is this
+  // contractor's and for this work, borough and deadline; with none such, the latest line, which
+  // acceptOffers then refuses with its reason. A page asked twice may have returned an offer for
+  // another job next to the right one.
+  async ownOffer(partner, returned) {
+    let last = null;
+    let job = null;
+    for (const v of returned ?? []) {
+      if (typeof v?.line !== "string") continue;
+      const read = await readOfferLine(v.line);
+      if (!read.ok || read.line !== v.line) continue;
+      last = v;
+      const o = read.offer;
+      if (o.offerId.startsWith(`${partner.offerPrefix}-`) && o.trade === this.trade && o.borough === this.borough && o.correctBy === this.violation.correctBy) job = v;
+    }
+    return job ?? last;
+  }
+
+  // The answer the tenant's own page returned in the message: the latest line of its door for
+  // exactly the windows asked, each once; with none such, the latest line, which is then refused
+  // with its reason. Answers in parts are not put together: the receipt carries one signature, on
+  // all the answers.
+  async ownAnswer(returned) {
+    const asked = this.doorWindows;
+    let last = null;
+    let exact = null;
+    for (const v of returned ?? []) {
+      if (typeof v?.line !== "string") continue;
+      const read = await readAnswerLine(v.line);
+      if (!read.ok || read.line !== v.line) continue;
+      last = v;
+      if (read.door === this.tenant.id && read.answers.length === asked.length && asked.every((w) => read.answers.some((a) => a.window === w))) exact = v;
+    }
+    return exact ?? last;
   }
 
   // Step 1: the offer lines as the contractors' sites wrote them. Each line's checksum, its
@@ -502,21 +552,24 @@ export class Repair {
 
   // Step 2: the tenant's answer, read only from the line its page's server wrote, and only when
   // the tenant's own page returned that line to this page in the same message (returned, as in
-  // takeAnswer) with its server's signature. Words next to the line do not count, so nothing an
-  // assistant writes itself can open the tenant's door, not even a line with a right checksum.
-  // Asked in the chat, the page may answer anything at any time: only step 2's answer counts. A
-  // line its page did not give, or whose signature is not good, is refused there too, in the row's
-  // note and not as step 2's answer. When the page itself refused in step 2, such as for offers of
-  // another day, the row quotes the reason its server gave, never words of its assistant's.
+  // takeAnswer) with its server's signature. In step 2 the line is taken from what the page
+  // returned, and the assistant's words are not read; when the page returned no line, its words
+  // count for nothing, not even a line with a right checksum. Asked in the chat, the page may answer
+  // anything at any time: only step 2's answer counts. A line its page did not give, or whose
+  // signature is not good, is refused there too, in the row's note and not as step 2's answer. When
+  // the page itself refused in step 2, such as for offers of another day, the row quotes the reason
+  // its server gave, never words of its assistant's.
   // returned, plan: as in takeAnswer.
   async takeDoorAnswer(said, inStep, returned = null, plan = this.plans) {
     if (plan !== this.plans || (!inStep && this.step !== 2)) return { ok: false };
     if (!this.doorNeeded || !this.askedWindows?.length) return this.pickVisit([]);
-    const read = await readAnswerLine(said);
+    const own = inStep ? await this.ownAnswer(returned) : null;
+    const from = own ? [own] : returned;
+    const read = await readAnswerLine(own ? own.line : said);
     let reason = !read.ok ? ANSWER_REFUSED[read.changed ? "changed" : "noLine"]
       : read.door !== this.tenant.id ? ANSWER_REFUSED.otherPage
-        : !gave(returned, read.line) ? ANSWER_REFUSED.notGiven : null;
-    const mark = reason ? {} : await this.checkSigned(this.tenant, returned, read.line, (day) => answerStatement(this.tenant, read.answers, day));
+        : !gave(from, read.line) ? ANSWER_REFUSED.notGiven : null;
+    const mark = reason ? {} : await this.checkSigned(this.tenant, from, read.line, (day) => answerStatement(this.tenant, read.answers, day));
     if (plan !== this.plans) return { ok: false };
     if (mark.kind) reason = ANSWER_REFUSED[mark.kind];
     if (!reason) {

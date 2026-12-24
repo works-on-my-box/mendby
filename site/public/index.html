@@ -48,7 +48,8 @@
     <div id="key-panel" class="key-panel" tabindex="-1" hidden></div>
     <div id="recorded-run" class="example-band" tabindex="-1" role="region" aria-label="Example run" hidden></div>
     <div class="row" data-row="owner"><h3>Owner</h3>
-      <label class="limit">Limit for this repair, USD <input id="owner-limit" type="number" min="0" step="1"></label>
+      <div class="limit-line"><label class="limit">Limit for this repair, USD <input id="owner-limit" type="number" min="0" step="1" aria-describedby="owner-limit-why"></label>
+        <p id="owner-limit-why"></p></div>
       <label class="limit-range" hidden>Try another limit <input id="owner-limit-range" type="range" min="0" max="800" step="5"></label>
       <p id="owner-status"></p></div>
     <div class="row" data-row="contractors"><h3>Contractors</h3><div id="contractor-cards"></div></div>

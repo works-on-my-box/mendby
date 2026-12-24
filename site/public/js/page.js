@@ -3,6 +3,7 @@
 
 import { NycCopy } from "./nyc-copy.js";
 import { copyAddress, fetchJson } from "./open-violations.js";
+import { partyKeys } from "./party-file.js";
 import { Repair } from "./repair.js";
 import { COPY_BASE, PARTNERS } from "./site-config.js";
 
@@ -24,24 +25,21 @@ async function licence(number) {
   return { number, status: r.found ? r.status : null, expires: r.found ? r.expires : null, register: "copy of the city register (DCWP)" };
 }
 
-const partyKeys = new Map();
-const KEYS_MS = 10_000;
+const keysOf = new Map();
 
-// A partner's public keys, from the file its own site publishes. Read when the partner's first
-// answer comes, not before: no partner site is contacted until the visitor allows it. Kept for
-// the page; fresh: read again, the site may have a new key. A read that failed is not kept.
+// A partner's public keys, from the file its own site publishes (party-file.js). Read when the
+// partner's first answer comes, not before: no partner site is contacted until the visitor allows
+// it. Kept for the page; fresh: read again, the site may have a new key. A read that failed is not kept.
 function keys(partner, { fresh = false } = {}) {
-  if (fresh || !partyKeys.has(partner.id)) {
-    const reading = fetch(new URL(".well-known/accord-party.json", partner.page), { cache: "no-store", signal: AbortSignal.timeout?.(KEYS_MS) })
-      .then(async (response) => {
-        const file = response.ok ? await response.json() : null;
-        if (!Array.isArray(file?.keys) || !file.keys.length) throw new Error(`No keys in the party file of ${partner.id}.`);
-        return file.keys;
-      });
-    reading.catch(() => { if (partyKeys.get(partner.id) === reading) partyKeys.delete(partner.id); });
-    partyKeys.set(partner.id, reading);
+  if (fresh || !keysOf.has(partner.id)) {
+    const reading = partyKeys(partner.page).then((list) => {
+      if (!list.length) throw new Error(`No keys in the party file of ${partner.id}.`);
+      return list;
+    });
+    reading.catch(() => { if (keysOf.get(partner.id) === reading) keysOf.delete(partner.id); });
+    keysOf.set(partner.id, reading);
   }
-  return partyKeys.get(partner.id);
+  return keysOf.get(partner.id);
 }
 
 export const repair = new Repair({ partners: PARTNERS, licence, keys, today: () => copy.today() });

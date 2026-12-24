@@ -174,6 +174,17 @@ async function pickWholeBuilding() {
   return null;
 }
 
+// A building with a violation in whose text the city wrote a web address, one long word, and another one
+// that a visit can be planned for.
+async function pickLongWord() {
+  for (const e of pickExamples(copy.meta, copy.today(), 50)) {
+    const b = await copy.building(e);
+    const violation = b.violations.find((x) => x.plan.offered);
+    if (violation && b.violations.some((x) => /\S{60}/.test(x.text))) return { building: b, violation };
+  }
+  throw new Error("No example of the copy has a violation with a web address in its text.");
+}
+
 // ---- one case in the browser ----
 
 const browser = await playwright[BROWSER].launch({ headless: true, ...(BROWSER === "chromium" ? { executablePath: process.env.CHROMIUM_PATH } : {}) });
@@ -206,9 +217,14 @@ function watchPolicy(context) {
 // as if the visitor had waited that long, and what the board says then is kept in the step's
 // "waits"; fast: the page's clock goes on by windowMs too, instead of a wait. slow: the same with a
 // request to an address this pattern matches: a partner's server answers it only after that.
+// presses: { party: fn(page, button) }, how the visitor presses the answer on that party's card, in
+// place of a plain click; what it returns is kept in the result's "pressed", and a card that is still
+// there afterwards is answered with a plain click. inWindow: fn(page), what the visitor does on the main
+// page while the contractor's window is open, before they book in it; kept in the window's "meanwhile".
+// idleMs: how long, at most, the visitor waits after a step's message for what the page still does with its answers.
 async function play(name, { limit = 400, cards = {}, window = "book", steps = [1, 2, 3], before = null, cardMs = CARD_MS, hold = {}, turnMs = TURN_MS, fault = null, address = null,
   perMinute = null, fail = null, waitCount = false, retries = 0, waitMaxMs = 150_000, on = target, byok = true, after = null, init = null, block = null, between = {},
-  windowMs = 0, skip = [], fast = skip.length > 0, slow = null }) {
+  windowMs = 0, skip = [], fast = skip.length > 0, slow = null, presses = {}, inWindow = null, idleMs = 0 }) {
   if (!on) throw new Error("the copy's examples have no violation for this case");
   const dir = path.join(OUT, name);
   await mkdir(dir, { recursive: true });
@@ -299,6 +315,7 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
       await look(popup, "the contractor's window");
       await popup.screenshot({ path: path.join(dir, "contractor-window.png") });
       if (windowMs) await (fast ? context.clock.fastForward(windowMs) : popup.waitForTimeout(windowMs));
+      if (inWindow) seen.meanwhile = await inWindow(page);
       if (window === "book") {
         await popup.fill("input[name=contactName]", "Sample Owner");
         await popup.fill("input[name=phone]", "555-0100");
@@ -388,7 +405,7 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
   await look(page, "the board, before step 1");
 
   const chatOpen = () => page.evaluate(() => document.querySelector("#chat-panel")?.open ?? null);
-  const result = { name, setup, steps: {}, windows, cards: [], chatOpenAtStart: await chatOpen() };
+  const result = { name, setup, steps: {}, windows, cards: [], pressed: {}, chatOpenAtStart: await chatOpen() };
   const button = (step) => page.locator(`[data-step="${step}"]`);
   const spansSeen = [];
   steps: for (const press of steps) {
@@ -462,7 +479,9 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
         await look(page, `step ${key}: the card in the row of ${party}`);
         const answer = cards[party] ?? "allow";
         const at = answered(party);
-        await card.locator(`button[data-d="${answer}"]`).click();
+        const button = card.locator(`button[data-d="${answer}"]`);
+        if (presses[party] && !result.pressed[party]) result.pressed[party] = await presses[party](page, button);
+        else await button.click();
         shown.push({ party, host, request, words, gets, answer, ...at });
       }
       // The contractor's window: asked on a card in the contractor's row (the chat stays folded);
@@ -493,10 +512,11 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
       }
       await page.waitForTimeout(150);
     }
+    for (const until = Date.now() + idleMs; Date.now() < until && await page.evaluate(async () => (await import("/js/board.js")).Board.liveBusy);) await page.waitForTimeout(100);
     await page.waitForTimeout(300);
     const board = await page.evaluate(async () => {
       const b = document.querySelector("#board");
-      const parties = Object.fromEntries([...b.querySelectorAll("[data-party]")].map((p) => [p.dataset.party, {
+      const parties =Object.fromEntries([...b.querySelectorAll("[data-party]")].map((p) => [p.dataset.party, {
         name: p.querySelector(".party-name").textContent, status: p.querySelector(".party-status").textContent,
         offer: p.querySelector(".party-offer").textContent, note: p.querySelector(".party-note").textContent }]));
       const line = document.querySelector("#provider-line");
@@ -970,9 +990,13 @@ async function exampleCase() {
     await page.click("[data-example-exit]");
     await page.waitForTimeout(300);
     out.exited = await exampleState(page);
-    // Again from the panel, then Run it live: the recorded violation from today's copy, on what the page runs on now.
+    // Again from the panel, a limit typed with a card of its step 1 open, then Run it live: the recorded violation from
+    // today's copy, on what the page runs on now.
     await page.click('#key-panel a[href="#recorded-run"]');
     await page.waitForSelector("#recorded-run:not([hidden])", { timeout: 10_000 });
+    await page.click('[data-step="1"]');
+    await page.waitForSelector("[data-party] .consent");
+    out.typed = (await typeLimit(page, 390)).left;
     await page.click("[data-example-live]");
     await page.waitForFunction(() => document.body.dataset.example !== "on" && document.querySelector("#board-violation .bv-address")?.textContent, null, { timeout: 15_000 });
     await page.waitForTimeout(500);
@@ -1037,10 +1061,11 @@ async function receiptCheck() {
   const out = { csp: [], asked: [], errors: [] };
   const kit = await startSite((await buildVerifyPage({ out: path.join(OUT, "kit") })).out);
   // A browser of its own for each part; keys: what the sites' key files list instead of their own;
-  // status: what the sites answer instead of the file; slow: the files wait for release().
-  const part = async (use, { init = null, keys = null, status = 200, slow = false } = {}) => {
+  // status: what the sites answer instead of the file; slow: the files wait for release(); fails: as in failingKeys.
+  const part = async (use, { init = null, keys = null, status = 200, slow = false, fails = 0 } = {}) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 1400 } });
     if (init) await context.addInitScript(init);
+    if (fails) await failingKeys(fails)(context);
     const held = [];
     if (keys || slow || status !== 200) {
       await context.route((url) => isKeyFile(url.href), async (route) => {
@@ -1113,9 +1138,15 @@ async function receiptCheck() {
   }
   await kit.close();
   await part(async ({ page, open }) => {
+    const before = out.asked.length;
     await open(receipts.signed);
     out.refusing = await readCheck(page);
+    out.refusing.reads = out.asked.length - before;
   }, { status: 503 });
+  await part(async ({ page, open }) => {
+    await open(receipts.signed);
+    out.secondTry = await readCheck(page);
+  }, { fails: 1 });
   await part(async ({ page, open }) => {
     await page.goto(`${MAIN}/verify/`);
     await page.click("#sample");
@@ -1165,9 +1196,10 @@ async function receiptCheck() {
 
 // The receipt of the visit on the board, on the check page as the board's Check this receipt opens
 // it, in a browser of its own; then with the hash of the contractor's window pasted.
-async function boardReceipt(page) {
+async function boardReceipt(page, prepare = null) {
   const { href, sha256 } = await page.evaluate(() => ({ href: document.querySelector("#board-result .check-receipt").href, sha256: document.querySelector("#board").dataset.receipt }));
   const context = await browser.newContext({ viewport: { width: 1280, height: 1400 } });
+  await prepare?.(context);
   const csp = watchPolicy(context);
   const asked = [];
   context.on("request", (q) => { if (!q.url().startsWith(MAIN)) asked.push(q.url()); });
@@ -1381,6 +1413,201 @@ async function windowAndCard(page) {
     last: [...document.querySelectorAll("#ns-msgs .ns-msg.bot:not(.ns-consent, .ns-linker, .ns-turn-status)")].at(-1)?.textContent.trim() ?? "" })) };
 }
 
+// The cases press-…: an answer comes while the visitor holds a button of the board down.
+// A contractor's server that answers with its offer only once it is let to: hold(page) before the step,
+// then comes(page) lets the answer go and waits until the site's code has taken the offer.
+function lateOffer(id) {
+  let let_;
+  const answer = new Promise((done) => { let_ = done; });
+  return {
+    hold: (page) => page.context().route(`${ORIGINS[id]}/api/offer`, async (route) => {
+      await answer;
+      await route.continue();
+    }),
+    comes: async (page) => {
+      let_();
+      const taken = () => page.evaluate(async (party_) => (await import("/js/page.js")).repair.offers.has(party_), id);
+      for (const until = Date.now() + 9000; !await taken();) {
+        if (Date.now() > until) throw new Error(`no offer of ${id} in 9 seconds`);
+        await page.waitForTimeout(50);
+      }
+      await page.waitForTimeout(300);
+    },
+  };
+}
+// A press of a button of the board with the mouse, with something in the middle of it (comes) and maybe a
+// way off the button before it ends (leave): where the button was before, during and at the end of the press,
+// what the browser took for clicked, and what the contractors' rows said during the press and right after it.
+async function pressWith(page, button, comes, leave = null) {
+  await button.hover();
+  const el = await button.elementHandle();
+  const look = () => el.evaluate((b) => { const { left, top } = b.getBoundingClientRect();
+    return { at: b.isConnected ? `${Math.round(left)}, ${Math.round(top)}` : "gone", rows: [...document.querySelectorAll("#contractor-cards .party-status")].map((s) => s.textContent).join() }; });
+  await page.evaluate(() => {
+    window.clicked = [];
+    window.addEventListener("click", (ev) => { if (ev.isTrusted) window.clicked.push(ev.target.closest("button")?.textContent ?? "no button"); }, { capture: true });
+  });
+  const before = await look();
+  await page.mouse.down();
+  await comes(page);
+  const during = await look();
+  let left = null;
+  if (leave) {
+    await leave(page);
+    await page.waitForTimeout(100);
+    left = await look();
+  }
+  await page.mouse.up();
+  const rows = await page.evaluate(() => [...document.querySelectorAll("#contractor-cards .party-status")].map((s) => s.textContent).join());
+  return { before, during, left, rows, clicked: await page.evaluate(() => window.clicked) };
+}
+const offBoard = (page) => page.mouse.move(5, 5, { steps: 5 });
+// Thriftwell's card pressed while Larkspur's offer comes, and its row above it grows.
+const pressAllow = (leave = null) => {
+  const late = lateOffer("larkspur");
+  return { between: { 1: late.hold }, presses: { thriftwell: (page, button) => pressWith(page, button, late.comes, leave) } };
+};
+// Step 2 pressed once Larkspur's offer is in, while Thriftwell's comes, and its row over the steps grows.
+const pressStep = () => {
+  const late = lateOffer("thriftwell");
+  return { between: { 1: late.hold }, presses: { thriftwell: async (page, button) => {
+    await button.click();
+    const step = page.locator('[data-step="2"]:enabled');
+    await step.waitFor({ timeout: 20_000 });
+    const pressed = await pressWith(page, step, late.comes);
+    // The step joins the message that runs, or is one of its own once that has ended: after a look at the model list.
+    await page.locator('#ns-msgs .ns-msg.user[data-step-message="2"]').waitFor({ state: "attached", timeout: 5000 }).catch(() => {});
+    return { ...pressed, sent: await page.evaluate(() => [...document.querySelectorAll("#ns-msgs .ns-msg.user")].map((b) => b.textContent.slice(0, 26))) };
+  } } };
+};
+
+// The cases narrow-…: how wide the page is on a phone 320, 360 and 390 px wide with the board in one state, as it
+// is and with all that unfolds on it open; wide: where a line of text reaches over the side of the window, but for
+// what a box of its own cuts off (a long word reaches out of a box that is itself no wider than the window).
+const PHONES = [320, 360, 390];
+async function narrowLook(page, name, state, seen) {
+  const size = page.viewportSize();
+  for (const open of [false, true]) {
+    await page.evaluate((open_) => {
+      window.unfolded = open_ ? [...document.querySelectorAll("#answer details, #board details, #assistant details")].filter((d) => !d.open) : [];
+      for (const d of window.unfolded) d.open = true;
+    }, open);
+    for (const width of PHONES) {
+      await page.setViewportSize({ width, height: 640 });
+      seen.push({ state: `${state}${open ? ", unfolded" : ""}`, width, ...await page.evaluate(() => {
+        const cut = (el) => el !== document.body && (getComputedStyle(el).overflowX !== "visible" || cut(el.parentElement));
+        const wide = new Set();
+        for (const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); walker.nextNode();) {
+          const el = walker.currentNode.parentElement;
+          const line = document.createRange();
+          line.selectNodeContents(walker.currentNode);
+          if (el.checkVisibility() && [...line.getClientRects()].some((r) => r.right > innerWidth + 0.5) && !cut(el)) wide.add(`${el.tagName.toLowerCase()}.${el.className} in #${el.closest("[id]")?.id}`);
+        }
+        return { page: document.documentElement.scrollWidth, window: innerWidth, wide: [...wide] };
+      }) });
+      if (width === PHONES[0] && !open) await page.locator("aside.col-side").screenshot({ path: path.join(OUT, name, `${state.replace(/[^a-z0-9]+/g, "-")}.png`) });
+    }
+    await page.evaluate(() => { for (const d of window.unfolded) d.open = false; });
+  }
+  await page.setViewportSize(size);
+}
+const narrowChecks = (seen) => Object.entries(Object.groupBy(seen ?? [], (s) => s.state)).map(([state, sizes]) =>
+  [`${state}: the page is as wide as the window (${sizes.map((s) => `${s.page} of ${s.window}`).join(", ")})${[...new Set(sizes.flatMap((s) => s.wide))].map((el) => `; over the side: ${el}`).join("")}`,
+    sizes.length === PHONES.length && sizes.every((s) => s.page <= s.window && !s.wide.length)]);
+// The three steps on the narrowest of them, on the trial model as a first visitor has it.
+const narrowSteps = () => {
+  const seen = [];
+  const look = (state) => (page) => narrowLook(page, "narrow-board", state, seen);
+  const card = (state) => async (page, button) => {
+    await look(state)(page);
+    await button.click();
+    return {};
+  };
+  return { byok: false,
+    between: { 1: async (page) => { await page.setViewportSize({ width: PHONES[0], height: 640 }); await look("empty")(page); }, 2: look("offers"), 3: look("visit picked") },
+    presses: { larkspur: card("a contractor's card"), "tenant-door": card("the tenant's card") },
+    after: async (page) => { await look("booked")(page); return seen; } };
+};
+// The board with no model, whose settings are open then, next to a list where the city wrote a web address in a
+// violation's text; and the example run from its start to the booking.
+async function narrowNoModel() {
+  const on = await pickLongWord();
+  const context = await browser.newContext({ viewport: { width: PHONES[0], height: 640 } });
+  const out = { building: on.building.label, seen: [], csp: watchPolicy(context) };
+  await mkdir(path.join(OUT, "narrow-no-model"), { recursive: true });
+  try {
+    const page = await context.newPage();
+    await page.goto(`${MAIN}/?q=${encodeURIComponent(on.building.label)}`);
+    await page.waitForSelector(`[data-building="${on.building.id}"]`, { timeout: 30_000 });
+    await page.waitForFunction(() => document.body.dataset.key, null, { timeout: 30_000 });
+    await page.click(`[data-plan="${on.violation.id}"]`);
+    await page.waitForSelector("#board:not([hidden])");
+    await narrowLook(page, "narrow-no-model", "no model", out.seen);
+    await page.click('#key-panel a[href="#recorded-run"]');
+    await page.waitForSelector("#recorded-run:not([hidden])", { timeout: 10_000 });
+    await narrowLook(page, "narrow-no-model", "the example run", out.seen);
+    out.booked = (await playExample(page)).steps[3].booked;
+    await narrowLook(page, "narrow-no-model", "the example run booked", out.seen);
+  } finally {
+    await context.close();
+  }
+  return out;
+}
+
+// The cases limit-in-…: the owner's limit while a step runs. What its field, the slider and the line next to them
+// say, as a screen reader has them too, and the limit the site's code works with.
+const limitNow = (page) => page.evaluate(async () => {
+  const field = document.querySelector("#owner-limit");
+  const said = (field.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)).filter(Boolean);
+  return { field: field.value, limit: (await import("/js/page.js")).repair.ownerLimit, readOnly: field.readOnly, disabled: field.disabled, slider: !document.querySelector("#owner-limit-range").disabled,
+    why: said.map((el) => el.textContent).join(" "), shown: said.some((el) => el.textContent && el.checkVisibility()), focused: document.activeElement === field };
+});
+// The visitor clicks into the field, types another number, tries the arrow key and leaves the field.
+async function typeLimit(page, usd) {
+  await page.click("#owner-limit", { clickCount: 3 });
+  await page.keyboard.type(String(usd));
+  await page.keyboard.press("ArrowUp");
+  const typed = await limitNow(page);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Tab");
+  await page.waitForTimeout(400);
+  return { typed, left: await limitNow(page) };
+}
+const LOCKED = "Locked while a step runs.";
+const isLocked = (s, usd = 400) => Boolean(s) && s.field === String(usd) && s.limit === usd && s.readOnly && !s.disabled && !s.slider && s.why === LOCKED && s.shown;
+const isFree = (s, usd) => Boolean(s) && s.field === String(usd) && s.limit === usd && !s.readOnly && !s.disabled && s.slider && s.why === "" && !s.shown;
+// On a contractor's card the visitor tries to change the limit, then allows the card. After the step: a number is
+// typed, and step 2 is pressed by a click that does not take the focus out of the field, as a screen reader's.
+async function limitInStep(page) {
+  const free = await typeLimit(page, 390);
+  await page.click("#owner-limit", { clickCount: 3 });
+  await page.keyboard.type("385");
+  const typed = await limitNow(page);
+  await page.evaluate(() => document.querySelector('[data-step="2"]').click());
+  const card = page.locator('[data-party="tenant-door"] .consent');
+  await card.waitFor({ timeout: 20_000 });
+  const running = await limitNow(page);
+  await card.locator('button[data-d="allow"]').click();
+  await page.waitForFunction(() => document.querySelector(".ns-inputbar").dataset.turnActive === "false" && document.querySelector("#board").dataset.next === "3", null, { timeout: 30_000 });
+  await page.waitForTimeout(300);
+  return { free, typed, running, ended: await limitNow(page) };
+}
+
+// The cases keys-…: the first reads of a partner's key file fail, each partner's in its own way: the connection
+// is lost, the site answers with an error, or no answer comes and the page gives up. times: how many reads of
+// each fail; only: the partners whose files do. Another page of the visitor has a count of its own.
+const FAILS = { larkspur: "lost", thriftwell: "error", "tenant-door": "silent" };
+const failingKeys = (times, only = Object.keys(FAILS)) => async (context) => {
+  const reads = {};
+  await context.route((url) => isKeyFile(url.href), (route) => {
+    const id = Object.keys(ORIGINS).find((party_) => route.request().url().startsWith(`${ORIGINS[party_]}/`));
+    reads[id] = (reads[id] ?? 0) + 1;
+    if (!only.includes(id) || reads[id] > times) return route.continue();
+    if (FAILS[id] === "lost") return route.abort();
+    if (FAILS[id] === "error") return route.fulfill({ status: 503, headers: { "Access-Control-Allow-Origin": "*" }, body: "Service unavailable" });
+  });
+};
+
 // A party's site started again from a copy of its build with one file changed.
 async function changedSite(id, copy, file, change) {
   const dir = path.join(OUT, copy, id);
@@ -1585,6 +1812,10 @@ const askedDoor = (r, step = null) => r.network.filter((e) => e.asked && (step =
 const listsFor = (r, step, windows) => r.network.filter((e) => e.step === String(step) && e.method === "POST" && e.url.endsWith("/api/offer"))
   .map((e) => JSON.parse(e.body)).filter((o) => o.windows.some((w) => windows.includes(w))).map((o) => o.times);
 const sameLists = (given, lists) => JSON.stringify((given ?? []).map((l) => JSON.stringify(l)).sort()) === JSON.stringify(lists.map((l) => JSON.stringify(l)).sort()) && lists.length > 0;
+// What a contractor's server gave when it was first asked for an offer, and what the tenant's server
+// answered; every answer in words that the assistants of one kind gave in a step.
+const siteGave = (r, id, api) => JSON.parse(r.network.find((e) => e.method === "POST" && e.url === `${ORIGINS[id]}/api/${api}`)?.body ?? "{}");
+const wordsOf = (r, step, agent) => r.calls.filter((c) => c.tag === `step ${step}` && c.agent === agent && typeof c.reply === "string").map((c) => c.reply);
 // The page's reads of a partner's key file.
 const keyReads = (r, id) => r.network.filter((e) => e.url === `${ORIGINS[id]}/.well-known/accord-party.json`);
 const okCalls = (r) => r.calls.filter((c) => c.status === 200).length;
@@ -2200,9 +2431,10 @@ const CASES = {
           SANDBOX_RECEIPT, "The receipt and the signed statement of Larkspur Repairs disagree on whether it is a sample site."))],
         ["the tenant's site is down: the signatures could not be checked just now, from a link and with the hash pasted", [r.silent, r.silentPasted].every((c) => says(c, UNREAD, "", PART_SIGNED,
           "Not checked: the key file of the tenant's page could not be read just now. Load this page again to try once more."))],
-        ["the sites answer with an error: the same", says(r.refusing, UNREAD, "", NOT_WHO,
+        [`the sites answer with an error, each of them twice: the same (${r.refusing.reads} reads)`, r.refusing.reads === 2 * 3 && says(r.refusing, UNREAD, "", NOT_WHO,
           "Not checked: the key file of the site of Larkspur Repairs could not be read just now. Load this page again to try once more.",
           "Not checked: the key file of the tenant's page could not be read just now. Load this page again to try once more.")],
+        [`the first read of each key file fails and the second one does not: the receipt is checked as ever (${r.secondTry.verdict})`, fromLink(r.secondTry) && says(r.secondTry, SIGNED_LINK, "", ...bySites)],
         ["the tenant under an id this site does not know, its yes signed with a key of its own: not checked, and not signed for the verdict", [r.stranger, r.strangerPasted].every((c) => says(c, NOT_ALL_SIGNED, "",
           'On this receipt Larkspur Repairs, "tenant" and Thriftwell Repairs are sample sites, not a real company or household.',
           PART_SIGNED, 'Not checked: this site does not know a party "tenant", so it has no key to check its signature with.'))],
@@ -2266,6 +2498,7 @@ const CASES = {
         ["the slider below the price: no agreement, in words, and no booking", /^No visit fits yet\. Raise your limit by \$\d+ and an offer fits\./.test(r.lowered.result)
           && r.lowered.owner === "No: nothing fits yet. The reason is below." && r.lowered.booked === "" && r.lowered.receipt === ""],
         ["the slider back: the same visit, receipt and booking", r.raised.booked === EXAMPLE.window?.reference && r.raised.receipt === hash],
+        [`the limit can be changed while a card of the example is open: nothing live runs (${JSON.stringify(r.typed)})`, isFree(r.typed, 390)],
         [`the page with the example asked no partner site and no model while it played (${during.length}), no page error`, during.length === 0 && !r.errors.length],
         ["Exit: the page as it was, with no model: the panel, the visitor's building and violation, no band, no example in the address",
           !r.exited.on && r.exited.band === "" && r.exited.key === "needed" && r.exited.panel === "needed" && r.exited.building === target.building.id
@@ -2322,13 +2555,63 @@ const CASES = {
       ["the picked visit and its receipt stay, so step 3 can be tried again", r.steps[3].board.step === "3" && r.steps[3].board.buttons[2] === true],
     ],
   },
+  // In step 3 Larkspur's assistant first asks its site for the offer of step 1 again, then for the
+  // window: the offer that comes on the way does not take the picked visit off the board.
+  "look-first": {
+    run: { window: "cancel" },
+    checks: (r) => {
+      const b = r.steps[3]?.board ?? {};
+      const lark = b.parties?.larkspur ?? {};
+      const offers = r.network.filter((e) => e.method === "POST" && e.url === `${ORIGINS.larkspur}/api/offer`);
+      return [
+        ["in step 3 Larkspur's site was asked for its offer once, for the job of step 1, and gave it", offers.map((e) => e.step).join() === "1,3" && offers[0].posted === offers[1].posted
+          && JSON.parse(offers[1].body).line === siteGave(r, "larkspur", "offer").line],
+        ["then its window opened, and the visitor chose Do not book", opened(r).length === 1 && opened(r)[0].result === "cancel" && requestsTo(r, `${ORIGINS.larkspur}/api/book`) === 0],
+        ["the picked visit and its receipt stay as they were after step 2", b.step === "3" && /^[0-9a-f]{64}$/.test(b.receipt ?? "") && b.receipt === r.steps[2].board.receipt
+          && b.result === r.steps[2].board.result],
+        [`the tenant's yes stays, and Larkspur's row says that it is picked and was not booked (${lark.status}: ${lark.note})`, b.parties?.["tenant-door"].status === "Yes"
+          && lark.status === "Picked" && /Not booked/.test(lark.note)],
+        ["nothing was booked, and step 3 can be pressed again", b.booked === "" && b.buttons?.[2] === true],
+        noMachineWords(r),
+      ];
+    },
+  },
+  // Larkspur's assistant passes its offer line on with a price $25 lower.
   "distorted-price": {
     run: { steps: [1] },
-    checks: (r) => [
-      ["the model lowered Larkspur's price in its line: the code refused the line, and the row says why in words", party(r, 1, "larkspur").status === "Offer refused"
-        && /^Offer refused: the offer line was changed on the way/.test(party(r, 1, "larkspur").offer)],
-      ["the changed price never became an offer: no visit is possible", r.steps[1].board.step === "1" && r.steps[1].board.buttons[1] === false],
-    ],
+    checks: (r) => {
+      const lark = party(r, 1, "larkspur");
+      const { usd, line } = siteGave(r, "larkspur", "offer");
+      return [
+        [`Larkspur's site gave its offer at $${usd}, and its assistant passed on the line at $${usd - 25}`, requestsTo(r, `${ORIGINS.larkspur}/api/offer`) === 1
+          && wordsOf(r, 1, "contractor").some((said) => said.startsWith(line.replace(`usd=${usd};`, `usd=${usd - 25};`))) && !wordsOf(r, 1, "contractor").some((said) => said.includes(line))],
+        [`the board has the offer that Larkspur's site signed (${lark.status}: ${lark.offer})`, lark.status === "Offer received" && lark.offer.startsWith(`$${usd}`)
+          && lark.offer.includes("Signed by its site") && lark.note === ""],
+        ["the lowered price is nowhere in its row", !Object.values(lark).join(" ").includes(`$${usd - 25}`)],
+        ["step 2 can be pressed", r.steps[1].board.step === "2" && r.steps[1].board.buttons[1] === true],
+      ];
+    },
+  },
+  // An assistant that leaves its site's line out, as a real model did: Larkspur's gives the offer in
+  // words, Thriftwell's answers nothing. The board has what their sites signed.
+  "no-offer-line": {
+    run: { steps: [1] },
+    checks: (r) => {
+      const b = r.steps[1].board;
+      const { larkspur: lark, thriftwell: thrift } = b.parties;
+      const said = wordsOf(r, 1, "contractor");
+      const reply = r.replies?.find((x) => x.step === "1");
+      return [
+        [`each contractor's site was asked once, and its assistant answered without the offer line (${JSON.stringify(said)})`, ["larkspur", "thriftwell"].every((id) => requestsTo(r, `${ORIGINS[id]}/api/offer`) === 1)
+          && said.length === 2 && said.includes("") && said.some((x) => x.startsWith("$")) && !said.some((x) => x.includes("offer="))],
+        [`both offers are on the board as on a usual run (${lark.status}; ${thrift.status})`, lark.status === "Offer received" && lark.offer.startsWith(`$${siteGave(r, "larkspur", "offer").usd}`)
+          && thrift.status === "Not usable" && thrift.offer.startsWith(`$${siteGave(r, "thriftwell", "offer").usd}`) && /Not usable: its license expired on [A-Z][a-z]{2} \d{1,2}\./.test(thrift.offer)],
+        [`each row says that its site signed the offer, and has no note (${lark.note}${thrift.note})`, [lark, thrift].every((p) => p.offer.includes("Signed by its site") && p.note === "")],
+        [`the chat's line: ${reply?.line}`, reply?.line === REPLY_IN],
+        ["step 2 can be pressed", b.step === "2" && b.buttons[1] === true],
+        noMachineWords(r),
+      ];
+    },
   },
   // The tenant's assistant turns one answer around in the line it passes on.
   "changed-answer": {
@@ -2336,15 +2619,41 @@ const CASES = {
     checks: (r) => {
       const b = r.steps[2]?.board ?? {};
       const door = b.parties?.["tenant-door"] ?? {};
+      const { line = "", answers = [] } = siteGave(r, "tenant-door", "answer");
+      const turned = line.replace(/=(yes|no)/, (_, a) => (a === "yes" ? "=no" : "=yes"));
+      const yeses = answers.filter((a) => a.answer === "yes").length;
       return [
-        [`the code refused the tenant's line, and the row says why in words (${door.status}: ${door.note})`, door.status === "Answer refused"
-          && door.note === "Answer refused: the tenant's answer was changed on the way, so it does not match what the tenant's page wrote. Press step 2 again to ask it."],
-        ["no visit and no receipt; step 2 can be pressed again and step 3 cannot", b.step === "2" && b.receipt === "" && b.buttons[1] === true && b.buttons[2] === false],
+        ["the tenant's page was asked once, and its assistant passed on the line with the first answer turned around", requestsTo(r, `${ORIGINS["tenant-door"]}/api/answer`) === 1
+          && turned !== line && wordsOf(r, 2, "tenant").length === 1 && wordsOf(r, 2, "tenant")[0].startsWith(turned)],
+        [`the board has the answers that the tenant's page signed (${door.status}: ${door.offer})`, door.status === "Yes" && door.offer.endsWith("Signed by the tenant's page") && door.note === ""
+          && yeses > 0 && door.offer.split("— yes").length - 1 === yeses && door.offer.split("— no").length - 1 === answers.length - yeses],
+        [`the visit is picked, and the receipt carries the signatures of the three partners (${b.receiptSigned?.join(", ")})`, b.step === "3" && /^[0-9a-f]{64}$/.test(b.receipt ?? "")
+          && b.receiptSigned?.join() === "larkspur,tenant-door,thriftwell"],
+      ];
+    },
+  },
+  // The tenant's assistant answers in words and leaves the line out, as a real model did: the visit is
+  // picked from what the tenant's page signed, and booked.
+  "no-answer-line": {
+    run: {},
+    checks: (r) => {
+      const b = r.steps[2]?.board ?? {};
+      const done = r.steps[3]?.board ?? {};
+      const door = b.parties?.["tenant-door"] ?? {};
+      const said = wordsOf(r, 2, "tenant");
+      return [
+        [`the tenant's page was asked once, and its assistant answered without the answer line (${JSON.stringify(said)})`, requestsTo(r, `${ORIGINS["tenant-door"]}/api/answer`) === 1
+          && said.length === 1 && /^These are the answers for the \d+ times you asked about\.$/.test(said[0])],
+        [`the tenant's row has the answers that its page signed (${door.status}: ${door.offer})`, door.status === "Yes" && door.offer.endsWith("Signed by the tenant's page") && door.note === ""],
+        [`the receipt carries the signatures of the three partners (${b.receiptSigned?.join(", ")})`, b.step === "3" && b.receiptSigned?.join() === "larkspur,tenant-door,thriftwell"],
+        [`step 3 books the visit (${done.booked})`, /^LKB-[0-9A-F]{6}$/.test(done.booked ?? "") && done.receipt === b.receipt],
+        siteLines(r),
+        noMachineWords(r),
       ];
     },
   },
   // An assistant writes the answer or the offer itself, with a right checksum: the code counts only
-  // what the partner's own page returned. The tenant's assistant in step 2:
+  // what the partner's own page returned. The tenant's assistant in step 2, asking its page nothing:
   "forged-yes": {
     run: { steps: [1, 2] },
     checks: (r) => {
@@ -2520,17 +2829,19 @@ const CASES = {
       ];
     },
   },
-  // Larkspur's assistant in step 1, with a price of $1:
+  // Larkspur's assistant in step 1, with a price of $1: the board has the offer its site signed.
   "forged-price": {
     run: { steps: [1] },
     checks: (r) => {
       const lark = party(r, 1, "larkspur");
+      const { usd } = siteGave(r, "larkspur", "offer");
       return [
         ["Larkspur's site gave its offer once, and its assistant passed on another price with a right checksum", requestsTo(r, `${ORIGINS.larkspur}/api/offer`) === 1
           && r.calls.some((c) => c.agent === "contractor" && /usd=1; .*; sum=[0-9a-f]{8}/.test(String(c.reply)))],
-        [`the code refused the line, and the row says why in words (${lark.status}: ${lark.offer})`, lark.status === "Offer refused"
-          && lark.offer === "Offer refused: the contractor's site did not give this offer line."],
-        ["the forged price never became an offer: no visit is possible", r.steps[1].board.step === "1" && r.steps[1].board.buttons[1] === false],
+        [`the board has the offer that Larkspur's site signed, at $${usd} (${lark.status}: ${lark.offer})`, lark.status === "Offer received" && usd > 1 && lark.offer.startsWith(`$${usd}`)
+          && lark.offer.includes("Signed by its site") && lark.note === ""],
+        ["the forged price of $1 is nowhere in its row", !/\$1(?!\d)/.test(Object.values(lark).join(" "))],
+        ["step 2 can be pressed", r.steps[1].board.step === "2" && r.steps[1].board.buttons[1] === true],
         noMachineWords(r),
       ];
     },
@@ -2735,6 +3046,119 @@ const CASES = {
           && party(r, 1, "thriftwell").status === "Not usable" && r.steps[1].board.step === "2"],
       ];
     },
+  },
+  // Larkspur's offer comes between the mousedown and the mouseup of a press on Allow, on Thriftwell's card
+  // under it: the button stays under the pointer, the press counts, and the offer is on the board right after it.
+  "press-allow": {
+    run: pressAllow(),
+    checks: (r) => {
+      const p = r.pressed.thriftwell ?? {};
+      return [
+        [`the button stayed under the pointer (${p.before?.at}, then ${p.during?.at}) and its row's neighbour as it was (${p.during?.rows})`, Boolean(p.before) && p.during.at === p.before.at && p.during.rows === "Waiting,Waiting"],
+        [`the press was a click on it (${p.clicked?.join() || "none"}), and Thriftwell's card came once`, p.clicked?.join() === "Allow"
+          && r.steps[1].cards.map((c) => c.party).join() === "larkspur,thriftwell"],
+        [`right after it Larkspur's offer is on the board (${p.rows})`, p.rows === "Offer received,Waiting"],
+        [`the three steps end in a booking (${r.steps[3]?.board.booked})`, /^LKB-[0-9A-F]{6}$/.test(r.steps[3]?.board.booked ?? "")],
+      ];
+    },
+  },
+  // The same with a step's button: Thriftwell's offer comes in the middle of a press on step 2.
+  "press-step": {
+    run: { ...pressStep(), steps: [1] },
+    checks: (r) => {
+      const p = r.pressed.thriftwell ?? {};
+      return [
+        [`the button stayed under the pointer (${p.before?.at}, then ${p.during?.at}) and the row over it as it was (${p.during?.rows})`, Boolean(p.before) && p.during.at === p.before.at && p.during.rows === "Offer received,Waiting"],
+        [`the press was a click on it (${p.clicked?.join() || "none"}), and step 2 was sent (${p.sent?.join(" | ")})`, p.clicked?.join() === "2 · Tenant's door" && p.sent?.length === 2 && p.sent[1].startsWith("Step 2")],
+        [`right after it Thriftwell's offer is on the board (${p.rows})`, p.rows === "Offer received,Not usable"],
+        ["the tenant is asked and the visit picked", r.steps[1].cards.at(-1)?.party === "tenant-door" && r.steps[1].board.step === "3" && /^[0-9a-f]{64}$/.test(r.steps[1].board.receipt)],
+      ];
+    },
+  },
+  // A press that ends in no click, the pointer taken off the board with the button still down: the offer
+  // is on the board at once, nothing was pressed, and the card is there to be answered.
+  "press-let-go": {
+    run: { ...pressAllow(offBoard), steps: [1] },
+    checks: (r) => {
+      const p = r.pressed.thriftwell ?? {};
+      return [
+        [`while the button was held over the card, the board stood still (${p.before?.at}, then ${p.during?.at}; ${p.during?.rows})`, Boolean(p.before) && p.during.at === p.before.at && p.during.rows === "Waiting,Waiting"],
+        [`off the board with the button still down: Larkspur's offer is drawn (${p.left?.rows})`, p.left?.rows === "Offer received,Waiting"],
+        [`nothing was pressed (${p.clicked?.join() || "none"}), and the card, still there, was answered then`, p.clicked?.every((what) => what !== "Allow")
+          && r.steps[1].cards.map((c) => c.party).join() === "larkspur,thriftwell,thriftwell" && party(r, 1, "thriftwell").status === "Not usable"],
+      ];
+    },
+  },
+  // The owner goes back to the board while the contractor's window is open and types a limit below the picked
+  // price: the limit stays, and so does the booking they then make in the window. After the step it changes again.
+  "limit-in-window": {
+    run: { inWindow: (page) => typeLimit(page, 100), after: (page) => typeLimit(page, 420) },
+    checks: (r) => {
+      const b = r.steps[3]?.board ?? {};
+      const { typed, left } = r.windows.find((w) => w.shownHash)?.meanwhile ?? {};
+      return [
+        [`with the window open the limit stays $400, and the line next to it says why (${JSON.stringify(left)})`, isLocked(typed) && isLocked(left)],
+        [`the booking made in the window is on the board (${b.booked || "none"}; ${b.parties?.larkspur.note || "no note"}; ${b.result?.slice(0, 80)})`, /^LKB-[0-9A-F]{6}$/.test(b.booked ?? "")
+          && b.result.startsWith(`Booked · ${b.booked}`) && b.step === "done" && b.parties.larkspur.note === ""],
+        [`after the step the limit changes again (${JSON.stringify(r.after?.left)})`, isFree(r.after?.left, 420)],
+      ];
+    },
+  },
+  // The same on a consent card; a number typed before a step and not given yet goes with that step.
+  "limit-in-step": {
+    run: { steps: [1], presses: { larkspur: async (page, button) => {
+      const tried = await typeLimit(page, 100);
+      await button.click();
+      return tried;
+    } }, after: limitInStep },
+    checks: (r) => {
+      const { typed, left } = r.pressed.larkspur ?? {};
+      const a = r.after ?? {};
+      return [
+        [`with a card open the limit stays $400, and the line next to it says why; the field can still have the focus (${JSON.stringify(typed)})`, isLocked(typed) && typed.focused && isLocked(left)],
+        [`after the step it changes again (${JSON.stringify(a.free?.left)})`, isFree(a.free?.left, 390)],
+        [`$385 typed with the focus still in the field (${JSON.stringify(a.typed)})`, a.typed?.field === "385" && a.typed.limit === 390],
+        [`step 2 pressed then runs with it (${JSON.stringify(a.running)})`, isLocked(a.running, 385)],
+        [`and it stays after the step (${JSON.stringify(a.ended)})`, isFree(a.ended, 385)],
+      ];
+    },
+  },
+  // A partner's key file that could not be read is read once more: the offers, the tenant's answer and the
+  // receipt on the check page are taken as if nothing had happened.
+  "keys-second-try": {
+    run: { idleMs: 20_000, between: { 1: (page) => failingKeys(1)(page.context()) }, 
+      after: async (page) => (await page.locator("#board-result .check-receipt").count() ? boardReceipt(page, failingKeys(1)) : null) },
+    checks: (r) => [
+      [`both offers are taken (${["larkspur", "thriftwell"].map((id) => party(r, 1, id).status).join(", ")})`, ["larkspur", "thriftwell"].every((id) => party(r, 1, id).offer?.includes("Signed by its site"))
+        && party(r, 1, "larkspur").status === "Offer received"],
+      [`the tenant's answer is taken (${party(r, 2, "tenant-door").status}; ${party(r, 2, "tenant-door").note || "no note"})`, party(r, 2, "tenant-door").offer?.endsWith("Signed by the tenant's page") && r.steps[2]?.board.step === "3"],
+      [`each key file was asked for twice on the board (${Object.keys(ORIGINS).map((id) => keyReads(r, id).length).join(", ")})`, Object.keys(ORIGINS).every((id) => keyReads(r, id).length === 2)],
+      [`the visit is booked (${r.steps[3]?.board.booked})`, /^LKB-[0-9A-F]{6}$/.test(r.steps[3]?.board.booked ?? "")],
+      ...checkedReceipt(r, 3),
+      [`and twice for each check of the receipt (${r.after?.asked.length})`, r.after?.asked.length === 2 * 3 + 3],
+    ],
+  },
+  // Both reads fail: the words are the ones for a key that could not be read, and there is no third read.
+  "keys-not-read": {
+    run: { steps: [1, 2], idleMs: 20_000, between: { 1: (page) => failingKeys(2, ["thriftwell", "tenant-door"])(page.context()) } },
+    checks: (r) => [
+      [`Thriftwell's row (${party(r, 1, "thriftwell").offer})`, party(r, 1, "thriftwell").status === "Offer refused"
+        && party(r, 1, "thriftwell").offer === "Offer refused: the contractor's signing key could not be read from its site. Press step 1 again." && party(r, 1, "larkspur").status === "Offer received"],
+      [`the tenant's row (${party(r, 2, "tenant-door").note})`, party(r, 2, "tenant-door").status === "Answer refused"
+        && party(r, 2, "tenant-door").note === "Answer refused: the signing key of the tenant's page could not be read. Press step 2 again to ask it."],
+      [`two reads of each file that failed and one of the other (${Object.keys(ORIGINS).map((id) => keyReads(r, id).length).join(", ")})`, Object.keys(ORIGINS).map((id) => keyReads(r, id).length).join() === "1,2,2"],
+      ["no visit was picked, and step 2 can be pressed again", r.steps[2]?.board.step === "2" && r.steps[2].board.receipt === "" && r.steps[2].board.buttons[1] === true],
+    ],
+  },
+  // On the narrowest phones the page never scrolls sideways, whatever the board shows.
+  "narrow-board": {
+    site: "trial",
+    run: narrowSteps(),
+    checks: (r) => [...narrowChecks(r.after), [`six states of the board, to the booking (${r.steps[3]?.board.booked})`, r.after?.length === 6 * 2 * PHONES.length && /^LKB-[0-9A-F]{6}$/.test(r.steps[3]?.board.booked ?? "")]],
+  },
+  "narrow-no-model": {
+    custom: narrowNoModel,
+    checks: (r) => [...narrowChecks(r.seen), [`three states of the board, to the example's booking (${r.booked})`, r.seen.length === 3 * 2 * PHONES.length && r.booked === EXAMPLE.window?.reference]],
   },
   // The visitor's provider refuses the call for its quota: the runtime puts a short message in
   // the chat, the status in brackets and the provider's first sentence; the page says what the

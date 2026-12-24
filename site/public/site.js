@@ -4,6 +4,7 @@
 // key, the site's trial model when the site has one and it can answer now, else nothing yet.
 import { Access } from "./js/access.js";
 import { Board } from "./js/board.js";
+import { Press } from "./js/press.js";
 import { SITE_MODEL } from "./js/site-config.js";
 import { EnterKey } from "./runtime/enter-key.js";
 
@@ -69,10 +70,12 @@ async function start() {
         if (!button) return;
         const prompt = button.closest(".ns-action-window");
         if (prompt && Board.windowCard(prompt)) return;
-        panel.open = true;
-        Board.askedInChat();
-        // The visitor sees what the assistant asks for, and a keyboard visitor lands on it.
-        button.focus();
+        Press.after("chat", () => {
+          panel.open = true;
+          Board.askedInChat();
+          // The visitor sees what the assistant asks for, and a keyboard visitor lands on it.
+          button.focus();
+        });
       });
       watcher.observe(msgs, { childList: true, subtree: true });
       watcher.observe(modelHint, { childList: true });

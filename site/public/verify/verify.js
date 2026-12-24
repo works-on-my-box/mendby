@@ -8,28 +8,22 @@
 // hash, the version of the check, the offer and the time as the receipt writes them), the
 // receipt itself and the form to check another one are under Details.
 import { checkReceipt, readSample } from "./check.js";
+import { partyKeys } from "../js/party-file.js";
 import { PARTNERS } from "../js/site-config.js";
 import { checkWords } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
 const PRIVATE = /is private and not on the receipt/;
-const KEYS_MS = 10_000;
 
-// The public keys of the partner sites, each from the file its own site publishes. Where a site
-// is comes from this site's own list, never from the receipt. The files are read when the check
-// first asks for a party's keys, all at once, and again for the next check: null for a party
-// this site does not know, and a refusal when the file could not be read.
+// The public keys of the partner sites, each from the file its own site publishes (js/party-file.js).
+// Where a site is comes from this site's own list, never from the receipt. The files are read when
+// the check first asks for a party's keys, all at once, and again for the next check: null for a
+// party this site does not know, and a refusal when the file could not be read.
 function partnerKeys() {
   let files = null;
-  const read = async ({ page }) => {
-    const response = await fetch(new URL(".well-known/accord-party.json", page), { cache: "no-store", signal: AbortSignal.timeout?.(KEYS_MS) });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const { keys } = await response.json();
-    return Array.isArray(keys) ? keys : [];
-  };
   return async (id) => {
     files ??= new Map(PARTNERS.map((p) => {
-      const file = read(p);
+      const file = partyKeys(p.page);
       file.catch(() => {}); // said when the check asks for this party
       return [p.id, file];
     }));
