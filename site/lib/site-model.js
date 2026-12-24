@@ -21,8 +21,9 @@ export const MODEL_LABEL = "Qwen3.8 Flash";
 export const UPSTREAM = "https://openrouter.ai/api/v1";
 // Twice the largest request of the three steps (10 KB on this model), and at least 32 KB.
 export const MAX_BODY = 32 * 1024;
-// Twice the longest answer of one call on this model (543 tokens).
-export const MAX_TOKENS = 1086;
+// Twice the longest answer of one call on this model (935 tokens, its reasoning included), rounded up:
+// an answer that runs into the limit is lost.
+export const MAX_TOKENS = 2048;
 const MAX_MESSAGES = 60;
 const MAX_TOOLS = 12;
 const STATUS_TTL_MS = 60_000;

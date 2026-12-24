@@ -31,6 +31,8 @@ export function daysBetween(from, to) {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
 }
 
+export const addDays = (date, n) => new Date(Date.parse(`${date}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+
 // "Jan 22", or "Jan 22, 2027" when the year is not today's.
 export function shortDate(date, today) {
   const [y, m, d] = date.split("-").map(Number);
@@ -205,6 +207,23 @@ export function parseAddress(text, knownZips = null) {
   return { number: m[1].replace(/\s+/g, ""), street: normStreet(m[2]), zip, boro, boroSoft: soft, outside };
 }
 
+// Whether a text names the address of this label ("19 EAST 109 STREET, Manhattan 10029"): its house number
+// followed by its street, in any spelling the search reads ("19 E 109th St"), with the kind of street or
+// without ("19 East 109").
+export function namesAddress(text, label) {
+  const { number, street } = parseAddress(label);
+  if (!number || !street) return false;
+  const words = street.split(" ");
+  const name = streetKey((words.length > 1 && STREET_TYPES.has(words.at(-1)) ? words.slice(0, -1) : words).join(" "));
+  const said = String(text).toUpperCase().replace(/(\d) ?[-–] ?(?=\d)/g, "$1-");
+  for (const [, house, rest] of said.matchAll(/(?<![A-Z0-9-])(\d+[A-Z]?(?:-\d+[A-Z]?)?)(?=[ ,]+([A-Z0-9 .'’]+))/g)) {
+    if (house !== number) continue;
+    const typed = normStreet(rest).split(" ");
+    if (typed.some((_, i) => streetKey(typed.slice(0, i + 1).join(" ")) === name)) return true;
+  }
+  return false;
+}
+
 // ---- violations ----
 
 export function correctBy(v) {
@@ -212,7 +231,7 @@ export function correctBy(v) {
 }
 
 export function compileDictionaries({ statusMap, workTypes, streetAliases }) {
-  const rules = workTypes.rules.map((r) => ({ type: r.type, any: r.any.map((p) => new RegExp(p)) }));
+  const rules = workTypes.rules.map((r) => ({ type: r.type, orders: r.order_numbers ?? [], any: r.any.map((p) => new RegExp(p)) }));
   const aliases = new Map();
   for (const a of streetAliases.aliases) {
     const key = streetKey(normStreet(a.name));
@@ -221,23 +240,38 @@ export function compileDictionaries({ statusMap, workTypes, streetAliases }) {
   }
   return {
     statusMap, workTypes, rules, aliases,
-    claimedIf: new RegExp(statusMap.rule_pattern.claimed_fixed_if),
-    unless: new RegExp(statusMap.rule_pattern.unless),
+    reportedIf: new RegExp(statusMap.unknown_status.reported_if),
+    unless: new RegExp(statusMap.unknown_status.unless),
   };
 }
 
-// Whether the owner has reported the violation as corrected; doubtful statuses are offered.
-export function statusOf(status, dicts) {
+// What the status says, by status-map.json, and whether the owner has told the city that the
+// violation is corrected (reported): true, false, or null when the copy cannot say.
+// certified: the city's date of the owner's report, "" when the record has none, undefined when
+// the copy has no such field. issued: the date of the city's present notice. A date before it is
+// of a report about an earlier notice: beforeNotice when the status does not itself speak of a
+// report, so that of this notice there is none. reportDate: the date of the report about this one.
+export function statusOf(status, dicts, certified, issued) {
   const known = dicts.statusMap.statuses[status];
-  const claimedFixed = known ? known.claimed_fixed : dicts.claimedIf.test(status) && !dicts.unless.test(status);
-  return { claimedFixed, doubtful: known?.doubtful ?? null, known: Boolean(known) };
+  const says = known ?? { owner_reported: dicts.reportedIf.test(status) && !dicts.unless.test(status) ? "yes" : "by-date" };
+  const byDate = says.owner_reported === "by-date";
+  const earlier = Boolean(certified && issued && certified < issued);
+  let reported = null;
+  if (says.owner_reported === "yes") reported = true;
+  else if (certified === "" || (byDate && earlier)) reported = false;
+  else if (certified && byDate) reported = true;
+  return { note: dicts.statusMap.default_note, ...says, known: Boolean(known), reported,
+    beforeNotice: byDate && earlier, reportDate: reported && certified && !earlier ? certified : null };
 }
 
-// The kind of work, by the first rule of work-types.json whose pattern matches.
-export function workTypeOf(description, dicts) {
-  const text = String(description || "").toUpperCase().replace(/\u001a/g, " ");
+const plainText = (description) => String(description || "").toUpperCase().replace(/\u001a/g, " ");
+
+// The kind of work, by the first rule of work-types.json whose pattern matches the text, or
+// whose order numbers have the record's.
+export function workTypeOf(description, dicts, orderNumber) {
+  const text = plainText(description);
   for (const rule of dicts.rules) {
-    if (!rule.any.some((re) => re.test(text))) continue;
+    if (!rule.any.some((re) => re.test(text)) && !rule.orders.includes(String(orderNumber ?? ""))) continue;
     if (rule.type === null) return { type: null, verdict: "unmatched", label: "Not a repair job", notRepair: true };
     return { type: rule.type, ...dicts.workTypes.types[rule.type] };
   }
@@ -265,29 +299,137 @@ export function placeOf(apartment) {
   return { whole: false, label: named[0].toUpperCase() + named.slice(1), tenant: named === "basement" ? "Tenant in the basement" : `Tenant on the ${named}`, floor: named };
 }
 
+// What the record says of the owner's report and of what the city saw after it: the first
+// sentences under a violation, "" when there is nothing to say.
+function reportSaid(st, { status, statusDate, certified, issued, certifyBy }, today) {
+  const since = statusDate ? shortDate(statusDate, today) : null;
+  const said = [];
+  // Both dates with their years, which are often years apart.
+  if (st.beforeNotice) said.push(`The owner told the city on ${shortDate(certified)} that this was corrected. The city sent a new notice on ${shortDate(issued)}.`);
+  else if (st.reportDate) said.push(`The owner told the city on ${shortDate(st.reportDate, today)} that this is corrected.`);
+  else if (st.reported) {
+    said.push(`The owner has told the city that this is corrected (status: ${status}).`);
+    // Said only of a copy with no such field: in one that has it, the city's record shows no date.
+    if (certified === undefined && st.city_always_dates) said.push("The city's page has the date.");
+  }
+  if (st.city_found === "still-there" && st.owner_reported === "yes") said.push("The city inspected again, found it not corrected and recorded the owner's report as false.");
+  else if (st.city_found === "still-there") said.push(`${since ? `On ${since} the` : "The"} city inspected again and found it not corrected.`);
+  else if (st.city_found === "corrected") said.push("The city saw this corrected. Paperwork is still missing, so the record stays open. No visit is suggested.");
+  else if (st.city_found === "reopened") said.push(`The city returned this violation to open${since ? ` on ${since}` : ""}.`);
+  else if (st.reported) said.push(st.note_in_time && st.reportDate && st.reportDate <= certifyBy ? st.note_in_time : st.note);
+  return said.join(" ");
+}
+
+// A record about an order to vacate. The city's text says one of two things: the place was lived
+// in again, or the order was not left posted there. Neither says that the order still stands.
+function orderSaid(text, apartment) {
+  const place = placeOf(apartment);
+  const [where, was] = place.whole ? ["these premises", "were"] : [place.apartment ? "this apartment" : "this place", "was"];
+  return `The city recorded that ${/27-2141/.test(text) ? `the order to vacate ${where} was not kept posted` : `${where} ${was} lived in again while under an order to vacate`}. `
+    + "This is not a repair job, and no visit is planned here. Whether the order still stands is on the city's page: open Repair/Vacate Orders on the building's official page.";
+}
+
 // Everything the page shows about one violation, and whether a visit can be planned for it.
-export function describeViolation(v, today, dicts) {
+// order: { id, whole }, another record of the same place that is about an order to vacate.
+export function describeViolation(v, today, dicts, order = null) {
   const due = correctBy(v);
   const daysLeft = daysBetween(today, due.date);
-  const st = statusOf(v.currentstatus, dicts);
-  const work = workTypeOf(v.novdescription, dicts);
+  const st = statusOf(v.currentstatus, dicts, v.certifieddate, v.novissueddate);
+  const certifyBy = v.newcertifybydate || v.originalcertifybydate || null;
+  const work = workTypeOf(v.novdescription, dicts, v.ordernumber);
   let when;
   if (daysLeft > 0) when = `correct by ${shortDate(due.date, today)} · ${plural(daysLeft, "day")} left`;
   else if (daysLeft === 0) when = `correct by ${shortDate(due.date, today)} · due today`;
   else when = `overdue ${plural(-daysLeft, "day")} · was due ${shortDate(due.date, today)}`;
   let reason = null;
-  if (st.claimedFixed) reason = `The owner has told the city this is corrected (status: ${v.currentstatus}); no visit is suggested.`;
-  else if (work.verdict === "specialist") reason = `${work.label}: needs a different kind of specialist; no visit is planned here.`;
-  else if (work.verdict !== "assign") reason = `${work.notRepair ? "Not a repair job" : "Not in the repair list"}; no visit is planned here.`;
+  if (work.verdict === "order") reason = orderSaid(v.novdescription, v.apartment);
+  else if (order) {
+    reason = `Another record of this ${order.whole ? "building" : placeOf(v.apartment).apartment ? "apartment" : "place"} is about an order to vacate (violation ${order.id}). `
+      + "No visit is planned here; whether the order still stands is on the city's page.";
+  } else if (st.city_found ? st.city_found === "corrected" : st.reported) {
+    reason = reportSaid(st, { status: v.currentstatus, statusDate: v.currentstatusdate, certified: v.certifieddate, issued: v.novissueddate, certifyBy }, today);
+  } else if (work.verdict === "specialist") reason = `${work.label}: needs a different kind of specialist; no visit is planned here.`;
+  else if (work.verdict !== "assign") reason = work.reason ?? `${work.notRepair ? "Not a repair job" : "Not in the repair list"}; no visit is planned here.`;
   return {
     id: v.violationid, class: v.class, classWord: CLASS_WORDS[v.class] || "", apartment: v.apartment, story: v.story,
     text: v.novdescription, issued: v.novissueddate,
     correctBy: due.date, correctByWas: due.was, daysLeft, overdue: daysLeft < 0, when,
     movedNote: due.was ? `correct-by date moved from ${shortDate(due.was, today)}` : null,
-    status: v.currentstatus, statusDate: v.currentstatusdate, claimedFixed: st.claimedFixed, doubtfulStatus: st.doubtful,
-    certifyBy: v.newcertifybydate || v.originalcertifybydate || null,
+    status: v.currentstatus, statusDate: v.currentstatusdate, certified: v.certifieddate, reported: st.reported, beforeNotice: st.beforeNotice,
+    certifyBy,
     work, plan: { offered: reason === null, reason, target: daysLeft < 0 ? "earliest visit" : "visit by the correct-by date" },
   };
+}
+
+// The city's pages that the lines under a violation link.
+export const CITY_PAGES = {
+  glossary: "https://www.nyc.gov/assets/hpd/downloads/pdfs/services/hpdonline-violation-statuses-glossary.pdf",
+  civ14: "https://www.nyc.gov/assets/hpd/downloads/pdfs/services/certification-of-corrections-cy25.pdf",
+  complaint: "https://portal.311.nyc.gov/article/?kanumber=KA-01074",
+  penalties: "https://www.nyc.gov/site/hpd/services-and-information/penalties-and-fees.page",
+  orders: "https://www.nyc.gov/site/hpd/services-and-information/orders.page",
+};
+
+// The lines the page shows with a violation (a result of describeViolation), each
+// { text, links: { words of the text: address } }:
+//   record    its number and dates, as the city's page has them
+//   lines     what the record says of the owner's report, of the city's own check and of an order
+//             to vacate, and what follows from it
+//   means     what the city means by the status
+//   noReport  whether the record shows a report of the owner's, when it does not or the copy cannot say
+//   reading   the kind of work, which is Mendby's reading and not the city's
+export function violationWords(v, { today, dicts, officialUrl }) {
+  const st = statusOf(v.status, dicts, v.certified, v.issued);
+  const date = (d) => shortDate(d, today);
+  const lines = [];
+  const add = (text, links = {}) => lines.push({ text, links });
+  if (v.work.verdict === "order") {
+    add(v.plan.reason, { "the building's official page": officialUrl });
+    add("Only HPD lifts such an order, after the owner corrects its conditions and asks for a dismissal inspection.", { "Only HPD lifts such an order": CITY_PAGES.orders });
+    add("Living there? HPD Emergency Housing Services: 212-863-7660.");
+  } else {
+    const said = reportSaid(st, v, today);
+    if (said) add(said, { "The city's page": officialUrl });
+    if (st.not_accepted) add("Not fixed? The tenant can make a new complaint to 311.", { 311: CITY_PAGES.complaint });
+    else if (st.reported && !st.city_found) {
+      add("Not fixed? The tenant can challenge the owner's report by phone, e-mail or mail, as HPD's letter to the tenant (form CIV-14) says, or make a new complaint to 311.",
+        { "form CIV-14": CITY_PAGES.civ14, 311: CITY_PAGES.complaint });
+    }
+    // By the text, not by the kind of work: an order to clean off mold is about mold, too.
+    const about = (type) => dicts.rules.find((r) => r.type === type).any.some((re) => re.test(plainText(v.text)));
+    if (st.closes_after_70_days && st.reportDate && !about("lead") && !about("mold")) {
+      add(`Unless the city inspects again, it closes the violation on the owner's word 70 days after that report: on or after ${date(addDays(st.reportDate, 70))}.`, { "70 days": CITY_PAGES.penalties });
+    }
+    if (st.owner_reported === "unclear" && v.certified) {
+      add(`The city's record has a certification date, ${date(v.certified)}, next to this status. What the date means here the city's definitions do not say: see the city's page.`, { "see the city's page": officialUrl });
+    }
+    if (v.overdue && st.reported === false && st.city_found !== "corrected" && v.certifyBy >= today) {
+      add(`The date to correct has passed. The owner can still report the correction to the city until ${date(v.certifyBy)}.`);
+    }
+  }
+  const glossary = { glossary: CITY_PAGES.glossary, "form CIV-14": CITY_PAGES.civ14 };
+  const byDate = st.owner_reported !== "yes";
+  return {
+    record: [`Violation ${v.id}`, v.issued && `issued ${date(v.issued)}`, v.statusDate && `status since ${date(v.statusDate)}`].filter(Boolean).join(" · "),
+    lines,
+    means: !st.known ? null : { links: glossary, text: st.definition ? `What the city means by this status: “${st.definition}” (HPD, Violation Status glossary)`
+      : st.without_definition ?? "The city's glossary gives no definition of this status." },
+    noReport: byDate && v.certified === "" ? { text: "The city's record shows no report from the owner that this is corrected.", links: {} }
+      : byDate && v.certified === undefined ? { text: "This copy does not say whether the owner has reported a correction: see the city's page.", links: { "see the city's page": officialUrl } } : null,
+    reading: v.work.licence_register ? `Mendby's reading of the city's text: ${v.work.label.toLowerCase()}. A contractor needs a ${v.work.licence_register}.` : null,
+  };
+}
+
+// What a missed date can cost, by class: the city's amounts for violations issued since Dec 8, 2023.
+const PENALTIES = {
+  A: "$50–$150 plus $25 a day",
+  B: "$75–$500 plus $25–$125 a day",
+  C: "from $150–$750 plus $50–$150 a day in a building of five homes or fewer, to $150–$1,200 plus $150–$1,200 a day in a larger one; "
+    + "lead paint, heat and self-closing doors have their own amounts",
+};
+export function missedDateCost(classLetter) {
+  return { text: `If a violation is not corrected and reported in time, Housing Court may set a civil penalty. For class ${classLetter}: ${PENALTIES[classLetter]}. `
+    + "(HPD, Penalties and Fees, read on Dec 24, 2026)", links: { "Penalties and Fees": CITY_PAGES.penalties } };
 }
 
 // ---- licenses ----
@@ -416,21 +558,42 @@ export class NycCopy {
     const b = f.buildings[x.id];
     if (!b) return null;
     const address = Object.fromEntries(f.building_fields.map((k, i) => [k, b.address[i]]));
-    const today = this.today();
-    const violations = b.violations
-      .map((v) => Object.fromEntries(f.violation_fields.map((k, i) => [k, v[i]])))
-      .map((v) => describeViolation(v, today, this.dicts));
     const range = address.lowhousenumber && address.lowhousenumber !== address.highhousenumber
       ? ` (${address.lowhousenumber}–${address.highhousenumber})` : "";
     return {
       id: x.id, address, officialUrl: officialBuildingUrl(x.id),
       label: `${address.housenumber}${range} ${address.streetname}, ${BORO_NAMES[address.boroid] || ""} ${address.zip || ""}`.trim(),
-      violations,
-      counts: {
-        total: violations.length, planable: violations.filter((v) => v.plan.offered).length,
-        overdue: violations.filter((v) => v.overdue).length, claimedFixed: violations.filter((v) => v.claimedFixed).length,
-      },
+      ...this.described(b.violations.map((v) => Object.fromEntries(f.violation_fields.map((k, i) => [k, v[i]]))), this.today()),
     };
+  }
+
+  // The rows of one building as the page shows them on a day, and their counts. No visit is
+  // planned in a place that another row says is about an order to vacate; an order for the
+  // whole building is about every place in it.
+  described(rows, today) {
+    const at = (v) => (wholeBuilding(v.apartment) ? "" : String(v.apartment).trim().toUpperCase());
+    const alone = rows.map((v) => describeViolation(v, today, this.dicts));
+    const orders = alone.filter((v) => v.work.verdict === "order");
+    const violations = alone.map((v, i) => {
+      const o = orders.find((x) => ["", at(v)].includes(at(x)));
+      return o && v.work.verdict !== "order" ? describeViolation(rows[i], today, this.dicts, { id: o.id, whole: at(o) === "" }) : v;
+    });
+    const count = (test) => violations.filter(test).length;
+    return { violations, counts: { total: violations.length, planable: count((v) => v.plan.offered), overdue: count((v) => v.overdue), ownerReported: count((v) => v.reported) } };
+  }
+
+  // A building recorded earlier (data/example-run.json), described again by today's rules for the
+  // day it was recorded on: what the page says of its rows does not depend on when that was.
+  describedAgain(building, today) {
+    return { ...building, ...this.described(building.violations.map((v) => ({
+      violationid: v.id, class: v.class, apartment: v.apartment, story: v.story, novdescription: v.text, novissueddate: v.issued,
+      originalcorrectbydate: v.correctByWas ?? v.correctBy, newcorrectbydate: v.correctByWas ? v.correctBy : "",
+      newcertifybydate: v.certifyBy, currentstatus: v.status, currentstatusdate: v.statusDate, certifieddate: v.certified })), today) };
+  }
+
+  // The lines shown with a violation of a building, for the day it was described for.
+  words(violation, building, today = this.today()) {
+    return violationWords(violation, { today, dicts: this.dicts, officialUrl: building.officialUrl });
   }
 
   // A DCWP home improvement contractor license from the copy of the register, and whether it is

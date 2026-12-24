@@ -437,22 +437,23 @@ const FLOWS = {
       await context.close();
     }, "http://127.0.0.1:18091/key-used-up/v1");
   },
-  // The provider's limit: the fourth call of step 1 refused for the day.
+  // The provider's limit: the third call of step 1 refused for the day.
   async "provider-day"(size) {
     const { context, page, width } = await open(size);
-    await router.control({ scenario: `shots-day-${width}`, tag: "step 1", fail: { "step 1": { 4: "day" } } });
+    await router.control({ scenario: `shots-day-${width}`, tag: "step 1", fail: { "step 1": { 3: "day" } } });
     await plan(page);
     await step(page, 1);
     await shot(page, "provider-day", width, { focus: "#board-message", block: "center", board: true });
     await router.control({ scenario: "shots", tag: null, fail: null });
     await context.close();
   },
-  // The provider takes five requests a minute: the step got its answers, the next one counts down.
+  // The provider takes three requests a minute: step 1 got its answers, step 2 counts down.
   async "provider-minute"(size) {
     const { context, page, width } = await open(size);
-    await router.control({ scenario: `shots-minute-${width}`, tag: "step 1", perMinute: 5 });
+    await router.control({ scenario: `shots-minute-${width}`, tag: "step 1", perMinute: 3 });
     await plan(page);
     await step(page, 1);
+    await step(page, 2);
     await shot(page, "provider-minute", width, { focus: "#board-message", block: "center", board: true });
     await router.control({ scenario: "shots", tag: null, perMinute: null });
     await context.close();

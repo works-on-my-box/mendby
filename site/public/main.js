@@ -1,8 +1,8 @@
 // The first screen (index.html): the address search, a building's open violations, the
 // examples of the day and the license check. A script file of its own, not inline: the page's
 // Content-Security-Policy runs scripts from this site's files only (_headers).
-import { CITY_SEARCH_URL, placeOf } from "./js/nyc-copy.js";
-import { copy, ready } from "./js/page.js";
+import { addDays, CITY_SEARCH_URL, missedDateCost, placeOf, shortDate } from "./js/nyc-copy.js";
+import { copy, ready, repair } from "./js/page.js";
 import { Board } from "./js/board.js";
 import { violationTitle } from "./js/board-words.js";
 import { Example } from "./js/example.js";
@@ -22,17 +22,42 @@ function exampleButtons() {
 
 // The next step the city offers for a violation that needs another kind of specialist.
 const REPORT_311 = 'If it is not fixed, report it to <a href="https://portal.311.nyc.gov/">311</a>.';
+const HOW_TO_CONNECT = '<a href="about.html#for-contractors">How a contractor connects</a>';
+
+// A line of nyc-copy.js, { text, links: { words: address } }, as HTML.
+function linked({ text, links }) {
+  const words = Object.keys(links);
+  return words.length ? esc(text).replace(new RegExp(words.map(esc).join("|"), "g"), (w) => `<a href="${esc(links[w])}">${w}</a>`) : esc(text);
+}
+
+// Under a violation a visit can be planned for: the button, or the visit booked for it on this page. In the
+// example run the list is the recorded building's, and none of its visits was booked by the visitor.
+function planOrBooked(v) {
+  const booked = Example.on ? null : Board.bookings.get(v.id);
+  return booked ? `<p class="v-booked">${esc(booked)}</p>` : `<button type="button" data-plan="${esc(v.id)}">Plan the repair</button>`;
+}
+document.addEventListener("visit-booked", () => {
+  for (const v of shown?.violations ?? []) {
+    const action = v.plan.offered && document.querySelector(`[data-violation="${CSS.escape(v.id)}"] .v-action`);
+    if (action) action.innerHTML = trustedHtml(planOrBooked(v));
+  }
+});
 
 // The list of a building: the violations a visit can be planned for first, the rest below, each
 // group in the copy's order. A violation of a known kind of work is said in plain words, with
 // the city's text and status under "As the city wrote it"; any other keeps the city's text in sight.
-function showBuilding(b) {
+// Under each, its number and dates and what the city's record says of the owner's report.
+// today, since: the day it is shown for and the copy's first correct-by date, when the building
+// is a recorded one.
+function showBuilding(b, { today = copy.today(), since = copy.meta.scope_cutoff } = {}) {
   shown = b;
   const ordered = [...b.violations.filter((v) => v.plan.offered), ...b.violations.filter((v) => !v.plan.offered)];
   const rows = ordered.map((v) => {
     const title = violationTitle(v);
-    const status = `${esc(v.status)}${v.doubtfulStatus ? `<br><small>${esc(v.doubtfulStatus)}</small>` : ""}`;
-    const specialist = !v.plan.offered && !v.claimedFixed && v.work.verdict === "specialist";
+    const words = copy.words(v, b, today);
+    const status = [words.means, words.noReport].filter(Boolean).map(linked);
+    // Why no visit is planned, unless the lines above say it already.
+    const reason = v.plan.offered || words.lines.some((line) => line.text === v.plan.reason) ? null : v.plan.reason;
     return `
     <li class="violation" data-violation="${esc(v.id)}" data-class="${esc(v.class)}"${v.overdue ? " data-overdue" : ""}>
       <div class="v-head">
@@ -41,16 +66,20 @@ function showBuilding(b) {
         <span class="due">${esc(v.when)}</span>
       </div>
       ${title ? `<p class="v-title">${esc(title)}</p>` : ""}
+      <p class="v-record moved">${esc(words.record)}</p>
       ${v.movedNote ? `<p class="moved">${esc(v.movedNote)}</p>` : ""}
-      ${title ? `<details class="v-city"><summary>As the city wrote it</summary><p class="v-text">${esc(v.text)}</p><p class="v-status">Status: ${status}</p></details>
-      ${v.work.licence_register ? `<p class="v-licence">Contractor needs a ${esc(v.work.licence_register)}</p>` : ""}`
+      ${words.lines.length ? `<div class="v-said bv-city">${words.lines.map((line) => `<p>${linked(line)}</p>`).join("")}</div>` : ""}
+      ${title ? `<details class="v-city"><summary>As the city wrote it</summary><p class="v-text">${esc(v.text)}</p><p class="v-status">Status: ${esc(v.status)}</p>
+        ${status.map((line) => `<p class="v-status">${line}</p>`).join("")}</details>
+      ${words.reading ? `<p class="v-licence">${esc(words.reading)}</p>` : ""}`
       : `<p class="v-text">${esc(v.text)}</p>
       <dl class="v-meta">
-        <div><dt>Status, as the city writes it</dt><dd class="status">${status}</dd></div>
-        <div><dt>Kind of work</dt><dd>${esc(v.work.label)}${v.work.licence_register ? `<br><small>Contractor needs a ${esc(v.work.licence_register)}</small>` : ""}</dd></div>
+        <div><dt>Status, as the city writes it</dt><dd class="status">${[esc(v.status), ...status.map((line) => `<small>${line}</small>`)].join("<br>")}</dd></div>
+        <div><dt>Kind of work</dt><dd>${esc(v.work.label)}</dd></div>
       </dl>`}
-      <div class="v-action">${v.plan.offered ? `<button type="button" data-plan="${esc(v.id)}">Plan the repair</button>` : `<p class="reason">${esc(v.plan.reason)}</p>`}
-        ${specialist ? `<p class="next-step">${REPORT_311}</p>` : ""}</div>
+      ${v.plan.offered ? `<div class="v-action">${planOrBooked(v)}</div>` : ""}
+      ${reason ? `<div class="v-action"><p class="reason">${linked({ text: reason, links: { "on the city's page": b.officialUrl } })}${reason === v.work.reason ? ` ${HOW_TO_CONNECT}` : ""}</p>
+        ${/needs a different kind of specialist/.test(reason) ? `<p class="next-step">${REPORT_311}</p>` : ""}</div>` : ""}
     </li>`;
   }).join("");
   $("answer").innerHTML = trustedHtml(`
@@ -58,13 +87,26 @@ function showBuilding(b) {
       <h2 data-building="${esc(b.id)}">${esc(b.label)}</h2>
       <p class="official"><a href="${esc(b.officialUrl)}">Official building page (HPD Online)</a></p>
       <ul class="counts" aria-label="In this copy">
-        <li><b>${b.counts.total}</b> open violations with a correct-by date</li>
-        <li><b>${b.counts.planable}</b> a visit can be planned for</li>
+        <li><b>${b.counts.total}</b> open violations due since ${esc(shortDate(since, today))}</li>
+        <li><b>${b.counts.planable}</b> a visit can be planned for here</li>
         <li><b>${b.counts.overdue}</b> overdue</li>
-        <li><b>${b.counts.claimedFixed}</b> reported by the owner as corrected</li>
+        <li><b>${b.counts.ownerReported}</b> the owner has told the city are corrected</li>
       </ul>
+      <p class="official">Older open violations are not in this copy: the city's page for this building lists them all.</p>
     </div>
     <ol class="violations">${rows}</ol>`);
+}
+
+// On the board, folded under the violation: what a missed date can cost, by its class. The
+// board's own script draws the violation; this stands right after it.
+function showCost(violation) {
+  let cost = $("board-cost");
+  if (!cost) {
+    cost = Object.assign(document.createElement("details"), { id: "board-cost", className: "bv-city" });
+    $("board-violation").after(cost);
+  }
+  cost.hidden = !violation;
+  if (violation) cost.innerHTML = trustedHtml(`<summary>What a missed date can cost</summary><p>${linked(missedDateCost(violation.class))}</p>`);
 }
 
 const NOT_FOUND = {
@@ -127,7 +169,9 @@ document.addEventListener("click", (ev) => {
     document.querySelectorAll("[data-violation]").forEach((row) => row.removeAttribute("data-selected"));
     el.closest("[data-violation]").setAttribute("data-selected", "1");
     document.body.dataset.plan = el.dataset.plan;
-    Board.plan(shown, shown.violations.find((v) => v.id === el.dataset.plan));
+    const violation = shown.violations.find((v) => v.id === el.dataset.plan);
+    Board.plan(shown, violation);
+    showCost(violation);
     // The address keeps the building and the violation: the page opens on them again when a
     // provider's sign-in brings the visitor back, or from a link.
     const url = new URL(location.href);
@@ -189,8 +233,11 @@ document.addEventListener("example-start", (ev) => {
   beforeExample ??= { html: $("answer").innerHTML, shown, current, q: $("q").value,
     answered: document.body.dataset.answered, plan: document.body.dataset.plan };
   const { building, violation } = ev.detail;
+  const { asOf, sources } = Example.record;
   current = [];
-  showBuilding(building);
+  // Its list is told by the same rules as a live one, for the day and the copy it was recorded on.
+  showBuilding(copy.describedAgain(building, asOf), { today: asOf, since: addDays(sources[0].copiedAtNewYork.slice(0, 10), -30) });
+  showCost(building.violations.find((v) => v.id === violation));
   $("q").value = building.label;
   document.querySelector(`[data-violation="${CSS.escape(violation)}"]`)?.setAttribute("data-selected", "1");
   document.body.dataset.answered = "found";
@@ -199,6 +246,7 @@ document.addEventListener("example-start", (ev) => {
 document.addEventListener("example-end", () => {
   if (!beforeExample) return;
   ({ shown, current } = beforeExample);
+  showCost(repair.violation);
   $("answer").innerHTML = trustedHtml(beforeExample.html);
   $("q").value = beforeExample.q;
   for (const key of ["answered", "plan"]) {
@@ -208,6 +256,8 @@ document.addEventListener("example-end", () => {
   beforeExample = null;
 });
 document.addEventListener("example-live", async (ev) => {
+  // Run it live plans this violation anew, also one the visitor has booked a visit for already.
+  Board.bookings.delete(ev.detail.plan);
   await answer(ev.detail.q);
   [...document.querySelectorAll("button[data-plan]")].find((b) => b.dataset.plan === ev.detail.plan)?.click();
 });

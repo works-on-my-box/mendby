@@ -42,10 +42,12 @@ export class VisitWindow {
 
   static show(offer, window, receiptSha256, caller, resolve) {
     document.title = `Confirm your visit - ${SITE_NAME} (sample)`;
+    // The bridge page has none. Without it a phone lays the window out for a desktop and shrinks it.
+    const viewport = Object.assign(document.createElement("meta"), { name: "viewport", content: "width=device-width, initial-scale=1" });
     const sheet = document.createElement("link");
     sheet.rel = "stylesheet";
     sheet.href = new URL("../styles.css", import.meta.url).href;
-    document.head.append(sheet);
+    document.head.append(viewport, sheet);
     const band = Object.assign(document.createElement("div"), { className: "sample-band", textContent: "Sample contractor site in the {{product}} partner sandbox — not a real company." });
     document.body.append(band);
     const main = document.createElement("main");

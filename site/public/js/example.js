@@ -17,7 +17,7 @@ import { trustedHtml } from "./trusted-html.js";
 const $ = (selector, root = document) => root.querySelector(selector);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const HASH = "#recorded-run";
-const QUIET_STATUS = "Example run: no AI model is used.";
+const QUIET_STATUS = "Example run: no AI model is used and nothing is sent to any site.";
 // How long a partner's row shows that it is being asked before its recorded answer comes in.
 const ASK_MS = 600;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -55,7 +55,7 @@ export const Example = {
     if (location.hash !== HASH || Board.liveBusy) return;
     const violation = record.building.violations.find((v) => v.id === record.violationId);
     this.record = record;
-    this.saved = { repair: { ...repair }, booked: Board.booked, notes: new Map(Board.notes), trouble: Board.trouble, holdUntil: Board.holdUntil,
+    this.saved = { repair: { ...repair }, booked: Board.booked, notes: new Map(Board.notes), silent: Board.silent, trouble: Board.trouble, holdUntil: Board.holdUntil,
       message: $("#board-message")?.textContent ?? "" };
     this.on = true;
     this.run += 1;
@@ -170,6 +170,7 @@ export const Example = {
     Object.assign(repair, saved.repair);
     Board.booked = saved.booked;
     Board.notes = saved.notes;
+    Board.silent = saved.silent;
     Board.trouble = saved.trouble;
     Board.turn = new Map();
     Board.turnStep = null;
@@ -184,9 +185,12 @@ export const Example = {
       document.dispatchEvent(new CustomEvent("example-live", { detail: { q: record.building.label, plan: live } }));
       return;
     }
+    // The page's own list is back, and its length is not the example's: the board has moved under the visitor.
     const heading = $("#board-heading");
-    if (heading && !$("#board").hidden) heading.focus({ preventScroll: true });
-    else $("#q")?.focus();
+    if (heading && !$("#board").hidden) {
+      $("#board").scrollIntoView({ block: "start" });
+      heading.focus({ preventScroll: true });
+    } else $("#q")?.focus();
   },
 
   // A step button: each partner the step asks gets the same consent card as in a live run, and
@@ -204,13 +208,13 @@ export const Example = {
     try {
       for (const q of written.requests) {
         const partner = repair.partnerByTool(q.tool);
-        const requestText = recorded.requests.find((x) => x.partner === partner.id)?.text ?? q.request;
         let decision = "allow";
         if (this.always.has(partner.id)) {
           repair.noteAsked(partner.id, "allowed");
           Board.notes.delete(partner.id);
         } else {
-          decision = await Board.consent({ peerOrigin: new URL(partner.url).host, requestText }, this.consentAbort.signal);
+          // The request a live run sends now: the recorded run's may be in the words of an earlier version of the site.
+          decision = await Board.consent({ peerOrigin: new URL(partner.url).host, requestText: q.request }, this.consentAbort.signal);
           if (run !== this.run) return;
         }
         if (decision === "always") this.always.add(partner.id);

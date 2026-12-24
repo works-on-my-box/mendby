@@ -1,5 +1,8 @@
 // runner.js — the AgentRunner intrinsic.
 // Changed by agentic-web. See README.md in this folder for what changed.
+// Changed again in this repository, on top of the file of its commit 287d599: the page may know an
+// agent's answer from what its tools brought (ctx.actions.stepAnswer), and the agent then ends
+// with no model call to say it again. This site's own choice, not proposed there.
 //
 // Two interchangeable implementations of one agent's LLM tool-calling loop:
 //   * runAgentManual   — a dependency-free reference loop (default).
@@ -837,6 +840,14 @@ export async function runAgentManual(ctx, agentName, userText, parentSpan, chain
       for (const result of toolResults) {
         messages.push({ role: "tool", tool_call_id: result.id, name: result.name, content: result.content });
         trace.note("tool_result", { parent: agentSpan, origin, tool: result.name, preview: result.content.slice(0, 200), type: ChatMessageType.AGENT_TOOL_RESULT });
+      }
+      // The page may know this agent's answer from what its tools brought: the agent is then
+      // done, with no model call to say it again. Anything but a text leaves it to the model.
+      const known = ctx.actions?.stepAnswer?.(ctx, toolResults);
+      if (typeof known === "string") {
+        finalText = known;
+        answered = true;
+        break;
       }
     }
     // A model that called tools on every step never answered. Fail, so the caller does

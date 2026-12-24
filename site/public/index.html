@@ -42,6 +42,7 @@
     <header class="board-head">
       <h2 id="board-heading" tabindex="-1">Repair visit</h2>
       <p id="board-sub"></p>
+      <p class="board-how">You decide. Each site's assistant asks and answers in plain words. Code checks every answer and picks the visit.</p>
       <div id="board-violation"></div>
     </header>
     <p class="sandbox-band"><b>Partner sandbox.</b> Until real contractors connect their sites, %SAMPLE_CONTRACTORS% and a sample tenant page stand in, so you can run the whole path. The violations, the deadlines and the city's license register are real. <a href="about.html#for-contractors">How a contractor connects</a></p>
@@ -55,6 +56,7 @@
     <div class="row" data-row="contractors"><h3>Contractors</h3><div id="contractor-cards"></div></div>
     <div class="row" data-row="tenant"><h3>Tenant's door</h3><div id="tenant-card"></div></div>
     <p class="steps"><button type="button" data-step="1"></button><button type="button" data-step="2"></button><button type="button" data-step="3"></button></p>
+    <p class="steps-note">A step's request goes to the AI model first; a partner site gets it only after your Allow.</p>
     <div id="board-activity" role="status" tabindex="-1" hidden></div>
     <p id="board-message" role="status"></p>
     <p id="board-result"></p>
@@ -62,6 +64,7 @@
   <section class="board-empty" aria-label="Repair visit">
     <h2>Repair visit</h2>
     <p class="board-empty-sub">Three yeses needed: your limit, a licensed contractor, the tenant's door.</p>
+    <p class="board-how">You decide. Each site's assistant asks and answers in plain words. Code checks every answer and picks the visit.</p>
     <ol class="empty-rows">
       <li><b>Owner</b><span>a limit for this repair</span></li>
       <li><b>Contractors</b><span>sealed offers, licenses checked</span></li>

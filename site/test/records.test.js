@@ -1,0 +1,274 @@
+// What the page says of a city record, word for word: the owner's report, what the city saw after
+// it, an order to vacate, and the city's own words about the status. On a copy with the city's
+// date of the report and on one without it (records.js).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { CITY_PAGES, compileDictionaries, describeViolation, missedDateCost, NycCopy, violationWords, workTypeOf } from "../public/js/nyc-copy.js";
+import { openViolations } from "../public/js/open-violations.js";
+import { BUILDINGS, smallCopy, TODAY } from "./records.js";
+
+const read = (name) => JSON.parse(readFileSync(new URL(`../../data/${name}`, import.meta.url), "utf8"));
+const dictionaries = { statusMap: read("status-map.json"), workTypes: read("work-types.json"), streetAliases: read("street-aliases.json") };
+const dicts = compileDictionaries(dictionaries);
+const HOUSE_PAGE = "https://hpdonline.nyc.gov/hpdonline/building/900001";
+
+// The small copy, opened as the page opens it, at noon in New York on TODAY.
+async function open(options) {
+  const files = smallCopy(options);
+  const data = { "status-map.json": dictionaries.statusMap, "work-types.json": dictionaries.workTypes, "street-aliases.json": dictionaries.streetAliases };
+  const fetchJson = async (url) => {
+    const found = url.startsWith("copy/") ? files[url.slice(5)] : data[url.slice(5)];
+    assert.ok(found, url);
+    return { data: JSON.parse(JSON.stringify(found)), bytes: 0 };
+  };
+  return new NycCopy({ copyBase: "copy/", dictBase: "data/", fetchJson, now: () => new Date(`${TODAY}T17:00:00Z`) }).open();
+}
+async function cards(options) {
+  const copy = await open(options);
+  const all = {};
+  for (const [id, file] of Object.values(BUILDINGS).map((x) => [x, "2-10451"])) {
+    const building = await copy.building({ id, file });
+    for (const v of building.violations) all[v.id] = { ...v, words: copy.words(v, building), building };
+  }
+  return all;
+}
+const texts = (card) => card.words.lines.map((line) => line.text);
+const T = "Not fixed? The tenant can challenge the owner's report by phone, e-mail or mail, as HPD's letter to the tenant (form CIV-14) says, or make a new complaint to 311.";
+
+test("a violation's own line: its number, when the city issued it and since when it has its status", async () => {
+  const all = await cards();
+  assert.equal(all[1001].words.record, "Violation 1001 · issued Nov 17 · status since Dec 15");
+  assert.equal(all[1003].words.record, "Violation 1003 · issued Dec 15 · status since Dec 15");
+});
+
+test("the owner's report with the city's date: when, what the city did about it, what the tenant can do, and no visit", async () => {
+  const all = await cards();
+  assert.deepEqual(texts(all[1001]), ["The owner told the city on Nov 26 that this is corrected. The city plans to inspect again. No visit is suggested.", T]);
+  assert.deepEqual(all[1001].words.lines[1].links, { "form CIV-14": CITY_PAGES.civ14, 311: CITY_PAGES.complaint });
+  assert.equal(all[1001].plan.offered, false);
+  assert.equal(all[1001].plan.reason, texts(all[1001])[0], "the assistant reads the same");
+  assert.deepEqual(texts(all[1007]), ["The owner told the city on Nov 26 that this is corrected. The city has not confirmed it. No visit is suggested.", T,
+    "Unless the city inspects again, it closes the violation on the owner's word 70 days after that report: on or after Feb 4, 2027."]);
+  assert.deepEqual(all[1007].words.lines[2].links, { "70 days": CITY_PAGES.penalties });
+});
+
+test("the city found it still there after the report: both are said and a visit can be planned", async () => {
+  const all = await cards();
+  assert.deepEqual(texts(all[1002]), ["The owner told the city on Dec 2 that this is corrected. On Dec 8 the city inspected again and found it not corrected."]);
+  assert.equal(all[1002].plan.offered, true);
+  assert.deepEqual(texts(all[1012]), ["The owner told the city on Nov 20 that this is corrected. "
+    + "The city inspected again, found it not corrected and recorded the owner's report as false."]);
+  assert.equal(all[1012].plan.offered, true);
+});
+
+test("no report in the record: said under the city's text; past the date, until when the owner can still report", async () => {
+  const all = await cards();
+  assert.deepEqual(texts(all[1005]), ["The date to correct has passed. The owner can still report the correction to the city until Dec 31."]);
+  assert.deepEqual(texts(all[1006]), []);
+  for (const id of [1005, 1006]) {
+    assert.equal(all[id].plan.offered, true);
+    assert.equal(all[id].words.noReport.text, "The city's record shows no report from the owner that this is corrected.");
+  }
+  for (const id of [1001, 1002, 1007, 1012, 1013, 1014]) assert.equal(all[id].words.noReport, null, id);
+});
+
+// One violation described and worded for TODAY.
+const say = (fields, order = null) => {
+  const v = describeViolation({ violationid: "1", class: "B", apartment: "3A", novissueddate: "2026-10-22", originalcorrectbydate: "2026-11-26",
+    originalcertifybydate: "2026-12-10", novdescription: "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES", currentstatusdate: "2026-12-08", ...fields }, TODAY, dicts, order);
+  return { ...v, words: violationWords(v, { today: TODAY, dicts, officialUrl: HOUSE_PAGE }) };
+};
+const first = (fields) => texts(say(fields))[0];
+
+test("each status has its own words after the owner's report", () => {
+  const told = "The owner told the city on Dec 12 that this is corrected.";
+  const certifieddate = "2026-12-12";                  // after the last day to report, Dec 10
+  for (const [currentstatus, after] of Object.entries({
+    "NOV SENT OUT": "The city has not confirmed it. No visit is suggested.",
+    "NOV CERTIFIED ON TIME": "The city has not confirmed it. No visit is suggested.",
+    "NOV CERTIFIED LATE": "The report came after the city's date, so the city did not accept it. No visit is suggested: by the owner's report it is corrected.",
+    "INVALID CERTIFICATION": "The city did not accept the paperwork of that report. No visit is suggested: by the owner's report it is corrected.",
+    "VIOLATION WILL BE REINSPECTED": "The city plans to inspect again. No visit is suggested.",
+    "FIRST NO ACCESS TO RE- INSPECT VIOLATION": "An inspector came to check and could not get in. No visit is suggested.",
+    "SECOND NO ACCESS TO RE-INSPECT VIOLATION": "An inspector came to check and could not get in. No visit is suggested.",
+  })) {
+    assert.equal(first({ currentstatus, certifieddate }), `${told} ${after}`, currentstatus);
+    assert.equal(texts(say({ currentstatus, certifieddate }))[1], /LATE|INVALID/.test(currentstatus) ? "Not fixed? The tenant can make a new complaint to 311." : T, currentstatus);
+  }
+  assert.equal(first({ currentstatus: "DEFECT LETTER ISSUED", certifieddate: "" }),
+    "The city saw this corrected. Paperwork is still missing, so the record stays open. No visit is suggested.");
+  assert.equal(first({ currentstatus: "VIOLATION REOPEN", certifieddate: "" }), "The city returned this violation to open on Dec 8.");
+  assert.equal(first({ currentstatus: "NOT COMPLIED WITH", certifieddate: "" }), "On Dec 8 the city inspected again and found it not corrected.");
+  assert.equal(first({ currentstatus: "CERTIFICATION POSTPONMENT DENIED", certifieddate: "2026-12-02" }),
+    "The city's record has a certification date, Dec 2, next to this status. What the date means here the city's definitions do not say: see the city's page.");
+});
+
+test("reported by the status alone: the city's page has the date only where the city always has one, and only a copy without the field says so", () => {
+  const told = (status) => `The owner has told the city that this is corrected (status: ${status}).`;
+  const after = "The city has not confirmed it. No visit is suggested.";
+  assert.equal(first({ currentstatus: "CIV14 MAILED" }), `${told("CIV14 MAILED")} The city's page has the date. ${after}`);
+  assert.equal(first({ currentstatus: "CIV14 MAILED", certifieddate: "" }), `${told("CIV14 MAILED")} ${after}`);
+  // HPD Online shows no date for many records with this status.
+  for (const certifieddate of [undefined, ""]) {
+    assert.equal(first({ currentstatus: "INVALID CERTIFICATION", certifieddate }),
+      `${told("INVALID CERTIFICATION")} The city did not accept the paperwork of that report. No visit is suggested: by the owner's report it is corrected.`);
+  }
+});
+
+test("a report from before the city's present notice is not a report about it: both dates are said, and a visit can be planned", async () => {
+  const all = await cards();
+  // Both dates with their years: "Aug 4, 2014 … Dec 16" would read as one year.
+  const said = "The owner told the city on Aug 4, 2014 that this was corrected. The city sent a new notice on Dec 16, 2026.";
+  assert.deepEqual(texts(all[1016]), [said]);
+  assert.deepEqual([all[1016].reported, all[1016].plan.offered, all[1016].words.noReport], [false, true, null]);
+  const before = { novissueddate: "2026-12-16", certifieddate: "2014-08-04" };
+  // The rest of the rules as for a violation the owner has not reported.
+  assert.deepEqual(texts(say({ ...before, currentstatus: "NOV SENT OUT", originalcorrectbydate: "2026-12-21", originalcertifybydate: "2026-12-30" })),
+    [said, "The date to correct has passed. The owner can still report the correction to the city until Dec 30."]);
+  assert.deepEqual(texts(say({ ...before, currentstatus: "NOT COMPLIED WITH", currentstatusdate: "2026-12-20" })), [`${said} On Dec 20 the city inspected again and found it not corrected.`]);
+  assert.equal(say({ ...before, currentstatus: "DEFECT LETTER ISSUED" }).plan.reason, `${said} The city saw this corrected. Paperwork is still missing, so the record stays open. No visit is suggested.`);
+  assert.equal(say({ ...before, currentstatus: "NOV SENT OUT", novdescription: "ABATE THE INFESTATION CONSISTING OF ROACHES" }).plan.reason, "Pests: needs a different kind of specialist; no visit is planned here.");
+  assert.equal(say({ ...before, currentstatus: "SOMETHING NEW" }).reported, false);
+  // The same day, or no date of the notice: the report counts. So does it where the status itself says that the owner reported.
+  for (const novissueddate of ["2014-08-04", "", undefined]) {
+    const v = say({ certifieddate: "2014-08-04", novissueddate, currentstatus: "NOV SENT OUT" });
+    assert.deepEqual([v.reported, texts(v)[0]], [true, "The owner told the city on Aug 4, 2014 that this is corrected. The city has not confirmed it. No visit is suggested."]);
+  }
+  assert.equal(say({ ...before, currentstatus: "INVALID CERTIFICATION" }).reported, true);
+  assert.equal(all[1016].building.counts.ownerReported, 7);
+});
+
+const REFUSED = "Not fixed? The tenant can make a new complaint to 311.";
+test("a report the city did not accept: no date of an earlier report next to it, no letter to the tenant, late only as the city has it", async () => {
+  const all = await cards();
+  // The date in the record is of a report about an earlier notice, not of the one the city refused.
+  assert.deepEqual(texts(all[1017]), ["The owner has told the city that this is corrected (status: INVALID CERTIFICATION). "
+    + "The city did not accept the paperwork of that report. No visit is suggested: by the owner's report it is corrected.", REFUSED]);
+  assert.deepEqual([all[1017].reported, all[1017].plan.offered, all[1017].words.noReport], [true, false, null]);
+  // Late by the city's status, in time by the dates of the record: the page says whose word it is.
+  assert.deepEqual(texts(all[1018]), ["The owner told the city on Nov 9 that this is corrected. "
+    + "The city recorded the report as late and did not accept it. No visit is suggested: by the owner's report it is corrected.", REFUSED]);
+  const late = (certifieddate) => first({ currentstatus: "NOV CERTIFIED LATE", certifieddate });
+  assert.match(late("2026-12-10"), /The city recorded the report as late/, "on the last day to report");
+  assert.match(late("2026-12-11"), /The report came after the city's date, so the city did not accept it\./);
+  for (const currentstatus of ["NOV CERTIFIED LATE", "INVALID CERTIFICATION"]) {
+    for (const certifieddate of [undefined, "", "2026-12-11"]) assert.equal(texts(say({ currentstatus, certifieddate }))[1], REFUSED, currentstatus);
+  }
+  assert.deepEqual(all[1017].words.lines[1].links, { 311: CITY_PAGES.complaint });
+  // A status the city closes by itself: the 70 days are not counted from a report about an earlier notice.
+  assert.deepEqual(texts(say({ currentstatus: "CIV14 MAILED", novissueddate: "2026-11-18", certifieddate: "2022-12-02" })),
+    ["The owner has told the city that this is corrected (status: CIV14 MAILED). The city has not confirmed it. No visit is suggested.", T]);
+});
+
+test("the 70 days: only for the two statuses the city closes this way, with a date, and not for lead paint or mold", () => {
+  const closes = (fields) => texts(say({ currentstatus: "CIV14 MAILED", certifieddate: "2026-11-26", ...fields })).some((t) => /70 days/.test(t));
+  assert.equal(closes({}), true);
+  assert.equal(closes({ currentstatus: "NOV CERTIFIED ON TIME" }), true);
+  assert.equal(closes({ currentstatus: "NOV CERTIFIED LATE" }), false);
+  assert.equal(closes({ certifieddate: "" }), false);
+  assert.equal(closes({ novdescription: "§ 27-2056.6 ADM CODE - CORRECT THE LEAD-BASED PAINT HAZARD" }), false);
+  assert.equal(closes({ novdescription: "§ 27-2017.3 HMC: ABATE THE VISIBLE MOLD CONDITION" }), false);
+  // Mold in a violation that is about cleaning: not a repair by the list of kinds, mold all the same.
+  assert.equal(closes({ novdescription: "§ 27-2011 ADM CODE CLEANSE TO THE SATISFACTION OF THIS DEPARTMENT THE MOLD AT CERAMIC WALL TILES" }), false);
+});
+
+test("the city's own words about the status, and where the city gives none", () => {
+  const means = (currentstatus) => say({ currentstatus, certifieddate: "" }).words.means;
+  assert.equal(means("NOV SENT OUT").text,
+    'What the city means by this status: “The Notice of Violation was sent to the registered owner or "Owner of the Premises".” (HPD, Violation Status glossary)');
+  assert.equal(means("CIV14 MAILED").text, "The city's glossary does not list this status. HPD's form CIV-14 is its “Notice of Receipt of Violation Certification”: "
+    + "it tells the tenant that “the landlord of the above referenced building claims to have corrected the violations listed on this form.”");
+  for (const status of ["NOTICE OF ISSUANCE SENT TO TENANT", "LEAD DOCS SUBMITTED, ACCEPTABLE", "LEAD DOCS SUBMITTED, NOT ACCEPTABLE"]) {
+    assert.equal(means(status).text, "The city's glossary gives no definition of this status.", status);
+  }
+  assert.equal(means("SOMETHING NEW"), null, "of a status it does not know the page says nothing");
+  assert.equal(say({ currentstatus: "NOV SENT OUT" }).words.reading,
+    "Mendby's reading of the city's text: general repair. A contractor needs a DCWP home improvement license.");
+});
+
+test("a copy without the city's date never says that the owner has not reported, whatever the status", async () => {
+  const silent = (words) => {
+    const said = [words.record, ...words.lines, words.means, words.noReport, words.reading].map((x) => x?.text ?? x ?? "").join("\n");
+    assert.doesNotMatch(said, /no report|not reported|has not told|can still report|did not report|does not say a fix/i);
+  };
+  for (const currentstatus of [...Object.keys(dictionaries.statusMap.statuses), "SOMETHING NEW"]) {
+    for (const originalcertifybydate of ["2026-12-10", "2026-12-31"]) {
+      const v = say({ currentstatus, originalcertifybydate });
+      silent(v.words);
+      assert.notEqual(v.reported, false, currentstatus);
+      if (v.reported === null) assert.equal(v.words.noReport.text, "This copy does not say whether the owner has reported a correction: see the city's page.");
+    }
+  }
+  const all = await cards({ fields: false });
+  for (const card of Object.values(all)) silent(card.words);
+  assert.equal(all[1001].plan.offered, true, "by its status alone the report on 1001 is not known");
+  assert.equal(all[1007].plan.offered, false);
+  assert.equal(all[1007].building.counts.ownerReported, 5, "by status: 1007, 1012, 1013, 1017, 1018");
+});
+
+const STANDS = "This is not a repair job, and no visit is planned here. Whether the order still stands is on the city's page: open Repair/Vacate Orders on the building's official page.";
+test("an order to vacate: no visit for the record nor for the place it is about, with the way to the city's page", async () => {
+  for (const fields of [true, false]) {
+    const all = await cards({ fields });
+    assert.deepEqual([all[1003].work.type, all[1003].work.verdict, all[1003].work.label], ["vacate_order", "order", "Vacate order"]);
+    assert.deepEqual(texts(all[1003]), [`The city recorded that this apartment was lived in again while under an order to vacate. ${STANDS}`,
+      "Only HPD lifts such an order, after the owner corrects its conditions and asks for a dismissal inspection.", "Living there? HPD Emergency Housing Services: 212-863-7660."]);
+    assert.deepEqual(all[1003].words.lines.map((line) => Object.values(line.links)), [[HOUSE_PAGE], [CITY_PAGES.orders], []]);
+    assert.equal(all[1003].plan.offered, false);
+    assert.equal(all[1003].plan.reason, texts(all[1003])[0]);
+    // Another record of the same apartment, a repair by its text.
+    assert.equal(all[1004].work.type, "general_repair");
+    assert.equal(all[1004].plan.reason, "Another record of this apartment is about an order to vacate (violation 1003). No visit is planned here; whether the order still stands is on the city's page.");
+    // The city's text of this one is about the order's notice, not about anyone living there.
+    assert.equal(texts(all[1015])[0], `The city recorded that the order to vacate this apartment was not kept posted. ${STANDS}`);
+    // The whole building: no apartment in the record, and it is about every record of the building.
+    assert.equal(texts(all[2001])[0], `The city recorded that these premises were lived in again while under an order to vacate. ${STANDS}`);
+    assert.equal(all[2002].plan.reason, "Another record of this building is about an order to vacate (violation 2001). No visit is planned here; whether the order still stands is on the city's page.");
+    for (const card of Object.values(all)) assert.doesNotMatch(texts(card).join(" "), /is under an order to vacate|must leave/);
+  }
+});
+
+test("an order to vacate is known by its number or by its section, not by the word VACATE", () => {
+  for (const order of ["630", "631", "632", "1068"]) assert.equal(workTypeOf("SOME NEW WORDING", dicts, order).type, "vacate_order", order);
+  assert.equal(workTypeOf("REPAIR THE PLASTER", dicts, "508").type, "general_repair");
+  assert.equal(workTypeOf("(C) 27-2142(A) HMC: THE FOLLOWING DWELLING UNITS WERE REOCCUPIED", dicts).type, "vacate_order");
+  assert.notEqual(workTypeOf("ARRANGE FOR THE LAWFUL USE OF THE CELLAR APARTMENT. VACATE IS RECOMMENDED", dicts).type, "vacate_order");
+});
+
+test("a building's counts: a visit is counted only where there is a button for it", async () => {
+  const all = await cards();
+  const { building } = all[1001];
+  assert.deepEqual(building.counts, { total: 18, planable: 6, overdue: 10, ownerReported: 7 });
+  assert.deepEqual(building.violations.filter((v) => v.plan.offered).map((v) => v.id), ["1002", "1005", "1006", "1012", "1014", "1016"]);
+});
+
+test("a recorded building is described again by the same rules, as of the day it was recorded", async () => {
+  const copy = await open();
+  const building = await copy.building({ id: BUILDINGS.many, file: "2-10451" });
+  assert.deepEqual(copy.describedAgain(JSON.parse(JSON.stringify(building)), TODAY).violations.map((v) => [v.id, v.when, v.reported, v.plan]),
+    building.violations.map((v) => [v.id, v.when, v.reported, v.plan]));
+  const record = read("example-run.json");
+  const again = copy.describedAgain(record.building, record.asOf);
+  assert.deepEqual(again.violations.map((v) => [v.id, v.when, v.movedNote]), record.building.violations.map((v) => [v.id, v.when, v.movedNote]));
+  assert.equal(again.violations.find((v) => v.id === record.violationId).plan.offered, true);
+});
+
+test("the assistant's read of an address says why no visit is planned, in the page's words", async () => {
+  const r = await openViolations(await open(), { address: "1 Sample St, Bronx" });
+  const visit = Object.fromEntries(r.violations.map((v) => [v.id, v.visit]));
+  assert.match(visit[1001], /^The owner told the city on Nov 26 that this is corrected\. The city plans to inspect again\./);
+  assert.match(visit[1003], /^The city recorded that this apartment was lived in again while under an order to vacate\./);
+  assert.equal(visit[1002], "can be planned");
+  assert.deepEqual(r.counts, { total: 18, planable: 6, overdue: 10, ownerReported: 7 });
+});
+
+test("what a missed date can cost, by class, with the city's page it is read from", () => {
+  const start = "If a violation is not corrected and reported in time, Housing Court may set a civil penalty.";
+  const end = "(HPD, Penalties and Fees, read on Dec 24, 2026)";
+  assert.equal(missedDateCost("A").text, `${start} For class A: $50–$150 plus $25 a day. ${end}`);
+  assert.equal(missedDateCost("B").text, `${start} For class B: $75–$500 plus $25–$125 a day. ${end}`);
+  assert.equal(missedDateCost("C").text, `${start} For class C: from $150–$750 plus $50–$150 a day in a building of five homes or fewer, to $150–$1,200 plus $150–$1,200 a day in a larger one; `
+    + `lead paint, heat and self-closing doors have their own amounts. ${end}`);
+  assert.deepEqual(missedDateCost("B").links, { "Penalties and Fees": CITY_PAGES.penalties });
+});

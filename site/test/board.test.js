@@ -1,6 +1,7 @@
 // What the board lets through to a partner's own page: the action bridge as the runtime registers it,
-// with the page's code around it (Board.watchBridges). And the message of a step that asked no site:
-// what the page sends then, and what the assistant reads before it. No browser: the board's drawing is
+// with the page's code around it (Board.watchBridges); what of a step's answers needs no model call any
+// more (Board.stepAnswer); and a provider's refusal inside its stream. And the message of a step that asked no
+// site: what the page sends then, and what the assistant reads before it. No browser: the board's drawing is
 // not here, scenario/run.mjs plays it.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -8,6 +9,7 @@ import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Engine } from "../../runtime/engine.js";
 import { DeadlineClock } from "../../runtime/runner.js";
+import { GOOGLE_MINUTE, GROQ_STREAM_MINUTE } from "../../scenario/provider-texts.mjs";
 import { buildSite } from "../build.mjs";
 
 const out = fileURLToPath(new URL("../../dist/test-site-board/", import.meta.url));
@@ -102,7 +104,10 @@ test("a contractor's window stops the message's clock while it is open, and lets
 // field and its Send button, whose press begins a message as on the real page (site.js), and the runtime's
 // events given by hand. Whether the page draws it right is for scenario/run.mjs.
 const REPLY_IN = "The answers are in. The board above shows the result.";
-const REPLY_MISSING = "One site did not answer. The board shows which.";
+const REPLY_MISSING = "Not every site answered. The board shows which.";
+const REPLY_NONE = "No site was asked. The board says why.";
+// The same as the assistant's rules word it (site/network.mjs).
+const ITS_MISSING = "One site did not answer. The board shows which.";
 const NOT_ASKED = "Not asked. Press step 1 again to ask it.";
 const u = (content) => ({ role: "user", content });
 const a = (content) => ({ role: "assistant", content });
@@ -191,11 +196,11 @@ test("no site asked: each of ten circumstances alone takes it away", async (t) =
 test("a step's message that asked no site is sent once more by the page, once; the conversation before each has no step in it", async (t) => {
   const { Board, repair, sent, turn } = await chatPage(t);
   const chat = [u("What does this violation ask the owner to fix?"), a("To paint the walls.")];
-  Board.engine.history = [...chat, u("Step 2, the tenant's door. Ask door_times: x?"), a(REPLY_IN)];
+  Board.engine.history = [...chat, ...[REPLY_IN, REPLY_MISSING, ITS_MISSING].flatMap((line) => [u("Step 2, the tenant's door. Ask door_times: x?"), a(line)])];
   assert.equal(Board.sendStep(1), true);
   assert.equal(sent.length, 1);
   assert.match(sent[0], /^Step 1, sealed offers\. Ask /);
-  assert.deepEqual(Board.engine.history, chat, "the earlier turn with the line is out before the message goes");
+  assert.deepEqual(Board.engine.history, chat, "the earlier turns with a line are out before the message goes");
   assert.deepEqual([Board.turnStep, Board.again, Board.chatStarting], [1, false, true]);
 
   // The model answers with the line and calls no tool: the same message goes once more, with no gap.
@@ -255,6 +260,230 @@ test("while a message runs a step button sends nothing", async (t) => {
   assert.equal(sent.length, 1);
   assert.equal(Board.turnStep, 1);
   await turn({ cards: ["larkspur", "thriftwell"] });
+});
+
+test("a refusal inside the stream is read whole from the runtime's trace, not from an earlier refused response with the same status", async (t) => {
+  const { Board, fresh } = await chatPage(t);
+  const { fullRefusal } = await import(pathToFileURL(`${out}public/js/provider-refusal.js`).href);
+  const { ProviderHttpError } = await import("../../runtime/provider-http-error.js");
+  const { Access } = await import(pathToFileURL(`${out}public/js/access.js`).href);
+  const was = Board.refusalText;
+  t.after(() => { Board.refusalText = was; });
+  const earlier = { status: 429, text: GOOGLE_MINUTE(5, "38.2"), at: Date.now(), siteModel: null };
+  Board.refusalText = (error) => fullRefusal(error, [earlier]);
+  const refused = (httpStatus, text) => {
+    const { message, body } = ProviderHttpError.fromReply(429, text, "https://api.groq.com/openai/v1");
+    Object.assign(Board, { turnActive: true, turnStep: 1, trouble: null, holdUntil: 0 });
+    Board.traced({ kind: "model_call", phase: "start", id: "m" });
+    Board.traced({ kind: "model_call", phase: "end", id: "m", status: "error", error: message, httpStatus, responseText: body });
+    clearInterval(Board.ticker);
+    return Board.trouble;
+  };
+  assert.deepEqual([refused(200, GROQ_STREAM_MINUTE).retryS, Board.holdLeft()], [7.5, 8]);
+  assert.match(Board.trouble.said, /^Rate limit reached for model /);
+  assert.equal(refused(429, earlier.text).retryS, 38.2, "a refused response is read as before");
+
+  // The trial model hides its provider's words: it is busy.
+  fresh();
+  Access.state = "trial";
+  assert.deepEqual(refused(200, GROQ_STREAM_MINUTE), { kind: "trial", code: "busy", http: 429, step: 1 });
+  assert.equal(Board.holdLeft(), 0);
+});
+
+// A step's message as it runs, with what the partners' pages return given by hand: page(id, value) is a
+// partner's page returning a value to its assistant, says(id, text) that assistant's last words.
+async function stepRunning(t, step, named) {
+  const { Board, repair, fresh, sent } = await chatPage(t);
+  const taken = [];
+  t.mock.method(repair, "takeAnswer", async (id, text, how) => {
+    taken.push({ id, text, ...how });
+    return how.returned.at(-1)?.fits === false ? { ok: false, reason: "It does not fit." } : { ok: true };
+  });
+  const registered = new Map();
+  const actions = { register: (scope, definition, execute) => registered.set(`${scope.network} ${definition.name}`, execute) };
+  Board.watchBridges(actions);
+  const start = () => {
+    fresh();
+    taken.length = 0;
+    Object.assign(Board, { turnStep: step, named, chatStarting: false });
+    Board.turnStarted();
+  };
+  const share = (id, name, effect, execute) => {
+    const { page: at, network } = partners.find((p) => p.id === id);
+    actions.register({ base: at.replace(/\/$/, ""), network }, { name, effect }, execute);
+    return registered.get(`${network} ${name}`);
+  };
+  const page = (id, value, { name = "get_offer", effect = "read" } = {}) => share(id, name, effect, async () => value)({});
+  const says = (id, text) => {
+    const { url, network } = partners.find((p) => p.id === id);
+    Board.traced({ kind: "agent_result", phase: "note", origin: new URL(url).host, network, text });
+  };
+  start();
+  return { Board, repair, actions, taken, start, share, page, says, sent };
+}
+
+test("in steps 1 and 2 a partner's line goes to the site's code as soon as its page has returned it, once, whatever comes of its assistant", async (t) => {
+  const { Board, repair, taken, start, share, page, says } = await stepRunning(t, 1, ["larkspur", "thriftwell"]);
+  const offer = { ok: true, line: "offer=LK-1; usd=170" };
+  assert.equal(await page("larkspur", offer), offer);
+  assert.deepEqual(taken, [{ id: "larkspur", text: "", step: 1, returned: [offer], plan: repair.plans }]);
+  await repair.answering;
+  assert.deepEqual([...Board.heard], ["larkspur"], "it has answered, though its assistant has said nothing yet");
+  says("larkspur", "Our offer is $145.");
+  assert.equal(taken.length, 1, "its assistant's words are not taken as another answer");
+
+  // A line that does not fit, and the right one after it: the row does not keep the reason for the first.
+  start();
+  await page("larkspur", { ok: true, line: "offer=LK-1; usd=170", fits: false });
+  await new Promise(setImmediate);
+  assert.equal(Board.notes.get("larkspur"), "It does not fit.");
+  await page("larkspur", offer);
+  await new Promise(setImmediate);
+  assert.deepEqual([taken.length, Board.notes.has("larkspur")], [2, false]);
+
+  // With no line, a refusal of the page among them, the answer is taken when its assistant is done.
+  start();
+  await page("larkspur", { ok: false, reason: "No free visit window." });
+  assert.equal(taken.length, 0);
+  says("larkspur", "No free visit window.");
+  assert.deepEqual(taken.map((x) => x.text), ["No free visit window."]);
+
+  // So it is in step 3.
+  start();
+  Board.turnStep = 3;
+  await page("larkspur", offer);
+  assert.equal(taken.length, 0);
+  says("larkspur", offer.line);
+  assert.equal(taken.length, 1);
+
+  // A page that answers once its message is over gives nothing to the next one.
+  start();
+  let late;
+  const running = share("larkspur", "get_offer", "read", () => new Promise((done) => { late = done; }))({});
+  start();
+  late(offer);
+  await running;
+  assert.deepEqual([taken.length, Board.returned.size, Board.answered.size], [0, 0, 0]);
+});
+
+test("in the open chat no offer and no answer of the tenant's page comes to the site's code; a booking of the contractor's window does", async (t) => {
+  const { Board, repair, taken, start, page, says } = await stepRunning(t, null, null);
+  const offer = { ok: true, line: "offer=LK-1; usd=170" };
+  await page("larkspur", offer);
+  says("larkspur", offer.line);
+  await page("tenant-door", { ok: true, line: "door=tenant-door; answers=2026-12-28T10:00=yes" }, { name: "answer_windows" });
+  says("tenant-door", "door=tenant-door; answers=2026-12-28T10:00=yes");
+  says("thriftwell", "Not usable today.");
+  assert.deepEqual([taken, Board.notes.size, [...Board.heard]], [[], 0, ["larkspur", "tenant-door", "thriftwell"]], "nothing is taken, and no row says anything");
+
+  t.mock.method(repair, "isPickedVisit", () => true);
+  start();
+  const booked = { ok: true, reference: "LKB-ABC123", window: "2026-12-28T10:00", usd: 170, receiptSha256: "0".repeat(64) };
+  await page("larkspur", booked, { name: "book_visit", effect: "irreversible" });
+  says("larkspur", "Booked.");
+  assert.deepEqual(taken, [{ id: "larkspur", text: "Booked.", step: null, returned: [booked], plan: repair.plans }]);
+});
+
+test("the chat's line after a step: who was asked, whom the visitor declined, and whether the others answered", async (t) => {
+  const { Board, start } = await stepRunning(t, 1, ["larkspur", "thriftwell"]);
+  const both = ["larkspur", "thriftwell"];
+  const line = (cards, heard = [], named = both) => {
+    start();
+    Board.turn = new Map(Object.entries(cards));
+    Board.heard = new Set(heard);
+    return Board.replyLine(named);
+  };
+  assert.equal(line({ larkspur: "allow", thriftwell: "allow" }, both), REPLY_IN);
+  assert.equal(line({ larkspur: "allow", thriftwell: "allow" }, ["larkspur"]), REPLY_MISSING);
+  assert.equal(line({ larkspur: "allow", thriftwell: "allow" }), REPLY_MISSING, "asked, and no one answered");
+  assert.equal(line({ larkspur: "allow" }, ["larkspur"]), REPLY_MISSING, "one was never asked");
+  assert.equal(line({ larkspur: "decline", thriftwell: "allow" }, ["thriftwell"]), "You declined Larkspur Repairs; it was not contacted. The board shows the rest.");
+  assert.equal(line({ larkspur: "decline", thriftwell: "decline" }), REPLY_NONE);
+  assert.equal(line({}), REPLY_NONE);
+  assert.equal(line({ "tenant-door": "decline" }, [], ["tenant-door"]), REPLY_NONE);
+});
+
+test("in a step a partner's assistant is done with what its own page returned; the open chat leaves it to its model", async (t) => {
+  const { Board, repair, actions, start, page } = await stepRunning(t, 1, ["larkspur", "thriftwell"]);
+  const host = (id) => new URL(partners.find((p) => p.id === id).url).host;
+  const known = (id) => actions.stepAnswer({ isTop: false, displayOrigin: host(id) }, []);
+  const offer = { ok: true, line: "offer=LK-1; usd=170" };
+  const refusal = { ok: false, reason: "No free visit window in the next 14 days." };
+  assert.equal(known("larkspur"), null, "its page has returned nothing yet");
+  await page("larkspur", offer);
+  assert.deepEqual(["larkspur", "thriftwell"].map(known), [offer.line, null]);
+  await page("thriftwell", refusal);
+  assert.equal(known("thriftwell"), refusal.reason, "a refusal of the page is its answer too");
+  for (const value of [null, { ok: true }, { ok: false }, { ok: false, reason: " " }]) {
+    start();
+    await page("larkspur", value);
+    assert.equal(known("larkspur"), null, JSON.stringify(value));
+  }
+
+  // Step 3: what the window gave, not the offer the assistant looks at on the way to it.
+  const window = { name: "book_visit", effect: "irreversible" };
+  const inStep3 = () => {
+    start();
+    Object.assign(Board, { turnStep: 3, named: ["larkspur"] });
+  };
+  t.mock.method(repair, "isPickedVisit", () => true);
+  inStep3();
+  await page("larkspur", offer);
+  assert.equal(known("larkspur"), null);
+  await page("larkspur", { ok: true, reference: "LKB-ABC123", window: "2026-12-28T10:00", usd: 170, receiptSha256: "0".repeat(64) }, window);
+  assert.equal(known("larkspur"), `Booked. Reference LKB-ABC123, window 2026-12-28T10:00, receipt hash ${"0".repeat(64)}.`);
+  inStep3();
+  await page("larkspur", { ok: false, reason: "The visitor chose not to book." }, window);
+  assert.equal(known("larkspur"), "The visitor chose not to book.");
+
+  start();
+  Board.turnStep = null;
+  await page("larkspur", offer);
+  assert.equal(known("larkspur"), null, "in the open chat its words are its own");
+});
+
+test("in a step this site's assistant is done once every partner the message names is; anything else is left to its model", async (t) => {
+  const { Board, actions, start, says } = await stepRunning(t, 1, ["larkspur", "thriftwell"]);
+  const remote = { entry: { kind: "remote" }, content: "{}" };
+  const own = (results = [remote, remote], ctx = {}) => actions.stepAnswer({ isTop: true, displayOrigin: "site.example", ...ctx }, results);
+  says("larkspur", "offer=LK-1; usd=170");
+  assert.equal(own([remote]), null, "Thriftwell is still to be asked, or was declined, or skipped by the runtime for its limits");
+  says("thriftwell", "");
+  assert.equal(own(), REPLY_MISSING);
+  says("thriftwell", "No free visit window.");
+  assert.equal(own(), REPLY_IN);
+  assert.equal(own([remote]), REPLY_IN, "the partners were asked one after the other");
+  // A call that failed or that the page stopped, a tool that is no partner's, and guidance typed meanwhile.
+  assert.equal(own([remote, { ...remote, error: new Error("nothing was sent") }]), null);
+  assert.equal(own([remote, { entry: { kind: "website" }, content: "{}" }]), null);
+  assert.equal(own([remote, { content: "Error: unknown tool" }]), null);
+  assert.equal(own(undefined, { turnControl: { pending: [{ text: "Only this week, please." }] } }), null);
+  assert.equal(own(undefined, { turnControl: { pending: [] } }), REPLY_IN);
+  // The trial model's notice in the place of an answer, a message that names no partner, and the open chat.
+  for (const change of [() => Board.noticed.add("thriftwell"), () => { Board.named = []; }, () => { Board.named = null; }, () => { Board.turnStep = null; }]) {
+    start();
+    change();
+    for (const id of ["larkspur", "thriftwell"]) says(id, "offer=XX-1; usd=170");
+    assert.equal(own(), null, String(change));
+  }
+});
+
+test("the runtime ends an agent with the page's answer and calls no model again; with none the model goes on", async () => {
+  const { runAgentManual } = await import("../../runtime/runner.js");
+  const { TraceBus } = await import("../../runtime/trace.js");
+  const run = async (stepAnswer) => {
+    const asked = [];
+    const llm = { chat: async ({ messages }) => {
+      asked.push(messages.length);
+      return asked.length === 1 ? { content: "", toolCalls: [{ id: "c", type: "function", function: { name: "nothing", arguments: "{}" } }] } : { content: "The model's own words.", toolCalls: [] };
+    } };
+    const ctx = { network: { name: "n", config: {}, getAgentSpec: () => ({ name: "desk", tools: [] }) }, llm, trace: new TraceBus(), actions: { catalog: () => [], entries: new Map(), stepAnswer }, displayOrigin: "x.example", isTop: false };
+    return { text: await runAgentManual(ctx, "desk", "Sealed offer, please.", null, []), calls: asked.length };
+  };
+  let seen;
+  assert.deepEqual(await run((ctx, results) => { seen = [ctx.displayOrigin, results.map((r) => r.name)]; return "The page's answer."; }), { text: "The page's answer.", calls: 1 });
+  assert.deepEqual(seen, ["x.example", ["nothing"]]);
+  for (const none of [undefined, () => null]) assert.deepEqual(await run(none), { text: "The model's own words.", calls: 2 });
 });
 
 // The rule of the earlier steps works on the runtime's own record of the conversation: another way of keeping

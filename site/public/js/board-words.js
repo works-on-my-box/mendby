@@ -3,7 +3,7 @@
 // writes them; only the board's own lines are written here. The same module runs in Node for
 // the tests.
 
-import { CITY_SEARCH_URL, officialBuildingUrl, placeOf } from "./nyc-copy.js";
+import { CITY_SEARCH_URL, namesAddress, officialBuildingUrl, placeOf } from "./nyc-copy.js";
 import { DOOR_DAYS, tradeFor } from "./repair.js";
 import { day, time } from "./when.js";
 
@@ -52,20 +52,45 @@ export function consentWords(repair, step, partnerId, requestText) {
   const partner = repair.partners.find((p) => p.id === partnerId);
   const today = repair.today();
   if (step === 1) {
+    const work = `${tradeWords(repair.trade)}${repair.trade === "carpentry" ? ", the contractors' name for general repair" : ""}`;
     return { title: `Ask ${shownName(partner.name)} for a sealed offer?`,
-      gets: `It gets: the kind of work (${tradeWords(repair.trade)}), the borough (${titleCase(repair.borough)}) and the deadline (${day(repair.violation.correctBy, { today })}). Not your address, your limit or your name.` };
+      gets: `It gets: the kind of work (${work}), the borough (${titleCase(repair.borough)}) and the deadline (${day(repair.violation.correctBy, { today })}). Not your address, your limit or your name.` };
   }
   if (step === 2) {
-    const place = placeOf(repair.apartment);
-    const named = request.startsWith("Is the door of apt ");
     const times = repair.doorWindows.map((w) => time(w, { today })).join("; ");
     return { title: "Ask the tenant's page about the door?",
-      gets: `It gets: ${named ? `the apartment (${place.floor ?? place.apartment}) and ` : ""}${plural(repair.doorWindows.length, "visit time")} — ${times}, `
-        + "with the contractors' signed lists of the times they offered, so it can see that these times were really offered. It answers yes or no for each. Not the price." };
+      gets: `It gets: ${plural(repair.doorWindows.length, "visit time")} — ${times}, `
+        + "with the contractors' signed lists of the times they offered, so it can see that these times were really offered. It answers yes or no for each. Not the address, the apartment or the price." };
   }
   const d = repair.receipt.receipt.decision;
   return { title: `Ask ${shownName(partner.name)} to book the visit?`,
     gets: `It gets: the visit time (${time(d.window, { today })}), its own offer number and this agreement's receipt code. You confirm and type your contact details in its own window, not here.` };
+}
+
+// What a text of the open chat tells the partner it goes to, of what a step's request to a partner keeps
+// back: the owner's limit, the address and the apartment of the repair being planned. A sentence each, for its
+// card. The numbers and names are read as people write them ("$1,200", "19 E 109th St", "apt 11-E");
+// one told in other words ("three hundred") is not noticed, so no sentence is no promise.
+export function textTells(text, repair) {
+  if (!repair.violation) return [];
+  const said = String(text).normalize("NFKC");
+  const tells = [];
+  const numbers = said.matchAll(/(?<!\w|\d[:.,/-])(?:USD? ?)?\$? ?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:usd|dollars?|bucks)?(?!\w|[:.,/-]\d)/gi);
+  if ([...numbers].some(([, whole, cents = ""]) => Number(whole.replaceAll(",", "") + cents) === repair.ownerLimit)) tells.push(`This message tells them your limit ($${repair.ownerLimit}).`);
+  if (namesAddress(said, repair.building.label)) tells.push("This message has the address in it.");
+  if (namesPlace(said, placeOf(repair.apartment))) tells.push("This message names the apartment.");
+  return tells;
+}
+
+// Whether a text names this apartment or floor: "11E" or "11-e" by itself, a plain number or letter only
+// after a word for an apartment ("apt 5").
+function namesPlace(text, { whole, floor, apartment }) {
+  if (whole) return false;
+  const sign = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (floor) return new RegExp(`\\b${floor}\\b`, "i").test(text);
+  const name = apartment.split(/[ -]+|(?<=\d)(?=[A-Z])|(?<=[A-Z])(?=\d)/i).map(sign).join("[ -]?");
+  const alone = /\d/.test(apartment) && /[A-Z]/i.test(apartment) ? `|(?<![\\w-])${name.replaceAll("[ -]?", "-?")}(?!\\w|-\\w)` : "";
+  return new RegExp(`(?:\\b(?:apartment|apt|unit)\\.? ?#?|#) ?${name}(?!\\w)${alone}`, "i").test(text);
 }
 
 // Whether a link the assistant wrote may be clicked: only this site's own pages, the partners' pages
@@ -109,8 +134,9 @@ export function offerWhy(problems, { today }) {
   return `Not usable: ${why.join("; ")}.`;
 }
 
-// No visit fits: what would change that, and the refusals no change can fix.
-export function outcomeWords(outcome, repair) {
+// No visit fits: the contractors that did not answer (silent: their names), what would change it, and the
+// refusals no change can fix.
+export function outcomeWords(outcome, repair, silent = []) {
   const today = repair.today();
   const nameOf = (offerId) => shownName([...repair.offers.values()].find((o) => o.offerId === offerId)?.name ?? "A contractor");
   const lines = [];
@@ -122,22 +148,39 @@ export function outcomeWords(outcome, repair) {
     if (f.kind === "credential") lines.push(`${nameOf(f.offer)}: ${offerWhy([{ ...f, kind: "license" }], { today }).replace(/^Not usable: /, "")}`);
     if (f.kind === "access") {
       const declined = f.windows.filter((w) => repair.answers?.[w] === "no");
-      if (declined.length === 1) lines.push("The tenant said no to the one time we asked about.");
-      if (declined.length > 1) lines.push(`The tenant said no to all ${declined.length} times we asked about.`);
+      if (declined.length === 1) lines.push("The tenant's page said no to the one time we asked about.");
+      if (declined.length > 1) lines.push(`The tenant's page said no to all ${declined.length} times we asked about.`);
       if (declined.length && repair.later?.length) lines.push(`Press step 2 again to ask about ${repair.later.length === 1 ? "the one later time" : `the ${repair.later.length} later times`}.`);
     }
     if (f.kind === "far") lines.push(`No offered time is within ${DOOR_DAYS} days, as far ahead as the tenant's page answers.`);
-    if (f.kind === "offer") lines.push("No offered time is today or later.");
+    // With no offer on the board there is no offered time to speak of.
+    if (f.kind === "offer") lines.push(repair.offers.size ? "No offered time is today or later." : "There is no offer to pick from: the contractors' rows say why.");
   }
-  return `No visit fits yet. ${lines.length ? lines.join(" ") : "None of the offered times works."}`;
+  const missing = silent.length ? `${listed(silent)} did not answer. ` : "";
+  return `${missing}No visit fits yet. ${lines.length ? lines.join(" ") : "None of the offered times works."}`;
 }
 
-// "Why this one", under the picked visit.
-export function whyThisOne(repair, visit) {
+// "Larkspur Repairs", "Larkspur Repairs and Thriftwell Repairs", "A, B and C".
+export const listed = (names) => names.map((name, i, all) => (!i ? name : `${i === all.length - 1 ? " and " : ", "}${name}`)).join("");
+
+// "Why this one", under the picked visit: why this time, and who picked it. site: this site's name.
+export function whyThisOne(repair, visit, site) {
   const overdue = Boolean(visit.deadlines?.[0]?.overdueDays);
   const terms = ["your limit", ...(overdue ? [] : ["the deadline"]), "a valid license", ...(repair.doorNeeded ? ["the tenant's yes"] : [])];
   const list = `${terms.slice(0, -1).join(", ")} and ${terms.at(-1)}`;
-  return `${overdue ? "The deadline has passed, so this is the earliest time" : "The earliest time"} that fits ${list}.`;
+  return `${overdue ? "The deadline has passed, so this is the earliest time" : "The earliest time"} that fits ${list}. `
+    + `Picked by ${site}'s code from the sites' signed answers, not by an AI model. The assistants carried the questions; they cannot change a price, a time or a license check.`;
+}
+
+// The tenant's row: whose answers these are. A sample page is called one, stands in for the household of the
+// violation's place, and none of its answers is a person's.
+export function tenantWords(tenant, apartment) {
+  const place = placeOf(apartment);
+  if (!isSample(tenant.name)) return { name: place.tenant, standsFor: "", said: "" };
+  if (place.whole) return { name: "Sample tenant page", standsFor: "", said: "" };
+  const where = place.floor ? `the ${place.floor}` : `apartment ${place.apartment}`;
+  const lives = place.floor && place.floor !== "basement" ? "on" : "in";
+  return { name: "Sample tenant page", standsFor: `stands in for ${where}`, said: `Sample answers. Nobody who lives ${lives} ${where} was asked.` };
 }
 
 // The conversation as the assistant reads it before a step's message: without the steps sent before

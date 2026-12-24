@@ -49,7 +49,7 @@ try {
   const firstExample = (await page.locator("#examples button").first().textContent()).trim();
   assert.equal(await page.locator(".assistant-start").textContent(), `Ask about an address, for example “Which violations are open at ${firstExample}?”`);
   // Before a repair is picked, what came of a card shows by the assistant, where the card was.
-  const lines = { "localhost:18081": ["larkspur", /^Declined: this site was not contacted\.$/], "localhost:18082": ["thriftwell", /^Asking .+\.$/] };
+  const lines = { "localhost:18081": ["larkspur", /^Declined: this request was not sent\.$/], "localhost:18082": ["thriftwell", /^Asking .+\.$/] };
   for (const [peerOrigin, decision] of [["localhost:18081", "decline"], ["localhost:18082", "allow"]]) {
     await page.evaluate(async host => {
       const { Board } = await import("/js/board.js");

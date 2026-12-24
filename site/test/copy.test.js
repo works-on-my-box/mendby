@@ -7,7 +7,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { NycCopy, officialBuildingUrl, compileDictionaries, workTypeOf, statusOf } from "../public/js/nyc-copy.js";
+import { NycCopy, officialBuildingUrl, compileDictionaries, numberFits, parseAddress, workTypeOf, statusOf, wholeBuilding } from "../public/js/nyc-copy.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const COPY = path.resolve(process.env.COPY_DIR || path.join(ROOT, "dist/copy"));
@@ -27,11 +27,43 @@ const openCopy = (now = atNoon(copyDay, 1)) => new NycCopy({ copyBase: "copy:", 
 const cases = readFileSync(path.join(ROOT, "site/test/addresses.tsv"), "utf8").split("\n")
   .filter((l) => l.trim() && !l.startsWith("#")).map((l) => l.split("\t"));
 
+// The addresses of addresses.tsv with numbers of this copy's buildings, since any building leaves
+// the copy one day: for each, the building of its street and borough with the most violations
+// whose number no other building of a street of that name has. c: a copy with its list loaded.
+function addresses(c) {
+  const plain = /^\d+(-\d+)?$/;
+  const numberOf = (x, how) => {
+    if (![x.hn, x.lo, x.hi].every((n) => plain.test(n))) return null;
+    if (how === "own") return x.hn;
+    const [, head, last] = /^(\d+-)?(\d+)$/.exec(x.lo);
+    for (let n = Number(last) + 2; ; n += 2) {
+      const typed = head ? `${head}${String(n).padStart(2, "0")}` : String(n);
+      if (numberFits(typed, x.hn, x.lo, x.hi) === 0) return null;
+      if (typed !== x.hn) return typed;
+    }
+  };
+  return cases.map(([typed, street, boro, how]) => {
+    const same = c.list.filter((x) => c.streetNames[x.street] === street);
+    const alone = (x, n) => n && !same.some((y) => y !== x && numberFits(n, y.hn, y.lo, y.hi));
+    const x = same.filter((y) => c.boroOf(y) === boro && alone(y, numberOf(y, how))).sort((a, b) => b.violations - a.violations || a.id - b.id)[0];
+    const n = x && numberOf(x, how);
+    return { typed: x ? typed.replace("{n}", n).replace("{zip}", c.fileNames[x.file].split("-")[1]) : typed, expected: x?.id ?? null, n, street };
+  });
+}
+const loaded = async () => {
+  const c = await openCopy();
+  await c.loadBuildings();
+  return c;
+};
+
 test("addresses: each finds its building, the first answer in at most two requests", { skip }, async (t) => {
-  const shared = await openCopy();
-  await shared.loadBuildings();                        // on a page in use the list is already loaded
+  const shared = await loaded();                       // on a page in use the list is already loaded
   const rows = [];
-  for (const [typed, expected] of cases) {
+  const all = addresses(shared);
+  const found = all.filter((a) => a.expected);
+  for (const a of all) if (!a.expected) t.diagnostic(`${a.typed}: no building for it in this copy`);
+  assert.ok(found.length >= all.length - 3, `${found.length} of ${all.length} addresses have a building in this copy`);
+  for (const { typed, expected } of found) {
     const fresh = await openCopy();
     const before = fresh.requests;
     const r = await fresh.find(typed);
@@ -51,8 +83,8 @@ test("addresses: each finds its building, the first answer in at most two reques
   for (const row of rows) t.diagnostic(row);
 });
 
-test("three different answers when nothing is found", { skip }, async () => {
-  const c = await openCopy();
+test("three different answers when nothing is found", { skip }, async (t) => {
+  const c = await loaded();
   const outside = await c.find("1 Infinite Loop, Cupertino, CA 95014");
   assert.equal(outside.kind, "outside");
   assert.equal((await c.find("10 Downing St, London, UK")).kind, "outside");
@@ -62,17 +94,26 @@ test("three different answers when nothing is found", { skip }, async () => {
   assert.equal((await c.find("asdf")).kind, "unparsed");
   assert.equal((await c.find("Grand Concourse")).kind, "unparsed");
   // a ZIP code on the city's border that the copy has is not "outside"
-  assert.equal((await c.find("84-01 266th St, Glen Oaks, NY 11001")).kind, "found");
-  // suggestions while typing come from the list of buildings
-  assert.ok(c.suggest("19 E 10").some((x) => x.label.startsWith("19 (19–21) EAST 109 STREET")));
-  assert.ok(c.suggest("118 avenue of the am").some((x) => x.id === "3056"));
+  const border = c.list.find((x) => parseAddress(`1 Main St, NY ${c.fileNames[x.file].split("-")[1]}`).outside);
+  if (border) assert.equal((await c.find(`${border.hn} ${c.streetNames[border.street]}, NY ${c.fileNames[border.file].split("-")[1]}`)).kind, "found");
+  else t.diagnostic("no building of this copy has a ZIP code on the city's border");
+  // suggestions while typing come from the list of buildings; one with a range of numbers shows it
+  const wide = c.list.filter((x) => x.lo !== x.hi && /^EAST 1\d\d STREET$/.test(c.streetNames[x.street])).sort((a, b) => b.violations - a.violations || a.id - b.id)[0];
+  const east = `${wide.hn} E ${c.streetNames[wide.street].slice(5, 7)}`;
+  assert.ok(c.suggest(east).some((x) => x.id === wide.id && x.label.startsWith(`${wide.hn} (${wide.lo}–${wide.hi}) ${c.streetNames[wide.street]}`)), east);
+  const on = (street) => addresses(c).find((a) => a.street === street);
+  const americas = on("6 AVENUE");
+  if (americas.expected) assert.ok(c.suggest(`${americas.n} avenue of the am`).some((x) => x.id === americas.expected));
   // a suggestion picked from the list finds its own building
-  for (const typed of ["19 E 10", "125-3 sut", "2009 cruger", "90 st marks", "167 malcolm x"]) {
+  let picked = 0;
+  for (const typed of [east, `${on("SUTPHIN BOULEVARD").n} sut`, `${on("CRUGER AVENUE").n} cruger`, `${on("ST MARKS PLACE").n} st marks`, `${on("LENOX AVENUE").n} malcolm x`]) {
     for (const x of c.suggest(typed)) {
       const r = await c.find(x.label);
       assert.equal(r.kind === "found" && r.hits[0].id, x.id, x.label);
+      picked += 1;
     }
   }
+  assert.ok(picked >= 5, `${picked} suggestions`);
 });
 
 test("the copy's age: plain at 1 and 3 days, a warning at 10; counters keep going", { skip }, async () => {
@@ -86,7 +127,9 @@ test("the copy's age: plain at 1 and 3 days, a warning at 10; counters keep goin
   assert.equal(ten.source().age, 10);
   assert.equal(ten.source().stale, true);
   assert.match(ten.source().warning, /^This copy is 10 days old; statuses may have changed/);
-  const [a, b] = [await one.find("19 E 109th St"), await ten.find("19 E 109th St")];
+  await one.loadBuildings();
+  const { typed } = addresses(one).find((x) => x.expected);
+  const [a, b] = [await one.find(typed), await ten.find(typed)];
   a.building.violations.forEach((v, i) => {
     assert.equal(b.building.violations[i].daysLeft, v.daysLeft - 9);
     assert.equal(b.building.violations[i].overdue, v.daysLeft - 9 < 0);
@@ -103,7 +146,7 @@ test("three examples of the day open with one request each", { skip }, async () 
       const before = c.requests;
       const b = await c.building(e);
       assert.ok(c.requests - before <= 1);
-      assert.ok(b.violations.some((v) => !v.overdue && !v.claimedFixed));
+      assert.ok(b.violations.some((v) => !v.overdue && !v.reported));
     }
   }
 });
@@ -151,7 +194,7 @@ test("files of the copy: at most 2000, each at most 1 MB, no U+001A left; every 
     streetAliases: JSON.parse(readFileSync(path.join(DATA, "street-aliases.json"), "utf8")),
   });
   const types = {}, unknownStatuses = new Set();
-  let claimed = 0, rows = 0;
+  let rows = 0;
   for (const p of files.filter((f) => f.includes(`${path.sep}violations${path.sep}`))) {
     const text = readFileSync(p, "utf8");
     assert.ok(!text.includes("\u001a") && !text.includes("\\u001a"), p);
@@ -162,14 +205,46 @@ test("files of the copy: at most 2000, each at most 1 MB, no U+001A left; every 
       const w = workTypeOf(v[di], dicts);
       const key = w.type || (w.notRepair ? "not_a_repair" : "unmatched");
       types[key] = (types[key] || 0) + 1;
-      const s = statusOf(v[si], dicts);
-      if (!s.known) unknownStatuses.add(v[si]);
-      if (s.claimedFixed) claimed += 1;
+      if (!statusOf(v[si], dicts).known) unknownStatuses.add(v[si]);
     }
   }
   assert.equal(rows, meta.rows);
   assert.deepEqual([...unknownStatuses], []);
-  assert.equal(claimed, meta.claimed_fixed.rows);
-  t.diagnostic(`${files.length} files, largest ${largest} B; rows ${rows}; reported as corrected ${claimed}; `
+  t.diagnostic(`${files.length} files, largest ${largest} B; rows ${rows}; `
     + `kinds of work ${JSON.stringify(types)}; U+001A replaced ${JSON.stringify(meta.replaced)}`);
+});
+
+test("every record of the copy: no word of a report the copy does not have, a visit nowhere near an order to vacate, the numbers of meta.json", { skip }, async (t) => {
+  const c = await openCopy(atNoon(copyDay));
+  await c.loadBuildings();
+  const n = { overdue: 0, owner_reported: 0, owner_reported_overdue: 0, reported_before_notice: 0, visit_can_be_planned: 0, order_to_vacate: 0 };
+  const dated = c.meta.layout >= 2 && !c.meta.fields_missing.includes("certifieddate");
+  for (const x of c.list) {
+    const b = await c.building(x);
+    const orders = b.violations.filter((v) => v.work.verdict === "order");
+    const places = new Set(orders.map((v) => (wholeBuilding(v.apartment) ? "" : v.apartment.trim().toUpperCase())));
+    for (const v of b.violations) {
+      n.overdue += v.overdue;
+      n.owner_reported += v.reported === true;
+      n.owner_reported_overdue += v.overdue && v.reported === true;
+      n.visit_can_be_planned += v.plan.offered;
+      n.order_to_vacate += v.work.verdict === "order";
+      if (places.size && (places.has("") || places.has(wholeBuilding(v.apartment) ? "" : v.apartment.trim().toUpperCase()))) assert.equal(v.plan.offered, false, v.id);
+      const words = c.words(v, b, copyDay);
+      const said = [...words.lines, words.noReport].filter(Boolean).map((line) => line.text).join(" ");
+      if (/shows no report/.test(said)) assert.ok(dated && v.certified === "" && v.reported === false, `${v.id}: ${said}`);
+      if (/can still report/.test(said)) assert.ok(dated && (v.certified === "" || v.beforeNotice) && v.reported === false, `${v.id}: ${said}`);
+      if (/The owner told the city on /.test(said)) assert.ok(v.certified, v.id);
+      if (/ that this is corrected\. /.test(said) && /^The owner told the city on /.test(said)) assert.ok(v.certified >= v.issued, `${v.id}: ${said}`);
+      if (/The report came after the city's date/.test(said) && v.certified) assert.ok(v.certified > v.certifyBy, `${v.id}: ${said}`);
+      if (/form CIV-14/.test(said)) assert.doesNotMatch(v.status, /LATE|INVALID/, v.id);
+      // A date before the city's present notice: both dates, unless the status itself says that the owner reported.
+      const earlier = Boolean(v.certified) && v.certified < v.issued && v.work.verdict !== "order";
+      assert.equal(/that this was corrected\. The city sent a new notice on /.test(said), earlier && !v.reported, `${v.id}: ${said}`);
+      n.reported_before_notice += v.beforeNotice;
+      assert.doesNotMatch(said, /undefined|NaN|null/, v.id);
+    }
+  }
+  if (c.meta.counts) assert.deepEqual(n, Object.fromEntries(Object.keys(n).map((k) => [k, c.meta.counts[k]])));
+  t.diagnostic(`the city's date of the owner's report ${dated ? "is in the copy" : "is not in the copy"}; ${JSON.stringify(n)}`);
 });

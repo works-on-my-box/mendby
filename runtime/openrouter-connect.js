@@ -1,5 +1,7 @@
 // openrouter-connect.js — the "Connect with OpenRouter" sign-in.
 // Added by agentic-web. See README.md in this folder.
+// Changed in this repository, on top of the file of its commit 287d599: the model a connected setup
+// uses, and what the sign-in says of it. A choice of this site, not proposed there.
 //
 // OpenRouter's sign-in (OAuth with PKCE) gives this page a key for the visitor's own
 // OpenRouter account, so the visitor does not copy and paste one. Sites need no app
@@ -29,10 +31,10 @@ export class OpenRouterConnect {
   static ROUTER = "https://openrouter.ai/api/v1";
 
   /**
-   * The model a connected setup uses. It is free and makes tool calls, and its free
-   * provider does not train on prompts. The visitor can pick another one in the panel.
+   * The model a connected setup uses. It makes tool calls, and the visitor's account pays
+   * for it. The visitor can pick another one in the panel.
    */
-  static MODEL = "google/gemma-4-31b-it:free";
+  static MODEL = "qwen/qwen3.8-flash";
 
   /**
    * Every OpenRouter API key starts with this.
@@ -212,9 +214,9 @@ export class OpenRouterConnect {
     return {
       status: "connected",
       message: "Connected to OpenRouter. Your new key is saved in this browser for this site. "
-        + `It uses the free model ${OpenRouterConnect.MODEL}, which allows a limited number of `
-        + "requests a day. To see or revoke the key, use Manage this key on OpenRouter in "
-        + "⚙ AI model settings.",
+        + `It uses the model ${OpenRouterConnect.MODEL}, which your OpenRouter account pays for: `
+        + "less than half a cent for all three steps. To see or revoke the key, use Manage this key "
+        + "on OpenRouter in ⚙ AI model settings.",
     };
   }
 

@@ -1,5 +1,8 @@
 // llm.js — the LlmClient intrinsic: an OpenAI-compatible chat-completions client.
 // Changed by agentic-web. See README.md in this folder for what changed.
+// Changed again in this repository, on top of the file of its commit 287d599: an error the provider
+// sends inside the stream of an HTTP 200 is its refusal, and an answer cut off at its length limit
+// is no answer.
 
 import { assertModelForRouter, normalizeModelName } from "./model.js";
 import { ProviderError } from "./provider-error.js";
@@ -151,6 +154,20 @@ export class LlmClient {
 
       const routeKind = resp.headers.get("X-Nsdeploy-LLM-Route") || "";
       const result = await this._readSse(resp, onContentDelta, span, signal);
+      // The provider can refuse after its HTTP 200, with an error event in the stream. The
+      // visitor gets the same message as for a refusal by status, with the error's own status.
+      if (result.failed) {
+        const { error } = result.failed;
+        const status = [error.status_code, error.code].map(Number).find((n) => n >= 400 && n < 600) ?? 502;
+        const httpError = ProviderHttpError.fromReply(status, JSON.stringify(result.failed), this.baseUrl, this.apiKey);
+        this.trace?.update(span, { httpStatus: resp.status, responseText: httpError.body });
+        throw httpError;
+      }
+      // Half an answer, or a tool call with half its arguments, is not passed on as a whole one.
+      if (result.finishReason === "length") {
+        this.trace?.update(span, { finishReason: result.finishReason, usage: result.usage, respModel: result.model });
+        throw new Error(`The answer from ${this.publisherFunded ? "this site's AI model" : "your AI provider"} was cut off at its length limit.`);
+      }
       const respMock = isMockResponse(this.mock, routeKind, result.model);
       this.trace?.end(span, {
         finishReason: result.finishReason,
@@ -194,8 +211,10 @@ export class LlmClient {
     let finishReason = null;
     let usage = null;
     let model = null;
+    let failed = null; // the first event with an error in it, as the provider sent it
 
     const handleChunk = (json) => {
+      if (json.error) failed ??= json;
       if (json.model) model = json.model;
       if (json.usage) usage = json.usage;
       const choice = json.choices?.[0];
@@ -250,7 +269,7 @@ export class LlmClient {
     // A call with no arguments can arrive as ""; send it back as valid JSON.
     for (const t of toolCalls) if (t && !t.function.arguments.trim()) t.function.arguments = "{}";
 
-    return { content, toolCalls: toolCalls.filter(Boolean), finishReason, usage, model };
+    return { content, toolCalls: toolCalls.filter(Boolean), finishReason, usage, model, failed };
   }
 
   /**

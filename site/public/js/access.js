@@ -13,17 +13,10 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const NAME = esc(SITE_NAME);
 const EXAMPLE = '<p class="kp-example">No AI account at hand? <a class="button-link" href="#recorded-run">See an example run</a></p>';
 const STATUS = {
-  set: "Assistant ready.",
+  set: "Key saved. It is checked when you press a step.",
   trial: `Assistant connected on ${SITE_NAME}'s trial model.`,
   needed: "The assistant needs your AI provider key. Add it in AI model settings below.",
 };
-// A phone's width: the trial band's way to one's own provider is folded there, open elsewhere.
-const NARROW = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(max-width: 600px)") : null;
-const fold = () => {
-  const own = document.querySelector("#key-panel .kp-own");
-  if (own) own.open = !NARROW?.matches;
-};
-NARROW?.addEventListener?.("change", fold);
 const NOTE = {
   own: "Nothing goes to a partner site until you press Allow on its card. The assistant runs on the AI provider you connect; your messages and this page's data go to that provider.",
   trial: `Nothing goes to a partner site until you press Allow on its card. The assistant is running on ${SITE_NAME}'s trial model: your messages and this page's data go through ${SITE_NAME}'s server to that model. Connect your own AI provider and they go only to it.`,
@@ -32,10 +25,10 @@ const NOTE = {
 // The panel's words for a state and reason.
 function panel(state, reason) {
   if (state === "trial") {
-    // On a phone the band's first line is enough to start: the way to one's own provider folds
-    // under "Use your own AI provider", so the owner's limit stays on the first screen.
+    // The band's first line is enough to start: the way to one's own provider is folded under
+    // "Use your own AI provider", so the owner's limit stays on the first screen.
     return `<p class="kp-title">Trial model on: ${esc(SITE_MODEL?.label ?? "")}, paid for by ${NAME} — a small daily allowance shared by all visitors.</p>`
-      + '<details class="kp-own" open><summary>Use your own AI provider</summary>'
+      + '<details class="kp-own"><summary>Use your own AI provider</summary>'
       + `<p class="kp-line">${NAME} is made to run on your own AI provider: you pick the model, you see the cost, and ${NAME} never sees your key.</p>`
       + "%ACTIONS%</details>"
       + '<p class="kp-small"><a href="about.html#privacy">What the trial model gets</a> · <a href="#recorded-run">See an example run</a></p>';
@@ -57,7 +50,7 @@ function panel(state, reason) {
 // account belongs to one region, and each region has its own sign-in.
 function actions() {
   const connect = [["otari", "#ns-connect-otari", "Connect with Otari (US)"], ["otari-eu", "#ns-connect-otari-eu", "Connect with Otari (EU)"],
-    ["openrouter", "#ns-connect-openrouter", "Connect with OpenRouter — free model"]]
+    ["openrouter", "#ns-connect-openrouter", "Connect with OpenRouter"]]
     .filter(([, runtime]) => document.querySelector(runtime))
     .map(([id, , label]) => `<button type="button" data-connect="${id}">${label}</button>`);
   return `<div class="key-actions">${connect.join("")}<button type="button" class="link" id="open-settings">Paste a key instead</button></div>`;
@@ -89,12 +82,27 @@ export const Access = {
       box.hidden = state === "set";
       box.dataset.state = state;
       box.innerHTML = trustedHtml(state === "set" ? "" : panel(state, this.reason).replace("%ACTIONS%", actions()));
-      fold();
     }
     const status = document.querySelector("#assistant-status");
     if (status) status.textContent = STATUS[state];
     const note = document.querySelector("#assistant-note-text");
     if (note) note.textContent = state === "trial" ? NOTE.trial : NOTE.own;
+    // Used up or off, the trial model is not in use, though the runtime still says so in the settings.
+    const inUse = document.querySelector("#ns-in-use");
+    if (inUse) inUse.hidden = Boolean(this.reason);
+  },
+
+  // Whether the site has a trial model that can answer now, for a visitor whose own provider asks for
+  // payment: false when that is not known.
+  async trialOn() {
+    if (!SITE_MODEL) return false;
+    return fetch(SITE_MODEL.status, { cache: "no-store", signal: AbortSignal.timeout(3000) }).then((r) => r.json()).then((s) => s.state === "on").catch(() => false);
+  },
+
+  // The visitor's provider has answered a call, so its key works: till then the key is only saved.
+  answered(model, provider) {
+    const status = document.querySelector("#assistant-status");
+    if (status.textContent === STATUS.set) status.textContent = `Assistant ready: ${model}, on your ${provider} key.`;
   },
 
   // A step pressed with no provider: the panel, with what to do first.

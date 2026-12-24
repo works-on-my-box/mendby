@@ -2,7 +2,8 @@
 // Changed by agentic-web. See README.md in this folder for what changed.
 // Changed again in this repository, on top of the file of its commit 287d599: agentic-web #365 (an
 // older OpenAI key is known by the mark inside it) and #360 (Delete setup also stops this page from
-// using the setup's key), neither merged there yet.
+// using the setup's key), neither merged there yet; and what the panel says of OpenRouter, whose
+// model this site chose (openrouter-connect.js), not proposed there.
 //
 // Renders three surfaces from the trace bus: a chat pane, a live network/origin
 // graph, and a chronological execution log. Businesses restyle via CSS variables
@@ -87,7 +88,7 @@ export const API_KEY_PROVIDERS = [
     router: OpenRouterConnect.ROUTER,
     model: OpenRouterConnect.MODEL,
     keyPrefixes: [OpenRouterConnect.KEY_PREFIX],
-    accessNote: "Free tier",
+    accessNote: "Billing may be required",
   },
   {
     name: "OpenAI",
@@ -404,7 +405,7 @@ export function mountApp(root, { engine, trace, manifest, connect = null }) {
         <button id="ns-connect-openrouter" type="button">Connect with OpenRouter</button>` : ""}
       </div>
       ${canConnectOtari ? `<div class="ns-hint">Connect with Otari: pick the region your Otari account is in, sign in to otari.ai and approve a key for this site, with nothing to copy. You choose its spending limit and when it expires.</div>` : ""}
-      ${canConnect ? `<div class="ns-hint">Connect with OpenRouter: sign in and approve a key for this site, with nothing to copy. It uses a free model, which has a daily limit.</div>` : ""}
+      ${canConnect ? `<div class="ns-hint">Connect with OpenRouter: sign in and approve a key for this site, with nothing to copy. It uses the model ${OpenRouterConnect.MODEL}, which your OpenRouter account pays for.</div>` : ""}
       <details class="ns-settings-advanced">
         <summary>Advanced settings (optional)</summary>
         <div class="ns-settings-advanced-body">

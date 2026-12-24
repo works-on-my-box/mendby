@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { ProviderError } from "../../runtime/provider-error.js";
 import { OUT_OF_TIME as RUNTIME_OUT_OF_TIME } from "../../runtime/runner.js";
 import { CATALOG_MAX_MS, durationSeconds, fullRefusal, keepRefusals, OUT_OF_TIME, readRefusal, retrySeconds, SITE_NOTICE_MODEL } from "../public/js/provider-refusal.js";
-import { ANTHROPIC_NO_CREDIT, GOOGLE_BAD_KEY, GOOGLE_DAY, GOOGLE_MINUTE, GOOGLE_BUSY_503, GOOGLE_NO_MODEL, OPENAI_BAD_KEY, OPENAI_NO_QUOTA, OPENROUTER_BAD_KEY, OPENROUTER_KEY_LIMIT, OPENROUTER_KEY_SPENT,
+import { ANTHROPIC_NO_CREDIT, GOOGLE_BAD_KEY, GOOGLE_DAY, GOOGLE_MINUTE, GOOGLE_BUSY_503, GOOGLE_NO_MODEL, GROQ_TOKENS, NO_ROUTE_500, OPENAI_BAD_KEY, OPENAI_NO_QUOTA, OPENROUTER_BAD_KEY, OPENROUTER_KEY_LIMIT, OPENROUTER_KEY_SPENT,
   OPENROUTER_NO_ENDPOINT, OPENROUTER_NO_MESSAGES, OPENROUTER_NO_MODEL, OPENROUTER_NO_TOOLS, OTARI_BAD_KEY, OTARI_BLOCKED, OTARI_BUDGET, OTARI_MODEL_CLOSED, OTARI_NO_FUNDS, OTARI_NO_PRICE,
   OTARI_OTHER_REGION, SHARED_QUEUE, QUOTA } from "../../scenario/provider-texts.mjs";
 
@@ -25,7 +25,24 @@ test("durations as providers write them", () => {
 test("a free Google key over its limit for the minute: 5 a minute and the time to wait", () => {
   const r = readRefusal(429, GOOGLE_MINUTE(5, 41.968080746));
   assert.deepEqual(r, { kind: "minute", http: 429, said: "You exceeded your current quota, please check your plan and billing details.",
-    retryS: 41.968080746, perMinute: 5, perDay: null, holdS: 41.968080746 });
+    retryS: 41.968080746, tokens: false, perMinute: 5, tokensPerMinute: null, perDay: null, holdS: 41.968080746 });
+});
+
+test("a free Groq key over its tokens for the minute: 8,000 tokens a minute, not 8,000 requests, and the time to wait", () => {
+  const r = readRefusal(429, GROQ_TOKENS(8000, "6.015s"));
+  assert.deepEqual([r.kind, r.tokens, r.tokensPerMinute, r.perMinute, r.perDay, r.holdS], ["minute", true, 8000, null, null, 6.015]);
+  // OpenAI's shorter words, and a limit with no number; Google's name for its limit of tokens.
+  for (const text of ["Rate limit reached on tokens per min (TPM): Limit 30000, Used 25000, Requested 8000. Please try again in 6s.", "Too many tokens per minute.",
+    '{"quotaId": "GenerateContentInputTokensPerModelPerMinute-FreeTier", "quotaValue": "250000"}']) {
+    const read = readRefusal(429, text);
+    assert.deepEqual([read.kind, read.tokens, read.perMinute, read.tokensPerMinute], ["minute", true, null, /30000/.test(text) ? 30000 : null], text);
+  }
+  // Requests stay requests, with their number.
+  const requests = readRefusal(429, "Rate limit reached on requests per min (RPM): Limit 3, Used 3, Requested 1. Please try again in 20s.");
+  assert.deepEqual([requests.kind, requests.tokens, requests.perMinute, requests.tokensPerMinute], ["minute", false, 3, null]);
+  // Over its tokens for the day: a limit of the day, whose number is not one of requests.
+  const day = readRefusal(429, GROQ_TOKENS(200000, "14m20.5s", "day (TPD)"));
+  assert.deepEqual([day.kind, day.tokens, day.perDay, day.perMinute, day.tokensPerMinute], ["day", true, null, null, null]);
 });
 
 test("a free Google key over its limit for the day: 20 a day and a wait of hours", () => {
@@ -37,9 +54,19 @@ test("a free Google key over its limit for the day: 20 a day and a wait of hours
 });
 
 test("OpenRouter's shared queue of a free model and Google short of capacity: busy, no wait named", () => {
-  assert.deepEqual(readRefusal(429, SHARED_QUEUE), { kind: "busy", http: 429, said: "Provider returned error", retryS: null, perMinute: null, perDay: null, holdS: null });
+  assert.deepEqual(readRefusal(429, SHARED_QUEUE), { kind: "busy", http: 429, said: "Provider returned error", retryS: null, tokens: false, perMinute: null, tokensPerMinute: null, perDay: null, holdS: null });
   assert.equal(readRefusal(503, GOOGLE_BUSY_503).kind, "busy");
-  assert.equal(readRefusal(502, "Bad gateway").kind, "busy");
+});
+
+test("a provider's own fault: an error, in its own words; busy only when it says so or by HTTP 503 and 529", () => {
+  assert.deepEqual(readRefusal(500, NO_ROUTE_500), { kind: "error", http: 500, said: "No route is configured for this model.", retryS: null, tokens: false, perMinute: null, tokensPerMinute: null, perDay: null, holdS: null });
+  for (const status of [500, 502, 504, 520, 524]) assert.deepEqual([readRefusal(status, "Bad gateway").kind, readRefusal(status, "Bad gateway").said], ["error", "Bad gateway"], String(status));
+  assert.deepEqual([readRefusal(502, "<html>502</html>").kind, readRefusal(502, "<html>502</html>").said], ["error", null]);
+  for (const status of [503, 529]) assert.equal(readRefusal(status, "Bad gateway").kind, "busy", String(status));
+  for (const words of ["Overloaded", "The model is temporarily unavailable"]) assert.equal(readRefusal(500, words).kind, "busy", words);
+  // With a wait or a code in it, a 5xx is read by them, as any refusal.
+  assert.equal(readRefusal(500, "Please try again in 20s.").kind, "minute");
+  assert.equal(readRefusal(500, '{"error":{"code":"insufficient_quota"}}').kind, "credit");
 });
 
 test("a quota refusal with neither a limit nor a time in it: the general line of a limit", () => {
@@ -71,7 +98,7 @@ for (const [what, status, body, kind, said] of [
   ["a request with no messages", 400, OPENROUTER_NO_MESSAGES, "refused", 'Input required: specify "prompt" or "messages"'],
 ]) {
   test(`${what}: ${kind}, in the provider's own words`, () => {
-    assert.deepEqual(readRefusal(status, body), { kind, http: status, said, retryS: null, perMinute: null, perDay: null, holdS: null });
+    assert.deepEqual(readRefusal(status, body), { kind, http: status, said, retryS: null, tokens: false, perMinute: null, tokensPerMinute: null, perDay: null, holdS: null });
   });
 }
 

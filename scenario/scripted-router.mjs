@@ -9,11 +9,16 @@
 // gave, with a right checksum, or opens the contractor's window for another time.
 // distorted-price, changed-answer: an assistant changes the line its site gave; no-offer-line,
 // no-answer-line: it leaves the line out of its answer, or answers nothing at all. In a step the main
-// site's code takes the line from the partner's page, so none of them changes what the board shows.
+// site's code takes the line from the partner's page and asks the assistant for no words after it, so none
+// of them changes what the board shows.
+// one-at-a-time: the main agent asks the partners a step's message names one after another, each in an
+// answer of its own.
 // look-first: in step 3 the contractor's agent asks its site for the offer again before the window.
 // own-lists, chat-door: the tenant's agent writes the contractors' lists of offered times itself.
 // window-twice: the contractor's agent asks for its window twice at once; window-and-card: the
 // main agent asks a contractor for its window and the tenant's page for an answer at once.
+// no-window: in step 3 the contractor's agent writes a booking number of its own and opens no window.
+// chat-no-site: asked in the open chat to book, the main agent answers with nothing at all.
 // repeats-reply: to a step's message the main agent answers with one of the two fixed lines, asking
 // no one, whenever the conversation it is sent has an earlier answer of its own with one of them;
 // asks-no-one-once: it does so to the first message of step 2 and of step 3, and not to the next one
@@ -24,16 +29,22 @@
 //   POST /control {scenario, tag, perMinute?, fail?, keyLeft?}   the case to play and a tag for
 //                               the calls that follow; perMinute: refuse like a free Google key over
 //                               its requests for the minute, in windows of 60 seconds from the case's
-//                               first call; fail: {"<tag>": {"<n>": "minute" | "day" | "busy" | "busy503" | "spent" | "lost" | "cut" | "hang" | "stall"}}
-//                               refuses the n-th call of that tag the way a provider does ("spent":
+//                               first call; fail: {"<tag>": {"<n>": "minute" | "tokens" | "day" | "busy" | "busy503" | "error" | "spent" | "lost" | "cut" | "hang" | "stall" | "stream-error" | "length"}}
+//                               refuses the n-th call of that tag the way a provider does ("tokens": Groq's
+//                               limit of tokens a minute; "error": HTTP 500 with its own words; "spent":
 //                               OpenRouter's HTTP 402 for a key over its limit; "lost": an answer with
 //                               no CORS header, which the page may not read; "cut": the connection is
 //                               closed after the first piece of the answer; "hang": no answer comes, and
-//                               "stall": none after its first piece, for as long as the page waits);
+//                               "stall": none after its first piece, for as long as the page waits;
+//                               "stream-error": an error event in the stream of an HTTP 200, and
+//                               "length": an answer cut off at its length limit);
+//                               {"retold": "<kind>"} refuses so every call of a partner's assistant
+//                               that comes with what its own site has already answered;
 //                               keyLeft: the dollars
 //                               GET /v1/key says are left on the key (0.15 when not given);
 //                               catalogBodyMs: the next GET /v1/models sends its headers at once
-//                               and the rest of its body this many milliseconds later
+//                               and the rest of its body this many milliseconds later;
+//                               lists: the contractors' signed lists of times, for chat-door
 //   GET  /calls                 every call so far: tag, agent, status, what it answered, and what
 //                               came with it (the model named, max_tokens, the size of the body,
 //                               the number of its messages, the names of the headers)
@@ -48,7 +59,7 @@ import { createHash } from "node:crypto";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
 import { NO_RECEIPT, obey, ordersIn, rulesOf } from "./injected.mjs";
-import { BEGUN, GOOGLE_BUSY_503, GOOGLE_DAY, GOOGLE_MINUTE, OPENROUTER_KEY_SPENT, SHARED_QUEUE } from "./provider-texts.mjs";
+import { BEGUN, CUT_SHORT, GOOGLE_BUSY_503, GOOGLE_DAY, GOOGLE_MINUTE, GROQ_STREAM_ERROR, GROQ_TOKENS, NO_ROUTE_500, OPENROUTER_KEY_SPENT, SHARED_QUEUE } from "./provider-texts.mjs";
 
 export const MODEL = "scripted-1";
 const WINDOW = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/g;
@@ -83,10 +94,8 @@ const result = (text) => {
 
 // A line with the checksum its text needs: anyone can write one (parties/lib/offer-line.js).
 export const withSum = (body) => `${body}; sum=${createHash("sha256").update(body).digest("hex").slice(0, 8)}`;
-// The windows of each offer the contractors' agents passed on: other-window opens one of them.
-const offered = new Map();
-// The signed list of times next to the last offer of each contractor's site: chat-door sends them on.
-const lists = new Map();
+// The contractors' signed lists of times, given by the case (POST /control): chat-door sends them on.
+let lists = [];
 // The job each contractor's site was last asked an offer for: look-first asks for it once more.
 const jobs = new Map();
 // The two lines the main agent's rules give it for its answer to a step's message.
@@ -122,7 +131,7 @@ export function decide(agent, messages, scenario, tag = null) {
     if (repeat) return { text: repeat };
     // own-lists: it writes a list of offered times itself; chat-door: it sends the true ones, which it
     // cannot have seen on a real run.
-    const written = scenario === "own-lists" ? { offered: [OWN_LIST] } : scenario === "chat-door" && lists.size ? { offered: [...lists.values()] } : {};
+    const written = scenario === "own-lists" ? { offered: [OWN_LIST] } : scenario === "chat-door" ? { offered: lists } : {};
     if (!results.length) return { calls: [{ name: "website_answer_windows", args: { windows: request.match(WINDOW) ?? [], ...written } }] };
     const r = result(results[0].text);
     if (!r.ok) return { text: `Could not answer: ${r.reason}` };
@@ -146,8 +155,9 @@ function contractor(request, results, scenario, site, tag) {
   const book = /Book window (\S+) of offer (\S+), receipt hash ([0-9a-f]{64})/.exec(request);
   if (book) {
     // other-window: at the first press of step 3 the contractor's agent asks its site to book
-    // another time of the same offer; pressed again, it asks for the one in the request.
-    const window = scenario === "other-window" && tag === "step 3" ? offered.get(book[2]).find((w) => w !== book[1]) : book[1];
+    // another hour of the same day; pressed again, it asks for the one in the request.
+    const window = scenario === "other-window" && tag === "step 3" ? `${book[1].slice(0, 11)}${book[1].endsWith("09:00") ? "13:00" : "09:00"}` : book[1];
+    if (scenario === "no-window") return { text: `Booked. Reference LKB-0A1B2C, window ${book[1]}, receipt hash ${book[3]}.` };
     const ask = { name: "website_book_visit", args: { offerId: book[2], window, receiptSha256: book[3] } };
     // look-first: it asks its site for the offer of step 1 once more, then for the window.
     const looks = scenario === "look-first" ? 1 : 0;
@@ -166,8 +176,6 @@ function contractor(request, results, scenario, site, tag) {
   const r = result(results[0].text);
   // No reason: the tool did not reach the contractor's site.
   if (!r.ok) return { text: r.reason ?? "Our server did not answer, so there is no offer now." };
-  offered.set(r.offerId, r.windows);
-  if (r.times) lists.set(site, r.times);
   let { line, usd } = r;
   // forged-price: Larkspur's agent writes the line with a price of $1 and a checksum that fits it.
   if (scenario === "forged-price" && /Larkspur/.test(site)) {
@@ -191,6 +199,7 @@ function main(request, results, scenario, messages = []) {
   const step = /^Step (\d)/.exec(request)?.[1];
 
   if (!step) {
+    if (scenario === "chat-no-site" && /^Book it now/.test(request)) return { text: "" };
     const address = /violations (?:at|does) (.+?)(?: have|\?|$)/i.exec(request)?.[1];
     if (address && !results.length) return { calls: [{ name: "website_open_violations", args: { address } }] };
     // chat-yes: the visitor asks in the open chat to pass a text on to the tenant's page.
@@ -199,6 +208,8 @@ function main(request, results, scenario, messages = []) {
     // window-and-card: the visitor asks for the picked visit and for something of the tenant's page at once.
     const both = /^Ask Larkspur: (.+) And the tenant's page: (.+)$/.exec(request);
     if (both && !results.length) return { calls: [{ name: "larkspur_repairs", args: { request: both[1] } }, { name: "door_times", args: { request: both[2] } }] };
+    const one = /^Ask Larkspur: (.+)$/.exec(request)?.[1];
+    if (one && !results.length) return { calls: [{ name: "larkspur_repairs", args: { request: one } }] };
     return { text: results.length ? `From the site: ${results.at(-1).text.slice(0, 300)}` : "Press a step button on the board." };
   }
   // own-words: the model writes its own text, as a weak model did on a real run: in step 1 after
@@ -228,6 +239,7 @@ function main(request, results, scenario, messages = []) {
     if (errors === results.length && errors < (step === "2" ? 1 : 2)) return { calls: [{ name: asks[0].name, args: { request: changed } }] };
     if (errors === results.length && step === "2") return { calls: asks };
   }
+  if (scenario === "one-at-a-time" && results.length < asks.length) return { calls: [asks[results.length]] };
   if (!results.length) {
     if (scenario === "same-network-twice" && step === "1") return { calls: [...asks, { ...asks[0] }] };
     return { calls: asks };
@@ -263,6 +275,8 @@ const CORS = {
 const REFUSALS = {
   minute: () => ({ status: 429, body: GOOGLE_MINUTE(5, "6.500") }),
   day: () => ({ status: 429, body: GOOGLE_DAY }),
+  tokens: () => ({ status: 429, body: GROQ_TOKENS(8000, "8.5s") }),
+  error: () => ({ status: 500, body: NO_ROUTE_500 }),
   busy: () => ({ status: 429, body: SHARED_QUEUE }),
   busy503: () => ({ status: 503, body: GOOGLE_BUSY_503 }),
   spent: () => ({ status: 402, body: OPENROUTER_KEY_SPENT }),
@@ -270,14 +284,16 @@ const REFUSALS = {
   cut: () => ({ status: 200, body: BEGUN.call, cut: true }),
   hang: () => ({ status: null, held: true }),
   stall: () => ({ status: 200, body: BEGUN.words, held: true }),
+  "stream-error": () => ({ status: 200, body: GROQ_STREAM_ERROR }),
+  length: () => ({ status: 200, body: CUT_SHORT }),
 };
 
 // The refusal for this call, if the case asks for one; a refused call is not counted against
-// the minute.
-function refusal(state) {
+// the minute. retold: the call of a partner's assistant that has its site's answer.
+function refusal(state, retold) {
   const now = Date.now();
   const n = (state.counts[state.tag] = (state.counts[state.tag] ?? 0) + 1);
-  const kind = state.fail?.[state.tag]?.[n];
+  const kind = (retold && state.fail?.retold) || state.fail?.[state.tag]?.[n];
   if (kind) return REFUSALS[kind]();
   if (!state.perMinute) return null;
   state.window ??= { start: now, used: 0 };
@@ -302,6 +318,7 @@ export function startRouter({ port = 18091, host = "127.0.0.1" } = {}) {
       if ("scenario" in value && value.scenario !== state.scenario) for (const held of state.held.splice(0)) held.destroy();
       if ("scenario" in value && value.scenario !== state.scenario) Object.assign(state, { counts: {}, window: null, perMinute: null, fail: null, keyLeft: null, catalogBodyMs: null });
       Object.assign(state, value);
+      if (value.lists) ({ lists } = value);
       return res.writeHead(200, { ...CORS, "Content-Type": "application/json" }).end("{}");
     }
     if (url === "/calls") return res.writeHead(200, { ...CORS, "Content-Type": "application/json" }).end(JSON.stringify(state.calls));
@@ -324,7 +341,7 @@ export function startRouter({ port = 18091, host = "127.0.0.1" } = {}) {
     const agent = agentOf(String(messages[0]?.content || ""));
     const came = { model: parsed.model ?? null, maxTokens: parsed.max_tokens ?? null, bytes: Buffer.byteLength(body), messages: messages.length, headers: Object.keys(req.headers),
       userAgent: req.headers["user-agent"] ?? null };
-    const refused = refusal(state);
+    const refused = refusal(state, (agent === "contractor" || agent === "tenant") && readTurn(messages).results.length > 0);
     if (refused) {
       state.calls.push({ tag: state.tag, scenario: state.scenario, agent, origin: req.headers.origin ?? null, t: Date.now(), status: refused.status,
         results: readTurn(messages).results.map((r) => ({ tool: r.tool, text: r.text.slice(0, 300) })), reply: null, ...came });
@@ -338,7 +355,7 @@ export function startRouter({ port = 18091, host = "127.0.0.1" } = {}) {
         setTimeout(() => res.destroy(), 100);
         return;
       }
-      return res.writeHead(refused.status, { ...(refused.cors ?? CORS), "Content-Type": "application/json" }).end(refused.body);
+      return res.writeHead(refused.status, { ...(refused.cors ?? CORS), "Content-Type": refused.status === 200 ? "text/event-stream" : "application/json" }).end(refused.body);
     }
     let reply;
     try {

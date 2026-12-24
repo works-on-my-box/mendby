@@ -1,19 +1,26 @@
 {
-  "version": 1,
+  "version": 2,
   "source_field": "novdescription",
-  "how_to_match": "Upper-case the description and replace the control character U+001A with a space. Walk the rules in order; the first rule with a pattern that matches wins. Patterns are regular expressions that read the same in JavaScript and Python. A rule with type null marks a job that is not a repair (a notice, a filing, a record request, cleaning, removal of rubbish or stored items); it is shown as not in the repair list. No match also means not in the repair list.",
+  "how_to_match": "Upper-case the description and replace the control character U+001A with a space. Walk the rules in order; the first rule with a pattern that matches wins, and a rule with order_numbers also wins when the record's order number (ordernumber) is one of them. Patterns are regular expressions that read the same in JavaScript and Python. A rule with type null marks a job that is not a repair (a notice, a filing, a record request, cleaning, removal of rubbish or stored items); it is shown as not in the repair list. No match also means not in the repair list.",
   "types": {
+    "vacate_order": {"verdict": "order", "label": "Vacate order"},
     "general_repair": {"verdict": "assign", "label": "General repair", "licence_register": "DCWP home improvement license"},
-    "plumbing": {"verdict": "assign", "label": "Plumbing", "licence_register": "DOB license"},
-    "electrical": {"verdict": "assign", "label": "Electrical", "licence_register": "DOB license"},
+    "plumbing": {"verdict": "licensed", "label": "Plumbing", "licence_register": "DOB license", "reason": "Plumbing: needs a plumber licensed by the Department of Buildings. No sample plumber is connected here, so no visit is planned."},
+    "electrical": {"verdict": "licensed", "label": "Electrical", "licence_register": "DOB license", "reason": "Electrical: needs an electrician licensed by the Department of Buildings. No sample electrician is connected here, so no visit is planned."},
     "lead": {"verdict": "specialist", "label": "Lead paint"},
     "pests": {"verdict": "specialist", "label": "Pests"},
     "heat_hot_water": {"verdict": "specialist", "label": "Heat and hot water"},
     "gas": {"verdict": "specialist", "label": "Gas"},
     "mold": {"verdict": "specialist", "label": "Mold"}
   },
-  "verdicts": {"assign": "a visit can be planned", "specialist": "needs a different kind of specialist; no visit is planned", "unmatched": "not in the repair list; no visit is planned"},
+  "verdicts": {"assign": "a visit can be planned", "order": "about an order to vacate; no visit is planned for this record nor for any other of the same place", "licensed": "needs a licensed trade that no contractor here has; no visit is planned", "specialist": "needs a different kind of specialist; no visit is planned", "unmatched": "not in the repair list; no visit is planned"},
   "rules": [
+    {
+      "type": "vacate_order",
+      "note": "premises lived in again while under an order to vacate, or that order not posted: HPD's orders 630, 631, 632 and 1068. The words VACATE and REPAIR in a text are no sign of it.",
+      "order_numbers": ["630", "631", "632", "1068"],
+      "any": ["27-2142", "27-2141"]
+    },
     {
       "type": null,
       "note": "not a repair job: notices, signs, filings, records, cleaning, removal of rubbish or stored items",

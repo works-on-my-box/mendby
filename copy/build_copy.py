@@ -9,7 +9,8 @@ Scope: open violations whose correct-by date (new date if set, otherwise the ori
                           [--portal ADDRESS] [--pause SECONDS]
 
 SITE_DIR receives:
-  meta.json                     dataset date, copy time in New York, scope, counts by class, example candidates
+  meta.json                     dataset date, copy time in New York, scope, counts by class, the numbers the
+                                site is described with (counts), example candidates
   buildings.json                every building of the copy, for address suggestions (street list + rows)
   violations/<boro>-<zip>.json  violations by building, one file per borough and ZIP code (split if large)
   licenses/<digit>.json         license number, business name, status, expiration date; one file per last
@@ -21,13 +22,22 @@ apostrophe (BUILDING<U+001A>S) or a dash (27<U+001A>2024). Between a letter and 
 between two digits a hyphen, anywhere else a space; meta.json counts the replacements. The full copy keeps
 the rows as fetched.
 
+What a status says of the owner's report and which text is a repair come from ../data/status-map.json and
+../data/work-types.json, the dictionaries the site itself reads, so that meta.json counts what the site shows.
+
+Two fields came later than the rest: certifieddate, the city's date of the owner's report, and ordernumber. The
+portal leaves an empty field out of a row. When it refuses the query with them (HTTP 400, as for a column it does
+not have), the query is sent again without them; a field that no row has is named in meta.json, fields_missing,
+and is not in the site files, so the site does not take it for an empty one.
+
 --full-copy FILE writes all rows (gzip JSON) for a local rebuild; --from-copy FILE rebuilds SITE_DIR
 from such a file without any request. Each run adds one line to RESULTS_DIR/series.tsv and writes the details
 to RESULTS_DIR/day/<New York date>.json. A later run on the same New York day with the same dataset version
 exits without a new line. Exit code 1 when the data or the files fail a check; then SITE_DIR is not written.
 
 --previous META is the meta.json of the copy that is online now, an https address or a file. A run that finds
-the same dataset version there builds nothing, and the number of rows must be within 30 % of that copy's.
+the same dataset version there builds nothing, unless that copy has an earlier layout of the files (layout in
+its meta.json), and the number of rows must be within 30 % of that copy's.
 Without it, or when it cannot be read, RESULTS_DIR/series.tsv says what the last copy was, if it is kept.
 
 A request the portal does not answer, or answers with 429 or 5xx (it is often busy), is sent again after a
@@ -62,10 +72,12 @@ PAUSE = float(opt("--pause") or 30)            # before the second try; each nex
 TRIES = 6
 VIOLATIONS, LICENSES = "wvxf-dwi5", "w7w3-xahh"
 USER_AGENT = "nyc-open-violations-build-copy/0.2"
+LAYOUT = 2                                     # of the site files; 2: certifieddate, ordernumber, counts
 FIELDS = ("violationid,buildingid,bin,bbl,boroid,boro,housenumber,lowhousenumber,highhousenumber,streetname,"
           "zip,apartment,story,class,inspectiondate,novissueddate,originalcorrectbydate,newcorrectbydate,"
           "originalcertifybydate,newcertifybydate,novdescription,currentstatus,currentstatusdate,"
           "violationstatus,rentimpairing")
+LATER_FIELDS = ["certifieddate", "ordernumber"]
 LICENSE_FIELDS = "license_nbr,business_name,license_status,lic_expir_dd"
 LICENSE_WHERE = "business_category='Home Improvement Contractor'"
 PAGE = 50000
@@ -73,10 +85,14 @@ ROWS_MIN, ROWS_MAX = 100000, 250000          # expected size of the scope
 MAX_FILES, MAX_FILE_BYTES = 2000, 1000000      # site files: count, bytes each (uncompressed)
 SPLIT_TARGET = 900000                          # a ZIP file larger than this is split into parts
 EXAMPLES, EXAMPLES_PER_BORO = 20, 4
-# A status that says the owner has told the city the violation is corrected: CERTIFIED, but not
-# INVALID or FALSE (NOV CERTIFIED ON TIME, NOV CERTIFIED LATE). Such violations do not make a building
-# an example: there is nothing to plan for them.
-CLAIMED_FIXED, NOT_CLAIMED_FIXED = re.compile(r"\bCERTIFIED\b"), re.compile(r"\b(INVALID|FALSE)\b")
+DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")
+STATUS_MAP = json.load(open(os.path.join(DATA, "status-map.json"), encoding="utf-8"))
+WORK_TYPES = json.load(open(os.path.join(DATA, "work-types.json"), encoding="utf-8"))
+# re.ASCII: \b and \d as JavaScript reads them, since the site runs the same patterns.
+REPORTED_IF, UNLESS = (re.compile(STATUS_MAP["unknown_status"][k], re.ASCII) for k in ("reported_if", "unless"))
+WORK_RULES = [(r["type"], r.get("order_numbers", []), re.compile("|".join(f"(?:{p})" for p in r["any"]), re.ASCII))
+              for r in WORK_TYPES["rules"]]
+WHOLE_BUILDING = ("BLDG", "ENTIRE")            # as site/public/js/nyc-copy.js reads the apartment
 # U+001A, left by the source where an apostrophe or a dash was: (kind, pattern, replacement), in this order.
 SUB_RULES = (("apostrophe", re.compile("(?<=[A-Za-z])\x1a(?=[Ss])"), "'"),
              ("hyphen", re.compile("(?<=[0-9])\x1a(?=[0-9])"), "-"),
@@ -84,9 +100,9 @@ SUB_RULES = (("apostrophe", re.compile("(?<=[A-Za-z])\x1a(?=[Ss])"), "'"),
 BUILDING_FIELDS = ["housenumber", "lowhousenumber", "highhousenumber", "streetname", "boroid", "zip", "bin", "bbl"]
 VIOLATION_FIELDS = ["violationid", "class", "apartment", "story", "novdescription", "novissueddate",
                     "originalcorrectbydate", "newcorrectbydate", "originalcertifybydate", "newcertifybydate",
-                    "currentstatus", "currentstatusdate", "rentimpairing"]
+                    "currentstatus", "currentstatusdate", "rentimpairing"] + LATER_FIELDS
 DATE_FIELDS = {"novissueddate", "originalcorrectbydate", "newcorrectbydate", "originalcertifybydate",
-               "newcertifybydate", "currentstatusdate", "lic_expir_dd"}
+               "newcertifybydate", "currentstatusdate", "certifieddate", "lic_expir_dd"}
 HEADERS = """# Response headers, in the format of Cloudflare Pages: any site may read the dated copy.
 /*
   Access-Control-Allow-Origin: *
@@ -168,7 +184,8 @@ def copy_online(address):
     try:
         saved = json.load(open(path, encoding="utf-8"))
         row = {"ny_date": saved["copied_at_new_york"][:10], "dataset_modified": saved["dataset_modified"],
-               "rows": str(saved["rows"]), "buildings": str(saved["buildings"]), "result": "ok"}
+               "rows": str(saved["rows"]), "buildings": str(saved["buildings"]), "result": "ok",
+               "layout": saved.get("layout", 1)}
     except (OSError, ValueError, KeyError, TypeError):
         print(f"previous copy: not read ({why})")
         return None
@@ -204,7 +221,9 @@ def finish(result, rows="", buildings="", modified=""):
               f"{s['files']} files, {s['bytes']} B in all, largest {s['largest_file']} {s['largest_file_bytes']} B")
         print(f"U+001A replaced in {s['replaced']['rows']} rows: {s['replaced']['apostrophe']} apostrophes, "
               f"{s['replaced']['hyphen']} hyphens, {s['replaced']['space']} spaces; "
-              f"{s['claimed_fixed_rows']} violations reported as corrected left out of the examples")
+              f"{day['numbers']['owner_reported']} violations reported as corrected left out of the examples")
+        if day["fields_missing"]:
+            print("fields missing from the data: " + ", ".join(day["fields_missing"]))
     out("ny_date", ny_date)
     out("built", "yes" if result == "ok" else "no")
     sys.exit(1 if result.startswith("fail") else 0)
@@ -263,9 +282,47 @@ def cleaned(row, counts):
     return out
 
 
-def claimed_fixed(row):
+def record_says(row):
+    """What ../data/status-map.json makes of the status and of the city's date of the owner's report:
+    (whether the owner has told the city that the violation is corrected, what the city found itself,
+    whether the date is of a report before the city's present notice, which does not count for it)."""
     status = row.get("currentstatus") or ""
-    return bool(CLAIMED_FIXED.search(status)) and not NOT_CLAIMED_FIXED.search(status)
+    says = STATUS_MAP["statuses"].get(status)
+    if says is None:
+        says = {"owner_reported": "yes" if REPORTED_IF.search(status) and not UNLESS.search(status) else "by-date"}
+    by_date = says["owner_reported"] == "by-date"
+    certified, issued = short_date(row.get("certifieddate")), short_date(row.get("novissueddate"))
+    before_notice = bool(by_date and certified and issued and certified < issued)
+    reported = says["owner_reported"] == "yes" or bool(by_date and certified and not before_notice)
+    return reported, says.get("city_found"), before_notice
+
+
+def work_verdict(row):
+    """The verdict of ../data/work-types.json on the kind of work, by its first rule that matches."""
+    text = (row.get("novdescription") or "").upper()
+    for kind, orders, pattern in WORK_RULES:
+        if pattern.search(text) or row.get("ordernumber") in orders:
+            return WORK_TYPES["types"][kind]["verdict"] if kind else "unmatched"
+    return "unmatched"
+
+
+def place(row):
+    """The apartment, or "" for a violation of the whole building."""
+    apartment = (row.get("apartment") or "").strip().upper()
+    return "" if apartment in WHOLE_BUILDING else apartment
+
+
+def visits_and_orders(building_rows):
+    """Of one building: how many violations the site offers a visit for, and how many are about an
+    order to vacate. No visit is offered in a place that a record says is about such an order."""
+    verdicts = [work_verdict(r) for r in building_rows]
+    ordered = {place(r) for r, verdict in zip(building_rows, verdicts) if verdict == "order"}
+    visits = 0
+    for r, verdict in zip(building_rows, verdicts):
+        reported, found, _ = record_says(r)
+        suggested = found != "corrected" if found else not reported
+        visits += verdict == "assign" and suggested and not ordered & {"", place(r)}
+    return visits, verdicts.count("order")
 
 
 def license_file(number):
@@ -277,6 +334,7 @@ def license_file(number):
 online = copy_online(PREVIOUS) if PREVIOUS else None
 prev = [online] if online else series_rows()
 last_ok = next((r for r in reversed(prev) if r.get("result") == "ok"), None)
+earlier_layout = bool(online) and online["layout"] != LAYOUT
 
 if FROM_COPY:
     # Rebuild from a saved full copy: no request at all.
@@ -295,18 +353,20 @@ else:
     if first is None:
         finish("fail: HTTP " + ",".join(str(r["code"]) for r in day["first_request"]))
     modified = headers.get("x-soda2-truth-last-modified") or headers.get("last-modified", "")
-    if any(r.get("ny_date") == ny_date and r.get("dataset_modified") == modified
-           and r.get("result") in ("ok", "same") for r in prev):
+    if not earlier_layout and any(r.get("ny_date") == ny_date and r.get("dataset_modified") == modified
+                                  and r.get("result") in ("ok", "same") for r in prev):
         print(f"{ny_date}: a copy of dataset version {modified} is already there today")
         out("ny_date", ny_date)
         out("built", "no")
         sys.exit(0)
-    if last_ok and last_ok.get("dataset_modified") == modified:
+    if last_ok and last_ok.get("dataset_modified") == modified and not earlier_layout:
         day["same_as"] = last_ok["ny_date"]
         finish("same", last_ok["rows"], last_ok["buildings"], modified)
 
     # 2. All rows of the scope and the license register.
-    rows = fetch_all(VIOLATIONS, FIELDS, WHERE, day["pages"], "violations")
+    rows = fetch_all(VIOLATIONS, ",".join([FIELDS] + LATER_FIELDS), WHERE, day["pages"], "violations")
+    if rows is None and day["pages"][-1]["code"] == 400:
+        rows = fetch_all(VIOLATIONS, FIELDS, WHERE, day["pages"], "violations")
     if rows is None:
         finish("fail: " + day["failed"], modified=modified)
     _, headers = ask(LICENSES, [("$limit", "1")], 120, day["license_pages"])
@@ -319,7 +379,8 @@ else:
 ids = [r.get("violationid") for r in rows]
 classes = Counter(r.get("class") for r in rows)
 buildings_n = len({r.get("buildingid") for r in rows})
-allowed = set(FIELDS.split(","))
+allowed = set(FIELDS.split(",") + LATER_FIELDS)
+fields_missing = day["fields_missing"] = [f for f in LATER_FIELDS if not any(r.get(f) for r in rows)]
 checks = day["checks"]
 checks.update({"rows": len(rows), "distinct_ids": len(set(ids)), "by_class": dict(classes),
                "licenses": len(licenses)})
@@ -368,12 +429,13 @@ for r in site_rows:
     address.setdefault(bid, [r.get(f, "") for f in BUILDING_FIELDS])
 for vs in by_building.values():
     vs.sort(key=lambda r: (due(r), r.get("violationid", "")))
+site_fields = [f for f in VIOLATION_FIELDS if f not in fields_missing]
 
 
 def building_entry(bid):
     return {"address": address[bid],
             "violations": [[short_date(r.get(f, "")) if f in DATE_FIELDS else r.get(f, "")
-                            for f in VIOLATION_FIELDS] for r in by_building[bid]]}
+                            for f in site_fields] for r in by_building[bid]]}
 
 
 def sort_key(bid):
@@ -411,7 +473,7 @@ file_index = {k: i for i, k in enumerate(file_keys)}
 file_of = {b: k for k in file_keys for b in files[k]}
 texts = {}
 for key in file_keys:
-    texts[f"violations/{key}.json"] = dump({"building_fields": BUILDING_FIELDS, "violation_fields": VIOLATION_FIELDS,
+    texts[f"violations/{key}.json"] = dump({"building_fields": BUILDING_FIELDS, "violation_fields": site_fields,
                                             "buildings": {b: building_entry(b) for b in files[key]}})
 
 streets = sorted({address[b][3] for b in by_building})
@@ -442,11 +504,27 @@ for name in sorted(lic_files):
                         "dataset_modified": lic_modified, "fields": LICENSE_FIELDS.split(","),
                         "file": "licenses/<last digit of the license number>.json", "rows": lic_files[name]})
 
+# The numbers the site is described with, on the copy date and by the site's own rules.
+today = ny_today.isoformat()
+overdue = [r for r in site_rows if due(r) < today]
+visits, orders = (sum(n) for n in zip(*map(visits_and_orders, by_building.values())))
+numbers = day["numbers"] = {
+    "date": today, "violations": len(rows), "buildings": buildings_n, "overdue": len(overdue),
+    "owner_reported": sum(record_says(r)[0] for r in site_rows),
+    "owner_reported_overdue": sum(record_says(r)[0] for r in overdue),
+    "reported_before_notice": sum(record_says(r)[2] for r in site_rows),
+    "overdue_report_date_ahead": sum(short_date(r.get("newcertifybydate") or r.get("originalcertifybydate")) >= today
+                                     for r in overdue),
+    "visit_can_be_planned": visits, "order_to_vacate": orders}
+# By status: rows with the city's date of the owner's report, with one before the present notice, and without.
+by_status = Counter(r.get("currentstatus") for r in rows)
+before = Counter(r.get("currentstatus") for r in rows if record_says(r)[2])
+undated = Counter(r.get("currentstatus") for r in rows if not r.get("certifieddate"))
+
 # Example candidates: per borough, the buildings with the most correct-by dates still ahead on the copy date;
 # each comes with [date, violations] pairs so that a page can pick the best ones on the day it is shown.
-# Violations the owner has already reported as corrected (CLAIMED_FIXED) are not counted.
-today = ny_today.isoformat()
-ahead = {b: sorted(due(r) for r in vs if due(r) >= today and not claimed_fixed(r)) for b, vs in by_building.items()}
+# Violations the owner has already reported as corrected are not counted: there is nothing to plan for them.
+ahead = {b: sorted(due(r) for r in vs if due(r) >= today and not record_says(r)[0]) for b, vs in by_building.items()}
 ranked = sorted(by_building, key=lambda b: (-len(ahead[b]), b))
 examples = []
 for boro in sorted({address[b][4] for b in by_building}):
@@ -455,6 +533,7 @@ examples += [b for b in ranked if b not in examples and ahead[b]][:max(0, EXAMPL
 examples = examples[:EXAMPLES]
 boro_names = {r.get("boroid"): r.get("boro") for r in rows}
 meta = {
+    "layout": LAYOUT, "fields_missing": fields_missing,
     "source": "NYC Open Data, HPD Housing Maintenance Code Violations (wvxf-dwi5)",
     "dataset_modified": modified,
     "copied_at_new_york": copied_at,
@@ -466,8 +545,10 @@ meta = {
     "violation_files": len(file_keys),
     "licenses": {"rows": len(lic_rows), "dataset_modified": lic_modified, "files": sorted(lic_files),
                  "file": "licenses/<last digit of the license number>.json"},
-    "claimed_fixed": {"rows": sum(1 for r in rows if claimed_fixed(r)),
-                      "rule": "currentstatus contains CERTIFIED and contains neither INVALID nor FALSE"},
+    "counts": numbers,
+    "status_by_certified": None if "certifieddate" in fields_missing else
+                           {s: {"with_date": n - before[s] - undated[s], "before_notice": before[s],
+                                "without_date": undated[s]} for s, n in by_status.most_common()},
     "replaced": {"character": "U+001A", "rows": replaced["rows"], "apostrophe": replaced["apostrophe"],
                  "hyphen": replaced["hyphen"], "space": replaced["space"],
                  "rule": "between a letter and S an apostrophe, between two digits a hyphen, otherwise a space"},
@@ -491,7 +572,7 @@ site = {"files": len(texts), "bytes": sum(sizes.values()),
         "buildings_bytes": sizes["buildings.json"], "license_files": len(lic), "licenses_bytes": sum(lic.values()),
         "largest_license_file_bytes": max(lic.values()), "meta_bytes": sizes["meta.json"],
         "largest_file": max(sizes, key=sizes.get), "largest_file_bytes": max(sizes.values()),
-        "streets": len(streets), "examples": len(examples), "claimed_fixed_rows": meta["claimed_fixed"]["rows"],
+        "streets": len(streets), "examples": len(examples),
         "replaced": {k: v for k, v in meta["replaced"].items() if k not in ("character", "rule")}}
 day["site"] = site
 if len(texts) > MAX_FILES:

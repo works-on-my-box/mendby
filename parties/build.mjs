@@ -130,6 +130,8 @@ async function buildParty({ party, keys, terms, privateFiles }, dir, callers, ru
   await put(path.join("public", ".well-known", "accord-party.json"), `${JSON.stringify(partyFile(party, keys), null, 2)}\n`);
   if (runtime) {
     for (const rel of await listFiles(runtime)) await put(path.join("public", "runtime", rel), await readFile(path.join(runtime, rel)));
+    // The assistant's settings take a pasted key here as on the main site.
+    await put(path.join("public", "js", "key-address.js"), await readFile(path.join(HERE, "..", "site", "public", "js", "key-address.js")));
   }
 
   for (const rel of await listFiles(path.join(template, "functions"))) {

@@ -108,7 +108,7 @@ test("the call goes on with the site's model and answer length, the visitor's me
   assert.deepEqual([...sent.headers.keys()].sort(), ["authorization", "content-type"]);
   assert.equal(sent.headers.get("authorization"), `Bearer ${KEY}`);
   assert.equal(MODEL, "qwen/qwen3.8-flash");
-  assert.ok(MAX_TOKENS >= 1000);
+  assert.ok(MAX_TOKENS >= 2 * 935, "one call of a step took 935 tokens");
 });
 
 test("without tools no tool_choice goes on; the provider is OpenRouter unless the function's settings name another", async () => {

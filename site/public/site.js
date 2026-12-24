@@ -15,6 +15,8 @@ async function start() {
   const siteBase = new URL("./", import.meta.url).href;
   try {
     const { boot } = await import("./runtime/index.js");
+    const { KeyAddress } = await import("./js/key-address.js");
+    KeyAddress.forget();
     const booted = await boot("#agent-app", {
       originUrl: siteBase,
       sandboxWorkerUrl: new URL("runtime/sandbox-worker.js", siteBase).href,
@@ -23,6 +25,8 @@ async function start() {
     Board.attach(engine);
     const app = document.querySelector("#agent-app");
     const input = app.querySelector("#ns-input");
+    // Before the guard below, so that a press it stops is not taken for a setup being saved.
+    KeyAddress.watch(app);
     // Inert handles user focus and input. Capture also stops a delegated click from opening
     // the runtime's provider controls while the example is on.
     const guard = (ev) => {
@@ -81,8 +85,14 @@ async function start() {
       watcher.observe(modelHint, { childList: true });
     }
     const hasKey = engine.mockLLM || Boolean(engine.byokKey && engine.byokKey !== "demo");
-    if (hasKey) Access.set("set");
-    else if (engine.publisherFundedLLM) {
+    if (hasKey) {
+      const { API_KEY_PROVIDERS } = await import("./runtime/ui.js");
+      const { InUseLine } = await import("./runtime/in-use-line.js");
+      Access.set("set");
+      engine.trace.addEventListener("event", ({ detail: ev }) => {
+        if (ev.kind === "model_call" && ev.phase === "end" && ev.status === "ok") Access.answered(ev.model, InUseLine.providerLabel(engine.top.llm.baseUrl, API_KEY_PROVIDERS));
+      });
+    } else if (engine.publisherFundedLLM) {
       // The site's default router is its trial model: whether it can answer today.
       const state = SITE_MODEL ? await fetch(SITE_MODEL.status, { cache: "no-store" }).then((r) => r.json()).then((s) => s.state, () => "on") : "on";
       if (state === "used-up" || state === "off") Access.set("needed", state);

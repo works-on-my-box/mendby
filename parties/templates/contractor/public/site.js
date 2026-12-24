@@ -6,11 +6,15 @@ async function start() {
   const siteBase = new URL("./", import.meta.url).href;
   try {
     const { boot } = await import("./runtime/index.js");
+    // Where a pasted key goes: the main site's own module (site/public/js/key-address.js).
+    const { KeyAddress } = await import("./js/key-address.js");
+    KeyAddress.forget();
     const booted = await boot("#agent-app", {
       originUrl: siteBase,
       sandboxWorkerUrl: new URL("runtime/sandbox-worker.js", siteBase).href,
     });
     const engine = booted.engine;
+    KeyAddress.watch(document.querySelector("#agent-app"));
     const needsKey = !engine.mockLLM && (!engine.byokKey || engine.byokKey === "demo");
     status.textContent = needsKey
       ? "Connect your AI provider to ask this site's assistant."

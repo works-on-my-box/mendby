@@ -165,7 +165,8 @@ export async function askChat(page, question, { shots, allow = [], ms = 60_000 }
     const card = page.locator("[data-party] .consent, #assistant-consents .consent").first();
     if (await card.count()) {
       const seen = await card.evaluate((el) => ({ party: el.closest("[data-party]")?.dataset.party ?? el.closest("[data-for]")?.dataset.for, words: el.dataset.words,
-        request: el.querySelector(".consent-request").textContent.slice(1, -1), shown: el.querySelector(".consent-request").checkVisibility() }));
+        request: el.querySelector(".consent-request").textContent.slice(1, -1), shown: el.querySelector(".consent-request").checkVisibility(),
+        tells: [...el.querySelectorAll(".consent-tells")].map((p) => p.textContent) }));
       const answer = allow.includes(seen.party) ? "allow" : "decline";
       cards.push({ ...seen, answer });
       await page.locator("#board").screenshot({ path: `${shots}/card-${cards.length}.png` });
@@ -181,10 +182,10 @@ export async function askChat(page, question, { shots, allow = [], ms = 60_000 }
   return { question, cards, windowOffered, ended, ...await chatNow(page) };
 }
 
-// The chat as it is: the last answer, every link that can be clicked, and what markup in a text would leave.
+// The chat as it is: the last answer, the page's own line under it, every link that can be clicked, and what markup in a text would leave.
 export const chatNow = (page) => page.evaluate(() => {
   const chat = document.querySelector("#ns-msgs");
-  return { next: document.querySelector("#board").dataset.next, notes: Object.fromEntries([...document.querySelectorAll("#board [data-party]")].map((p) => [p.dataset.party, p.querySelector(".party-note").textContent])),
+  return { under: chat.lastElementChild?.matches(".chat-note") ? chat.lastElementChild.textContent : null, next: document.querySelector("#board").dataset.next, notes: Object.fromEntries([...document.querySelectorAll("#board [data-party]")].map((p) => [p.dataset.party, p.querySelector(".party-note").textContent])),
     answer: [...chat.querySelectorAll(".ns-msg.bot:not(.ns-consent, .ns-linker, .ns-turn-status)")].at(-1)?.textContent.trim() ?? "", text: chat.textContent,
     links: [...chat.querySelectorAll("a[href]")].map((a) => a.href), ordered: window.ordered ?? null,
     markup: [...document.querySelectorAll("#answer img, #answer script, #board img, #board script, #ns-msgs img, #ns-msgs script")].length };

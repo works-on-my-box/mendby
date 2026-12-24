@@ -149,28 +149,41 @@ test("deadline: the new date when there is one, days left by today's date, overd
   assert.equal(describeViolation(violation(), "2026-12-20", dicts).when, "correct by Dec 20 · due today");
 });
 
-test("status: shown as written; reported as corrected is not offered, doubtful is", () => {
-  const certified = describeViolation(violation({ currentstatus: "NOV CERTIFIED ON TIME" }), "2026-12-01", dicts);
-  assert.equal(certified.status, "NOV CERTIFIED ON TIME");
-  assert.equal(certified.claimedFixed, true);
-  assert.equal(certified.plan.offered, false);
-  assert.match(certified.plan.reason, /told the city this is corrected \(status: NOV CERTIFIED ON TIME\)/);
-  for (const status of ["INVALID CERTIFICATION", "FALSE CERTIFICATION", "NOT COMPLIED WITH"]) {
-    assert.equal(describeViolation(violation({ currentstatus: status }), "2026-12-01", dicts).plan.offered, true, status);
+// What the owner has told the city (true, false, or null: the copy cannot say) and whether a visit
+// is offered, by the status and the city's date of the report: with no such field in the copy, with
+// none in the record, and with a date.
+test("the owner's report: by the city's date and by what the status means; a visit unless it is reported, or the city found it still there", () => {
+  const seen = (status) => [undefined, "", "2026-11-26"].map((certifieddate) => {
+    const v = describeViolation(violation({ currentstatus: status, certifieddate }), "2026-12-01", dicts);
+    assert.equal(v.status, status, "the status as the city writes it");
+    return [v.reported, v.plan.offered];
+  });
+  const [no, yes] = [[false, true], [true, false]];
+  for (const status of ["NOV SENT OUT", "NOTICE OF ISSUANCE SENT TO TENANT", "CERTIFICATION POSTPONMENT GRANTED", "VIOLATION OPEN", "INFO NOV SENT OUT",
+    "COMPLIED IN ACCESS AREA", "LEAD DOCS SUBMITTED, ACCEPTABLE", "LEAD DOCS SUBMITTED, NOT ACCEPTABLE", "VIOLATION WILL BE REINSPECTED",
+    "FIRST NO ACCESS TO RE- INSPECT VIOLATION", "SECOND NO ACCESS TO RE-INSPECT VIOLATION"]) {
+    assert.deepEqual(seen(status), [[null, true], no, yes], status);
   }
-  const doubtful = describeViolation(violation({ currentstatus: "VIOLATION WILL BE REINSPECTED" }), "2026-12-01", dicts);
-  assert.equal(doubtful.plan.offered, true);
-  assert.ok(doubtful.doubtfulStatus);
-  // a status the dictionary has not seen falls back to its rule
-  assert.equal(describeViolation(violation({ currentstatus: "NOV CERTIFIED SOMEHOW" }), "2026-12-01", dicts).claimedFixed, true);
+  for (const status of ["CIV14 MAILED", "NOV CERTIFIED ON TIME", "NOV CERTIFIED LATE", "INVALID CERTIFICATION"]) assert.deepEqual(seen(status), [yes, yes, yes], status);
+  // The city looked after the report and found it still there, or put the violation back to open.
+  assert.deepEqual(seen("FALSE CERTIFICATION"), [[true, true], [true, true], [true, true]]);
+  for (const status of ["NOT COMPLIED WITH", "VIOLATION REOPEN"]) assert.deepEqual(seen(status), [[null, true], no, [true, true]], status);
+  assert.deepEqual(seen("DEFECT LETTER ISSUED"), [[null, false], [false, false], yes], "the city saw it corrected");
+  assert.deepEqual(seen("CERTIFICATION POSTPONMENT DENIED"), [[null, true], no, [null, true]], "what a date means next to this status is not known");
+  // A status the dictionary has not seen: by the date, and by the word CERTIFIED as before.
+  assert.deepEqual(seen("SOMETHING NEW"), [[null, true], no, yes]);
+  assert.deepEqual(seen("NOV CERTIFIED SOMEHOW"), [yes, yes, yes]);
+  assert.deepEqual(seen("INVALID CERTIFIED PAPERS"), [[null, true], no, yes]);
 });
 
-test("kind of work: the repair list is offered, other trades and non-repairs say why not", () => {
+test("kind of work: general repair is offered, other trades and non-repairs say why not", () => {
   const plumbing = describeViolation(violation({ novdescription: "§ 27-2026 ADM CODE REPAIR THE LEAKY FAUCET AT SINK" }),
     "2026-12-01", dicts);
   assert.equal(plumbing.work.type, "plumbing");
   assert.equal(plumbing.work.licence_register, "DOB license");
-  assert.equal(plumbing.plan.offered, true);
+  assert.equal(plumbing.plan.reason, "Plumbing: needs a plumber licensed by the Department of Buildings. No sample plumber is connected here, so no visit is planned.");
+  const electrical = describeViolation(violation({ novdescription: "§ 27-2037 HMC: PROVIDE ELECTRIC LIGHT FIXTURE IN GOOD CONDITION" }), "2026-12-01", dicts);
+  assert.equal(electrical.plan.reason, "Electrical: needs an electrician licensed by the Department of Buildings. No sample electrician is connected here, so no visit is planned.");
   const pests = describeViolation(violation({ novdescription: "ABATE THE INFESTATION CONSISTING OF ROACHES" }), "2026-12-01", dicts);
   assert.equal(pests.plan.offered, false);
   assert.equal(pests.plan.reason, "Pests: needs a different kind of specialist; no visit is planned here.");

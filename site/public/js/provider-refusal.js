@@ -4,8 +4,11 @@
 // provider's own first sentence. Every number comes from that text. The same module runs in the
 // browser and in Node.
 
-const MINUTE_WORDS = /per minute|PerMinute/i;
+const MINUTE_WORDS = /per min(?:ute)?\b|PerMinute/i;
 const DAY_WORDS = /per day|PerDay/i;
+// The limit counts tokens, not requests: Groq's and OpenAI's "tokens per minute (TPM): Limit 8000",
+// Google's "InputTokensPerModelPerMinute".
+const TOKEN_WORDS = /tokens per (?:min|day)|TokensPer\w*(?:Minute|Day)/i;
 // A shared queue of a free model, or a provider short of capacity: trying again soon may work.
 const BUSY_WORDS = /rate-limited upstream|shared_pool|high demand|overloaded|temporarily unavailable/i;
 export const MINUTE_MAX_S = 120;
@@ -101,27 +104,31 @@ function withoutKey(words, key) {
 }
 
 // kind: "minute" (a wait of up to two minutes, or the text speaks of a minute), "day" (a
-// limit per day, or a longer wait), "busy" (a shared queue, short of capacity, or 5xx),
-// "limit" (any other 429); by the provider's code, or with no wait in the text by its words or the
-// status: "key", "credit", "denied", "model" (one the provider does not know), "unserved" (one it
-// knows and does not run for this request), "region" or "refused" (any other). said: the
-// provider's own first sentence, without the visitor's key, or null. holdS: how long a new request
-// would be refused, when the text says so.
+// limit per day, or a longer wait), "busy" (a shared queue or short of capacity, by its words or by
+// HTTP 503 or 529), "limit" (any other 429); by the provider's code, or with no wait in the text by
+// its words or the status: "key", "credit", "denied", "model" (one the provider does not know),
+// "unserved" (one it knows and does not run for this request), "region", "error" (any other 5xx: the
+// provider's own fault) or "refused" (any other). said: the provider's own first sentence, without
+// the visitor's key, or null. tokens: the limit it names counts tokens, not requests; the number is
+// then in tokensPerMinute, else in perMinute or perDay. holdS: how long a new request would be
+// refused, when the text says so.
 export function readRefusal(status, text, key = "") {
   const said = String(text ?? "");
   const http = Number(status);
   const retryS = retrySeconds(said);
-  const limit = Number(/\blimit: (\d+)/.exec(said)?.[1]) || null;
+  const limit = Number(/\blimit:? (\d+)/i.exec(said)?.[1]) || null;
+  const tokens = TOKEN_WORDS.test(said);
   let wait = null;
-  if (BUSY_WORDS.test(said) || http >= 500) wait = "busy";
+  if (BUSY_WORDS.test(said) || http === 503 || http === 529) wait = "busy";
   else if ((retryS != null && retryS <= MINUTE_MAX_S) || MINUTE_WORDS.test(said)) wait = "minute";
   else if (DAY_WORDS.test(said) || retryS != null) wait = "day";
   const by = (list) => list.find(([, mark]) => mark.test(said))?.[0];
-  const kind = by(BY_CODE) ?? wait ?? by(BY_WORDS) ?? BY_STATUS[http] ?? "refused";
+  const kind = by(BY_CODE) ?? wait ?? by(BY_WORDS) ?? BY_STATUS[http] ?? (http >= 500 ? "error" : "refused");
   return {
-    kind, http, said: firstSentence(said, key), retryS,
-    perMinute: MINUTE_WORDS.test(said) ? limit : null,
-    perDay: DAY_WORDS.test(said) ? limit : null,
+    kind, http, said: firstSentence(said, key), retryS, tokens,
+    perMinute: MINUTE_WORDS.test(said) && !tokens ? limit : null,
+    tokensPerMinute: MINUTE_WORDS.test(said) && tokens ? limit : null,
+    perDay: DAY_WORDS.test(said) && !tokens ? limit : null,
     holdS: retryS ?? (kind === "minute" ? 60 : null),
   };
 }

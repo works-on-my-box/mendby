@@ -60,6 +60,12 @@ export const GOOGLE_BUSY_503 = `[{
 // OpenRouter's answer when the key's own spending limit is used up (HTTP 402 or 403): the
 // site's trial model reads it as its allowance used up for today.
 export const OPENROUTER_KEY_SPENT = JSON.stringify({ error: { code: 402, message: "Key limit exceeded. Manage it using https://openrouter.ai/settings/keys" } });
+// A free Groq key over its tokens for the minute, as sent in December 2026 (the organization's id left
+// out); per: "minute (TPM)", or "day (TPD)" with a longer wait, put together from it.
+export const GROQ_TOKENS = (limit, retry, per = "minute (TPM)") => JSON.stringify({ error: { message: `Rate limit reached for model \`openai/gpt-oss-120b\` in organization \`<id>\` service tier \`on_demand\` on tokens per ${per}: `
+  + `Limit ${limit}, Used 6358, Requested 2444. Please try again in ${retry}. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing`, type: "tokens", code: "rate_limit_exceeded" } });
+// A provider's own fault: a gateway with no route for the model. Put together, not received.
+export const NO_ROUTE_500 = JSON.stringify({ error: { message: "No route is configured for this model. Ask your workspace admin.", type: "api_error", code: 500 } });
 // A quota refusal with neither a limit nor a time in it.
 export const QUOTA = JSON.stringify([{ error: { code: 429, message: "You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits.", status: "RESOURCE_EXHAUSTED" } }], null, 2);
 
@@ -103,6 +109,19 @@ export const ANTHROPIC_NO_CREDIT = JSON.stringify({ error: { message: "Your cred
 // The first piece of an answer that breaks off after it: the start of a call of a tool, or of words.
 const piece = (delta) => `data: ${JSON.stringify({ id: "begun", object: "chat.completion.chunk", choices: [{ index: 0, delta: { role: "assistant", ...delta }, finish_reason: null }] })}\n\n`;
 export const BEGUN = { call: piece({ tool_calls: [{ index: 0, id: "call_begun", type: "function", function: { name: "larkspur_repairs", arguments: '{"inquiry": "Sealed' } }] }), words: piece({ content: "I will ask both" }) };
+
+// A refusal inside the stream of an HTTP 200, as Groq sent it on 2026-12-24: some reasoning (the words here are not its
+// own), then this error event with the status it would have had, and no [DONE]. The model had named a trade the
+// contractor's tool does not list.
+export const GROQ_STREAM_ERROR = piece({ reasoning: "The request names a trade; the tool takes one of three." })
+  + `event: error\ndata: ${JSON.stringify({ error: { message: "Tool call validation failed: tool call validation failed: parameters for tool website_get_offer did not match schema: errors: [`/trade`: value must be one of 'carpentry', 'plaster_paint', 'doors_floors']",
+    type: "invalid_request_error", code: "tool_use_failed", failed_generation: '{"name": "website_get_offer", "arguments": {\n  "borough": "BROOKLYN",\n  "correctBy": "2027-01-01",\n  "trade": "plumbing"\n}}', status_code: 400 } })}\n\n`;
+// An error event's data for a limit per minute, put together from Groq's refusals with HTTP 429, not received so: the
+// wait it names is past its first sentence.
+export const GROQ_STREAM_MINUTE = JSON.stringify({ error: { message: "Rate limit reached for model `openai/gpt-oss-120b` in organization `org` service tier `on_demand` on tokens per minute (TPM): Limit 8000, Used 6100, Requested 2900. Please try again in 7.5s. Need more tokens? Upgrade at https://console.groq.com/settings/billing",
+  type: "tokens", code: "rate_limit_exceeded", status_code: 429 } });
+// An answer that ran into its length limit in the middle of a call of a tool.
+export const CUT_SHORT = `${BEGUN.call}data: ${JSON.stringify({ id: "begun", object: "chat.completion.chunk", choices: [{ index: 0, delta: {}, finish_reason: "length" }] })}\n\ndata: [DONE]\n\n`;
 
 // What the scenario's failing provider sends for each mode it is asked for: an HTTP status, with
 // what it is about where that is not what the status alone says.

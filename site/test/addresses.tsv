@@ -1,17 +1,20 @@
-# typed address <TAB> building id the first answer should be (copy of Nov 30, 2026)
-125-34 Sutphin Blvd, Jamaica, NY 11434	698415
-84-01 266th st	626305
-1737 2nd Ave	1045
-19 E 109th St	19227
-99 St Marks Pl	805322
-90 st marks place, staten island	784121
-2516 newkirk avenue brooklyn	344340
-21 St. Nicholas Ave.	28053
-2009 CRUGER AVE, BRONX, NY 10462	60108
-830 broadway, new york, ny 10003	8564
+# How visitors type an address, and the street it is in the copy. The building is taken from the copy itself
+# (copy.test.js): {n} stands for its house number, {zip} for its ZIP code. own: the building's own number; inside:
+# another number of its range, on the same side of the street (125-34 for a building registered as 125-30 to 125-38).
+# typed <TAB> the copy's street <TAB> borough (1 Manhattan, 2 Bronx, 3 Brooklyn, 4 Queens, 5 Staten Island) <TAB> number
+{n} Sutphin Blvd, Jamaica, NY {zip}	SUTPHIN BOULEVARD	4	inside
+{n} 266th st	266 STREET	4	own
+{n} 2nd Ave	2 AVENUE	1	own
+{n} E 109th St	EAST 109 STREET	1	own
+{n} St Marks Pl	ST MARKS PLACE	1	own
+{n} st marks place, staten island	ST MARKS PLACE	5	own
+{n} newkirk avenue brooklyn	NEWKIRK AVENUE	3	own
+{n} St. Nicholas Ave.	ST NICHOLAS AVENUE	1	inside
+{n} CRUGER AVE, BRONX, NY {zip}	CRUGER AVENUE	2	own
+{n} broadway, new york, ny {zip}	BROADWAY	1	own
 # other names of streets
-118 Avenue of the Americas	3056
-167 Malcolm X Blvd, New York, NY 10026	23441
-2418 Dr. Martin Luther King Jr. Blvd, Bronx	116659
-214 MacDougal St, Brooklyn, NY 11233	335050
-3401 Third Avenue, Bronx	1006458
+{n} Avenue of the Americas	6 AVENUE	1	inside
+{n} Malcolm X Blvd, New York, NY {zip}	LENOX AVENUE	1	own
+{n} Dr. Martin Luther King Jr. Blvd, Bronx	UNIVERSITY AVENUE	2	own
+{n} MacDougal St, Brooklyn, NY {zip}	MAC DOUGAL STREET	3	own
+{n} Third Avenue, Bronx	3 AVENUE	2	own

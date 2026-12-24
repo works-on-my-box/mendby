@@ -4,12 +4,12 @@
 // visitor's words (board-words.js); each row's state is set with its words, not read from them.
 import { canCheckSignatures } from "../accord/index.js";
 import { Access } from "./access.js";
-import { consentWords, isSample, licenseLine, linkKept, noSiteAsked, offerWhy, outcomeWords, shortHash, shownName, violationTitle, whyThisOne, withoutSteps } from "./board-words.js";
+import { consentWords, isSample, licenseLine, linkKept, listed, noSiteAsked, offerWhy, outcomeWords, shortHash, shownName, tenantWords, textTells, violationTitle, whyThisOne, withoutSteps } from "./board-words.js";
 import { placeOf } from "./nyc-copy.js";
 import { repair } from "./page.js";
 import { Press } from "./press.js";
 import { fullRefusal, keepRefusals, OUT_OF_TIME, readRefusal, SITE_NOTICE_MODEL } from "./provider-refusal.js";
-import { MAX_REQUEST } from "./repair.js";
+import { MAX_REQUEST, NOT_CONFIRMED } from "./repair.js";
 import { SITE_NAME } from "./site-config.js";
 import { trustedHtml } from "./trusted-html.js";
 import { day, inWords, time } from "./when.js";
@@ -24,7 +24,9 @@ const START_HOLD_MS = 30_000;
 const UNSEEN = /[\p{C}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\u2800]|(?! )\p{Zs}|^ | $| {2}/u;
 const UNSEEN_NOTE = "Not asked: the request had characters in it that a card cannot show, so nothing was sent.";
 const NO_BUTTON = "Nothing was sent: a button in the chat cannot ask a partner's site. Use the steps, or ask in the chat.";
-const DECLINED = "Declined: this site was not contacted.";
+const DECLINED = "Declined: this request was not sent.";
+// Step 3 asked the contractor and its window never opened: nothing there could confirm anything.
+const NOT_OPENED = "Not booked: the contractor's window was not opened. Press step 3 again.";
 const LIMIT_LOCKED = "Locked while a step runs.";
 // What a contractor's assistant reads when it tries to open a window for anything but the picked visit.
 const NO_WINDOW = "No window was opened: this is not the picked visit. Nothing was booked.";
@@ -32,6 +34,10 @@ const NO_SIGNATURES = "This browser cannot check the partner sites' signatures, 
 const RECORDED_RUN = "see the example run";
 const SWITCH = "switch the connection in AI model settings below";
 const SWITCH_ = "Switch the connection in AI model settings below";
+const OTHER_MODEL = "choose another model in AI model settings below";
+const OTHER_MODEL_ = "Choose another model in AI model settings below";
+// The model whose price for the three steps is known, by any provider's name for it.
+const PRICED = /(?:^|\/)qwen3\.8-flash$/;
 // A step button counts down the provider's wait only when it is short; a longer one (a limit
 // for the day) just keeps the buttons off.
 const COUNT_MAX_S = 120;
@@ -52,20 +58,28 @@ const TRIAL_LINES = {
 // stops there: a new press would be refused too, until something is changed.
 const REFUSED_LINES = {
   key: ["did not accept the key.", `Check the key in AI model settings below ${AGAIN}`],
-  credit: ["asks for payment: the key's credit or spending limit is used up.", `Add credit or raise the key's limit with your provider, or ${SWITCH}`],
   denied: ["refused this key for this request.", "Check the key and the model in AI model settings below"],
-  model: ["does not know this model or this address.", "Choose another model in AI model settings below"],
-  unserved: ["cannot run this request on this model.", "Choose another model in AI model settings below"],
+  model: ["does not know this model or this address.", OTHER_MODEL_],
+  unserved: ["cannot run this request on this model.", OTHER_MODEL_],
   region: ["says this key belongs to another region.", "Connect again in the key's own region in AI model settings below (Otari has a US and an EU region)"],
   refused: ["refused the request.", SWITCH_],
 };
+// Of the refusals that name no wait, the ones after which a new press is refused too.
+const STOPS = new Set([...Object.keys(REFUSED_LINES), "credit"]);
+// A provider that asks for payment. model: the model it was asked for; back: whether the site's trial
+// model can take over once the visitor deletes the setup.
+const paymentLine = ({ said, model, back }) => [`asks for payment before it ${model ? `runs ${model}` : "answers"}.`,
+  `Add credit with your provider${PRICED.test(model) ? " (all three steps cost less than half a cent on this model)" : ""}, or `
+  + (back ? `press Delete setup in AI model settings below to go back to ${SITE_NAME}'s trial model` : SWITCH)];
 // The browser gave the page no answer from the visitor's provider, and does not say why.
 const NOT_REACHED = "No answer from your AI provider reached this page. Check the key and the address in AI model settings.";
+// The runtime's words for an answer that ran into its length limit (runtime/llm.js).
+const CUT_SHORT = /^The answer from .+ was cut off at its length limit\.$/;
 const itSaid = (said) => (said ? ` It said: “${said}”${/[.!?…]$/.test(said) ? "" : "."}` : "");
 
 // 38 -> "38 s"; 59242 -> "16 h 28 min".
 const clock = (s) => (s < 120 ? `${s} s` : `${Math.floor(s / 3600) ? `${Math.floor(s / 3600)} h ` : ""}${Math.ceil((s % 3600) / 60)} min`);
-const names = (list) => list.map((p) => shownName(p.name)).map((name, i, all) => (!i ? name : `${i === all.length - 1 ? " and " : ", "}${name}`)).join("");
+const names = (list) => listed(list.map((p) => shownName(p.name)));
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const whose = (name) => (name.endsWith("s") ? `${name}'` : `${name}'s`);
 // A partner as the board's running lines name it: a contractor by its name, the tenant by its page.
@@ -83,10 +97,24 @@ const partnerAt = (address) => {
 const sampleTag = (role) => Object.assign(node("span", "party-tag", "sample"), {
   title: role === "tenant" ? `A sample page in ${SITE_NAME}'s partner sandbox, not a real household`
     : `A sample site in ${SITE_NAME}'s partner sandbox, not a real company` });
-// After a step the chat says one of two lines, and the page picks it by whose answers reached
-// it: the model's own words, when they differ, stay folded in the same bubble.
+// After a step the chat says one line of the page's, picked by who was asked and whose answers reached
+// it (replyLine): the model's own words, when it was asked for them and they differ, stay folded in the
+// same bubble.
 const REPLY_IN = "The answers are in. The board above shows the result.";
-const REPLY_MISSING = "One site did not answer. The board shows which.";
+const REPLY_MISSING = "Not every site answered. The board shows which.";
+const REPLY_NONE = "No site was asked. The board says why.";
+// The lines a turn of a step ends in: the page's, and the second as the assistant's rules word it
+// (site/network.mjs).
+const STEP_LINES = [REPLY_IN, REPLY_MISSING, REPLY_NONE, "One site did not answer. The board shows which."];
+// Under an answer of the open chat for which no partner was asked, and in the place of one that is empty.
+const NO_OTHER_SITE = "No other site was asked for this answer.";
+const NO_ANSWER = "The assistant gave no answer.";
+const NOTHING_DONE = "Nothing was sent to any site and nothing was booked: only a step and your Allow can do that.";
+// What a partner's page returned, as that partner's answer to a step: the line its server wrote, the
+// booking made in its window, or why it refused. null for anything else.
+const pageWords = (v) => (typeof v?.line === "string" ? v.line
+  : v?.ok === true && v.reference ? `Booked. Reference ${v.reference}, window ${v.window}, receipt hash ${v.receiptSha256}.`
+    : v?.ok === false && typeof v.reason === "string" ? v.reason.trim() : null) || null;
 // A step's message that ended with no site asked is sent once more by the page: what the running
 // step's line says then, and the chat's line in place of the first answer.
 const ASKING_AGAIN = "No site was asked. Sending the step again.";
@@ -186,13 +214,17 @@ export const Board = {
   named: null,              // the partner ids the current step message asks
   heard: new Set(),         // the partner ids whose answer reached the page in the current message
   returned: new Map(),      // partner id -> what its own page returned through its bridge in the current message
+  answered: new Map(),      // partner id -> what its own page answered the running step with, in words (pageWords)
+  finished: new Set(),      // the partner ids whose assistant is done, with an answer or an empty one, in the current message
   noticed: new Set(),       // the partner ids whose model gave the trial model's notice in the current message
   ownNotice: false,         // the latest model call of this site's own agents gave the trial model's notice
   composition: null,        // the runtime's limits of the current message, its clock among them
   turnPlan: undefined,      // the plan (repair.plans) the current message began in: its answers are for that one
   always: new Set(),        // the partner ids whose card the visitor answered with Always allow
   notes: new Map(),         // partner id -> a line the board shows under the partner
-  trouble: null,            // the provider line: { kind: "silent" | "late" | "not-reached" | "broke-off" }, or a refusal read by readRefusal
+  silent: new Set(),        // the contractors that step 1 asked and that gave no answer, until asked again
+  bookings: new Map(),      // violation id -> the list's line for a visit booked for it on this page
+  trouble: null,            // the provider line: { kind: "silent" | "late" | "not-reached" | "broke-off" | "cut-short" }, or a refusal read by readRefusal
   holdUntil: 0,             // until when the provider has said a new request would be refused
   canCheck: null,           // whether this browser can check the partners' signatures; null until it is known
   example: null,            // the example run (js/example.js); while it plays, the steps are its own
@@ -253,9 +285,49 @@ export const Board = {
         const run = () => execute(partner.id === repair.tenant.id && definition.name === "answer_windows" ? this.withOffered(args) : args, context);
         const value = definition.effect === "read" ? await run() : await this.inWindow(run, context?.signal);
         returned.set(partner.id, [...(returned.get(partner.id) ?? []), value]);
+        // The message it was asked in is over: the next one has its own answers.
+        if (returned !== this.returned) return value;
+        // In step 3 the answer is what the window gave: the assistant may read the offer once more before it.
+        const answer = this.turnStep && (this.turnStep !== 3 || definition.effect !== "read") ? pageWords(value) : null;
+        if (answer) this.answered.set(partner.id, answer);
+        // An offer or the tenant's answer counts from here on: whatever fails after it, the model or
+        // the time, takes nothing away.
+        if (this.lineIn(partner)) this.take(partner, "");
         return value;
       });
     };
+    actions.stepAnswer = (ctx, results) => this.stepAnswer(ctx, results);
+  },
+
+  // In a step an agent is done once its tools have brought what the step asked for, and the runtime calls
+  // no model to say it again (runtime/runner.js). A partner's assistant: once its own page has answered the
+  // step; its answer is then what the page gave. This site's: once the assistant of every partner the step's
+  // message names is done; its answer is the chat's line for that. null leaves the agent to its model, as in
+  // the open chat: a call that failed, that the visitor declined, that the page stopped or the runtime skipped, a
+  // partner still to be asked, the trial model's notice in a partner's place, a tool that is not a partner's, or
+  // the visitor's guidance not read yet.
+  stepAnswer(ctx, results) {
+    if (!this.turnStep) return null;
+    if (!ctx.isTop) return this.answered.get(repair.partnerByHost(ctx.displayOrigin)?.id) ?? null;
+    const named = this.named ?? [];
+    const done = named.length > 0 && named.every((id) => this.finished.has(id))
+      && results.every((r) => r.entry?.kind === "remote" && !r.error) && !ctx.turnControl?.pending.length;
+    return done ? this.replyLine(named) : null;
+  },
+
+  // The chat's line after a step: whether the partners the step's message names were asked, which of them the
+  // visitor declined, and whether the others have answered.
+  replyLine(named) {
+    if (named.length && named.every((id) => this.heard.has(id))) return REPLY_IN;
+    if (!named.some((id) => this.turn.get(id) === "allow" || this.heard.has(id) || this.finished.has(id))) return REPLY_NONE;
+    const declined = named.filter((id) => this.turn.get(id) === "decline");
+    if (!declined.length) return REPLY_MISSING;
+    return `You declined ${names(repair.partners.filter((p) => declined.includes(p.id)))}; ${declined.length > 1 ? "they were" : "it was"} not contacted. The board shows the rest.`;
+  },
+
+  // Whether a partner's page has returned the line that step 1 or step 2 asks it for.
+  lineIn(partner) {
+    return (this.turnStep === 1 || this.turnStep === 2) && Boolean(this.returned.get(partner.id)?.some((v) => typeof v?.line === "string"));
   },
 
   // A partner's action that opens the partner's own window: the time in it is the visitor's, as on a
@@ -386,6 +458,7 @@ export const Board = {
     repair.start(building, violation);
     this.booked = null;
     this.notes.clear();
+    this.silent = new Set();
     for (const line of document.querySelectorAll("#assistant-consents .consent-line")) line.remove();
     this.render();
     $("#board")?.scrollIntoView({ block: "nearest" });
@@ -410,6 +483,8 @@ export const Board = {
     this.turn = new Map();
     this.heard = new Set();
     this.returned = new Map();
+    this.answered = new Map();
+    this.finished = new Set();
     this.noticed = new Set();
     this.ownNotice = false;
     this.ownTools = 0;
@@ -435,10 +510,28 @@ export const Board = {
     if (!partner || partner.network !== ev.network) return;
     // The trial model's notice is not the partner's answer: the partner's row stays as it was.
     if (this.noticed.has(partner.id)) return;
+    this.finished.add(partner.id);
     if (String(ev.text ?? "").trim()) this.heard.add(partner.id);
-    repair.takeAnswer(partner.id, ev.text, { inStep: Boolean(this.turnStep), step: this.turnStep, returned: this.returned.get(partner.id) ?? [], plan: this.turnPlan }).then((r) => {
-      if (r.ok) this.heard.add(partner.id);
-      if (!r.ok && r.reason) this.notes.set(partner.id, r.reason);
+    // Only a step changes what the board has of the offers and the tenant's door: what a partner says in the
+    // open chat stays there. A visit the visitor booked in the contractor's window is booked, whoever asked.
+    if (!this.turnStep && !this.bookedIn(partner.id)) return;
+    // The line its page returned is with the site's code already (watchBridges).
+    if (!this.lineIn(partner)) this.take(partner, ev.text);
+  },
+
+  // Whether a contractor's window has returned a booking in the current message.
+  bookedIn(id) {
+    return Boolean(this.returned.get(id)?.some((v) => v?.ok === true && v.reference));
+  },
+
+  // A partner's answer to the site's code: what its page returned in this message, and its assistant's words.
+  take(partner, words) {
+    repair.takeAnswer(partner.id, words, { step: this.turnStep, returned: this.returned.get(partner.id) ?? [], plan: this.turnPlan }).then((r) => {
+      if (r.ok) {
+        this.heard.add(partner.id);
+        this.notes.delete(partner.id); // of a line before this one in the same message
+      }
+      if (!r.ok && r.reason) this.notes.set(partner.id, r.reason === NOT_CONFIRMED && !this.windowOpened() ? NOT_OPENED : r.reason);
       // A new offer on the board: what the tenant's page said of the ones before it is over.
       if (r.ok && r.results) this.notes.delete(repair.tenant.id);
       this.render();
@@ -479,26 +572,33 @@ export const Board = {
       return;
     }
     if (ev.error === OUT_OF_TIME) return this.outOfTime();
-    const refused = this.refusalText(ev.error);
+    // A refusal inside the stream of an answer with HTTP 200: the provider's reply is in the runtime's
+    // trace, not among the refused responses the page keeps.
+    const inStream = ev.httpStatus < 400 && ev.responseText;
+    const refused = inStream ? { status: Number(/\(HTTP (\d{3})\)/.exec(ev.error)?.[1]), text: ev.responseText, at: Date.now() } : this.refusalText(ev.error);
     if (!refused) {
-      const kind = this.refusalText.unheard?.(ev.error);
+      const kind = CUT_SHORT.test(ev.error) ? "cut-short" : this.refusalText.unheard?.(ev.error);
       if (!kind) return;
       this.trouble = kind === "not-reached" && Access.trial ? { kind: "trial", code: kind, step: this.turnStep } : { kind, step: this.turnStep };
       if (!this.turnActive) this.setTrouble(this.trouble);
       return;
     }
-    // The trial model's own refusal: its code says which. Used up or off, the page has no model
-    // until the visitor connects one, so the panel for that takes the trial band's place.
-    if (refused.siteModel) {
-      this.trouble = { kind: "trial", code: refused.siteModel, http: refused.status, step: this.turnStep };
-      if (refused.siteModel === "used-up" || refused.siteModel === "off") Access.set("needed", refused.siteModel);
+    // The trial model's own refusal: its code says which, and one with no code, inside its stream, is
+    // the trial model busy. Used up or off, the page has no model until the visitor connects one, so
+    // the panel for that takes the trial band's place.
+    const code = refused.siteModel ?? (Access.trial ? "busy" : null);
+    if (code) {
+      this.trouble = { kind: "trial", code, http: refused.status, step: this.turnStep };
+      if (code === "used-up" || code === "off") Access.set("needed", code);
       if (!this.turnActive) this.setTrouble(this.trouble);
       return;
     }
     const read = readRefusal(refused.status, refused.text, this.engine?.byokKey);
     if (read.holdS) this.hold(refused.at + read.holdS * 1000);
-    this.trouble = { ...read, step: this.turnStep };
-    if (!this.turnActive) this.setTrouble(this.trouble);
+    const trouble = this.trouble = { ...read, model: ev.model || this.engine?.modelOverride || "", step: this.turnStep };
+    // The line of a payment says whether there is a way back to the trial model: it waits for that.
+    if (read.kind === "credit") trouble.ready = Access.trialOn().then((on) => { trouble.back = on; });
+    if (!this.turnActive) Promise.resolve(trouble.ready).then(() => { if (this.trouble === trouble) this.showLine(); });
   },
 
   // The message's 90 seconds of its agents' time ran out: the runtime stops the model calls that still
@@ -553,9 +653,9 @@ export const Board = {
   },
 
   // The provider line, next to the model settings and on the board. Every variant links the
-  // example run but the trial model's busy, too-large and off lines and those of a provider's
-  // answer that did not reach the page or broke off. The countdown sits in a part of its own,
-  // which screen readers do not read out each second.
+  // example run but the one of a call still waited for, the trial model's busy, too-large and off
+  // lines and those of a provider's answer that did not reach the page, broke off or was cut short.
+  // The countdown sits in a part of its own, which screen readers do not read out each second.
   showLine() {
     const line = $("#provider-line");
     if (!line || Press.holds("message", () => this.showLine())) return;
@@ -579,34 +679,37 @@ export const Board = {
       const words = got + (TRIAL_LINES[t.code] ?? TRIAL_LINES.busy);
       parts = words.endsWith(" or ") ? [words, run, "."] : [words];
     } else if (t.kind === "silent") {
-      parts = [`Your AI provider has not answered for ${PROVIDER_SILENT_MS / 1000} seconds. ${SWITCH_} and reload the page, or `, run, "."];
+      parts = [`Still waiting: ${Access.trial ? "the trial model" : "your AI provider"} has not answered for ${PROVIDER_SILENT_MS / 1000} seconds. ${this.turnStep ? "The step" : "The message"} stops by itself at 90 seconds.`];
     } else if (t.kind === "late") {
       parts = [`${got}${Access.trial ? "The trial model" : "Your AI provider"} did not finish within the 90 seconds each message gets. `
         + `Try ${label}${again}, ${Access.trial ? "connect your own AI provider" : SWITCH}, or `, run, "."];
     } else if (t.kind === "not-reached") {
       parts = [got + NOT_REACHED];
-    } else if (t.kind === "broke-off") {
+    } else if (t.kind === "broke-off" || t.kind === "cut-short") {
       // Which step to press again, unless the step has all it asked for or a partner's row says it.
       const press = `Press step ${t.step} again`;
       const told = !t.step || done || [...this.notes.values()].some((note) => note.includes(press));
-      parts = [`${got}The answer from ${Access.trial ? "the trial model" : "your AI provider"} broke off before it was complete.${told ? "" : ` ${press}.`}`];
+      parts = [`${got}The answer from ${Access.trial ? "the trial model" : "your AI provider"} ${t.kind === "cut-short" ? "was cut off at its length limit" : "broke off before it was complete"}.${told ? "" : ` ${press}.`}`];
     } else if (t.kind === "minute") {
-      const rate = t.perMinute ? `takes ${t.perMinute} requests a minute` : "limits requests per minute";
+      const rate = t.tokensPerMinute ? `takes ${t.tokensPerMinute.toLocaleString("en-US")} tokens a minute` : t.tokens ? "limits tokens per minute"
+        : t.perMinute ? `takes ${t.perMinute} requests a minute` : "limits requests per minute";
       parts = left ? [`${got}Your AI provider ${rate}, so ${label} can be sent${again} in `, count, ", or ", run, "."]
         : [`${got}Your AI provider ${rate}. ${Label} can be sent${again} now, or `, run, "."];
     } else if (t.kind === "day") {
       parts = [`${got}Your AI provider's daily limit is used up${t.perDay ? ` (${t.perDay} requests a day)` : ""}. Connect another provider ${AGAIN}, or `, run, "."];
     } else if (t.kind === "busy") {
-      parts = left ? [`${got}Your AI provider is busy right now. Try ${label}${again} in `, count, `, ${SWITCH}, or `, run, "."]
-        : [`${got}Your AI provider is busy right now. Try ${label}${again}, ${SWITCH}, or `, run, "."];
+      const busy = `${got}Your AI provider is busy right now${t.model ? ` (${t.model})` : ""}. Try ${label}${again}`;
+      parts = left ? [`${busy} in `, count, `, ${OTHER_MODEL}, or `, run, "."] : [`${busy}, ${OTHER_MODEL}, or `, run, "."];
     } else if (t.kind === "limit") {
       parts = [`${got}Your AI provider's limit is used up for now. ${SWITCH_}, or `, run, "."];
+    } else if (t.kind === "error") {
+      parts = [`${got}Your AI provider had an error.${itSaid(t.said)} Try ${label}${again}, ${SWITCH}, or `, run, "."];
     } else {
-      const [what, todo] = REFUSED_LINES[t.kind];
+      const [what, todo] = t.kind === "credit" ? paymentLine(t) : REFUSED_LINES[t.kind];
       parts = [`${got}Your AI provider ${what}${itSaid(t.said)} ${todo}, or `, run, "."];
     }
-    // A step that got all it asked for is not a refusal: the board shows its result.
-    const tone = !parts ? "" : done ? "wait" : "refusal";
+    // A step that got all it asked for is not a refusal: the board shows its result. Nor is a call still waited for.
+    const tone = !parts ? "" : done || t.kind === "silent" ? "wait" : "refusal";
     for (const el of [line, $("#board")?.hidden ? null : $("#board-message")]) {
       if (!el) continue;
       el.dataset.tone = tone;
@@ -658,12 +761,13 @@ export const Board = {
     }
     Activity.stop();
     if (this.example?.on) return;
-    await repair.answering;
+    if (!step) this.chatEnded();
+    await Promise.all([repair.answering, this.trouble?.ready]);
     // The contractor's window returned a booking, and its assistant's last answer never came (the
     // provider refused it, or it broke off): the booking counts all the same, in a step or in the
     // open chat, and that contractor did answer.
     for (const [id, returned] of repair.booking ? [] : this.returned) {
-      if (this.notes.has(id) || !returned.some((v) => v?.ok === true && v.reference)) continue;
+      if (this.notes.has(id) || !this.bookedIn(id)) continue;
       const taken = await repair.takeAnswer(id, "", { returned, step: 3 });
       if (taken.ok) this.heard.add(id);
       else this.notes.set(id, taken.reason);
@@ -671,7 +775,7 @@ export const Board = {
     // Whether pressing the step again can ask a partner: not while the provider (or the trial
     // model) refuses for longer than a short wait, or until the visitor changes something.
     const stopped = this.holdLeft() > COUNT_MAX_S || (this.trouble?.kind === "trial" && Access.state === "needed")
-      || this.trouble?.kind in REFUSED_LINES;
+      || STOPS.has(this.trouble?.kind);
     const who = Access.trial || this.trouble?.kind === "trial" ? "the trial model" : "your AI provider";
     // Another violation planned while the message ran: what its partners did says nothing about this one.
     const moved = this.turnPlan !== repair.plans;
@@ -681,8 +785,9 @@ export const Board = {
         : step === 2 ? Boolean(repair.answers) || repair.outcome?.agreed === false
           : step === 3 ? Boolean(repair.booking) : true;
       if (!got && !this.notes.has(id)) {
-        this.notes.set(id, step === 3 ? "Not booked: the contractor's window did not confirm a booking."
-          : stopped ? `Not asked: ${who} stopped the step.` : `Did not answer. Press step ${step} again to ask it.`);
+        if (step === 1) this.silent.add(id);
+        this.notes.set(id, step === 3 ? (this.windowOpened() ? NOT_CONFIRMED : NOT_OPENED)
+          : stopped ? `Asked; no answer came back before ${who} stopped the step. Press step ${step} again.` : `Did not answer. Press step ${step} again to ask it.`);
       }
     }
     // A step message the assistant answered: a partner it names that got no card and sent no
@@ -690,10 +795,10 @@ export const Board = {
     // limits before the card), and the chat's line is the site's. With no answer (a provider's
     // refusal ended the message), the provider's line says what happened. An answer that is the
     // trial model's notice stays in the chat as it is: it says what to do, and so does the line.
-    const reply = step ? this.replyBubble(step) : null;
+    const reply = step ? this.replyBubble(step) ?? this.emptyAnswer() : null;
     if (reply || noSite) {
       if (!moved) this.notAsked(step, named.filter((id) => !this.turn.has(id) && !this.heard.has(id)), stopped ? `Not asked: ${who} stopped the step.` : undefined);
-      if (reply && !this.ownNotice) this.stepReply(reply, step, named.length && named.every((id) => this.heard.has(id)) ? REPLY_IN : REPLY_MISSING);
+      if (reply && !this.ownNotice) this.stepReply(reply, step, this.replyLine(named));
     }
     this.render();
     if (this.trouble && this.trouble.kind !== "silent") this.showLine();
@@ -745,11 +850,41 @@ export const Board = {
       .at(-1) ?? null;
   },
 
+  // What the chat has got since the visitor's last message; guidance typed while it ran is a part of it.
+  sinceAsked() {
+    const all = [...document.querySelectorAll("#ns-msgs > *")];
+    return all.slice(all.findLastIndex((m) => m.matches(".ns-msg.user:not(.ns-steering-message)")) + 1);
+  },
+
+  // Whether a contractor's window has opened in the current message: the runtime's prompt for it says so.
+  windowOpened() {
+    return this.sinceAsked().some((m) => m.matches(".ns-action-window") && m.querySelector(".ns-consent-done")?.textContent.startsWith("✓"));
+  },
+
+  // An answer of the model with no words and nothing to press: the runtime takes its bubble away, so the
+  // chat would show nothing at all. A bubble for the page's line in its place; null when there is an answer,
+  // or an error in place of one.
+  emptyAnswer() {
+    const chat = $("#ns-msgs");
+    if (!chat || this.sinceAsked().some((m) => m.matches(".ns-msg.bot:not(.ns-consent, .ns-linker, .ns-turn-status), .ns-presentation"))) return null;
+    return chat.appendChild(node("div", "ns-msg bot", ""));
+  },
+
+  // The end of a message of the open chat: what its answer does not say itself, that no partner was asked
+  // for it, or that there is none.
+  chatEnded() {
+    const asked = [...this.turn.values()].includes("allow");
+    const empty = this.emptyAnswer();
+    if (empty) empty.textContent = asked ? NO_ANSWER : `${NO_ANSWER} ${NOTHING_DONE}`;
+    else if (!asked && !this.ownNotice && !this.sinceAsked().some((m) => m.textContent.trim().startsWith("⚠"))) $("#ns-msgs")?.append(node("p", "chat-note", NO_OTHER_SITE));
+  },
+
   // The step's answer, as the chat shows it: the site's line, and the model's words, when they
   // differ, folded under it in the same bubble. The runtime draws the bubble; the page only
   // rewrites its content, as for the step's message.
   stepReply(bubble, step, line) {
     bubble.dataset.stepReply = String(step);
+    if (!bubble.textContent.trim()) bubble.textContent = line;
     if (bubble.textContent.trim() === line) return;
     const own = Object.assign(document.createElement("details"), { className: "step-own" });
     // The model's words as the runtime rendered them: a paragraph each, a list or a table as is.
@@ -818,7 +953,8 @@ export const Board = {
   // Always allow is for the steps' own requests only. It is kept by the page, and the runtime
   // only ever gets allow or decline: once the runtime has "always" for a host it no longer asks
   // the page, and a later message could then reach a partner with no check at all.
-  // Allow lets a request out; it does not make what comes back count. An answer counts only when
+  // Its card also says when the text tells the owner's limit, the address or the apartment (textTells).
+  // Allow lets a request out; it does not make what comes back count. An answer counts only in a step, when
   // the partner's own page returned it in the same message, a booking is the one the contractor's
   // window returned, and no window opens for a visit the site's code did not pick (watchBridges).
   async consent(info, exampleSignal) {
@@ -873,7 +1009,7 @@ export const Board = {
         <div class="consent" role="group" aria-label="${esc(title)}" data-words="${words ? "summary" : "exact"}">
           <p class="consent-title" tabindex="-1">${esc(title).replace(esc(name), `<b>${esc(name)}</b>`)}</p>
           ${words ? `<p class="consent-gets">${esc(words.gets)}</p>${host}<details class="consent-exact"><summary>Exact message</summary>${whole}</details>`
-            : `<p class="consent-gets">${esc(Called(partner))} gets exactly this text:</p>${whole}${host}`}
+            : `<p class="consent-gets">${esc(Called(partner))} gets exactly this text:</p>${whole}${host}${textTells(text, repair).map((line) => `<p class="consent-tells">${esc(line)}</p>`).join("")}`}
           <button type="button" data-d="allow">Allow</button>
           ${words ? `<button type="button" data-d="always" title="${esc(`Allow this site's own step requests to ${name} from now on. Any other message will still ask.`)}">Always allow</button>` : ""}
           <button type="button" data-d="decline">Decline</button>
@@ -893,6 +1029,7 @@ export const Board = {
     this.turn.set(partner.id, decision === "decline" ? "decline" : "allow");
     repair.noteAsked(partner.id, decision === "decline" ? "declined" : "allowed");
     this.notes.delete(partner.id);
+    this.silent.delete(partner.id);
     if (decision === "decline") this.notes.set(partner.id, DECLINED);
     else {
       document.querySelector(`[data-party="${partner.id}"]`)?.setAttribute("data-asking", "");
@@ -951,7 +1088,7 @@ export const Board = {
     this.sent = { step, text: message.text.trim() };
     // The assistant reads this message with no step before it (withoutSteps in board-words.js).
     this.stepTexts.add(this.sent.text);
-    if (Array.isArray(this.engine.history)) this.engine.history = withoutSteps(this.engine.history, this.stepTexts, [REPLY_IN, REPLY_MISSING]);
+    if (Array.isArray(this.engine.history)) this.engine.history = withoutSteps(this.engine.history, this.stepTexts, STEP_LINES);
     input.value = message.text;
     input.dispatchEvent(new Event("input", { bubbles: true }));
     send.click();
@@ -967,11 +1104,21 @@ export const Board = {
   layout() {
     $("#assistant-consents").innerHTML = trustedHtml(repair.partners.map(p => `<div class="consent-slot" data-for="${esc(p.id)}"></div>`).join(""));
     const card = (p) => `<div class="party" data-party="${esc(p.id)}"><div class="party-head"><b class="party-name">${esc(shownName(p.name))}</b>
-      <a href="${esc(p.page)}#from-main" target="_blank" rel="noopener">its site<span class="new-tab" aria-hidden="true">↗</span><span class="vh"> (opens in a new tab)</span></a> <span class="party-status"></span></div><div class="party-offer"></div><div class="party-note"></div><div class="consent-slot"></div></div>`;
+      <a href="${esc(p.page)}#from-main" target="_blank" rel="noopener">its site<span class="new-tab" aria-hidden="true">↗</span><span class="vh"> (opens in a new tab)</span></a> <span class="party-status"></span></div><div class="party-stands"></div><div class="party-offer"></div><div class="party-note"></div><div class="consent-slot"></div></div>`;
     $("#contractor-cards").innerHTML = trustedHtml(repair.contractors.map(card).join(""));
     $("#tenant-card").innerHTML = trustedHtml(card(repair.tenant));
     for (const p of repair.contractors) if (isSample(p.name)) $(`[data-party="${p.id}"] .party-name`).append(sampleTag(p.role));
     this.laidOut = true;
+  },
+
+  // The building's list (main.js) shows a booked visit in the place of the violation's button. A booking that
+  // is off the board, as after a lower limit, gives the button back.
+  noteBooking({ violation, visit, booking }) {
+    const line = booking ? `Visit booked${isSample(visit.contractor) ? " (sample)" : ""} · ${booking.reference}` : undefined;
+    if (this.bookings.get(violation.id) === line) return;
+    if (line) this.bookings.set(violation.id, line);
+    else this.bookings.delete(violation.id);
+    document.dispatchEvent(new Event("visit-booked"));
   },
 
   render() {
@@ -1024,7 +1171,7 @@ export const Board = {
       const problems = repair.problems(p.id);
       const usable = repair.usableWindows(p.id);
       const status = o ? (v.visit?.offerId === o.offerId && !repair.past(o) ? { state: "yes", text: "Picked" } : usable.length ? { state: "answer", text: "Offer received" } : { state: "no", text: "Not usable" })
-        : problems.length ? { state: "no", text: "Offer refused" } : { state: "waiting", text: "Waiting" };
+        : problems.length ? { state: "no", text: "Offer refused" } : repair.asked.get(p.id) === "declined" ? { state: "no", text: "Declined" } : { state: "waiting", text: "Waiting" };
       draw($(".party-status", card), status.text);
       card.dataset.state = status.state;
       // The offer: its price first, the windows (a window the owner's terms rule out is struck
@@ -1053,11 +1200,13 @@ export const Board = {
     const t = repair.tenant;
     const door = document.querySelector(`[data-party="${t.id}"]`);
     draw($('[data-row="tenant"] h3'), place.whole ? "Tenant's door" : `Tenant's door · ${place.label}`);
-    draw($(".party-name", door), place.tenant, ...(isSample(t.name) ? [sampleTag("tenant")] : []));
+    const words = tenantWords(t, repair.apartment);
+    draw($(".party-name", door), words.name, ...(isSample(t.name) ? [sampleTag("tenant")] : []));
+    draw($(".party-stands", door), words.standsFor);
     const answers = v.tenantAnswers;
     const doorStatus = !repair.doorNeeded ? { state: "skip", text: "Not needed" }
       : answers ? (v.visit ? { state: "yes", text: "Yes" } : { state: "no", text: repair.later.length ? "No to these times" : "No: none of the offered times works" })
-        : repair.rejected.has(t.id) ? { state: "no", text: "Answer refused" } : { state: "waiting", text: "Waiting" };
+        : repair.rejected.has(t.id) ? { state: "no", text: "Answer refused" } : repair.asked.get(t.id) === "declined" ? { state: "no", text: "Declined" } : { state: "waiting", text: "Waiting" };
     draw($(".party-status", door), doorStatus.text);
     door.dataset.state = doorStatus.state;
     const doorOffer = $(".party-offer", door);
@@ -1070,7 +1219,8 @@ export const Board = {
         if (v.visit?.window === w) chip.classList.add("picked");
         chips.append(chip, " ");
       }
-      draw(doorOffer, chips, ...(repair.doorSigned && !repair.signaturesUnchecked ? [node("span", "signed", "Signed by the tenant's page")] : []));
+      draw(doorOffer, chips, ...(repair.doorSigned && !repair.signaturesUnchecked ? [node("span", "signed", "Signed by the tenant's page")] : []),
+        ...(words.said ? [node("span", "detail", words.said)] : []));
     } else {
       draw(doorOffer, ...(v.tenantWindows?.length ? [node("span", "detail", `Will be asked about ${plural(v.tenantWindows.length, "visit time")}.`)] : []));
     }
@@ -1111,10 +1261,12 @@ export const Board = {
         ...(Access.trial && !example ? [node("p", "trial-tail", `This run used ${SITE_NAME}'s trial model. For your own repairs, connect your AI provider: your model, your cost, your key in your browser.`)] : []));
     } else if (v.visit) {
       draw(result, node("b", "", "Visit picked:"), " ", node("span", "", `${shownName(v.visit.contractor)}, ${time(v.visit.window, { today })}, $${v.visit.priceUsd}.`),
-        Object.assign(node("details", "why", ""), { innerHTML: trustedHtml(`<summary>Why this one</summary><p>${esc(whyThisOne(repair, v.visit))}</p>`) }), receipt());
+        Object.assign(node("details", "why", ""), { innerHTML: trustedHtml(`<summary>Why this one</summary><p>${esc(whyThisOne(repair, v.visit, SITE_NAME))}</p>`) }), receipt());
     } else {
-      draw(result, v.outcome ? outcomeWords(repair.outcome, repair) : inWords(v.cannotStart ?? "", { today }));
+      const silent = repair.contractors.filter((p) => this.silent.has(p.id) && !repair.offers.has(p.id) && !repair.rejected.has(p.id)).map((p) => shownName(p.name));
+      draw(result, v.outcome ? outcomeWords(repair.outcome, repair, silent) : inWords(v.cannotStart ?? "", { today }));
     }
+    if (!example) this.noteBooking(v);
     result.dataset.state = v.booking ? "booked" : v.visit ? "picked" : v.outcome ? "no" : v.cannotStart ? "note" : "";
     board.dataset.next = String(v.step);
     board.dataset.booked = v.booking ? v.booking.reference : "";

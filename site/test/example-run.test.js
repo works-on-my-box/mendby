@@ -39,7 +39,9 @@ async function step(r, n, run = record) {
   const recorded = run.steps.find((s) => s.step === n);
   for (const q of r.requests(n).requests) {
     const partner = r.partnerByTool(q.tool);
-    assert.equal(recorded.requests.find((x) => x.partner === partner.id)?.text, q.request, `step ${n}: the recorded card for ${partner.id} is the code's request`);
+    // A run recorded while step 2 still named the apartment differs in that alone; its card shows what the code writes now.
+    const text = recorded.requests.find((x) => x.partner === partner.id)?.text.replace(/^Is the door of apt \S+ open at /, "Is the apartment door open at ");
+    assert.equal(text, q.request, `step ${n}: the recorded card for ${partner.id} is the code's request`);
     for (const a of recorded.answers.filter((x) => x.partner === partner.id)) await r.takeAnswer(partner.id, a.text, { returned: a.returned ?? null });
   }
 }
