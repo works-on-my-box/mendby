@@ -59,7 +59,7 @@ const itSaid = (said) => (said ? ` It said: “${said}”${/[.!?…]$/.test(said
 
 // 38 -> "38 s"; 59242 -> "16 h 28 min".
 const clock = (s) => (s < 120 ? `${s} s` : `${Math.floor(s / 3600) ? `${Math.floor(s / 3600)} h ` : ""}${Math.ceil((s % 3600) / 60)} min`);
-const names = (list) => list.map((p) => shownName(p.name)).join(" and ");
+const names = (list) => list.map((p) => shownName(p.name)).map((name, i, all) => (!i ? name : `${i === all.length - 1 ? " and " : ", "}${name}`)).join("");
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const whose = (name) => (name.endsWith("s") ? `${name}'` : `${name}'s`);
 // A partner as the board's running lines name it: a contractor by its name, the tenant by its page.
@@ -421,7 +421,7 @@ export const Board = {
       const missing = repair.contractors.filter((p) => !answered.includes(p) && this.turn.get(p.id) !== "decline");
       if (!answered.length) return { got: "", done: false, missing };
       const got = missing.length ? `${names(answered)} answered; ${names(missing)} did not. `
-        : `${answered.length === 2 ? "Both contractors" : names(answered)} answered. `;
+        : `${answered.length === 2 && repair.contractors.length === 2 ? "Both contractors" : names(answered)} answered. `;
       return { got, done: !missing.length, missing };
     }
     if (step === 2 && repair.answers) return { got: "The tenant's page answered. ", done: true };
@@ -895,7 +895,7 @@ export const Board = {
     draw($(".party-name", door), place.tenant, ...(isSample(t.name) ? [sampleTag("tenant")] : []));
     const answers = v.tenantAnswers;
     const doorStatus = !repair.doorNeeded ? { state: "skip", text: "Not needed" }
-      : answers ? (v.visit ? { state: "yes", text: "Yes" } : { state: "no", text: "No: none of the offered times works" })
+      : answers ? (v.visit ? { state: "yes", text: "Yes" } : { state: "no", text: repair.later.length ? "No to these times" : "No: none of the offered times works" })
         : repair.rejected.has(t.id) ? { state: "no", text: "Answer refused" } : { state: "waiting", text: "Waiting" };
     draw($(".party-status", door), doorStatus.text);
     door.dataset.state = doorStatus.state;

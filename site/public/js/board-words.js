@@ -4,7 +4,7 @@
 // the tests.
 
 import { placeOf } from "./nyc-copy.js";
-import { tradeFor } from "./repair.js";
+import { DOOR_DAYS, tradeFor } from "./repair.js";
 import { day, time } from "./when.js";
 
 const TRADE_WORDS = { plaster_paint: "plaster and paint", doors_floors: "doors and floors", carpentry: "carpentry" };
@@ -57,9 +57,9 @@ export function consentWords(repair, step, partnerId, requestText) {
   if (step === 2) {
     const place = placeOf(repair.apartment);
     const named = request.startsWith("Is the door of apt ");
-    const times = repair.askedWindows.map((w) => time(w, { today })).join("; ");
+    const times = repair.doorWindows.map((w) => time(w, { today })).join("; ");
     return { title: "Ask the tenant's page about the door?",
-      gets: `It gets: ${named ? `the apartment (${place.floor ?? place.apartment}) and ` : ""}${plural(repair.askedWindows.length, "visit time")} — ${times}, `
+      gets: `It gets: ${named ? `the apartment (${place.floor ?? place.apartment}) and ` : ""}${plural(repair.doorWindows.length, "visit time")} — ${times}, `
         + "with the contractors' signed lists of the times they offered, so it can see that these times were really offered. It answers yes or no for each. Not the price." };
   }
   const d = repair.receipt.receipt.decision;
@@ -79,6 +79,8 @@ export function offerWhy(problems, { today }) {
   if (first.kind === "signature") return "Offer refused: the signature on this offer does not fit the key on the contractor's site.";
   if (first.kind === "no-key") return "Offer refused: the contractor's signing key could not be read from its site. Press step 1 again.";
   if (first.kind === "day") return "Offer refused: the contractor's site signed this offer on a later day than today on this computer. Check the computer's date.";
+  if (first.kind === "times") return "Offer refused: one of its dates or times cannot be read.";
+  if (first.kind === "unknown-key") return "Offer refused: the tenant's page does not know the key this contractor signs with now.";
   if (first.kind === "no-list") return "Offer refused: it came without the signed list of its times, which the tenant's page asks for.";
   if (first.kind === "browser") return "Offer refused: this browser cannot check signatures. Update the browser, or see the example run.";
   if (first.kind === "expired") return `Offer refused: the offer was valid until ${day(first.valid, { today })}.`;
@@ -87,6 +89,7 @@ export function offerWhy(problems, { today }) {
   if (first.kind === "by") return `Offer refused: the offer was worked out for a deadline of ${day(first.by, { today })}, and this violation's deadline is ${day(first.needed, { today })}.`;
   const why = problems.map((p) => {
     if (p.kind === "price") return `$${p.usd} is over your limit of $${p.limit}`;
+    if (p.kind === "far") return `none of its times is within ${DOOR_DAYS} days, as far ahead as the tenant's page answers`;
     if (p.kind === "deadline") return `none of its times is by the deadline (${day(p.date, { today })})`;
     if (p.reason === "not-found") return "its license number is not in the register";
     if (p.reason === "expires") return `its license expires on ${day(p.expires, { today })}, before the offered times`;
@@ -111,7 +114,9 @@ export function outcomeWords(outcome, repair) {
       const declined = f.windows.filter((w) => repair.answers?.[w] === "no");
       if (declined.length === 1) lines.push("The tenant said no to the one time we asked about.");
       if (declined.length > 1) lines.push(`The tenant said no to all ${declined.length} times we asked about.`);
+      if (declined.length && repair.later?.length) lines.push(`Press step 2 again to ask about ${repair.later.length === 1 ? "the one later time" : `the ${repair.later.length} later times`}.`);
     }
+    if (f.kind === "far") lines.push(`No offered time is within ${DOOR_DAYS} days, as far ahead as the tenant's page answers.`);
     if (f.kind === "offer") lines.push("No offered time is today or later.");
   }
   return `No visit fits yet. ${lines.length ? lines.join(" ") : "None of the offered times works."}`;

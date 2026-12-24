@@ -36,7 +36,7 @@
   <section id="real-and-sample" aria-labelledby="real-heading">
     <h2 id="real-heading">Real and sample</h2>
     <p><b>Real:</b> the violations, their classes, deadlines and statuses; the copy of the city's register of home improvement contractor licenses (DCWP) and the license check against it; the rule that a license must be valid on the day of the visit; the code that picks the visit, and its receipts.</p>
-    <p><b>Sample:</b> the two contractors' sites and the tenant's page, their licenses (in a sample register), their prices and their calendars. No real company or household receives anything you do here.</p>
+    <p><b>Sample:</b> %SAMPLE_CONTRACTORS% and the tenant's page: their sites, their licenses (in a sample register), their prices and their calendars. No real company or household receives anything you do here.</p>
     <p>The sample licenses are checked by the same code that checks a real license number against the copy of the city's register: <a href="./#licence-heading">try a real number in the license check</a>.</p>
   </section>
 
@@ -55,7 +55,7 @@
   <section id="for-contractors" aria-labelledby="contractors-heading">
     <h2 id="contractors-heading">For contractors and developers</h2>
     <ul>
-      <li>A contractor's site becomes a party with the Accord kit: it publishes a small file about itself at /.well-known/accord-party.json and answers requests with its own terms.%KIT_LINK%</li>
+      <li>A contractor's site becomes a party with the Accord kit: it publishes a small file about itself at /.well-known/accord-party.json and answers requests with its own terms.%KIT_LINK% The steps for a contractor are in parties/README.md, "Connect a contractor".</li>
       <li>Its prices, calendar and lowest price stay on its own server. Other sites get only its offers: one price and the next three free times.</li>
       <li>An offer and a tenant's yes or no each come from their own site's server, signed with that site's key. %NAME% counts an answer only when that site's own page returned it to your browser in the same message and the signature fits the key the site publishes, so an answer that an assistant changed or wrote itself is refused. The signatures stay on the receipt, where anyone can check them again. A signature shows that the holder of a site's key gave an answer with that date on it; it does not show that the site is a real business. A booking counts only when the contractor's own window returned it, for the visit and the price on the receipt.</li>
       <li>A contractor asked again on the same day with the same terms gives the same offer, and an offer's number no longer works once its price or its times have changed. A tenant's page answers at most %MAX_WINDOWS% exact times in one request, and only times in a signed list from a contractor it knows. The sample contractors give an offer to anyone, so a caller can still learn the tenant's answer for the times they offer, a few each day; asked day after day, these add up to its usual hours.</li>

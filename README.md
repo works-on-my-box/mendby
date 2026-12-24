@@ -1,11 +1,11 @@
 # Mendby
 
-Mendby gets a rental repair in New York City done before its legal deadline. Type an address and see the building's open housing violations, each with the days left to correct it. Pick one, and Mendby plans the visit: two contractors' sites give sealed offers, the tenant's page says yes or no to exact times, and plain code picks the earliest visit that fits the owner's limit, the deadline, a valid license and the tenant's yes. The visit is confirmed in the contractor's own window and ends in a receipt: anyone can check that the visit follows from the answers on it, and that the contractors' sites and the tenant's page signed those answers.
+Mendby gets a rental repair in New York City done before its legal deadline. Type an address and see the building's open housing violations, each with the days left to correct it. Pick one, and Mendby plans the visit: contractors' sites give sealed offers, the tenant's page says yes or no to exact times, and plain code picks the earliest visit that fits the owner's limit, the deadline, a valid license and the tenant's yes. The visit is confirmed in the contractor's own window and ends in a receipt: anyone can check that the visit follows from the answers on it, and that the contractors' sites and the tenant's page signed those answers.
 
 The site: https://mendby.pages.dev
 
 - **Three yeses on four sites.** The owner, the contractors and the tenant each keep their private terms on their own side. The assistant carries questions and answers between the sites, and asks another site only after the visitor presses Allow. It never decides: prices, licenses and dates are checked by code (`accord/`).
-- **Real:** the violations, their deadlines and statuses, and the city's register of contractor licenses, from a dated copy of NYC Open Data. **Sample:** the two contractors, the tenant and their licenses, until real contractors connect their sites.
+- **Real:** the violations, their deadlines and statuses, and the city's register of contractor licenses, from a dated copy of NYC Open Data. **Sample:** the two contractors, the tenant and their licenses, until real contractors connect their sites ([how a contractor connects](parties/README.md#connect-a-contractor)).
 - **The AI model is the visitor's:** any provider, with a key that goes from their browser straight to that provider. The site online also has a small trial model that it pays for. The example run on the board needs no model at all.
 - It is an agent site of the [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic-web): an agent manifest, a network of agents that runs in the visitor's browser, linked partner sites, and one read that any other agent site may call (`open_violations`).
 
@@ -127,7 +127,7 @@ Five projects on Cloudflare Pages, all on the free plan. The commands use [wrang
 ## What is where
 
 - [`site/`](site/README.md): the main site, the board and the three steps, the trial model.
-- [`parties/`](parties/README.md): the sample contractors' and the tenant's sites, their build and the local server.
+- [`parties/`](parties/README.md): the sample contractors' and the tenant's sites, their build and the local server, and how to connect another contractor.
 - [`kit/`](kit/README.md): the Accord kit, to make your own site a party in fifteen minutes and to check a receipt.
 - `accord/`: the solver, the receipts and the check of the signatures on them. `copy/`: the dated copy. `data/`: the dictionaries and the recorded example run. `scenario/`: the runs in a browser.
 - `runtime/`: the browser runtime of the agentic-web repository; [site/README.md](site/README.md) says which version and what is changed.

@@ -230,7 +230,7 @@ The sample contractor site in this repository publishes:
 }
 ```
 
-For a party that agents talk to through the agent-network browser runtime, with an assistant on its page, shared actions and its own booking window, start from the full templates in `parties/templates/` instead of the three-file one.
+For a party that agents talk to through the agent-network browser runtime, with an assistant on its page, shared actions and its own booking window, start from the full templates in `parties/templates/` instead of the three-file one. The repair board takes a contractor only from such a site: [Connect a contractor](../parties/README.md#connect-a-contractor) goes through it step by step.
 
 ## Open read: violations by address
 

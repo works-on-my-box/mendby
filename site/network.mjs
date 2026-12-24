@@ -11,10 +11,10 @@ export function network({ name, networkName, partners }) {
   const tool = (p) => toolName(p.url);
   return {
     metadata: {
-      description: "See open housing code violations by address in New York City, and agree a repair visit before the correct-by date with two contractors' sites and the tenant's page.",
+      description: "See open housing code violations by address in New York City, and agree a repair visit before the correct-by date with contractors' sites and the tenant's page.",
       sample_queries: [
         "Which open violations does 19 E 109th St have, and when are they due?",
-        "Step 1: get sealed offers from both contractors.",
+        "Step 1: get sealed offers from the contractors.",
         "What does the violation with the nearest deadline ask the owner to fix?",
         "Can you pay the contractor for me?",
       ],

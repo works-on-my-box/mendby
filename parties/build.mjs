@@ -15,6 +15,10 @@
 //   <out>/<id>/private/     the party's private terms and its signing key: read by the functions,
 //                           never served
 //
+// A contractor whose site somebody else runs has only its party.json in parties/sites/<id>/, with
+// the site's address in site and its public key first in knownKeys (parties/README.md, "Connect a
+// contractor"). Nothing is built for it; its key goes into the tenant's known-parties.json.
+//
 // On Pages, deploy <out>/<id>/public from inside <out>/<id>, where functions/ is found.
 // --callers: origins of the sites allowed to call this site's shared actions (default: the
 // main site on its usual local address). --runtime: a copy of the agentic-web browser runtime,
@@ -37,25 +41,37 @@ import { chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { madeBy } from "../accord/signed.js";
+import { isDate } from "./lib/dates.js";
 import { MAX_LISTS, MAX_STATEMENT } from "./lib/offered-times.js";
 import { publicKey, signStatement } from "./lib/sign.js";
 import { HORIZON_DAYS, MAX_WINDOWS } from "./lib/tenant.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_CALLERS = ["http://127.0.0.1:18080"];
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const BOROUGHS = ["BROOKLYN", "QUEENS", "MANHATTAN", "BRONX", "STATEN ISLAND"];
 const UNSAFE = /["<>&\\`$]/;
 
 export async function buildParties({ out, callers = DEFAULT_CALLERS, runtime = null, privateDir = null, keysDir = null }) {
+  // The browser compares the caller's origin letter by letter: with a slash at the end nothing would match.
+  const odd = callers.find((caller) => !isOrigin(caller));
+  if (odd !== undefined) throw new Error(`--callers: "${odd}" is not an origin such as https://mendby.example, with no slash at the end`);
   const parties = [];
   for (const id of (await readdir(path.join(HERE, "sites"))).sort()) {
     parties.push(await readParty(id, privateDir && path.join(privateDir, id), keysDir && path.join(keysDir, id)));
+  }
+  // A copied key.json or knownKeys: one site could then sign as the other.
+  const owner = new Map();
+  for (const { party, keys } of parties) for (const { x } of keys) {
+    if (owner.has(x) && owner.get(x) !== party.id) throw new Error(`${party.id} and ${owner.get(x)} have the same key ${x}: each party needs its own, from make-key.mjs`);
+    owner.set(x, party.id);
   }
   // For the tenant's page: the key each contractor's site signs with in this same build, and none of the
   // others it publishes. Those are for receipts signed earlier; a list of times lives one day, and a key
   // that was changed because somebody took it must not open the door.
   const contractors = Object.fromEntries(parties.filter(({ party }) => party.role === "contractor").map(({ party, keys }) => [party.id, keys.slice(0, 1)]));
   const built = [];
-  for (const read of parties) built.push(await buildParty(read, path.join(out, read.party.id), callers, runtime, contractors));
+  for (const read of parties.filter(({ party }) => !party.site)) built.push(await buildParty(read, path.join(out, read.party.id), callers, runtime, contractors));
   return built;
 }
 
@@ -63,6 +79,12 @@ export async function buildParties({ out, callers = DEFAULT_CALLERS, runtime = n
 async function readParty(id, ownTerms, ownKey) {
   const siteDir = path.join(HERE, "sites", id);
   const party = await readJson(path.join(siteDir, "party.json"));
+  if (party.site) {
+    checkParty(id, party);
+    if ((await listFiles(path.join(siteDir, "private"))).length) throw new Error(`${id}: party.json has site, so somebody else runs it and private/ does not belong here`);
+    if ((ownTerms || ownKey) && (await exampleKeys()).has(party.knownKeys[0])) throw new Error(`${id}: the first of knownKeys is an example key, which anyone can sign with`);
+    return { party, keys: party.knownKeys.map((x) => publicKey({ x })) };
+  }
   const examples = path.join(siteDir, "private");
   const privateDir = ownTerms ?? examples;
   const privateFiles = ownTerms ? await checkOwnTerms(id, examples, ownTerms) : await listFiles(examples);
@@ -73,6 +95,7 @@ async function readParty(id, ownTerms, ownKey) {
     const terms = await readJson(path.join(privateDir, "terms.json"));
     const priced = Object.keys(terms.trades).sort().join();
     if (priced !== [...party.trades].sort().join()) throw new Error(`${id}: private terms price ${priced}, the profile lists ${party.trades}`);
+    checkCalendar(id, terms.calendar);
   }
   const key = await readKey(id, privateFile("key.json"));
   const keys = [...new Set([key.x, ...key.previous, ...(ownTerms ? [] : party.knownKeys ?? [])])].map((x) => publicKey({ x }));
@@ -123,7 +146,7 @@ async function buildParty({ party, keys, terms, privateFiles }, dir, callers, ru
   const stale = (await listFiles(dir)).map((rel) => rel.split(path.sep).join("/"))
     .filter((rel) => !written.has(rel) && !rel.startsWith(".wrangler/"));
   if (stale.length) throw new Error(`${dir} has files from an earlier build: ${stale.join(", ")}. Remove them and build again.`);
-  return { id: party.id, role: party.role, dir, terms };
+  return { id: party.id, role: party.role, dir, terms, ...(party.role === "tenant" ? { knows: Object.keys(contractors) } : {}) };
 }
 
 // A party's private terms and key from outside this repository: the same files with the same
@@ -152,6 +175,7 @@ async function checkOwnFile(id, examples, dir, name) {
 async function exampleKeys() {
   const parts = new Set();
   for (const id of await readdir(path.join(HERE, "sites"))) {
+    if (!(await listFiles(path.join(HERE, "sites", id, "private"))).includes("key.json")) continue;
     const { x, d, previous } = await readJson(path.join(HERE, "sites", id, "private", "key.json"));
     for (const part of [x, d, ...previous]) parts.add(part);
   }
@@ -188,7 +212,7 @@ function privateValues({ trades = {}, calendar, hours = calendar?.hours, away = 
 function partyFile(party, keys) {
   const base = { format: "accord-party/1", id: party.id, role: party.role, name: party.name, ...(party.sample ? { sample: true } : {}), network: party.network, keys };
   if (party.role === "contractor") {
-    return { ...base, licence: { ...party.licence, register: "sample register, not the city register" },
+    return { ...base, licence: { ...party.licence, register: party.sample ? "sample register, not the city register" : "DCWP register of home improvement contractors" },
       trades: party.trades, boroughs: party.boroughs };
   }
   return base;
@@ -224,21 +248,44 @@ function fill(party, callers, product) {
 function checkParty(id, party) {
   const fail = (what) => { throw new Error(`parties/sites/${id}/party.json: ${what}`); };
   if (party.id !== id) fail(`id must be "${id}", the folder name`);
+  if (id === "owner") fail("owner is the id of the building's owner in every deal");
   if (!["contractor", "tenant"].includes(party.role)) fail(`unknown role "${party.role}"`);
   for (const key of ["name", "network", "colour"]) if (typeof party[key] !== "string" || !party[key]) fail(`${key} is missing`);
   if (!/^[a-z][a-z0-9_]{2,40}$/.test(party.network)) fail("network must be lower case letters, digits and _");
   if (!/^#[0-9a-f]{6}$/i.test(party.colour)) fail("colour must be #rrggbb");
   if (party.knownKeys !== undefined && !(Array.isArray(party.knownKeys) && party.knownKeys.every(isKeyPart))) fail("knownKeys must be a list of public keys, x of each as make-key.mjs prints it");
+  if (party.site !== undefined) {
+    if (party.role !== "contractor") fail("site is only for a contractor whose site somebody else runs");
+    if (!isOrigin(party.site)) fail("site must be the address of the contractor's site, such as https://repairs.example, with no path and no slash at the end");
+    if (!party.knownKeys?.length) fail("with site, knownKeys needs the public key the contractor signs with");
+  }
   const texts = [party.name, party.licence?.label, party.licence?.number, ...(party.trades ?? []), ...(party.boroughs ?? [])];
   if (texts.some((t) => t != null && UNSAFE.test(t))) fail("names may not contain quotes, < > & \\ ` or $");
   if (party.role === "contractor") {
     if (!/^[A-Z]{2,4}$/.test(party.offerPrefix ?? "")) fail("offerPrefix must be 2 to 4 capital letters");
     if (!party.licence?.number || !party.licence?.label) fail("licence needs a label and a number");
+    if (!/^[A-Za-z0-9-]{1,32}$/.test(party.licence.number)) fail("the licence number may have letters, digits and hyphens only");
     if (!Array.isArray(party.trades) || party.trades.length < 1 || party.trades.length > 8) fail("1 to 8 trades");
     if (party.trades.some((t) => !/^[a-z_]{1,32}$/.test(t))) fail("trades are lower case words joined by _");
     if (!Array.isArray(party.boroughs) || party.boroughs.length < 1 || party.boroughs.length > 8) fail("1 to 8 boroughs");
+    if (party.boroughs.some((b) => !BOROUGHS.includes(b))) fail(`boroughs are ${BOROUGHS.join(", ")}`);
     if (!Number.isInteger(party.visitHours)) fail("visitHours must be a whole number");
   }
+}
+
+// A calendar the offers can be worked out from: a slip here would show only as an offer that never comes.
+function checkCalendar(id, { hours, closed }) {
+  const right = Object.entries(hours).every(([day, times]) => DAYS.includes(day) && times.every((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)));
+  if (!right) throw new Error(`${id}: terms.json: hours are lists of times such as 09:00 for the days ${DAYS.join(", ")}`);
+  if (!Array.isArray(closed) || !closed.every(isDate)) throw new Error(`${id}: terms.json: closed is a list of days, YYYY-MM-DD`);
+}
+
+// An address of a site: https, or http on this computer.
+// The host goes into the main site's Content-Security-Policy as it is, so it is plain letters, digits,
+// dots and hyphens.
+export function isOrigin(text) {
+  const url = URL.canParse(text) ? new URL(text) : null;
+  return url?.origin === text && /^([a-z0-9.-]+|\[::1\])$/.test(url.hostname) && (url.protocol === "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname));
 }
 
 function listWords(words) {
@@ -287,6 +334,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (args.includes("--private") && !option("--private")) throw new Error("--private needs a folder");
   const privateDir = option("--private") ? path.resolve(option("--private")) : null;
   for (const site of await buildParties({ out, callers, runtime, privateDir })) {
-    console.log(`${site.role} ${site.id}: ${site.dir} (${site.terms === "own" ? "its own private terms" : "the example terms of this repository"})`);
+    console.log(`${site.role} ${site.id}: ${site.dir} (${site.terms === "own" ? "its own private terms" : "the terms in parties/sites"})`
+      + (site.knows ? `; answers for the times of ${site.knows.join(", ")}` : ""));
   }
 }

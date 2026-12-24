@@ -11,7 +11,8 @@
 // --copy places a copy built by copy/build_copy.py next to the page as copy/ (for a local
 // run); online the copy has its own address, given as --copy-url (a page on this computer
 // also takes ?copy=<address on this computer>). --partners gives each party site's origin
-// (default: the local ports below); the parties themselves come from parties/sites/*/party.json.
+// (default: the local ports below, or the address in a party's own site field); the parties
+// themselves come from parties/sites/*/party.json.
 //
 // --site-model gives the address of the site's trial model, the functions in functions/api/model/
 // (lib/site-model.js): until the visitor connects an AI provider, the assistant runs there on a
@@ -27,6 +28,7 @@
 import { cp, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { isOrigin } from "../parties/build.mjs";
 import { MAX_WINDOWS } from "../parties/lib/tenant.js";
 import { MODEL_LABEL } from "./lib/site-model.js";
 import { network } from "./network.mjs";
@@ -38,6 +40,9 @@ export const LOCAL_PARTNERS = {
   thriftwell: "http://localhost:18082",
   "tenant-door": "http://[::1]:18083",
 };
+// The runtime asks at most this many other sites in one message, and step 1 asks every contractor.
+const MAX_CONTRACTORS = 4;
+const COUNTS = ["no", "one", "two", "three", "four"];
 const AGENT_TOOLS = ["open_violations", "get_case", "get_request", "get_receipt"];
 const PROTOCOL = "nsdeploy";
 
@@ -51,7 +56,10 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
   if (!modelUrl && await stat(path.join(out, "functions")).then(() => true, () => false)) {
     throw new Error(`${out} has functions/ from an earlier build with --site-model. Remove functions/ and lib/ and build again.`);
   }
+  const partners = await readPartners(partnerOrigins);
+  const samples = partners.filter((p) => p.role === "contractor" && p.sample).length;
   const links = {
+    "%SAMPLE_CONTRACTORS%": `${COUNTS[samples]} sample contractor${samples === 1 ? "" : "s"}`,
     ...trialTexts(name, Boolean(modelUrl)),
     "%SOURCE_LINK%": ` · <a href="${repoUrl}">Source</a>`,
     "%CONTACT_LINK%": ` · <a href="${contact}">Contact</a>`,
@@ -97,7 +105,6 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
   if (copy) await cp(path.resolve(copy), path.join(pub, "copy"), { recursive: true });
   if (runtime) await cp(path.resolve(runtime), path.join(pub, "runtime"), { recursive: true });
 
-  const partners = await readPartners(partnerOrigins);
   await put("_headers", (await readFile(path.join(pub, "_headers"), "utf8")).replaceAll("%PAGE_CSP%", pagePolicy(partners)));
   await put("js/site-config.js", "// Written by site/build.mjs: where the copy is and which party sites this site asks.\n"
     + `export const SITE_NAME = ${JSON.stringify(name)};\nexport const COPY_BASE = ${JSON.stringify(copyUrl)};\nexport const PARTNERS = ${JSON.stringify(partners, null, 2)};\n`
@@ -205,15 +212,26 @@ async function readPartners(origins) {
   const partners = [];
   for (const id of (await readdir(path.join(ROOT, "parties", "sites"))).sort()) {
     const party = JSON.parse(await readFile(path.join(ROOT, "parties", "sites", id, "party.json"), "utf8"));
-    const origin = origins[id];
-    if (!origin) throw new Error(`No origin for the party site "${id}": give it with --partners ${id}=<origin>`);
+    const origin = origins[id] ?? party.site;
+    if (!origin) throw new Error(`No origin for the party site "${id}": give it with --partners ${id}=<origin>, next to the addresses of all the others`);
+    if (!isOrigin(origin.replace(/\/$/, ""))) throw new Error(`The address of "${id}" must be https://<host>, or http:// on this computer, with no path: ${origin}`);
     const base = origin.replace(/\/?$/, "/");
     partners.push({
       id, role: party.role, name: party.name, ...(party.sample ? { sample: true } : {}), network: party.network, tool: party.network,
       url: `${base}${party.network}`, page: base,
       ...(party.role === "contractor" ? { offerPrefix: party.offerPrefix, licence: party.licence } : {}),
+      ...(party.site ? { doorKey: party.knownKeys?.[0] } : {}),
     });
   }
+  // The assistant's tool for a partner is named by its network, its answers are told apart by its
+  // address, and an offer's contractor is found by its prefix: a copied party.json that keeps one of
+  // them would answer for another party.
+  const contractors = partners.filter((p) => p.role === "contractor");
+  for (const [field, list] of [["network", partners], ["page", partners], ["offerPrefix", contractors]]) {
+    const twice = list.find((p, i) => list.findIndex((q) => q[field] === p[field]) !== i);
+    if (twice) throw new Error(`${twice.id}: ${field} "${twice[field]}" is another party's: each needs its own`);
+  }
+  if (contractors.length > MAX_CONTRACTORS) throw new Error(`${contractors.length} contractors in parties/sites: one message asks at most ${MAX_CONTRACTORS}`);
   return partners;
 }
 

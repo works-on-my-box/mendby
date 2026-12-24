@@ -18,16 +18,18 @@
 //
 // The same module runs in the browser and in Node.
 
-import { KINDS, canCheckSignatures, canonicalJson, holdsOn, issueReceipt, readSigned, readStatement, solve } from "../accord/index.js";
+import { KINDS, canCheckSignatures, canonicalJson, holdsOn, issueReceipt, madeBy, readSigned, readStatement, solve } from "../accord/index.js";
 import { answerStatement, readAnswerLine } from "./answer-line.js";
 import { bookingReference, offerStatement, readOfferLine } from "./offer-line.js";
 import { VALID_LICENSE_STATUSES, shortDate, wholeBuilding } from "./nyc-copy.js";
 import { plain } from "./plain.js";
 
 export const MAX_REQUEST = 140;            // the longest request to a partner's site
+const MAX_ASKED = 6;                       // the most visit times one step 2 asks about: more do not fit in a request
+export const DOOR_DAYS = 14;               // how far ahead the tenant's page answers (HORIZON_DAYS in parties/lib/tenant.js)
 export const LICENCE_LABEL = "Home improvement contractor license";
 // The apartment as step 2 names it: the city's own text when it is letters, digits, spaces and
-// hyphens, at most 10 characters (with six windows the request is then at most 140); any other
+// hyphens, at most 10 characters (with MAX_ASKED windows the request is then at most 140); any other
 // value is left out of the request. The copy's longest apartment has 6 characters.
 const APARTMENT = /^[A-Za-z0-9 -]{1,10}$/;
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -91,7 +93,7 @@ export function tradeFor(violation) {
 export const withWeekday = (date) => `${DAY_NAMES[new Date(`${date}T00:00:00Z`).getUTCDay()]}, ${shortDate(date)}`;
 
 export class Repair {
-  // partners: [{ id, role, name, sample?, network, url, page, tool, offerPrefix?, licence? }]
+  // partners: [{ id, role, name, sample?, network, url, page, tool, offerPrefix?, licence?, doorKey? }]
   // licence(number) -> Promise<{ number, status, expires, register }>, status null when the
   //   register has no such number
   // keys(partner, { fresh }) -> Promise<the public keys the partner's site publishes>; rejects when
@@ -121,6 +123,7 @@ export class Repair {
     this.refusals = new Map();      // contractor's id -> the same, as data for the board: { kind, ... }
     this.asked = new Map();         // partner id -> "allowed" | "declined" | "skipped", in the last step
     this.askedWindows = null;       // the windows the owner's terms allow: step 2 asks the tenant about them
+    this.later = [];                // the later windows they allow, which that request has no room for
     this.checkedOn = null;          // the day on which they were worked out
     this.answers = null;            // window -> "yes" | "no"
     this.doorSigned = null;         // the tenant's signature on those answers: { statement, sig }
@@ -170,6 +173,13 @@ export class Repair {
   // lets the contractor in. Step 2 is not needed, and the code picks the visit after step 1.
   // The city marks some such violations with an apartment of BLDG or ENTIRE.
   get doorNeeded() { return !wholeBuilding(this.apartment); }
+  // The windows step 2 asks about now: the earliest ones, and after a no to all of them the next.
+  get doorWindows() {
+    const no = this.answers && !Object.values(this.answers).includes("yes");
+    return no && this.later.length ? this.later.slice(0, MAX_ASKED) : this.askedWindows;
+  }
+  // The tenant's page refuses a whole request for one window further ahead than it answers.
+  inReach(window) { return !this.doorNeeded || window.slice(0, 10) <= new Date(Date.parse(`${this.today()}T00:00:00Z`) + DOOR_DAYS * 86_400_000).toISOString().slice(0, 10); }
 
   // The next step: 1, 2, 3 or "done"; null when no violation is chosen.
   get step() {
@@ -206,7 +216,7 @@ export class Repair {
       if (!this.offers.size) return { ok: false, reason: "Step 1 first: there is no offer that is valid today." };
       if (!this.askedWindows?.length) return { ok: false, reason: this.outcome?.text ?? "No offered window is still possible." };
       const door = APARTMENT.test(this.apartment) ? `the door of apt ${this.apartment}` : "the apartment door";
-      list = [{ partner: this.tenant.name, tool: this.tenant.tool, request: `Is ${door} open at ${this.askedWindows.join(",")}?` }];
+      list = [{ partner: this.tenant.name, tool: this.tenant.tool, request: `Is ${door} open at ${this.doorWindows.join(",")}?` }];
     } else if (step === 3) {
       if (!this.receipt) return { ok: false, reason: `Step ${this.doorNeeded ? 2 : 1} first: no visit has been picked yet.` };
       const d = this.receipt.receipt.decision;
@@ -317,6 +327,15 @@ export class Repair {
         refuse(partner, `${partner.name}'s site did not give the line of offer ${offer.offerId}.`, { kind: "not-given" });
         continue;
       }
+      // A time or a last day that is no date would stop the whole board or the whole of step 2, not only
+      // this row: the solver reads both, the last day as a deadline.
+      try {
+        solve({ asOf: this.today(), parties: [{ id: partner.id, terms: [{ kind: "offer", id: offer.offerId, usd: offer.usd, windows: offer.windows },
+          { kind: "deadline", date: offer.validUntil }] }] });
+      } catch {
+        refuse(partner, `Offer ${offer.offerId} has a date or a time that cannot be read.`, { kind: "times" });
+        continue;
+      }
       if (offer.validUntil < this.today()) {
         refuse(partner, `Offer ${offer.offerId} was valid until ${offer.validUntil}.`, { kind: "expired", valid: offer.validUntil });
         continue;
@@ -346,7 +365,8 @@ export class Repair {
       }
       // Without its list the tenant's page would refuse the whole of step 2, the other offers' times too.
       if (this.doorNeeded && this.listsNeeded && mark.signed && !mark.times) {
-        refuse(partner, `Offer ${offer.offerId} came without the signed list of its times, which the tenant's page asks for.`, { kind: "no-list" });
+        if (mark.unknownKey) refuse(partner, `The tenant's page does not know the key ${partner.name}'s site signs with now.`, { kind: "unknown-key" });
+        else refuse(partner, `Offer ${offer.offerId} came without the signed list of its times, which the tenant's page asks for.`, { kind: "no-list" });
         continue;
       }
       const credential = await this.lookUpLicence(offer.licence);
@@ -393,7 +413,10 @@ export class Repair {
 
   // After step 1: which offered windows the owner's terms still allow (limit, deadline,
   // licence on the day). Those are the windows the tenant is asked about; with no apartment
-  // door, the code picks the earliest of them (see doorNeeded).
+  // door, the code picks the earliest of them (see doorNeeded). Several contractors can leave more
+  // windows than one request holds: the tenant is then asked about the earliest MAX_ASKED. The code
+  // picks the earliest visit, so a yes to any of them is the same visit as with all of them asked;
+  // after a no to all of them, step 2 asks about the next ones (doorWindows).
   checkOffers() {
     this.dropPast();
     const asOf = this.today();
@@ -402,14 +425,18 @@ export class Repair {
     const windows = new Set();
     for (const o of this.offers.values()) {
       for (const window of o.windows) {
-        if (window.slice(0, 10) < asOf) continue;
+        if (window.slice(0, 10) < asOf || !this.inReach(window)) continue;
         const c = { window, usd: o.usd, credential: o.credential };
         if (owner.every((term) => KINDS[term.kind].passes(term, c, asOf))) windows.add(window);
       }
     }
-    this.askedWindows = [...windows].sort();
+    const all = [...windows].sort();
+    this.askedWindows = this.doorNeeded ? all.slice(0, MAX_ASKED) : all;
+    this.later = all.slice(this.askedWindows.length);
     // With no window left, the solver says why and what would change it.
-    this.outcome = this.askedWindows.length ? null : this.explain(solve(this.deal(null)));
+    const result = this.askedWindows.length ? null : solve(this.deal(null));
+    const far = `No offered slot is within ${DOOR_DAYS} days, as far ahead as the tenant's page answers.`;
+    this.outcome = result?.agreed ? { agreed: false, gaps: [], facts: [{ kind: "far", text: far }], text: `No agreement. ${far}` } : result && this.explain(result);
     this.answers = null;
     this.doorSigned = null;
     this.receipt = null;
@@ -433,11 +460,12 @@ export class Repair {
     const { signed, times } = returned.find((v) => v?.line === line) ?? {};
     if (!signed) return { kind: "unsigned" };
     let statement = null;
+    let keys = null;
     if (await this.canCheck()) {
       try {
         // What was read before is used first; when no key fits, the file is read again: the site may
         // have a new key.
-        for (const fresh of [false, true]) statement ??= await readSigned(signed, await this.lookUpKeys(partner, { fresh }));
+        for (const fresh of [false, true]) statement ??= await readSigned(signed, keys = await this.lookUpKeys(partner, { fresh }));
       } catch {
         return { kind: "no-key" };
       }
@@ -445,8 +473,23 @@ export class Repair {
     else return { kind: "browser" };
     if (!statement || canonicalJson(statement) !== canonicalJson(statementOf(statement.day))) return { kind: "signature" };
     if (!holdsOn(statement, this.today())) return { kind: "day", day: statement.day };
-    return { signed: { statement: signed.statement, sig: signed.sig },
-      times: typeof times?.statement === "string" && typeof times.sig === "string" ? { statement: times.statement, sig: times.sig } : null };
+    return { signed: { statement: signed.statement, sig: signed.sig }, ...await this.checkTimes(partner, times, statement, keys) };
+  }
+
+  // The contractor's list of offered times as the tenant's page will check it: exactly the times of
+  // this offer, on its day (timesStatement in parties/lib/offered-times.js), signed with a key the
+  // tenant's page knows. One bad list would make that page refuse the times of every contractor. The
+  // key of a contractor that runs its own site is the one this site was built with (doorKey): when its
+  // site signs with another one now, unknownKey says so. keys: the ones its site publishes, null where
+  // signatures cannot be checked (the example run).
+  async checkTimes(partner, times, { day, validUntil, terms }, keys) {
+    if (typeof times?.statement !== "string" || typeof times.sig !== "string") return { times: null };
+    const list = { format: "offered-times/1", party: partner.id, day, validUntil, windows: terms[0].windows };
+    let same = false;
+    try { same = canonicalJson(JSON.parse(times.statement)) === canonicalJson(list); } catch {}
+    if (!same) return { times: null };
+    const good = !keys || await madeBy(times, partner.doorKey ? [{ x: partner.doorKey }] : keys);
+    return good ? { times: { statement: times.statement, sig: times.sig } } : { times: null, unknownKey: Boolean(partner.doorKey) };
   }
 
   // What the tenant's page asks for before it answers: the signed lists of offered times that came
@@ -494,18 +537,20 @@ export class Repair {
   async pickVisit(answers, signed = null) {
     if (!this.doorNeeded) return { ok: false, reason: "This violation is for the whole building: the tenant's door is not part of this visit." };
     if (!this.askedWindows?.length) return { ok: false, reason: "Step 1 first: no offered window is still possible." };
+    const asked = this.doorWindows;
     const given = new Map();
     for (const a of answers) {
       if (a.answer !== "yes" && a.answer !== "no") return { ok: false, reason: `Answer "${a.answer}" for ${a.window}: only yes or no.` };
-      if (!this.askedWindows.includes(a.window)) {
-        return { ok: false, reason: `${a.window} is not one of the windows the tenant was asked about: ${this.askedWindows.join(", ")}.` };
+      if (!asked.includes(a.window)) {
+        return { ok: false, reason: `${a.window} is not one of the windows the tenant was asked about: ${asked.join(", ")}.` };
       }
       if (given.has(a.window)) return { ok: false, reason: `Two answers for ${a.window}.` };
       given.set(a.window, a.answer);
     }
-    const missing = this.askedWindows.filter((w) => !given.has(w));
+    const missing = asked.filter((w) => !given.has(w));
     if (missing.length) return { ok: false, reason: `No answer for ${missing.join(", ")}. Pass the tenant's answer for every window.` };
-    this.answers = Object.fromEntries(this.askedWindows.map((w) => [w, given.get(w)]));
+    if (asked !== this.askedWindows) [this.askedWindows, this.later] = [asked, this.later.slice(asked.length)];
+    this.answers = Object.fromEntries(asked.map((w) => [w, given.get(w)]));
     this.doorSigned = signed;
     this.rejected.delete(this.tenant.id);
     return this.decide();
@@ -605,7 +650,9 @@ export class Repair {
   // The solver's "no agreement" in words: each gap on its own, and the refusals as facts.
   explain(result) {
     if (result.agreed) return { agreed: true };
-    const lines = [...result.gaps.map((g) => g.text), ...result.facts.map((f) => f.text)];
+    // With later windows left, the solver's count of the offered ones is not what the tenant was asked.
+    const words = (f) => (f.kind === "access" && this.later.length ? `${f.party} said no to all ${this.askedWindows.length} slots it was asked about; step 2 again asks about later ones.` : f.text);
+    const lines = [...result.gaps.map((g) => g.text), ...result.facts.map(words)];
     return { agreed: false, gaps: result.gaps, facts: result.facts,
       text: `No agreement. ${lines.length ? lines.join(" ") : "No offered window works."}` };
   }
@@ -631,7 +678,7 @@ export class Repair {
       if (o.usd > this.ownerLimit) why.push(`$${o.usd} is over the owner's limit of $${this.ownerLimit}.`);
       return { partner: p.name, offer: { offerId: o.offerId, priceUsd: o.usd, windows: o.windows, validUntil: o.validUntil,
         licence: `${o.credential.number}: ${licenceWords(o.credential)}` },
-      verdict: usable.length ? `usable at ${usable.join(", ")}` : `not usable: ${why.join(" ") || "no window fits the deadline."}` };
+      verdict: usable.length ? `usable at ${usable.join(", ")}` : `not usable: ${why.join(" ") || `no window fits the deadline${this.doorNeeded ? ` and the ${DOOR_DAYS} days the tenant's page answers for` : ""}.`}` };
     });
     return { verdicts };
   }
@@ -647,7 +694,11 @@ export class Repair {
     const out = solve(this.deal(null)).facts.filter((f) => f.offer === o.offerId && f.kind === "credential")
       .map((f) => ({ kind: "license", reason: f.reason, status: f.status ?? null, expires: f.expires ?? null }));
     if (o.usd > this.ownerLimit) out.push({ kind: "price", usd: o.usd, limit: this.ownerLimit });
-    if (!out.length) out.push({ kind: "deadline", date: this.violation.correctBy });
+    if (!out.length) {
+      const deadline = this.ownerTerms().find((term) => term.kind === "deadline");
+      const byDeadline = o.windows.some((window) => KINDS.deadline.passes(deadline, { window }, this.today()));
+      out.push(byDeadline ? { kind: "far" } : { kind: "deadline", date: this.violation.correctBy });
+    }
     return out;
   }
 
@@ -657,7 +708,7 @@ export class Repair {
     if (!o || this.past(o)) return [];
     const asOf = this.today();
     const owner = this.ownerTerms();
-    return o.windows.filter((window) => window.slice(0, 10) >= asOf
+    return o.windows.filter((window) => window.slice(0, 10) >= asOf && this.inReach(window)
       && owner.every((term) => KINDS[term.kind].passes(term, { window, usd: o.usd, credential: o.credential }, asOf)));
   }
 
@@ -679,7 +730,7 @@ export class Repair {
       nextRequests: next?.ok ? next.requests : null,
       cannotStart: next && !next.ok ? next.reason : null,
       ...this.offerVerdicts(),
-      tenantWindows: this.doorNeeded ? this.askedWindows : null,
+      tenantWindows: this.doorNeeded ? this.doorWindows : null,
       tenantAnswers: this.answers,
       outcome: this.outcome?.agreed === false ? this.outcome.text : null,
       visit: this.visit(),

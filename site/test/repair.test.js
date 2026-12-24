@@ -14,7 +14,7 @@ import { addDays, todayIn } from "../../parties/lib/dates.js";
 import { offerStatement, readOfferLine } from "../../parties/lib/offer-line.js";
 import { timesStatement } from "../../parties/lib/offered-times.js";
 import { newKey, publicKey, signStatement } from "../../parties/lib/sign.js";
-import { answerWithLine } from "../../parties/lib/tenant.js";
+import { HORIZON_DAYS, answerWithLine } from "../../parties/lib/tenant.js";
 import { day, time } from "../../parties/lib/when.js";
 import { buildSite, checkConfig } from "../build.mjs";
 
@@ -27,14 +27,14 @@ const key = { larkspur: await newKey(), thriftwell: await newKey(), "tenant-door
 const published = Object.fromEntries(Object.entries(key).map(([id, k]) => [id, [publicKey(k)]]));
 const keys = async (partner) => published[partner.id];
 
-let Repair, tradeFor, partners, consentWords, offerWhy, outcomeWords, placeOf, violationTitle;
+let Repair, DOOR_DAYS, tradeFor, partners, consentWords, offerWhy, outcomeWords, placeOf, violationTitle;
 const today = todayIn();
 const correctBy = addDays(today, 20);
 
 before(async () => {
   const out = fileURLToPath(new URL("../../dist/test-site/", import.meta.url));
   ({ partners } = await buildSite({ out }));
-  ({ Repair, tradeFor } = await import(pathToFileURL(`${out}public/js/repair.js`).href));
+  ({ Repair, DOOR_DAYS, tradeFor } = await import(pathToFileURL(`${out}public/js/repair.js`).href));
   ({ consentWords, offerWhy, outcomeWords, violationTitle } = await import(pathToFileURL(`${out}public/js/board-words.js`).href));
   ({ placeOf } = await import(pathToFileURL(`${out}public/js/nyc-copy.js`).href));
 });
@@ -1377,4 +1377,102 @@ test("BLDG and ENTIRE mean the whole building; floor words are shown in words, a
     assert.ok(q.startsWith(`Is the door of apt ${apartment} open at `), q);
     assert.ok(consentWords(r, 2, "tenant-door", q).gets.startsWith(`It gets: the apartment (${said}) and `));
   }
+});
+
+test("step 2 with more times than one request holds: the six earliest are asked about, a yes to any is the visit, and after six noes step 2 asks about the later ones", async () => {
+  const r = fresh(900);
+  r.lookUpLicence = async (number) => ({ number, status: "Active", expires: null, register: "sample register" });
+  r.partners = [...partners, { ...partners.find((p) => p.id === "larkspur"), id: "third", name: "Sample Third", offerPrefix: "TH", tool: "third_repairs" }];
+  r.contractors = r.partners.filter((p) => p.role === "contractor");
+  const all = [];
+  for (const [id, hour] of [["larkspur", "08:00"], ["thriftwell", "10:00"], ["third", "15:00"]]) {
+    const own = { ...party[id] ?? party.larkspur, id, offerPrefix: r.partners.find((p) => p.id === id).offerPrefix };
+    const hours = Object.fromEntries(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => [d, [hour]]));
+    const offer = await makeOffer({ trade: "plaster_paint", borough: "BROOKLYN", correctBy }, own, { ...terms.larkspur, calendar: { leadDays: 2, horizonDays: 30, hours, closed: [] } }, today);
+    all.push(...offer.windows);
+    assert.equal((await r.acceptOffers([offer.line], id)).ok, true, id);
+  }
+  all.sort();
+  assert.equal(all.length, 9);
+  assert.deepEqual(r.askedWindows, all.slice(0, 6));
+  assert.ok(r.view().nextRequests[0].request.length <= 140);
+  const answer = (yes) => r.pickVisit(r.askedWindows.map((window) => ({ window, answer: window === yes ? "yes" : "no" })));
+  assert.equal((await answer(all[5])).visit.window, all[5]);
+  assert.equal((await answer(null)).agreed, false);
+  assert.match(outcomeWords(r.outcome, r), /The tenant said no to all 6 times we asked about\. Press step 2 again to ask about the 3 later times\./);
+  assert.match(r.view().outcome, /tenant-door said no to all 6 slots it was asked about; step 2 again asks about later ones\./);
+  assert.equal(r.requests(2).requests[0].request, `Is the door of apt 11E open at ${all.slice(6).join(",")}?`);
+  assert.match(consentWords(r, 2, "tenant-door", r.requestTo("tenant-door", 2)).gets, /3 visit times/);
+  assert.equal((await r.pickVisit(all.slice(0, 6).map((window) => ({ window, answer: "no" })))).ok, false, "the first six are answered already");
+  assert.equal((await r.pickVisit(all.slice(6).map((window, i) => ({ window, answer: i ? "yes" : "no" })))).visit.window, all[7]);
+  assert.equal((await verifyReceipt(r.receipt.receipt, r.receipt.sha256)).choiceFollows, true);
+  // With nothing left, step 2 asks about the same ones again, and another limit starts from the first.
+  await r.pickVisit(all.slice(6).map((window) => ({ window, answer: "no" })));
+  assert.deepEqual([r.doorWindows, r.later], [all.slice(6), []]);
+  await r.setOwnerLimit(901);
+  assert.deepEqual([r.doorWindows, r.later.length, r.answers], [all.slice(0, 6), 3, null]);
+});
+
+// What one contractor's site gets wrong stays in its own row: the other's offer goes on to step 2.
+test("a contractor's bad time, bad list, unknown key or far calendar refuses its own offer only", async () => {
+  const job = { trade: "plaster_paint", borough: "BROOKLYN", correctBy: addDays(today, 60) };
+  const everyDay = (over) => ({ ...terms.thriftwell, calendar: { leadDays: 2, horizonDays: 40, closed: [], hours: Object.fromEntries(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => [d, ["13:00"]])), ...over } });
+  const board = async (change, { calendar = {}, doorKey = null } = {}) => {
+    const r = new Repair({ partners: partners.map((p) => (p.id === "thriftwell" && doorKey ? { ...p, doorKey } : p)), keys, today: () => today, ownerLimit: 900,
+      licence: async (number) => ({ number, status: "Active", expires: null, register: "sample register" }) });
+    r.start(building, violation({ correctBy: job.correctBy }));
+    const good = await makeOffer(job, party.larkspur, terms.larkspur, today, key.larkspur);
+    await r.takeAnswer("larkspur", good.line, { returned: [good] });
+    const other = await change(await makeOffer(job, party.thriftwell, everyDay(calendar), today, key.thriftwell));
+    await r.takeAnswer("thriftwell", other.line, { returned: [other] });
+    assert.equal(r.step, 2);
+    assert.ok(r.view().nextRequests, "the board still works");
+    return { r, why: offerWhy(r.problems("thriftwell"), { today }), lists: r.offeredTimes(r.doorWindows).length };
+  };
+  const resigned = async (offer, list) => ({ ...offer, times: await signStatement({ ...JSON.parse(offer.times.statement), ...list }, key.thriftwell) });
+  const same = async (offer) => offer;
+  assert.deepEqual([(await board(same)).why, (await board(same)).lists], ["", 2]);
+
+  const late = await board(async (offer) => {
+    const windows = offer.windows.map((w) => w.replace("T13:00", "T24:00"));
+    const body = offer.line.replace(/; sum=.*$/, "").replaceAll("T13:00", "T24:00");
+    return { ...offer, windows, line: `${body}; sum=${sha256(body).slice(0, 8)}`, signed: await signStatement(offerStatement(party.thriftwell, { ...offer, windows }, today), key.thriftwell) };
+  });
+  assert.equal(late.why, "Offer refused: one of its dates or times cannot be read.");
+  const endless = await board(async (offer) => {
+    const body = offer.line.replace(/; sum=.*$/, "").replace(/valid=.*$/, "valid=9999-99-99");
+    return { ...offer, line: `${body}; sum=${sha256(body).slice(0, 8)}`, signed: await signStatement(offerStatement(party.thriftwell, { ...offer, validUntil: "9999-99-99" }, today), key.thriftwell) };
+  });
+  assert.equal(endless.why, late.why);
+  for (const list of [{ day: addDays(today, -1) }, { party: "larkspur" }, { windows: [`${addDays(today, 3)}T07:00`] }, { extra: 1 }]) {
+    const { why, lists } = await board((offer) => resigned(offer, list));
+    assert.deepEqual([why, lists], ["Offer refused: it came without the signed list of its times, which the tenant's page asks for.", 1], JSON.stringify(list));
+  }
+  const taken = { statement: (await makeOffer(job, party.thriftwell, everyDay(), today, key.larkspur)).times };
+  assert.match((await board(async (offer) => ({ ...offer, times: taken.statement }))).why, /without the signed list/);
+
+  // A contractor that runs its own site: the key this site and the tenant's page were built with.
+  assert.equal((await board(same, { doorKey: key.thriftwell.x })).why, "");
+  assert.equal((await board(same, { doorKey: key.larkspur.x })).why, "Offer refused: the tenant's page does not know the key this contractor signs with now.");
+
+  assert.equal(DOOR_DAYS, HORIZON_DAYS);
+  assert.equal((await board(same, { calendar: { leadDays: 14 } })).r.usableWindows("thriftwell").length, 1);
+  const far = await board(same, { calendar: { leadDays: 15 } });
+  assert.equal(far.why, "Not usable: none of its times is within 14 days, as far ahead as the tenant's page answers.");
+  assert.ok(far.r.doorWindows.every((w) => w.slice(0, 10) <= addDays(today, 14)));
+});
+
+test("every offered time further ahead than the tenant's page answers: no visit, with the reason; the whole building has no such limit", async () => {
+  const offerFar = async (apartment) => {
+    const r = fresh(900);
+    r.lookUpLicence = async (number) => ({ number, status: "Active", expires: null, register: "sample register" });
+    r.start(building, violation({ apartment, correctBy: addDays(today, 60) }));
+    const calendar = { ...terms.larkspur.calendar, leadDays: 16, closed: [] };
+    await r.acceptOffers([(await makeOffer({ trade: "plaster_paint", borough: "BROOKLYN", correctBy: addDays(today, 60) }, party.larkspur, { ...terms.larkspur, calendar }, today)).line]);
+    return r;
+  };
+  const door = await offerFar("11E");
+  assert.deepEqual([door.step, door.outcome.agreed], [1, false]);
+  assert.match(outcomeWords(door.outcome, door), /No offered time is within 14 days, as far ahead as the tenant's page answers\./);
+  assert.equal((await offerFar("")).step, 3);
 });
