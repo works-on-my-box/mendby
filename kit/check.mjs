@@ -3,25 +3,32 @@
 // the choice follows from the receipt's own data and, with the parties' keys, who signed the
 // terms on it.
 //
-//   node kit/check.mjs <receipt.json> [sha256] [--party <id>=<site address> ...] [--keys <file>]
+//   node kit/check.mjs <receipt.json> [sha256] [--party <id>=<site address> ...] [--keys <file>] [--booking <file>]
 //
 // --party names the site that stands for a party: its public keys are read from the site's
-// /.well-known/accord-party.json. --keys takes them from a file, { "<id>": [key, ...] }, and
-// asks no site; a party given both ways is read from its site. The addresses are yours: a
-// receipt never says where its parties' keys are. Without either the signatures are not checked.
+// /.well-known/accord-party.json, as the check page reads them: a read that failed is tried once
+// more. --keys takes them from a file, { "<id>": [key, ...] }, and asks no site; a party given both
+// ways is read from its site. The addresses are yours: a receipt never says where its parties' keys
+// are. Without either the signatures are not checked.
 //
-// Exit 0: the receipt checks out. Exit 1: it does not; no hash was given to compare with; or keys
-// were given and a party's terms are not signed with them, its keys could not be read, or a party
-// you named is not on the receipt.
+// --booking takes the booking of a repair visit, { "statement", "sig" }, that the contractor's site
+// signed for this receipt. The receipt's hash is in it, so with its keys no hash is needed.
+//
+// Exit 0: the receipt checks out. Exit 1: it does not; there is no hash to compare with, neither given
+// nor in a signed booking; the booking is not one, is not signed by its contractor's site or is not for
+// this receipt; or keys were given and a party's terms are not signed with them, its keys could not be
+// read, or a party you named is not on the receipt.
 
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import * as accord from "../accord/index.js";
+import { bookedStatement } from "../parties/lib/offer-line.js";
+import { partyKeys } from "../site/public/js/party-file.js";
+import { placeWords, wholeBuilding } from "../site/public/js/place.js";
 import { plain } from "./plain.js";
 import { checkReceipt } from "./verify/check.js";
 
-const USAGE = "Usage: node kit/check.mjs <receipt.json> [sha256] [--party <id>=<site address> ...] [--keys <file>]";
-const WAIT_MS = 10_000;
+const USAGE = "Usage: node kit/check.mjs <receipt.json> [sha256] [--party <id>=<site address> ...] [--keys <file>] [--booking <file>]";
 const stop = (...lines) => {
   for (const line of lines) console.error(plain(line));
   process.exit(1);
@@ -29,7 +36,7 @@ const stop = (...lines) => {
 
 let given;
 try {
-  given = parseArgs({ allowPositionals: true, options: { party: { type: "string", multiple: true, default: [] }, keys: { type: "string" } } });
+  given = parseArgs({ allowPositionals: true, options: { party: { type: "string", multiple: true, default: [] }, keys: { type: "string" }, booking: { type: "string" } } });
 } catch (error) {
   stop(USAGE, error.message);
 }
@@ -40,7 +47,7 @@ const sites = new Map();
 for (const text of values.party) {
   const [, id, address] = /^([^=]+)=(https?:\/\/[^/].*)$/.exec(text) ?? [];
   if (!id || !URL.canParse(address)) stop(`--party takes <id>=<site address>, such as larkspur=https://larkspur.example, not "${text}".`);
-  sites.set(id, new URL("/.well-known/accord-party.json", address));
+  sites.set(id, new URL("/", address));
 }
 let own = {};
 if (values.keys !== undefined) {
@@ -52,20 +59,23 @@ if (values.keys !== undefined) {
   if (!own || typeof own !== "object" || Array.isArray(own) || !Object.values(own).every((list) => Array.isArray(list))) stop(`--keys ${values.keys}: expected { "<id>": [key, ...] }.`);
 }
 
-async function readKeys(url) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(WAIT_MS) });
-  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-  const { keys } = await response.json();
-  return Array.isArray(keys) ? keys : [];
+let booking = null;
+if (values.booking !== undefined) {
+  try {
+    booking = { text: await readFile(values.booking, "utf8"), bookedStatement, wholeBuilding };
+  } catch (error) {
+    stop(`--booking ${values.booking}: ${error.message}`);
+  }
 }
+
 // The sites are asked at once; one that does not answer is said by the check, party by party.
-const read = new Map([...sites].map(([id, url]) => [id, readKeys(url)]));
+const read = new Map([...sites].map(([id, url]) => [id, partyKeys(url)]));
 for (const reading of read.values()) reading.catch(() => {});
 const keysFor = async (id) => read.get(id) ?? (Object.hasOwn(own, id) ? own[id] : null);
 
 const named = [...new Set([...sites.keys(), ...Object.keys(own)])];
 const withKeys = sites.size > 0 || values.keys !== undefined;
-const result = await checkReceipt(await readFile(file, "utf8"), expected, accord, withKeys ? { keysFor, named } : {});
+const result = await checkReceipt(await readFile(file, "utf8"), expected, accord, { booking, placeWords, ...(withKeys ? { keysFor, named } : {}) });
 console.log(plain(result.verdict));
 for (const line of result.lines.map(plain)) {
   console.log(`  ${line}`);

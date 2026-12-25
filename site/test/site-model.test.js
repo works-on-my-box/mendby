@@ -302,8 +302,8 @@ test("without --site-model the build is as before: the provider's router, the te
   const about = await readFile(path.join(OUT, "plain/public/about.html"), "utf8");
   assert.ok(about.includes("<p>The assistant runs on the AI provider you connect. Mendby has no AI model of its own.</p>"));
   assert.ok(about.includes("<li>The assistant runs in your browser on the AI provider you connect. Your key is kept in this browser and sent only to that provider.</li>\n"
-    + "      <li>Your messages and this page's data — the building, the violation, your limit, the offers — go to that provider under its terms.</li>"));
-  assert.ok(about.includes("It is not sent to Mendby or to the partners: only its hash goes to the contractor you book. The assistant can read it, like the rest of this page's data.</li>"));
+    + "      <li>In the three steps the AI provider sees the kind of work, "));
+  assert.ok(about.includes("the contractor you book gets its hash, and of what is on it only what step 3 sends. The assistant can read it, like the rest of this page's data.</li>"));
   assert.doesNotMatch(about, /trial|%[A-Z_]+%/);
   assert.equal(plain.siteModel, null);
   assert.deepEqual(await readdir(path.join(OUT, "plain")).then((x) => x.sort()), ["package.json", "public"]);
@@ -322,6 +322,7 @@ test("with --site-model: the manifest's default router is the site's, paid for b
     "You are the assistant on the Mendby website.",
     "You help the Mendby assistant read the text of one housing code violation.",
     "You are the assistant on the Sample Larkspur Repairs website.",
+    "You are the assistant on the Sample Tamarack Repairs website.",
     "You are the assistant on the tenant's Door times page.",
     "You are the assistant on the Sample Thriftwell Repairs website.",
   ]);
@@ -336,11 +337,11 @@ test("with --site-model the about page says where the messages go on the trial m
   for (const said of [
     "<p>You can do all of this before connecting anything: the assistant then runs on a trial model that Mendby pays for — Qwen3.8 Flash, reached through OpenRouter — within a small daily allowance shared by all visitors. To go on with your own AI provider, connect Otari or OpenRouter in one click, or paste a key from any provider. Mendby trains and hosts no AI model of its own.</p>",
     "<li>With your own AI provider connected, the assistant runs in your browser on that provider. Your key is kept in this browser and sent only to that provider; it never goes to Mendby's server.</li>",
-    "<li>Your messages and this page's data — the building, the violation, your limit, the offers — go to that provider under its terms.</li>",
-    "<li>Until you connect a provider, the assistant uses Mendby's trial model. The same messages and page data then go through Mendby's server to OpenRouter and to the company that runs the model there, under their terms. Mendby's server passes them on as they are and keeps no copy and no log of them.</li>",
-    "It is not stored by Mendby or sent to the partners: only its hash goes to the contractor you book. The assistant can read it, like the rest of this page's data; on the trial model, what the assistant reads passes through Mendby's server.</li>",
+    "The provider handles all of it under its own terms.</li>",
+    "<li>Until you connect a provider, the assistant uses Mendby's trial model. The same then goes through Mendby's server to OpenRouter, which passes it to a company that hosts the model (in our runs, Alibaba), under their terms. Mendby's server passes it on as it is and keeps no copy and no log of it.</li>",
+    "The assistant can read it, like the rest of this page's data; on the trial model, what the assistant reads passes through Mendby's server.</li>",
   ]) assert.ok(about.includes(said), said.slice(0, 60));
-  assert.doesNotMatch(about, /has no AI model of its own|It is not sent to Mendby|%[A-Z_]+%/);
+  assert.doesNotMatch(about, /has no AI model of its own|%[A-Z_]+%/);
   // Nothing here is called free or a demo; the only "free" is a contractor's free times.
   assert.doesNotMatch(about.replace("the next three free times", ""), /\bfree\b|\bdemo\b/i);
 });

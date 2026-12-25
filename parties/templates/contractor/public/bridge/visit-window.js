@@ -1,11 +1,17 @@
-// Books one visit from an offer, in a window on this site. The visitor sees the offer and the
-// receipt hash of the agreement here, types a contact name here (never in another site's
+// Books one visit from an offer, in a window on this site. The visitor sees the offer, the place and
+// the receipt hash of the agreement here, types a contact name here (never in another site's
 // chat), and confirms. The calling chat gets only the booking reference, what was booked and
 // the receipt hash this site accepted.
-import { bookVisit, lookUpOffer } from "../js/offers.js";
-import { time } from "../js/when.js";
+//
+// The place and the tenant's signed answer come from the code of the site that asks, not from its
+// assistant, and the signed booking, which names the place, goes back to that code alone: as sly_data,
+// which the runtime takes out of the result before a model reads it. No assistant needs an address.
+import { bookVisit, lookUpVisit } from "../js/offers.js";
+import { placeWords } from "../js/place.js";
+import { hoursLong, timeRange } from "../js/when.js";
 
 const SITE_NAME = "{{name}}";
+const DOOR_PAGE = "Door times"; // what the tenant's page calls itself
 // "1f56ebdb…739558ed": the receipt's hash, short; the whole hash is in its title.
 const short = (sha256) => `${sha256.slice(0, 8)}…${sha256.slice(-8)}`;
 const showHash = (el, sha256) => Object.assign(el, { textContent: short(sha256), title: sha256 }).setAttribute("data-sha256", sha256);
@@ -19,6 +25,7 @@ export class VisitWindow {
       availability: "bridge",
       callerOrigins: callers,
       confirmsInWindow: true,
+      slyData: { writes: ["signed"] },
       inputSchema: {
         type: "object",
         additionalProperties: false,
@@ -27,20 +34,42 @@ export class VisitWindow {
           offerId: { type: "string", minLength: 4, maxLength: 24, description: "The offerId from get_offer." },
           window: { type: "string", minLength: 16, maxLength: 16, description: "One window from the offer, YYYY-MM-DDTHH:MM." },
           receiptSha256: { type: "string", minLength: 64, maxLength: 64, description: "The receipt hash of the agreement, 64 hex characters." },
+          place: {
+            type: "object",
+            additionalProperties: false,
+            required: ["address", "violation", "text"],
+            properties: {
+              address: { type: "string", maxLength: 120 },
+              apartment: { type: "string", maxLength: 10 }, // left out when the work is not in one
+              violation: { type: "string", maxLength: 12 },
+              text: { type: "string", maxLength: 600 },
+              work: { type: "string", maxLength: 32 },
+            },
+            description: "Where the work is. The code of the repair site that asks adds it: leave this out.",
+          },
+          door: {
+            type: "object",
+            additionalProperties: false,
+            required: ["statement", "sig"],
+            properties: { statement: { type: "string", maxLength: {{maxStatement}} }, sig: { type: "string", maxLength: 86 } },
+            description: "The tenant's signed answer. The code of the repair site that asks adds it: leave this out.",
+          },
         },
       },
       execute: VisitWindow.book,
     };
   }
 
-  static async book(args, context) {
-    const offer = await lookUpOffer(args.offerId);
+  // visit: the arguments of book_visit. This site's server has checked all of it, the tenant's
+  // signature too, before the window shows it: a visit that cannot be booked asks the visitor nothing.
+  static async book(visit, context) {
+    const offer = await lookUpVisit(visit);
     if (!offer.ok) return { ok: false, reason: offer.reason };
-    if (!offer.windows.includes(args.window)) return { ok: false, reason: "That window is not part of the offer." };
-    return new Promise((resolve) => VisitWindow.show(offer, args.window, args.receiptSha256, context?.callerOrigin, resolve));
+    return new Promise((resolve) => VisitWindow.show(offer, visit, context?.callerOrigin, resolve));
   }
 
-  static show(offer, window, receiptSha256, caller, resolve) {
+  static show(offer, visit, caller, resolve) {
+    const { place, door } = visit;
     document.title = `Confirm your visit - ${SITE_NAME} (sample)`;
     // The bridge page has none. Without it a phone lays the window out for a desktop and shrinks it.
     const viewport = Object.assign(document.createElement("meta"), { name: "viewport", content: "width=device-width, initial-scale=1" });
@@ -54,12 +83,15 @@ export class VisitWindow {
     main.className = "visit-window";
     const from = caller ? new URL(caller).host : "another site";
     main.innerHTML = `
-      <h1>Confirm your visit</h1>
+      <h1 tabindex="-1">Confirm your visit</h1>
       <p class="note asked"></p>
       <dl>
         <dt>Contractor</dt><dd class="contractor"></dd>
         <dt>Work</dt><dd class="trade"></dd>
+        <dt>What to fix</dt><dd class="text"></dd>
+        <dt>Where</dt><dd class="where"></dd>
         <dt>When</dt><dd class="when"></dd>
+        <dt>Tenant's door</dt><dd class="door"></dd>
         <dt>Price</dt><dd class="price"></dd>
         <dt>License</dt><dd class="licence"></dd>
         <dt>Receipt</dt><dd class="hash"></dd>
@@ -67,7 +99,7 @@ export class VisitWindow {
       <form>
         <label>Contact name <input name="contactName" autocomplete="name" maxlength="60" required></label>
         <label>Phone <input name="phone" type="tel" autocomplete="tel" maxlength="20"></label>
-        <p class="note">Sample site: no real contractor gets this booking, and your details are not stored.</p>
+        <p class="note">Sample site: no real contractor gets this booking, and your details and the address are not stored.</p>
         <p class="error" hidden></p>
         <button type="submit">Book this visit</button>
         <button type="button" class="cancel">Do not book</button>
@@ -75,18 +107,25 @@ export class VisitWindow {
     main.querySelector(".asked").textContent = `The assistant on ${from} asked us to book this visit. Type your details here, not in the chat. Its chat gets only the booking reference.`;
     main.querySelector(".contractor").textContent = offer.contractor.replace(/^Sample /, "");
     main.querySelector(".trade").textContent = offer.trade.replace("_", " and ");
-    main.querySelector(".when").textContent = `${time(window, { year: true })}, ${offer.visitHours} hours`;
+    main.querySelector(".text").textContent = place.text;
+    main.querySelector(".where").textContent = `${place.address}, ${placeWords(place.apartment)}`;
+    const { hours, finishDays } = offer;
+    main.querySelector(".when").textContent = `${timeRange(visit.window, hours, { year: true })}. `
+      + (finishDays ? `The work is finished ${finishDays} day${finishDays === 1 ? "" : "s"} after this visit.` : "This one visit finishes the work.");
+    const said = place.apartment ? JSON.parse(door.statement) : null;
+    const upTo = said?.terms[0].maxHours;
+    main.querySelector(".door").textContent = said
+      ? `Yes for this time${upTo ? ` and for a visit of up to ${hoursLong(upTo)}` : ""}, signed by ${DOOR_PAGE}${said.sample ? " (sample)" : ""}`
+      : "No apartment door: the owner or the super lets us in";
     main.querySelector(".price").textContent = `$${offer.usd}`;
     main.querySelector(".licence").textContent = `${offer.licence} (sample)`;
-    showHash(main.querySelector(".hash"), receiptSha256);
+    showHash(main.querySelector(".hash"), visit.receiptSha256);
     const form = main.querySelector("form");
     const error = main.querySelector(".error");
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const result = await bookVisit({
-        offerId: offer.offerId,
-        window,
-        receiptSha256,
+        ...visit,
         contactName: form.elements.contactName.value,
         phone: form.elements.phone.value,
       }).catch((e) => ({ ok: false, reason: e.message }));
@@ -105,12 +144,14 @@ export class VisitWindow {
         usd: result.usd,
         licence: result.licence,
         receiptSha256: result.receiptSha256,
+        sly_data: { signed: result.signed },
       });
     });
     main.querySelector(".cancel").addEventListener("click", () => {
       resolve({ ok: false, reason: "The visitor chose not to book." });
     });
     document.body.append(main);
-    form.elements.contactName.focus();
+    // The visitor reads the visit first: with the focus in the form the window would open past it.
+    main.querySelector("h1").focus();
   }
 }

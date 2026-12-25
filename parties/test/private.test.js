@@ -18,7 +18,8 @@ import { startSite } from "../serve.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SITES = path.join(ROOT, "parties", "sites");
-const FILES = { larkspur: ["key.json", "terms.json"], thriftwell: ["key.json", "terms.json"], "tenant-door": ["door.json", "key.json"] };
+const CONTRACTORS = ["larkspur", "tamarack", "thriftwell"];
+const FILES = { ...Object.fromEntries(CONTRACTORS.map((id) => [id, ["key.json", "terms.json"]])), "tenant-door": ["door.json", "key.json"] };
 const read = async (...parts) => JSON.parse(await readFile(path.join(...parts), "utf8"));
 const job = () => ({ trade: "plaster_paint", borough: "BROOKLYN", correctBy: addDays(todayIn(), 20) });
 const run = promisify(execFile);
@@ -68,7 +69,7 @@ async function* textsOf(dir) {
 }
 
 test("the sites answer by the terms of the folder, not by the examples", async () => {
-  assert.deepEqual(built.map((site) => site.terms), ["own", "own", "own"]);
+  assert.deepEqual(built.map((site) => [site.id, site.terms]), Object.keys(FILES).sort().map((id) => [id, "own"]));
   const offer = await post("larkspur", "offer", job());
   assert.equal(offer.usd, (await read(own, "larkspur", "terms.json")).trades.plaster_paint.list);
   assert.ok(offer.windows.every((w) => /T(11|15):00$/.test(w)), offer.windows.join(" "));
@@ -101,16 +102,19 @@ test("a key that a contractor has changed opens no door: the tenant's page answe
   assert.equal(good.ok, true);
 });
 
-test("the tenant's site alone holds the contractors' keys, the one each signs with now, in every kind of build", async () => {
+test("a site holds the keys of the other side of a visit, the one each signs with now, in every kind of build", async () => {
   const builds = { "with --private": built, "a local build": await buildParties({ out: path.join(temp, "known-local") }), "with keysDir": await buildParties({ out: path.join(temp, "known-keys"), keysDir: own }) };
-  const examples = await Promise.all(["larkspur", "thriftwell"].map(async (id) => (await read(SITES, id, "private", "key.json")).x));
+  const examples = await Promise.all(CONTRACTORS.map(async (id) => (await read(SITES, id, "private", "key.json")).x));
   for (const [kind, parties] of Object.entries(builds)) {
     const dirOf = (id) => parties.find((site) => site.id === id).dir;
     const known = await read(dirOf("tenant-door"), "known-parties.json");
-    assert.deepEqual(known, { larkspur: (await partyFile(dirOf("larkspur"))).keys.slice(0, 1), thriftwell: (await partyFile(dirOf("thriftwell"))).keys.slice(0, 1) }, kind);
-    for (const id of ["larkspur", "thriftwell"]) assert.equal(known[id][0].x, (await read(dirOf(id), "private", "key.json")).x, `${kind}: ${id}'s own key`);
+    assert.deepEqual(known, Object.fromEntries(await Promise.all(CONTRACTORS.map(async (id) => [id, (await partyFile(dirOf(id))).keys.slice(0, 1)]))), kind);
+    for (const id of CONTRACTORS) assert.equal(known[id][0].x, (await read(dirOf(id), "private", "key.json")).x, `${kind}: ${id}'s own key`);
     assert.equal(examples.some((x) => JSON.stringify(known).includes(x)), kind === "a local build", kind);
-    for (const id of ["larkspur", "thriftwell"]) await assert.rejects(stat(path.join(dirOf(id), "known-parties.json")), { code: "ENOENT" });
+    // A contractor knows the tenant's page and no other contractor.
+    const { x } = await read(dirOf("tenant-door"), "private", "key.json");
+    for (const id of CONTRACTORS) assert.deepEqual(await read(dirOf(id), "known-parties.json"), { "tenant-door": [{ kty: "OKP", crv: "Ed25519", x }] }, `${kind}: ${id}`);
+    assert.equal(x === (await read(SITES, "tenant-door", "private", "key.json")).x, kind === "a local build", kind);
   }
   for (const id of Object.keys(FILES)) assert.equal((await fetch(`${sites[id].origin}/known-parties.json`)).status, 404, id);
 });
@@ -158,7 +162,7 @@ test("a local build publishes the example key, then the other public keys party.
   // The same build in a copy of this repository where Larkspur's party.json lists three keys: the
   // example's own, one of its site online, and that one again.
   const copy = path.join(temp, "copy");
-  for (const part of ["accord", "parties", "package.json", "site.config.json"]) await cp(path.join(ROOT, part), path.join(copy, part), { recursive: true });
+  for (const part of ["accord", "parties", "site/public/js/place.js", "package.json", "site.config.json"]) await cp(path.join(ROOT, part), path.join(copy, part), { recursive: true });
   const profile = path.join(copy, "parties", "sites", "larkspur", "party.json");
   const party = await read(profile);
   const { x } = await read(SITES, "larkspur", "private", "key.json");
@@ -253,6 +257,23 @@ test("the build stops when a party has no terms or key of its own, or has a valu
     const { away, ...door } = await read(dir, "tenant-door", "door.json");
     await put(dir, "tenant-door", "door.json", door);
   }), /tenant-door: door\.json needs the fields note, hours, away/);
+  // The longest visit a yes is for: left out, and what no answer line could carry.
+  await assert.rejects(variant("no-longest", async (dir) => {
+    const { longestVisitHours, ...door } = await read(dir, "tenant-door", "door.json");
+    await put(dir, "tenant-door", "door.json", door);
+  }), /tenant-door: door\.json needs the fields .*longestVisitHours$/);
+  for (const [i, longestVisitHours] of [0, 100, 2.5, "3", null].entries()) {
+    await assert.rejects(variant(`longest-${i}`, async (dir) => put(dir, "tenant-door", "door.json", { ...await read(dir, "tenant-door", "door.json"), longestVisitHours })),
+      /^Error: tenant-door: door\.json: longestVisitHours, the longest visit a yes is for, must be a whole number from 1 to 99$/, String(longestVisitHours));
+  }
+  // The hours of one trade and the days its work goes on, when they are given.
+  for (const [name, own, reason] of [["trade-hours", { hours: 0 }, "hours must be a whole number from 1 to 99"], ["trade-days", { finishDays: 1.5 }, "finishDays must be a whole number from 0 to 99"]]) {
+    await assert.rejects(variant(name, async (dir) => {
+      const terms = await read(dir, "larkspur", "terms.json");
+      Object.assign(terms.trades.carpentry, own);
+      await put(dir, "larkspur", "terms.json", terms);
+    }), { message: `larkspur: terms.json: carpentry: ${reason}` });
+  }
 
   // The signing key: missing, an example's (this party's, another party's, or only named as an
   // earlier one), two halves of different keys, or not a key.

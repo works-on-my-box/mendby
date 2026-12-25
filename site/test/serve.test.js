@@ -56,12 +56,12 @@ test("headers: nothing is cached, the public agent files are open to other sites
 test("the site's own pages: scripts from its files only, Trusted Types, any https: provider, frames of its partners only, framed by no one", async () => {
   const policy = pagePolicy(built.partners);
   const peers = [...new Set(built.partners.map((p) => new URL(p.url).origin))];
-  // Here the partners are on this computer: two by name, and the tenant's door on [::1], which a
+  // Here the partners are on this computer: three by name, and the tenant's door on [::1], which a
   // policy cannot name, by its scheme.
-  assert.deepEqual(peers, ["http://localhost:18081", "http://[::1]:18083", "http://localhost:18082"]);
+  assert.deepEqual(peers, ["http://localhost:18081", "http://localhost:18084", "http://[::1]:18083", "http://localhost:18082"]);
   assert.equal(policy, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-    + "connect-src 'self' https: http://localhost:* http://127.0.0.1:* http://localhost:18081 http: http://localhost:18082; img-src 'self' data:; "
-    + "frame-src 'self' http://localhost:18081 http: http://localhost:18082; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; "
+    + "connect-src 'self' https: http://localhost:* http://127.0.0.1:* http://localhost:18081 http://localhost:18084 http: http://localhost:18082; img-src 'self' data:; "
+    + "frame-src 'self' http://localhost:18081 http://localhost:18084 http: http://localhost:18082; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; "
     + "require-trusted-types-for 'script'; trusted-types agentify-website site-page");
   for (const pathname of ["/", "/index.html", "/about.html", "/verify/", "/verify/index.html"]) {
     const response = await fetch(site.origin + pathname);

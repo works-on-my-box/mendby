@@ -1,24 +1,25 @@
 # Mendby
 
-Mendby gets a rental repair in New York City done before its legal deadline. Type an address and see the building's open housing violations, each with the days left to correct it. Pick one, and Mendby plans the visit: contractors' sites give sealed offers, the tenant's page says yes or no to exact times, and plain code picks the earliest visit that fits the owner's limit, the deadline, a valid license and the tenant's yes. The visit is confirmed in the contractor's own window and ends in a receipt: anyone can check that the visit follows from the answers on it, and that the contractors' sites and the tenant's page signed those answers.
+Mendby gets a rental repair in New York City done before its legal deadline. Type an address and see the building's open housing violations, each with the days left to correct it. Pick one, and Mendby plans the visit: contractors' sites give sealed offers, the tenant's page says yes or no to exact times, and plain code picks the earliest visit that finishes the work and fits the owner's limit, the deadline, a valid license and the tenant's yes. The visit is confirmed in the contractor's own window and ends in a receipt: anyone can check that the visit follows from the answers on it, and that the contractors' sites and the tenant's page signed those answers.
 
 The site: https://mendby.pages.dev
 
-- **Three yeses on four sites.** The owner, the contractors and the tenant each keep their private terms on their own side. The assistant carries questions and answers between the sites, and asks another site only after the visitor presses Allow. It never decides: prices, licenses and dates are checked by code (`accord/`). Above the board the page lists the three sides and opens each one's site in a new tab.
-- **Real:** the violations, their deadlines and statuses, and the city's register of contractor licenses, from a dated copy of NYC Open Data. **Sample:** the two contractors, the tenant and their licenses, until real contractors connect their sites ([how a contractor connects](parties/README.md#connect-a-contractor)).
+- **Three yeses on five sites.** The owner, the contractors and the tenant each keep their private terms on their own side. The assistant carries questions and answers between the sites, and asks another site only after the visitor presses Allow. It never decides: prices, licenses and dates are checked by code (`accord/`). Above the board the page lists the three sides and opens each one's site in a new tab.
+- **Real:** the violations, their deadlines and statuses, and the city's register of contractor licenses, from a dated copy of NYC Open Data. **Sample:** the three contractors, the tenant and their licenses, until real contractors connect their sites ([how a contractor connects](parties/README.md#connect-a-contractor)).
 - **The AI model is the visitor's:** any provider, with a key that goes from their browser straight to that provider. The site online also has a small trial model that it pays for. The example run on the board needs no model at all.
 - It is an agent site of the [Open Agentic Web](https://github.com/cognizant-ai-labs/agentic-web): an agent manifest, a network of agents that runs in the visitor's browser, linked partner sites, and one read that any other agent site may call (`open_violations`).
 
 ## What it does not do
 
-- **A signature is a site's key, not a person.** Each contractor's site and the tenant's page sign their answers, and the receipt carries the signatures. A signature shows that whoever holds a site's key gave that answer, with that date on it. It does not show that the site is a real business, that the key was not taken, that the date is the day it signed, or that the party would answer the same now. A contractor signs its price, its times, its license number, the kind of work, the borough and the deadline; it is never told the address. The tenant's page signs its yes and no for the times, and nothing about the apartment or the violation. Nobody signs the address, the violation, the owner's terms or the license status: someone who edits a receipt can change them and the signatures still fit. An answer left off a receipt leaves no trace on it.
+- **A signature is a site's key, not a person.** Each contractor's site and the tenant's page sign their answers, and the receipt carries the signatures. A signature shows that whoever holds a site's key gave that answer, with that date on it. It does not show that the site is a real business, that the key was not taken, that the date is the day it signed, or that the party would answer the same now. With its offer a contractor signs its price, its times, how long a visit takes and when the work is finished, its license number, the kind of work, the borough and the deadline; it is not told the address. The tenant's page signs its yes and no for the times and the longest visit its yes covers, and nothing about the apartment or the violation. Nobody signs the address, the violation, the owner's terms or the license status: someone who edits a receipt can change them and the signatures still fit. When a visit is booked, the contractor picked gets the address, the apartment and the violation, and signs them in the booking together with the receipt's hash: a receipt edited after that no longer fits its booking. An answer left off a receipt leaves no trace on it.
 - **The tenant's page answers a caller that brings a contractor's signed list of times.** It says yes or no only for times in a list signed by a contractor it knows, and keeps no count of requests. The sample contractors give an offer to anyone, so a caller can still learn the tenant's answer for the times they offer, a few each day; asked day after day, these add up to its usual hours.
-- **The owner's limit can be narrowed down.** It is not on the receipt and the steps never send it to a partner. The receipt names only the offers within the limit, so it shows that the limit is at least the dearest price on it, and an asked contractor that is missing from it can hint that its price was above the limit. The visitor's AI provider reads the limit with the rest of the page's data.
+- **It agrees a single visit.** A contractor whose work needs a later visit too says so in its offer, and Mendby does not take that offer. The deadline is compared with the day the work is finished, and the tenant's yes counts only for a visit no longer than the tenant's page signed.
+- **The owner's limit can be narrowed down.** It is not on the receipt and the steps never send it to a partner. The receipt names only the offers within the limit, so it shows that the limit is at least the dearest price on it, and an asked contractor that is missing from it can hint that its price was above the limit. So can the tenant's answer for a time that no offer on the receipt has: the tenant's page signs all its answers at once, and they stay whole when the owner lowers the limit after them. The visitor's AI provider reads the limit with the rest of the page's data.
 - **The sample contractors keep no bookings.** Their server works a booking out again each time and answers a direct request without the window. The window is where the site sends the visitor to confirm; a real contractor's server would keep its own record.
 
 ## Run it in five minutes
 
-You need Node 20.10 or later. There is nothing to install.
+You need Node 20.17 or later. There is nothing to install.
 
 ```shell
 git clone https://github.com/works-on-my-box/mendby
@@ -27,16 +28,17 @@ node site/build.mjs --out dist/site --runtime runtime --copy-url https://mendby-
 node parties/build.mjs --out dist/parties --runtime runtime
 ```
 
-The four sites run at four addresses, as they do online. Start each one in a terminal of its own, or all in one, each command with `&` at its end (`kill %1 %2 %3 %4` stops them):
+The five sites run at five addresses, as they do online. Start each one in a terminal of its own, or all in one, each command with `&` at its end (`kill %1 %2 %3 %4 %5` stops them):
 
 ```shell
 node parties/serve.mjs dist/site --port 18080
 node parties/serve.mjs dist/parties/larkspur --port 18081
 node parties/serve.mjs dist/parties/thriftwell --port 18082
 node parties/serve.mjs dist/parties/tenant-door --host ::1 --port 18083
+node parties/serve.mjs dist/parties/tamarack --port 18084
 ```
 
-Open http://127.0.0.1:18080/ (not `localhost`: the party sites answer this address only). Press one of the example addresses, then **Plan the repair** under a violation. To run the three steps, connect an AI provider or paste a key; **See an example run** plays a recorded one, for another building, without any.
+Open http://127.0.0.1:18080/ (not `localhost`: the party sites answer this address only). Press one of the example addresses, then **Plan the repair** under a violation. To run the three steps, connect an AI provider or paste a key, and type your limit for the repair: the field starts empty, and step 1 asks nobody without it. **See an example run** plays a recorded one, for another building, without any.
 
 The violations come from the same dated copy the site online reads. To work without that address, build your own copy.
 
@@ -67,7 +69,7 @@ npm test
 npm run scenario
 ```
 
-`npm test` needs nothing else; the tests that read the city's data are skipped without `dist/copy`, and those of `copy/` without Python. `npm run scenario` plays the three steps and the cases around them in a headless Chromium against a scripted model, at no cost. It needs `dist/copy`, `playwright-core` and a Chromium (see [site/README.md](site/README.md), "Run locally"), and the four ports above, so stop the servers first.
+`npm test` needs nothing else; the tests that read the city's data are skipped without `dist/copy`, and those of `copy/` without Python. `npm run scenario` plays the three steps and the cases around them in a headless Chromium against a scripted model, at no cost. It needs `dist/copy`, `playwright-core` and a Chromium (see [site/README.md](site/README.md), "Run locally"), and the five ports above, so stop the servers first.
 
 The checks of the [agentic-web repository](https://github.com/cognizant-ai-labs/agentic-web) run against the running site too. From a clone of that repository:
 
@@ -79,12 +81,12 @@ Its `build_network.mjs --check`, on the built files, warns `No "cruse" block. Th
 
 ## Put it online
 
-Five projects on Cloudflare Pages, all on the free plan. The commands use [wrangler](https://developers.cloudflare.com/workers/wrangler/), which needs Node 22 or later and your Cloudflare login. Use project names of your own, and their addresses in every command below; when a name is taken, Cloudflare gives the project another address, which wrangler prints. Put your own `name`, `repoUrl` and `contact` into `site.config.json` first: the pages show them. (The tests expect the name Mendby.)
+Six projects on Cloudflare Pages, all on the free plan. The commands use [wrangler](https://developers.cloudflare.com/workers/wrangler/), which needs Node 22 or later and your Cloudflare login. Use project names of your own, and their addresses in every command below; when a name is taken, Cloudflare gives the project another address, which wrangler prints. Put your own `name`, `repoUrl`, `contact` and `email` into `site.config.json` first: the pages show them. (The tests expect the name Mendby.)
 
 1. **Create the projects**, one per site:
 
    ```shell
-   for project in mendby mendby-data sample-larkspur sample-thriftwell sample-tenant-door; do
+   for project in mendby mendby-data sample-larkspur sample-tamarack sample-thriftwell sample-tenant-door; do
      npx wrangler pages project create "$project" --production-branch main --compatibility-date 2026-10-01
    done
    ```
@@ -106,6 +108,7 @@ Five projects on Cloudflare Pages, all on the free plan. The commands use [wrang
    node parties/build.mjs --out dist/online-parties --runtime runtime \
      --callers https://mendby.pages.dev --private ../mendby-private
    (cd dist/online-parties/larkspur && npx wrangler pages deploy public --project-name sample-larkspur --branch main)
+   (cd dist/online-parties/tamarack && npx wrangler pages deploy public --project-name sample-tamarack --branch main)
    (cd dist/online-parties/thriftwell && npx wrangler pages deploy public --project-name sample-thriftwell --branch main)
    (cd dist/online-parties/tenant-door && npx wrangler pages deploy public --project-name sample-tenant-door --branch main)
    ```
@@ -116,7 +119,7 @@ Five projects on Cloudflare Pages, all on the free plan. The commands use [wrang
 
    ```shell
    node site/build.mjs --out dist/online --runtime runtime --copy-url https://mendby-data.pages.dev/ \
-     --partners larkspur=https://sample-larkspur.pages.dev,thriftwell=https://sample-thriftwell.pages.dev,tenant-door=https://sample-tenant-door.pages.dev \
+     --partners larkspur=https://sample-larkspur.pages.dev,tamarack=https://sample-tamarack.pages.dev,thriftwell=https://sample-thriftwell.pages.dev,tenant-door=https://sample-tenant-door.pages.dev \
      --site-model https://mendby.pages.dev/api/model
    npx wrangler pages secret put SITE_MODEL_KEY --project-name mendby
    (cd dist/online && npx wrangler pages deploy public --project-name mendby --branch main)

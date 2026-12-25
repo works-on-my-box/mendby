@@ -25,6 +25,16 @@ export function time(window, options = {}) {
   return `${DAYS[new Date(`${date}T00:00:00Z`).getUTCDay()]} ${day(date, options)}, ${hour(h, m)}`;
 }
 
+// A visit of so many hours, "Mon Dec 7, 1 PM to 3 PM"; its end has a date only when that is another day.
+export function timeRange(window, hours, options = {}) {
+  const end = new Date(Date.parse(`${window}:00Z`) + hours * 3_600_000).toISOString().slice(0, 16);
+  const until = time(end, options);
+  return `${time(window, options)} to ${end.slice(0, 10) === String(window).slice(0, 10) ? until.split(", ").at(-1) : until}`;
+}
+
+// "1 hour", "2 hours".
+export const hoursLong = (hours) => `${hours} hour${hours === 1 ? "" : "s"}`;
+
 // Every ISO date and visit time in a text, in words; one that no calendar has stays as it is.
 export function inWords(text, options = {}) {
   return String(text ?? "").replace(/\b\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?\b/g,

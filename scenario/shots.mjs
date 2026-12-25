@@ -1,5 +1,5 @@
 // Pictures of the page's screens on a laptop (1366 x 900) and a phone (390 x 844), to look at
-// the design: the four sites served locally, the scripted model (no key, no cost) and the
+// the design: the five sites served locally, the scripted model (no key, no cost) and the
 // failing routers of the scenario, in a headless Chromium.
 //
 //   node scenario/shots.mjs [--out dist/shots] [--copy dist/copy] [--only screen,screen]
@@ -55,6 +55,7 @@ const servers = [
   await startSite(path.join(OUT, "parties/larkspur"), { host: "127.0.0.1", port: 18081 }),
   await startSite(path.join(OUT, "parties/thriftwell"), { host: "127.0.0.1", port: 18082 }),
   await startSite(path.join(OUT, "parties/tenant-door"), { host: "::1", port: 18083 }),
+  await startSite(path.join(OUT, "parties/tamarack"), { host: "127.0.0.1", port: 18084 }),
 ];
 const router = await startRouter({ port: 18091 });
 const faults = await startFaultRouter({ port: 18092 });
@@ -486,7 +487,7 @@ const FLOWS = {
   // The party sites: one template, the party's colour, the sample band.
   async parties(size) {
     const { context, page, width } = await open(size, { key: "none" });
-    for (const [id, origin] of [["larkspur", "http://localhost:18081/"], ["thriftwell", "http://localhost:18082/"], ["tenant-door", "http://[::1]:18083/"]]) {
+    for (const [id, origin] of [["larkspur", "http://localhost:18081/"], ["tamarack", "http://localhost:18084/"], ["thriftwell", "http://localhost:18082/"], ["tenant-door", "http://[::1]:18083/"]]) {
       await page.goto(origin);
       await page.waitForFunction(() => !/Connecting/.test(document.querySelector("#assistant-status")?.textContent ?? ""), null, { timeout: 30_000 });
       await shot(page, `party-${id}`, width);
@@ -676,7 +677,7 @@ const FLOWS = {
 
 const names = { first: ["first"], steps: ["building", "building-next-step", "board", "consent", "offers", "consent-tenant", "tenant", "consent-book", "window-card", "window", "booked", "receipt", "chat-steps"],
   "not-found": ["not-found-outside", "not-found-none", "not-found-unparsed"], running: ["running", "provider-silent"],
-  parties: ["party-larkspur", "party-thriftwell", "party-tenant-door"], keyboard: ["keyboard"], trial: ["trial", "trial-step"],
+  parties: ["party-larkspur", "party-tamarack", "party-thriftwell", "party-tenant-door"], keyboard: ["keyboard"], trial: ["trial", "trial-step"],
   example: ["example", "example-consent", "example-window", "example-booked", "verify", "verify-details", "example-no-agreement"], "keyboard-example": ["keyboard-example"] };
 for (const [flow, run] of Object.entries(FLOWS)) {
   if (!(names[flow] ?? [flow]).some(want)) continue;

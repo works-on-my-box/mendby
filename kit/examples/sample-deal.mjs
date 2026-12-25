@@ -36,7 +36,7 @@ export async function contractorParty(id, today = SAMPLE_DAY, job = JOB) {
   const offer = await offerOf(id, today, job);
   if (!offer.ok) throw new Error(`${id}: ${offer.reason}`);
   const row = read("sample-register.json").licenses.find((l) => l.license_nbr === offer.licence);
-  return { id, role: "contractor", sample: true, signed: offer.signed, terms: [{ kind: "offer", id: offer.offerId, usd: offer.usd, windows: offer.windows,
+  return { id, role: "contractor", sample: true, signed: offer.signed, terms: [{ kind: "offer", id: offer.offerId, usd: offer.usd, windows: offer.windows, hours: offer.hours, finishDays: offer.finishDays,
     credential: { number: offer.licence, status: row?.license_status ?? null, expires: row?.lic_expir_dd ?? null } }] };
 }
 
@@ -48,7 +48,7 @@ export async function tenantParty(windows, today = SAMPLE_DAY) {
   const reply = await answerWithLine({ windows, offered }, read("sites/tenant-door/party.json"), read("sites/tenant-door/private/door.json"), known, today, keyOf("tenant-door"));
   if (!reply.ok) throw new Error(`tenant-door: ${reply.reason}`);
   return { id: "tenant-door", role: "tenant", sample: true, signed: reply.signed,
-    terms: [{ kind: "access", answers: Object.fromEntries(reply.answers.map((a) => [a.window, a.answer])) }] };
+    terms: [{ kind: "access", answers: Object.fromEntries(reply.answers.map((a) => [a.window, a.answer])), maxHours: reply.maxHours }] };
 }
 
 export async function sampleDeal() {

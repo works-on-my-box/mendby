@@ -32,24 +32,31 @@ import { isOrigin } from "../parties/build.mjs";
 import { MAX_WINDOWS } from "../parties/lib/tenant.js";
 import { MODEL_LABEL } from "./lib/site-model.js";
 import { network } from "./network.mjs";
+import { MAX_ROWS } from "./public/js/open-violations.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
 export const LOCAL_PARTNERS = {
   larkspur: "http://localhost:18081",
   thriftwell: "http://localhost:18082",
+  tamarack: "http://localhost:18084",
   "tenant-door": "http://[::1]:18083",
 };
 // The runtime asks at most this many other sites in one message, and step 1 asks every contractor.
 const MAX_CONTRACTORS = 4;
-const COUNTS = ["no", "one", "two", "three", "four"];
+const COUNTS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+// A full run: this site's assistant sends each of the three steps' requests in one model call, and the
+// assistant of each contractor in step 1, of the tenant's page in step 2 and of the chosen contractor
+// in step 3 reads its request in one.
+const SENDING_CALLS = 3;
+const readingCalls = (contractors) => contractors + 2;
 // What the tenant's page calls itself at its top (parties/templates/tenant/public/index.html).
 const TENANT_PAGE = "Door times";
 const AGENT_TOOLS = ["open_violations", "get_case", "get_request", "get_receipt"];
 const PROTOCOL = "nsdeploy";
 
 export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime = null, partnerOrigins = LOCAL_PARTNERS, siteModel = null }) {
-  const { name, repoUrl, contact } = checkConfig(JSON.parse(await readFile(path.join(ROOT, "site.config.json"), "utf8")));
+  const { name, repoUrl, contact, email } = checkConfig(JSON.parse(await readFile(path.join(ROOT, "site.config.json"), "utf8")));
   const modelUrl = siteModel ? siteModel.replace(/\/+$/, "") : null;
   if (modelUrl && !/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\/)[^"<>&\\`$\s]+$/.test(modelUrl)) {
     throw new Error("--site-model must be an https: address (or http: on this computer), such as https://<this site>/api/model");
@@ -59,15 +66,25 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
     throw new Error(`${out} has functions/ from an earlier build with --site-model. Remove functions/ and lib/ and build again.`);
   }
   const partners = await readPartners(partnerOrigins);
-  const samples = partners.filter((p) => p.role === "contractor" && p.sample).length;
+  const contractors = partners.filter((p) => p.role === "contractor");
+  const samples = contractors.filter((p) => p.sample).length;
+  const reading = readingCalls(contractors.length);
   const links = {
     "%SAMPLE_CONTRACTORS%": `${COUNTS[samples]} sample contractor${samples === 1 ? "" : "s"}`,
+    "%MODEL_CALLS%": COUNTS[SENDING_CALLS + reading],
+    "%SENDING_CALLS%": COUNTS[SENDING_CALLS],
+    "%READING_CALLS%": COUNTS[reading],
     "%SIDES%": sidesList(name, partners),
     ...trialTexts(name, Boolean(modelUrl)),
     "%SOURCE_LINK%": ` · <a href="${repoUrl}">Source</a>`,
     "%CONTACT_LINK%": ` · <a href="${contact}">Contact</a>`,
     "%MAX_WINDOWS%": String(MAX_WINDOWS),
-    "%KIT_LINK%": ` The kit and its guide are in the <a href="${repoUrl}">source</a>, in the folder kit.`,
+    "%REPO%": repoUrl,
+    "%CONTACT%": contact,
+    "%EMAIL%": email,
+    // This site's own address, for those who call it. Only a build with the trial model is told it; the
+    // about page puts the address it was opened at in its place (about.js).
+    "%SITE%": modelUrl ? new URL(modelUrl).origin : "https://&lt;this site&gt;",
     "%SOURCE_SECTION%": `<section id="source" aria-labelledby="source-heading"><h2 id="source-heading">Source · Contact</h2>`
       + `<p>Source: <a href="${repoUrl}">${repoUrl}</a></p><p>Contact: <a href="${contact}">${contact.replace(/^mailto:/, "")}</a></p></section>`,
   };
@@ -102,6 +119,7 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
   // kit's check (kit/verify/check.js). A receipt's "Check this receipt" opens it with that
   // receipt in the address's fragment, which is never sent to a server.
   await cp(path.join(ROOT, "kit", "verify", "check.js"), path.join(pub, "verify", "check.js"));
+  await cp(path.join(pub, "js", "place.js"), path.join(pub, "verify", "place.js"));
   for (const file of ["sample-receipt.json", "sample-receipt.sha256", "sample-keys.json"]) await cp(path.join(ROOT, "kit", "examples", file), path.join(pub, "verify", file));
   for (const file of ["offer-line.js", "answer-line.js", "when.js"]) await cp(path.join(ROOT, "parties", "lib", file), path.join(pub, "js", file));
   await cp(path.join(ROOT, "kit", "plain.js"), path.join(pub, "js", "plain.js"));
@@ -152,18 +170,19 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
 }
 
 // site.config.json: the product's name, where its source is (repoUrl) and how to reach the people
-// behind it (contact). The pages show all three, so a build without one of them stops.
-export function checkConfig({ name, repoUrl, contact }) {
+// behind it: in public (contact) and by mail (email), for those who must not put an address on a
+// public page. The pages show all four, so a build without one of them stops.
+export function checkConfig({ name, repoUrl, contact, email }) {
   if (!name || /["<>&\\`$]/.test(name)) throw new Error("site.config.json: a plain product name is needed");
   for (const [key, value] of Object.entries({ repoUrl, contact })) {
     if (!/^(https:\/\/|mailto:)[^"<>&\\`$\s]+$/.test(value ?? "")) throw new Error(`site.config.json: ${key} is needed, an https: or mailto: address`);
   }
-  return { name, repoUrl, contact };
+  if (!/^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(email ?? "")) throw new Error("site.config.json: email is needed, a mail address such as desk@example.org");
+  return { name, repoUrl, contact, email };
 }
 
 // The list above the board: the owner's side, which is this site, and the site of every contractor
-// and of the tenant, each opened in a new tab, because a deal on the board lives in the page and a
-// reload loses it. #from-main tells a sample's page that the main site stays open in its own tab
+// and of the tenant, each opened in a new tab, because a deal on the board lives in the page. #from-main tells a sample's page that the main site stays open in its own tab
 // (parties/build.mjs, sidesLine). A contractor's name comes from its own party file.
 function sidesList(name, partners) {
   const escaped = (text) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -186,13 +205,18 @@ function sidesList(name, partners) {
 // What the about page says about the model. With the trial model the site pays for, where the
 // visitor's messages go without a provider of their own; without it, as before.
 function trialTexts(name, trial) {
+  // What a model call has in it. The steps' messages are the code's (repair.stepMessage); in the open chat
+  // the assistant may read an address (open_violations) and the board (get_case), and the runtime sends
+  // the conversation so far with every later message.
+  const sees = "      <li>In the three steps the AI provider sees the kind of work, the borough, the deadline, the visit times, the offer number, the receipt code and the sites' answers. "
+    + "The steps do not send it the address, the apartment or your limit. In the open chat it also sees what you type and what the assistant reads for you: "
+    + `the address of the building on the page, up to ${MAX_ROWS} violations, and the repair on the board with your limit. `
+    + "What was said in the open chat goes along with your later messages, the steps' too, until you press New chat. The provider handles all of it under its own terms.</li>";
   if (!trial) {
     return {
       "%MODEL_HOW%": `<p>The assistant runs on the AI provider you connect. ${name} has no AI model of its own.</p>`,
-      "%MODEL_PRIVACY%": "<li>The assistant runs in your browser on the AI provider you connect. Your key is kept in this browser and sent only to that provider.</li>\n"
-        + "      <li>Your messages and this page's data — the building, the violation, your limit, the offers — go to that provider under its terms.</li>",
-      "%RECEIPT_PRIVACY%": "<li>A receipt holds the address, the violation, the offers within your limit, the tenant's yes and no, and the picked visit — no names or phone numbers. "
-        + `It is not sent to ${name} or to the partners: only its hash goes to the contractor you book. The assistant can read it, like the rest of this page's data.</li>`,
+      "%MODEL_PRIVACY%": `<li>The assistant runs in your browser on the AI provider you connect. Your key is kept in this browser and sent only to that provider.</li>\n${sees}`,
+      "%RECEIPT_PRIVACY%": receiptWords(name),
     };
   }
   return {
@@ -200,14 +224,23 @@ function trialTexts(name, trial) {
       + "within a small daily allowance shared by all visitors. To go on with your own AI provider, connect Otari or OpenRouter in one click, or paste a key from any provider. "
       + `${name} trains and hosts no AI model of its own.</p>`,
     "%MODEL_PRIVACY%": "<li>With your own AI provider connected, the assistant runs in your browser on that provider. "
-      + `Your key is kept in this browser and sent only to that provider; it never goes to ${name}'s server.</li>\n`
-      + "      <li>Your messages and this page's data — the building, the violation, your limit, the offers — go to that provider under its terms.</li>\n"
-      + `      <li>Until you connect a provider, the assistant uses ${name}'s trial model. The same messages and page data then go through ${name}'s server to OpenRouter `
-      + `and to the company that runs the model there, under their terms. ${name}'s server passes them on as they are and keeps no copy and no log of them.</li>`,
-    "%RECEIPT_PRIVACY%": "<li>A receipt holds the address, the violation, the offers within your limit, the tenant's yes and no, and the picked visit — no names or phone numbers. "
-      + `It is not stored by ${name} or sent to the partners: only its hash goes to the contractor you book. `
-      + `The assistant can read it, like the rest of this page's data; on the trial model, what the assistant reads passes through ${name}'s server.</li>`,
+      + `Your key is kept in this browser and sent only to that provider; it never goes to ${name}'s server.</li>\n${sees}\n`
+      + `      <li>Until you connect a provider, the assistant uses ${name}'s trial model. The same then goes through ${name}'s server to OpenRouter, `
+      + "which passes it to a company that hosts the model (in our runs, Alibaba), under their terms. "
+      + `${name}'s server passes it on as it is and keeps no copy and no log of it.</li>`,
+    "%RECEIPT_PRIVACY%": receiptWords(name, `; on the trial model, what the assistant reads passes through ${name}'s server`),
   };
+}
+
+// What the receipt and the signed booking hold, and where they go. read: what the assistant's reading
+// of the receipt means on the trial model.
+function receiptWords(name, read = "") {
+  return "<li>A receipt holds the address, the violation, the offers within your limit, the tenant's yes and no, and the picked visit — no names or phone numbers. "
+    + "It leaves your limit out, but shows that the limit is at least the dearest price on it. "
+    + `${name} does not store a receipt or send it to a partner: the contractor you book gets its hash, and of what is on it only what step 3 sends. `
+    + `The assistant can read it, like the rest of this page's data${read}.</li>\n`
+    + "      <li>The booking that the contractor's site signs holds the visit, the price, the license number, the address, the apartment, the violation's number and the receipt's hash — no names or phone numbers. "
+    + "Check this receipt opens the check page with the receipt and the booking in the part of its address that a browser does not send to any server.</li>";
 }
 
 // The first sentence of the rules of every agent this page runs (its own network's and its

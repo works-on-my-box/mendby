@@ -14,17 +14,17 @@ export function registerActions(actions) {
   });
   actions.register({
     name: "get_case",
-    description: "Read the repair being planned on this page: today's New York date, the building, the chosen violation and its correct-by date, the owner's limit, the next step and its exact partner requests, each contractor's offer with the site's verdict, the tenant's answers, the picked visit and its receipt hash, the booking, and the partner sites' pages. Changes nothing.",
+    description: "Read what this page is on: the building whose violations it lists, for a question that names no address, and the repair being planned: today's New York date, the building, the chosen violation and its correct-by date, the owner's limit, the next step and its exact partner requests, each contractor's offer with the site's verdict, the tenant's answers, the picked visit and its receipt hash, the booking, and the partner sites' pages. Changes nothing.",
     effect: "read",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     execute: async () => {
       await ready;
-      return repair.view();
+      return { buildingOnThePage: globalThis.document?.querySelector("#answer [data-building]")?.textContent ?? null, ...repair.view() };
     },
   });
   actions.register({
     name: "get_request",
-    description: "Get the exact request for each partner in one step (1 sealed offers, 2 the tenant's door, 3 confirm), written by the site's code. Send each one exactly as given. Changes nothing.",
+    description: "Get the exact request for each partner in one step (1 sealed offers, 2 the tenant's door, 3 confirm), written by the site's code. Only for a message that names a step and gives no request. Send each one exactly as given. Changes nothing.",
     effect: "read",
     inputSchema: {
       type: "object",

@@ -3,13 +3,17 @@
 // sentences as the city writes them. TODAY is the day the tests look at it.
 //
 //   smallCopy()                  the copy with the city's date of the owner's report (certifieddate)
-//                                and the order number, as built since version 2 of its layout
-//   smallCopy({ fields: false }) the same copy without the two fields, as built before
+//                                and the order number, as built since version 2 of its layout, and
+//                                with the examples of the day (example_visits), since version 3
+//   smallCopy({ visits: false }) the copy of version 2, which names no examples of the day
+//   smallCopy({ fields: false }) the copy of version 1, without the two fields either
 
 export const TODAY = "2026-12-24";
 export const BUILDINGS = { many: "900001", vacated: "900002" };
+export const EXAMPLES = { door: "900003", hall: "900004", overdue: "900005" };
 
 const PLASTER = "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR THE CEILING IN THE BATHROOM";
+const SELF_CLOSING = "§ 27-2005, 27-2007, 27-2041.1 HMC: REPLACE OR REPAIR THE SELF-CLOSING DOORS THAT IS MISSING OR DEFECTIVE HINGES AT";
 const REOCCUPIED = "(B) 27-2142(A) HMC: THE FOLLOWING DWELLING UNITS WERE REOCCUPIED WHILE BEING SUBJECT TO AN ORDER TO REPAIR/VACATE ORDER ISSUED BY THE DEPARTMENT; "
   + "FILE FOR A DISMISSAL REQUEST RELATED TO THE ISSUED ORDER (SEE WWW.NYC.GOV/HPD).";
 const NOT_POSTED = "(B) 27-2141(C) HMC: ORDER TO REPAIR/VACATE ORDER MUST REMAIN POSTED UNTIL SUCH TIME AS THE ORDER IS RESCINDED. A COPY FOR POSTING CAN BE FOUND THROUGH HPDONLINE (WWW.NYC.GOV/HPD).";
@@ -43,24 +47,50 @@ const ROWS = {
     ["2001", "B", "", PREMISES, "2026-11-24", "2026-12-29", "2027-01-12", "NOV SENT OUT", "2026-11-24", "", "1068"],
     ["2002", "B", "1L", PLASTER, "2026-11-24", "2026-12-29", "2027-01-12", "NOV SENT OUT", "2026-11-24", "", "508"],
   ],
+  // The three buildings of the examples, each with a record that is not its example.
+  [EXAMPLES.door]: [
+    ["3001", "B", "2F", PLASTER, "2026-11-24", "2026-12-28", "2027-01-11", "NOV SENT OUT", "2026-11-24", "", "508"],
+    ["3004", "B", "PVT", PLASTER, "2026-12-01", "2027-01-04", "2027-01-18", "NOV SENT OUT", "2026-12-01", "", "508"],
+    ["3002", "B", "2F", PLASTER, "2026-12-10", "2027-01-14", "2027-01-28", "NOV SENT OUT", "2026-12-10", "", "508"],
+    ["3003", "A", "1F", PLASTER, "2026-12-10", "2027-03-15", "2027-03-29", "NOV SENT OUT", "2026-12-10", "", "508"],
+  ],
+  [EXAMPLES.hall]: [
+    ["4001", "C", "", `${SELF_CLOSING} DOOR TO STAIRS AT PUBLIC HALL, 1st STORY`, "2026-12-16", "2027-01-06", "2027-01-11", "NOV SENT OUT", "2026-12-16", "", "780"],
+    ["4002", "C", "", `${SELF_CLOSING} BUILDING FRONT ENTRANCE DOOR , 1st STORY`, "2026-12-18", "2027-01-08", "2027-01-13", "NOV SENT OUT", "2026-12-18", "", "780"],
+  ],
+  [EXAMPLES.overdue]: [
+    ["5001", "B", "4D", PLASTER, "2026-10-26", "2026-11-30", "2026-12-14", "NOV SENT OUT", "2026-10-26", "", "508"],
+    ["5002", "B", "4D", PLASTER, "2026-11-07", "2026-12-12", "2026-12-26", "NOV SENT OUT", "2026-11-07", "", "508"],
+  ],
 };
-const HOUSE = { [BUILDINGS.many]: "1", [BUILDINGS.vacated]: "3" };
+// Of each building: house number, street, borough and its number, ZIP code.
+const PLACE = {
+  [BUILDINGS.many]: ["1", "SAMPLE STREET", "BRONX", "2", "10451"],
+  [BUILDINGS.vacated]: ["3", "SAMPLE STREET", "BRONX", "2", "10451"],
+  [EXAMPLES.door]: ["12", "SAMPLE AVENUE", "BROOKLYN", "3", "11201"],
+  [EXAMPLES.hall]: ["40-12", "SAMPLE ROAD", "QUEENS", "4", "11101"],
+  [EXAMPLES.overdue]: ["7", "EAST 109 STREET", "MANHATTAN", "1", "10029"],
+};
+// What meta.json says of each example's violation: its number and correct-by date.
+const VISITS = { door: ["3002", "2027-01-14"], hall: ["4001", "2027-01-06"], overdue: ["5002", "2026-12-12"] };
 
 // The files of the copy, by name: what the page fetches.
-export function smallCopy({ fields = true } = {}) {
+export function smallCopy({ fields = true, visits = fields } = {}) {
   const kept = fields ? FIELDS : FIELDS.slice(0, -2);
-  const file = "2-10451";
-  const total = Object.values(ROWS).flat().length;
+  const ids = Object.keys(PLACE);
+  const fileOf = (id) => `${PLACE[id][3]}-${PLACE[id][4]}`;
+  const names = [...new Set(ids.map(fileOf))], streets = [...new Set(ids.map((id) => PLACE[id][1]))];
+  const entry = (id) => ({ buildingid: id, file: fileOf(id), housenumber: PLACE[id][0], streetname: PLACE[id][1], boro: PLACE[id][2], zip: PLACE[id][4], violations: ROWS[id].length });
   const files = {
     "meta.json": { source: "NYC Open Data, HPD Housing Maintenance Code Violations (wvxf-dwi5)", dataset_modified: "Wed, 23 Dec 2026 15:57:08 GMT",
-      copied_at_new_york: "2026-12-23T20:12-05:00", scope_cutoff: "2026-11-23", rows: total, buildings: 2,
-      examples: Object.entries(HOUSE).map(([id, housenumber]) => ({ buildingid: id, file, housenumber, streetname: "SAMPLE STREET", boro: "BRONX", zip: "10451",
-        violations: ROWS[id].length, correct_by_ahead: [["2027-01-14", ROWS[id].length]] })) },
-    "buildings.json": { files: [file], streets: ["SAMPLE STREET"], fields: ["buildingid", "street", "file", "violations", "housenumber", "lowhousenumber", "highhousenumber"],
-      rows: Object.entries(HOUSE).map(([id, number]) => [Number(id), 0, 0, ROWS[id].length, number]) },
-    [`violations/${file}.json`]: { building_fields: ["housenumber", "lowhousenumber", "highhousenumber", "streetname", "boroid", "zip"], violation_fields: kept,
-      buildings: Object.fromEntries(Object.entries(HOUSE).map(([id, number]) => [id, { address: [number, number, number, "SAMPLE STREET", "2", "10451"],
-        violations: ROWS[id].map((row) => row.slice(0, kept.length)) }])) },
+      copied_at_new_york: "2026-12-23T20:12-05:00", scope_cutoff: "2026-11-23", rows: Object.values(ROWS).flat().length, buildings: ids.length,
+      examples: ids.map((id) => ({ ...entry(id), correct_by_ahead: [["2027-01-14", ROWS[id].length]] })),
+      ...(visits ? { example_visits: Object.fromEntries(Object.entries(VISITS).map(([kind, [violationid, correct_by]]) => [kind, [{ ...entry(EXAMPLES[kind]), violationid, correct_by }]])) } : {}) },
+    "buildings.json": { files: names, streets, fields: ["buildingid", "street", "file", "violations", "housenumber", "lowhousenumber", "highhousenumber"],
+      rows: ids.map((id) => [Number(id), streets.indexOf(PLACE[id][1]), names.indexOf(fileOf(id)), ROWS[id].length, PLACE[id][0]]) },
+    ...Object.fromEntries(names.map((name) => [`violations/${name}.json`, { building_fields: ["housenumber", "lowhousenumber", "highhousenumber", "streetname", "boroid", "zip"], violation_fields: kept,
+      buildings: Object.fromEntries(ids.filter((id) => fileOf(id) === name).map((id) => [id, { address: [PLACE[id][0], PLACE[id][0], PLACE[id][0], PLACE[id][1], PLACE[id][3], PLACE[id][4]],
+        violations: ROWS[id].map((row) => row.slice(0, kept.length)) }])) }])),
   };
   for (const digit of "0123456789") files[`licenses/${digit}.json`] = { dataset_modified: "Fri, 27 Nov 2026 20:30:54 GMT", fields: ["license_nbr", "business_name", "license_status", "lic_expir_dd"], rows: [] };
   return files;

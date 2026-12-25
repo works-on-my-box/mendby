@@ -52,12 +52,15 @@ footer { max-width: 760px; margin: 0 auto; padding: 0 20px 32px; font-size: 14px
   #assistant { padding: 12px; }
 }
 
-/* The contractor's own window, where the visitor checks the visit and books it */
+/* The contractor's own window, where the visitor checks the visit and books it: no text in it is
+   smaller than 16px, on a phone either. */
+.sample-band:has(+ .visit-window), .visit-window .note { font-size: 1rem; }
 .visit-window { max-width: 560px; margin: 0 auto; padding: 24px 20px 40px; }
+.visit-window h1:focus { outline: none; }
 .visit-window dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 14px 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 .visit-window dt { font-weight: 600; color: var(--muted); }
-.visit-window dd { margin: 0; }
-.visit-window .hash { font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; }
+.visit-window dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.visit-window .hash { font: 1rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; }
 .visit-window label { display: block; margin: 10px 0; font-weight: 600; }
 .visit-window input { display: block; width: 100%; height: 42px; margin-top: 4px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 6px; font: inherit; }
 .visit-window button { height: 44px; margin: 6px 8px 0 0; padding: 0 18px; border: 2px solid var(--party); border-radius: 6px; font: inherit; font-weight: 700; cursor: pointer; }
@@ -65,3 +68,7 @@ footer { max-width: 760px; margin: 0 auto; padding: 0 20px 32px; font-size: 14px
 .visit-window button.cancel { background: #fff; color: var(--party); }
 .visit-window .error { color: #a31b1b; }
 .visit-window .done { font-size: 1.3rem; font-weight: 600; }
+@media (max-width: 420px) {
+  .visit-window dl { grid-template-columns: 1fr; gap: 0; }
+  .visit-window dd + dt { margin-top: 10px; }
+}

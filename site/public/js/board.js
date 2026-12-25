@@ -4,15 +4,16 @@
 // visitor's words (board-words.js); each row's state is set with its words, not read from them.
 import { canCheckSignatures } from "../accord/index.js";
 import { Access } from "./access.js";
-import { consentWords, isSample, licenseLine, linkKept, listed, noSiteAsked, offerWhy, outcomeWords, shortHash, shownName, tenantWords, textTells, violationTitle, whyThisOne, withoutSteps } from "./board-words.js";
+import { alsoFitsWords, callsWords, consentWords, doorWords, isSample, licenseLine, linkKept, listed, noSiteAsked, offerWhy, outcomeWords, ownerYes, sandboxTail, shortHash, shownName, tenantWords, textTells, violationTitle, whyThisOne, withoutSteps } from "./board-words.js";
+import { KeptBoard } from "./kept-board.js";
 import { placeOf } from "./nyc-copy.js";
 import { repair } from "./page.js";
 import { Press } from "./press.js";
 import { fullRefusal, keepRefusals, OUT_OF_TIME, readRefusal, SITE_NOTICE_MODEL } from "./provider-refusal.js";
-import { MAX_REQUEST, NOT_CONFIRMED } from "./repair.js";
-import { SITE_NAME } from "./site-config.js";
+import { LIMIT_FIRST, MAX_REQUEST, NOT_A_LIMIT, NOT_CONFIRMED } from "./repair.js";
+import { SITE_MODEL, SITE_NAME } from "./site-config.js";
 import { trustedHtml } from "./trusted-html.js";
-import { day, inWords, time } from "./when.js";
+import { day, hoursLong, inWords, time, timeRange } from "./when.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -25,25 +26,38 @@ const UNSEEN = /[\p{C}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\u2800]|(?! )\
 const UNSEEN_NOTE = "Not asked: the request had characters in it that a card cannot show, so nothing was sent.";
 const NO_BUTTON = "Nothing was sent: a button in the chat cannot ask a partner's site. Use the steps, or ask in the chat.";
 const DECLINED = "Declined: this request was not sent.";
+// A step's request that the assistant did not send as the step's message gives it (consent, sendWritten).
+const REWORDED = "The assistant reworded this request. The site sent its own text instead.";
 // Step 3 asked the contractor and its window never opened: nothing there could confirm anything.
 const NOT_OPENED = "Not booked: the contractor's window was not opened. Press step 3 again.";
 const LIMIT_LOCKED = "Locked while a step runs.";
+// Under the limit's field until a limit is given. The site's own assistant reads the limit, so this does not
+// say that no AI model gets it.
+const LIMIT_WANTED = "The most you would pay for this repair. No contractor's site and no tenant's page gets it.";
 // What a contractor's assistant reads when it tries to open a window for anything but the picked visit.
 const NO_WINDOW = "No window was opened: this is not the picked visit. Nothing was booked.";
+// The page was loaded again, as a new connection does it: while the answers the tab has kept are checked, and
+// what came of it.
+const CHECKING = "The page was loaded again. Checking the answers that were on the board.";
+const BACK = "The page was loaded again. The board is as you left it: each site's signed answer was checked again.";
+const NOT_BACK = "The page was loaded again, and the answers on the board could not be checked again. Run the steps again.";
 const NO_SIGNATURES = "This browser cannot check the partner sites' signatures, so the three steps cannot run in it. Update the browser, or see the example run.";
 const RECORDED_RUN = "see the example run";
+// This page in the names of the conversations at Otari (conversationOf).
+const PAGE_ID = crypto.getRandomValues(new Uint32Array(1))[0].toString(36);
 const SWITCH = "switch the connection in AI model settings below";
 const SWITCH_ = "Switch the connection in AI model settings below";
-const OTHER_MODEL = "choose another model in AI model settings below";
-const OTHER_MODEL_ = "Choose another model in AI model settings below";
+// The model's field, and the provider's address, are in a folded part of the settings: the lines name it.
+const OTHER_MODEL = "choose another model under Advanced settings in AI model settings below";
+const OTHER_MODEL_ = "Choose another model under Advanced settings in AI model settings below";
 // The model whose price for the three steps is known, by any provider's name for it.
 const PRICED = /(?:^|\/)qwen3\.8-flash$/;
 // A step button counts down the provider's wait only when it is short; a longer one (a limit
 // for the day) just keeps the buttons off.
 const COUNT_MAX_S = 120;
-// A new connection reloads the page (the runtime's Save and start, or a provider's sign-in and
-// the way back), and the board starts again from step 1: the lines say so.
-const AGAIN = "and run the steps again";
+// A new connection loads the page again (the runtime's Save and start, or a provider's sign-in and
+// the way back), and the board comes back with it (putBack): only the step that stopped is to be pressed.
+const AGAIN = "and press the step again";
 // The site's trial model refused (its code in X-Site-Model), or no answer of it reached the page:
 // what the board says. A line that ends in "or" goes on with the link to the example run.
 const TRIAL_LINES = {
@@ -58,7 +72,7 @@ const TRIAL_LINES = {
 // stops there: a new press would be refused too, until something is changed.
 const REFUSED_LINES = {
   key: ["did not accept the key.", `Check the key in AI model settings below ${AGAIN}`],
-  denied: ["refused this key for this request.", "Check the key and the model in AI model settings below"],
+  denied: ["refused this key for this request.", "Check the key in AI model settings below and the model under Advanced settings there"],
   model: ["does not know this model or this address.", OTHER_MODEL_],
   unserved: ["cannot run this request on this model.", OTHER_MODEL_],
   region: ["says this key belongs to another region.", "Connect again in the key's own region in AI model settings below (Otari has a US and an EU region)"],
@@ -70,9 +84,9 @@ const STOPS = new Set([...Object.keys(REFUSED_LINES), "credit"]);
 // model can take over once the visitor deletes the setup.
 const paymentLine = ({ said, model, back }) => [`asks for payment before it ${model ? `runs ${model}` : "answers"}.`,
   `Add credit with your provider${PRICED.test(model) ? " (all three steps cost less than half a cent on this model)" : ""}, or `
-  + (back ? `press Delete setup in AI model settings below to go back to ${SITE_NAME}'s trial model` : SWITCH)];
+  + (back ? `press Delete setup, under Advanced settings in AI model settings below, to go back to ${SITE_NAME}'s trial model` : SWITCH)];
 // The browser gave the page no answer from the visitor's provider, and does not say why.
-const NOT_REACHED = "No answer from your AI provider reached this page. Check the key and the address in AI model settings.";
+const NOT_REACHED = "No answer from your AI provider reached this page. Check the key in AI model settings and the provider's URL under Advanced settings there.";
 // The runtime's words for an answer that ran into its length limit (runtime/llm.js).
 const CUT_SHORT = /^The answer from .+ was cut off at its length limit\.$/;
 const itSaid = (said) => (said ? ` It said: “${said}”${/[.!?…]$/.test(said) ? "" : "."}` : "");
@@ -134,10 +148,16 @@ function draw(el, ...parts) {
   el.replaceChildren(...parts);
 }
 const NO_DOOR = "No apartment door in this violation: the owner or the super lets the contractor in.";
-// The receipt check page with this receipt and its hash, in the address's fragment: the
-// fragment stays in the browser, so the receipt goes to no server.
+// The receipt check page with this receipt, its hash and the booking that the contractor's site signed,
+// in the address's fragment: the fragment stays in the browser, so none of them goes to a server.
 const base64url = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const checkHref = (receipt) => `verify/#receipt=${base64url(receipt.text)}&hash=${receipt.sha256}`;
+const checkHref = (receipt, booking) => `verify/#receipt=${base64url(receipt.text)}&hash=${receipt.sha256}${booking?.signed ? `&booking=${base64url(JSON.stringify(booking.signed))}` : ""}`;
+// A JSON file for the visitor to keep, saved by the browser.
+function saveJson(name, text) {
+  const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([text], { type: "application/json" })), download: `${name}.json` });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+}
 
 // "A step is running": which step, the time since it was sent and what it waits for now, so
 // a slow model (a step gets up to 90 seconds) never looks like a frozen page.
@@ -212,16 +232,22 @@ export const Board = {
   ownTools: 0,              // the tool results this site's own assistant got in the current message
   ownAnswers: 0,            // its model calls that came back in the current message
   named: null,              // the partner ids the current step message asks
+  written: new Map(),       // partner id -> the site's own request to it that was allowed in the current step message
   heard: new Set(),         // the partner ids whose answer reached the page in the current message
   returned: new Map(),      // partner id -> what its own page returned through its bridge in the current message
   answered: new Map(),      // partner id -> what its own page answered the running step with, in words (pageWords)
   finished: new Set(),      // the partner ids whose assistant is done, with an answer or an empty one, in the current message
   noticed: new Set(),       // the partner ids whose model gave the trial model's notice in the current message
   ownNotice: false,         // the latest model call of this site's own agents gave the trial model's notice
+  calls: [],                // every model call of this page that has ended, as callsWords reads them
+  model: "",                // the model they asked for: a new setup loads the page again
+  loadedAgain: false,       // the page was loaded again on a repair the tab has kept: calls holds none of the calls before that
   composition: null,        // the runtime's limits of the current message, its clock among them
   turnPlan: undefined,      // the plan (repair.plans) the current message began in: its answers are for that one
   always: new Set(),        // the partner ids whose card the visitor answered with Always allow
+  uncarded: new Set(),      // the partner ids whose request went with no card for that in the current message
   notes: new Map(),         // partner id -> a line the board shows under the partner
+  reworded: new Map(),      // partner id -> the plan (repair.plans) in which it last got the site's text in place of the assistant's
   silent: new Set(),        // the contractors that step 1 asked and that gave no answer, until asked again
   bookings: new Map(),      // violation id -> the list's line for a visit booked for it on this page
   trouble: null,            // the provider line: { kind: "silent" | "late" | "not-reached" | "broke-off" | "cut-short" }, or a refusal read by readRefusal
@@ -230,6 +256,7 @@ export const Board = {
   example: null,            // the example run (js/example.js); while it plays, the steps are its own
   chatStarting: false,      // the chat can check the provider's model before marking the turn active
   applyingProvider: false,  // Save and start also checks the catalog before reloading the page
+  checking: null,           // while what the tab has kept of this board is checked again (putBack): the visitor can change nothing
   liveWork: new Set(),
   refusalText: (error) => fullRefusal(error),
 
@@ -248,7 +275,9 @@ export const Board = {
     };
     if (typeof window !== "undefined" && window.fetch) this.refusalText = keepRefusals(window);
     engine.trace.addEventListener("event", (ev) => this.traced(ev.detail));
+    engine.trace.conversationOf = (origin) => this.conversationOf(origin);
     this.watchBridges(engine.actions);
+    this.sendWritten(engine);
     this.guardChat(engine);
     const bar = document.querySelector(".ns-inputbar");
     if (bar) {
@@ -264,6 +293,21 @@ export const Board = {
     this.render();
   },
 
+  // In a step a partner's network is given the request that the site's code wrote and its card showed (written),
+  // whatever text the assistant put into its call: the runtime would pass that text on as it is. It keeps a
+  // partner's network once it has read it, for later messages too, so the network itself is not touched. With
+  // nothing written, as in the open chat, the call goes as it is; and so does one that a partner's network makes
+  // to another network of its own site, for which no card is asked.
+  sendWritten(engine) {
+    const resolve = engine.resolveRemote.bind(engine);
+    engine.resolveRemote = async (address, chain, span, manifest, base) => {
+      const partner = partnerAt(address);
+      const text = partner && partnerAt(base) !== partner ? this.written.get(partner.id) : null;
+      const network = await resolve(address, chain, span, manifest, base);
+      return text ? { invoke: (request, options) => network.invoke({ ...request, user_message: { ...request.user_message, text } }, options) } : network;
+    };
+  },
+
   // What a partner's own page returns through its bridge. The runtime registers a partner's shared
   // actions when it first asks that partner, always through this registry, and runs each on that
   // partner's own address, so what comes back is what its site gave and no assistant wrote it, with
@@ -272,7 +316,10 @@ export const Board = {
   // An action that changes something at a partner runs only when it books the visit the site's
   // code picked; any other gets a refusal to read, and no window opens. In step 2 the tenant's page
   // gets the contractors' signed lists of offered times with the times, as its card says; whatever
-  // its assistant's model wrote in their place is taken out, in a step and in the open chat.
+  // its assistant's model wrote in their place is taken out, in a step and in the open chat. So does the
+  // contractor's window with the picked visit, in a step and in the open chat, get the address and the
+  // tenant's signed answer (repair.bookingArgs), worked out here, before the window waits its turn: the
+  // visitor may plan another violation meanwhile.
   watchBridges(actions) {
     const register = actions.register.bind(actions);
     actions.register = (scope, definition, execute = definition.execute) => {
@@ -282,7 +329,8 @@ export const Board = {
         const picked = definition.name === "book_visit" && repair.isPickedVisit(partner.id, args);
         if (definition.effect !== "read" && !picked) return { ok: false, reason: NO_WINDOW };
         const returned = this.returned;
-        const run = () => execute(partner.id === repair.tenant.id && definition.name === "answer_windows" ? this.withOffered(args) : args, context);
+        const own = picked ? repair.bookingArgs(args) : partner.id === repair.tenant.id && definition.name === "answer_windows" ? this.withOffered(args) : args;
+        const run = () => execute(own, context);
         const value = definition.effect === "read" ? await run() : await this.inWindow(run, context?.signal);
         returned.set(partner.id, [...(returned.get(partner.id) ?? []), value]);
         // The message it was asked in is over: the next one has its own answers.
@@ -394,9 +442,17 @@ export const Board = {
   lockLimit() {
     const limit = $("#owner-limit");
     if (!limit) return;
-    limit.readOnly = this.running;
+    limit.readOnly = this.running || Boolean(this.checking);
     $("#owner-limit-range").disabled = this.running;
-    Press.after("limit", () => draw($("#owner-limit-why"), this.running ? LIMIT_LOCKED : ""));
+    Press.after("limit", () => this.drawLimitWhy());
+  },
+
+  // The line by the limit's field: next to it, why it is locked; under it, with no limit yet, what to type.
+  drawLimitWhy() {
+    const why = $("#owner-limit-why");
+    const wanted = !this.running && repair.ownerLimit === null;
+    draw(why, this.running ? LIMIT_LOCKED : wanted ? LIMIT_WANTED : "");
+    why.className = wanted ? "under" : "";
   },
 
   trackLive(work) {
@@ -453,26 +509,70 @@ export const Board = {
     for (const id of named) if (!this.notes.has(id)) this.notes.set(id, why);
   },
 
-  // "Plan the repair" next to a violation.
+  // "Plan the repair" next to a violation. The limit is for one repair, so each begins without one.
   plan(building, violation) {
+    repair.ownerLimit = null;
     repair.start(building, violation);
+    $("#owner-limit").value = "";
+    this.limitAsked();
     this.booked = null;
+    this.checking = null;
+    this.lockLimit();
     this.notes.clear();
     this.silent = new Set();
+    // The example run is not the visitor's: the tab keeps the board under it.
+    if (!this.example?.on) KeptBoard.begin(repair);
     for (const line of document.querySelectorAll("#assistant-consents .consent-line")) line.remove();
     this.render();
     $("#board")?.scrollIntoView({ block: "nearest" });
   },
 
-  // A booking comes back only when the new limit gives the receipt it was made for.
+  // The page was loaded again on a repair the tab has kept, and it is planned, if the copy still has it. copy: the building,
+  // the violation and the sources as the page has them now. The board stays as Plan the repair leaves it until everything
+  // kept has been checked again, and then shows all of it, or none: nothing is on it that the signatures do not say now.
+  // Another repair planned meanwhile ends this one.
+  async putBack(kept, copy) {
+    this.loadedAgain = true;
+    const mine = this.checking = {};
+    const answers = KeptBoard.hasAnswers(kept);
+    if (answers) this.say(CHECKING);
+    this.lockLimit();
+    this.render();
+    const back = await KeptBoard.workedOutAgain(kept, repair, copy);
+    if (this.checking !== mine) return;
+    this.checking = null;
+    if (back) {
+      Object.assign(repair, back.repair, { plans: repair.plans });
+      this.booked = back.booked;
+      KeptBoard.now = kept;
+    }
+    if (answers) this.say(back ? BACK : NOT_BACK);
+    this.render();
+    // The line is under the steps, below the edge of a low screen: it comes into sight, with what the steps ended with where it fits.
+    if (answers) Press.after("back", () => { for (const el of [$("#board-result"), $("#board-message")]) el.scrollIntoView({ block: "nearest" }); });
+  },
+
+  // The board's line that asked for a limit, or said that the page was loaded again, is over: a limit is given, or another
+  // repair is planned.
+  limitAsked() {
+    if ([LIMIT_FIRST, NOT_A_LIMIT, CHECKING, BACK, NOT_BACK].includes($("#board-message")?.textContent)) this.say("");
+  },
+
+  // A booking comes back only when the new limit gives the receipt it was made for. Returns whether the
+  // limit was taken.
   async setLimit(value) {
     if (this.running) return this.render();
+    const { plans } = repair;
     this.booked = repair.booking ?? this.booked;
     repair.booking = null;
     const result = await repair.setOwnerLimit(value);
-    if (!result.ok) this.say(result.reason);
+    if (result.ok) this.limitAsked();
+    // A field left empty while there is no limit yet has its own line under it.
+    else if (value !== "" || repair.ownerLimit !== null) this.say(result.reason);
     if (this.booked && repair.receipt?.sha256 === this.booked.receiptSha256) repair.booking = this.booked;
+    if (result.ok && plans === repair.plans) KeptBoard.limit(repair);
     this.render();
+    return result.ok;
   },
 
   // While the example run plays, the assistant's own messages do not touch its board.
@@ -481,11 +581,13 @@ export const Board = {
     this.turnActive = true;
     this.lockLimit();
     this.turn = new Map();
+    this.written = new Map();
     this.heard = new Set();
     this.returned = new Map();
     this.answered = new Map();
     this.finished = new Set();
     this.noticed = new Set();
+    this.uncarded = new Set();
     this.ownNotice = false;
     this.ownTools = 0;
     this.ownAnswers = 0;
@@ -526,10 +628,12 @@ export const Board = {
 
   // A partner's answer to the site's code: what its page returned in this message, and its assistant's words.
   take(partner, words) {
-    repair.takeAnswer(partner.id, words, { step: this.turnStep, returned: this.returned.get(partner.id) ?? [], plan: this.turnPlan }).then((r) => {
+    const returned = this.returned.get(partner.id) ?? [];
+    repair.takeAnswer(partner.id, words, { step: this.turnStep, returned, plan: this.turnPlan }).then((r) => {
       if (r.ok) {
         this.heard.add(partner.id);
         this.notes.delete(partner.id); // of a line before this one in the same message
+        KeptBoard.answer(repair, partner, r.booking, returned);
       }
       if (!r.ok && r.reason) this.notes.set(partner.id, r.reason === NOT_CONFIRMED && !this.windowOpened() ? NOT_OPENED : r.reason);
       // A new offer on the board: what the tenant's page said of the ones before it is over.
@@ -557,6 +661,7 @@ export const Board = {
     // stops there, as on a refusal; used up or off, the panel for that takes the trial band's place.
     const notice = ev.status === "ok" && ev.respModel === SITE_NOTICE_MODEL;
     const partner = ev.origin ? repair.partnerByHost(ev.origin) : null;
+    this.count(ev, partner, ev.status === "ok" && !notice);
     if (partner && notice) this.noticed.add(partner.id);
     if (!partner) this.ownNotice = notice;
     if (notice) {
@@ -599,6 +704,48 @@ export const Board = {
     // The line of a payment says whether there is a way back to the trial model: it waits for that.
     if (read.kind === "credit") trouble.ready = Access.trialOn().then((on) => { trouble.back = on; });
     if (!this.turnActive) Promise.resolve(trouble.ready).then(() => { if (this.trouble === trouble) this.showLine(); });
+  },
+
+  // A model call that has ended, for the line under the step buttons (callsWords): in a step this site's assistant
+  // sends the requests and a partner's reads them; the rest is the open chat's. tokens and usd are what the
+  // provider sent with its answer: the tokens as every provider with an OpenAI-compatible API counts them, the
+  // price in dollars as OpenRouter gives it. Null when it sent none, and when the call was made on an account of
+  // the visitor's elsewhere (is_byok), whose price is not in it.
+  count({ usage, model }, partner, answered) {
+    const sent = (value) => typeof value === "number" && value >= 0;
+    this.model = model;
+    this.calls.push({ by: !this.turnStep ? "chat" : partner ? "read" : "send", answered,
+      tokens: sent(usage?.total_tokens) && usage.total_tokens > 0 ? usage.total_tokens : null, usd: sent(usage?.cost) && !usage.is_byok ? usage.cost : null });
+  },
+
+  // The line itself, once a step has made a call. It is drawn between the messages: the count of a running one is
+  // not over. The example run calls no model.
+  drawCalls() {
+    if (this.turnActive) return;
+    const line = $("#board-calls");
+    line.hidden = Boolean(this.example?.on) || !this.calls.some((call) => call.by !== "chat");
+    if (line.hidden) return;
+    const on = this.engine.publisherFundedLLM ? `${SITE_MODEL.label}, the trial model ${SITE_NAME} pays for` : `${this.model}, your ${Access.provider} key`;
+    draw(line, `${callsWords(this.calls, { site: SITE_NAME, on, again: this.loadedAgain })} `, Object.assign(node("button", "link", "See every call"), { type: "button", id: "see-calls" }));
+  },
+
+  // The list of the page's model calls, and of all else its agents did: the chat's Developer view.
+  seeCalls() {
+    const panel = $("#chat-panel");
+    const log = $("#ns-log");
+    if (!panel || !log) return;
+    panel.open = true;
+    if ($("#agent-app").dataset.dev !== "true") $("#ns-devtoggle").click();
+    log.tabIndex = -1;
+    log.focus({ preventScroll: true });
+    log.scrollIntoView({ block: "start" });
+  },
+
+  // The name of the conversation that a site's agents have at Otari (runtime/llm.js), which shows every one as a
+  // session of the visitor's traces: one for this site's assistant and one for each partner's, new with every
+  // repair planned. It says nothing of the repair.
+  conversationOf(origin) {
+    return `${SITE_NAME.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${PAGE_ID}-${repair.plans}-${repair.partnerByHost(origin)?.id ?? "front"}`;
   },
 
   // The message's 90 seconds of its agents' time ran out: the runtime stops the model calls that still
@@ -769,8 +916,10 @@ export const Board = {
     for (const [id, returned] of repair.booking ? [] : this.returned) {
       if (this.notes.has(id) || !this.bookedIn(id)) continue;
       const taken = await repair.takeAnswer(id, "", { returned, step: 3 });
-      if (taken.ok) this.heard.add(id);
-      else this.notes.set(id, taken.reason);
+      if (taken.ok) {
+        this.heard.add(id);
+        KeptBoard.answer(repair, repair.partners.find((p) => p.id === id), taken.booking, returned);
+      } else this.notes.set(id, taken.reason);
     }
     // Whether pressing the step again can ask a partner: not while the provider (or the trial
     // model) refuses for longer than a short wait, or until the visitor changes something.
@@ -908,11 +1057,13 @@ export const Board = {
     if (!slot || !open) return false;
     const name = shownName(partner.name);
     const title = `${name} opens its own window to confirm the visit.`;
+    // After Always allow step 3 has no consent card: what goes to the contractor once its window opens is said here.
+    const gets = this.turnStep === 3 && this.uncarded.has(partner.id) ? consentWords(repair, 3, partner.id, repair.requestTo(partner.id, 3))?.gets : null;
     const opened = () => Boolean(prompt.querySelector(".ns-consent-done"));
     Press.after("window", () => {
       if (opened()) return;
       slot.innerHTML = trustedHtml(`<div class="window-card" role="group" aria-label="${esc(title)}">`
-        + `<p class="consent-title" tabindex="-1"><b>${esc(name)}</b> opens its own window to confirm the visit.</p>`
+        + `<p class="consent-title" tabindex="-1"><b>${esc(name)}</b> opens its own window to confirm the visit.</p>${gets ? `<p class="consent-gets">${esc(gets)}</p>` : ""}`
         + '<button type="button" data-open-window>Open the window</button></div>');
       const card = $(".window-card", slot);
       // The prompt is done once the window opened or the step stopped: the card goes with it.
@@ -942,18 +1093,25 @@ export const Board = {
   // either exactly the request the code wrote for the running step, or a text the visitor saw
   // whole on the card and allowed. In step 2 the contractors' signed lists of offered times go to the
   // tenant's page with the request, and its card says so; with a text of the open chat none goes (withOffered).
+  // In step 3 the address and the tenant's signed answer go to the picked contractor once the visitor opens its
+  // window, and its card says so; and with a text of the open chat too, when it books the picked visit.
   // A step's message asks only the partners it names, each with the request the code wrote. A
-  // call to any other partner, or with any other text, gets no card and never reaches that
-  // partner's site, and the model gets the reason as the tool's error, with what to send and to
-  // whom. A second request to the same partner in one step's message would be skipped by the
-  // runtime after the card: the board answers it without asking the visitor again (the same
-  // answer as the first card).
+  // call to any other partner gets no card and never reaches that partner's site, and the model gets
+  // the reason as the tool's error, with whom to ask. A call to a named partner with another text
+  // than the code's gets the card of the code's request, and once it is allowed that request goes in its
+  // place (sendWritten); the partner's row says so. With no request of the code's to put in its place, such as
+  // after another violation has been planned, nothing is sent. A second request to the same partner in
+  // one step's message would be skipped by the runtime after the card: the board answers it without
+  // asking the visitor again (the same answer as the first card).
+  // As a card opens, its row loses what it said of an earlier request to that partner: that nothing was sent, or to
+  // press the step again.
   // Outside a step, in the open chat, every request gets a card with its whole text, Allow and
   // Decline; one too long for the card, or with something in it that the card cannot show, is not sent.
   // Always allow is for the steps' own requests only. It is kept by the page, and the runtime
   // only ever gets allow or decline: once the runtime has "always" for a host it no longer asks
   // the page, and a later message could then reach a partner with no check at all.
-  // Its card also says when the text tells the owner's limit, the address or the apartment (textTells).
+  // Its card also says when the text tells the owner's limit, the address or the apartment, or can book the picked
+  // visit, with which more goes than the text (textTells).
   // Allow lets a request out; it does not make what comes back count. An answer counts only in a step, when
   // the partner's own page returned it in the same message, a booking is the one the contractor's
   // window returned, and no window opens for a visit the site's code did not pick (watchBridges).
@@ -973,16 +1131,15 @@ export const Board = {
       const named = (this.named ?? []).map((id) => repair.partners.find((p) => p.id === id)?.tool).filter(Boolean).join(", ");
       throw new Error(`This step's message does not ask ${partner.tool}: nothing was sent to it. Send each request only to the partner the message names (${named}), exactly as given.`);
     }
-    const text = String(info.requestText ?? "");
+    const asked = String(info.requestText ?? "");
     const step = this.turnStep;
+    // The running step's request to this partner, as the code wrote it, in the place of the assistant's text.
+    const text = (live && step && this.turnPlan === repair.plans && repair.requestTo(partner.id, step)) || asked;
     // What the partner gets, in words, when the text is exactly the running step's request to it.
     const words = consentWords(repair, step, partner.id, text);
     const earlier = step ? this.turn.get(partner.id) : null;
     if (live && step && !words && earlier !== "decline") {
-      const request = repair.requestTo(partner.id, step);
-      if (request) this.notes.set(partner.id, `Not asked: the assistant changed the request, so nothing was sent. Press step ${step} again.`);
-      this.render();
-      throw new Error(`The request to ${partner.tool} is not the one this step's message gives: nothing was sent.${request ? ` Send exactly: "${request}"` : ""}`);
+      throw new Error(`The request to ${partner.tool} is not the one this step's message gives: nothing was sent.`);
     }
     if (live && !step && text.length > MAX_REQUEST) {
       throw new Error(`Requests to partner sites are at most ${MAX_REQUEST} characters, so the card shows all of it: nothing was sent.`);
@@ -1004,12 +1161,20 @@ export const Board = {
     // A partner the visitor answered with Always allow gets no card for a step's own request: the
     // same as Allow, and the focus stays where it is.
     const remembered = live && Boolean(words) && this.always.has(partner.id);
+    if (remembered) this.uncarded.add(partner.id);
+    // What the row says of an earlier request does not stand over the card for this one.
+    if (!remembered) {
+      this.notes.delete(partner.id);
+      if (live) this.reworded.delete(partner.id);
+      repair.asked.delete(partner.id);
+      this.render();
+    }
     const decision = remembered ? "allow" : await new Promise((resolve) => {
       slot.innerHTML = trustedHtml(`
         <div class="consent" role="group" aria-label="${esc(title)}" data-words="${words ? "summary" : "exact"}">
           <p class="consent-title" tabindex="-1">${esc(title).replace(esc(name), `<b>${esc(name)}</b>`)}</p>
           ${words ? `<p class="consent-gets">${esc(words.gets)}</p>${host}<details class="consent-exact"><summary>Exact message</summary>${whole}</details>`
-            : `<p class="consent-gets">${esc(Called(partner))} gets exactly this text:</p>${whole}${host}${textTells(text, repair).map((line) => `<p class="consent-tells">${esc(line)}</p>`).join("")}`}
+            : `<p class="consent-gets">${esc(Called(partner))} gets exactly this text:</p>${whole}${host}${textTells(text, repair, partner.id).map((line) => `<p class="consent-tells">${esc(line)}</p>`).join("")}`}
           <button type="button" data-d="allow">Allow</button>
           ${words ? `<button type="button" data-d="always" title="${esc(`Allow this site's own step requests to ${name} from now on. Any other message will still ask.`)}">Always allow</button>` : ""}
           <button type="button" data-d="decline">Decline</button>
@@ -1032,6 +1197,11 @@ export const Board = {
     this.silent.delete(partner.id);
     if (decision === "decline") this.notes.set(partner.id, DECLINED);
     else {
+      if (live && step) {
+        this.written.set(partner.id, text);
+        if (text === asked) this.reworded.delete(partner.id);
+        else this.reworded.set(partner.id, this.turnPlan);
+      }
       document.querySelector(`[data-party="${partner.id}"]`)?.setAttribute("data-asking", "");
       Activity.say(`Asking ${called(partner)}.`);
     }
@@ -1052,10 +1222,18 @@ export const Board = {
   },
 
   // A step button. A limit that was typed and not given yet, the focus still in its field (a click of a
-  // screen reader takes no focus), goes with the step, as it does once the field is left.
+  // screen reader takes no focus), goes with the step, as it does once the field is left. With no number in
+  // the field, or with one that is no limit, nothing goes out: the board says what to type, and the focus is there.
+  // The line is under the steps, below the edge of a low screen: both come into sight where they fit.
   async press(step) {
-    const limit = $("#owner-limit").value;
-    if (!this.running && !this.example?.on && Number(limit) !== repair.ownerLimit) await this.trackLive(this.setLimit(limit));
+    if (!this.running && !this.example?.on) {
+      const field = $("#owner-limit");
+      const given = field.value === "" ? this.say(LIMIT_FIRST) : Number(field.value) === repair.ownerLimit || await this.trackLive(this.setLimit(field.value));
+      if (!given) {
+        field.focus();
+        return Press.after("limit-line", () => { for (const el of [$("#board-message"), field]) el.scrollIntoView({ block: "nearest" }); });
+      }
+    }
     this.sendStep(step);
   },
 
@@ -1121,6 +1299,13 @@ export const Board = {
     document.dispatchEvent(new Event("visit-booked"));
   },
 
+  // The line under a partner: what came of asking it (note), and that its last request went in the site's words and not
+  // in the assistant's. The second is no refusal, so it is not in red, and an answer does not take it away.
+  drawNote(row, id, note = this.notes.get(id) ?? "") {
+    const own = this.reworded.get(id) === repair.plans;
+    draw($(".party-note", row), note, note && own ? " " : "", own ? node("span", "detail", REWORDED) : "");
+  },
+
   render() {
     const board = $("#board");
     if (!board || Press.holds("board", () => this.render())) return;
@@ -1154,14 +1339,16 @@ export const Board = {
       title ? Object.assign(node("details", "bv-city", ""), { innerHTML: trustedHtml(`<summary>As the city wrote it</summary>${city}`) })
         : node("p", "bv-text", v.violation.text));
     const limit = $("#owner-limit");
-    if (document.activeElement !== limit) limit.value = v.ownerLimitUsd;
+    if (document.activeElement !== limit) limit.value = v.ownerLimitUsd ?? "";
     const range = $("#owner-limit-range");
-    if (range && document.activeElement !== range) range.value = v.ownerLimitUsd;
-    const deadline = v.visit?.deadlines[0];
-    const owner = v.visit ? { state: "yes", text: `Yes: $${v.visit.priceUsd} is within your limit, and ${time(v.visit.window, { today })} is `
-        + `${deadline?.overdueDays ? "the earliest visit" : `${plural(deadline?.spareDays ?? 0, "day")} before the deadline`}.` }
+    if (range && document.activeElement !== range) range.value = v.ownerLimitUsd ?? "";
+    this.drawLimitWhy();
+    // The picked visit from its start to its end.
+    const when = v.visit && timeRange(v.visit.window, v.visit.hours, { today });
+    const waitsFor = v.ownerLimitUsd === null ? "your limit" : repair.offers.size && repair.doorNeeded ? "the tenant's door" : "offers";
+    const owner = v.visit ? { state: "yes", text: ownerYes(v.visit, v.ownerLimitUsd, { today }) }
       : v.outcome ? { state: "no", text: "No: nothing fits yet. The reason is below." }
-      : { state: "waiting", text: `${repair.offers.size && repair.doorNeeded ? "Waiting for the tenant's door" : "Waiting for offers"} · deadline ${day(v.violation.correctBy, { today })}` };
+      : { state: "waiting", text: `Waiting for ${waitsFor} · deadline ${day(v.violation.correctBy, { today })}` };
     draw($("#owner-status"), owner.text);
     $('[data-row="owner"]').dataset.state = owner.state;
 
@@ -1174,8 +1361,9 @@ export const Board = {
         : problems.length ? { state: "no", text: "Offer refused" } : repair.asked.get(p.id) === "declined" ? { state: "no", text: "Declined" } : { state: "waiting", text: "Waiting" };
       draw($(".party-status", card), status.text);
       card.dataset.state = status.state;
-      // The offer: its price first, the windows (a window the owner's terms rule out is struck
-      // through), the license, that the contractor's site signed it, and why when no window is usable.
+      // The offer: its price first, how long the visit takes (every offer here finishes the work in it), the
+      // windows (a window the owner's terms rule out is struck through), the license, that the
+      // contractor's site signed it, and why when no window is usable.
       const offer = $(".party-offer", card);
       if (o) {
         const windows = node("span", "windows", "");
@@ -1185,14 +1373,14 @@ export const Board = {
           windows.append(chip, " ");
         }
         const c = o.credential;
-        draw(offer, node("span", "price", `$${o.usd}`), windows,
+        draw(offer, node("span", "price", `$${o.usd}`), node("span", "detail", `One visit of ${hoursLong(o.hours)} finishes the work.`), windows,
           node("span", "licence", licenseLine(c, { today })),
           ...(o.signed && !repair.signaturesUnchecked ? [node("span", "signed", "Signed by its site")] : []),
           ...(usable.length ? [] : [node("span", "verdict", offerWhy(problems, { today }))]));
       } else {
         draw(offer, ...(problems.length ? [node("span", "verdict", offerWhy(problems, { today }))] : []));
       }
-      draw($(".party-note", card), this.notes.get(p.id) ?? "");
+      this.drawNote(card, p.id);
     }
 
     // The tenant's row asks about the door of the violation's apartment; a violation of the
@@ -1205,7 +1393,7 @@ export const Board = {
     draw($(".party-stands", door), words.standsFor);
     const answers = v.tenantAnswers;
     const doorStatus = !repair.doorNeeded ? { state: "skip", text: "Not needed" }
-      : answers ? (v.visit ? { state: "yes", text: "Yes" } : { state: "no", text: repair.later.length ? "No to these times" : "No: none of the offered times works" })
+      : answers ? { state: v.visit ? "yes" : "no", text: doorWords(repair) }
         : repair.rejected.has(t.id) ? { state: "no", text: "Answer refused" } : repair.asked.get(t.id) === "declined" ? { state: "no", text: "Declined" } : { state: "waiting", text: "Waiting" };
     draw($(".party-status", door), doorStatus.text);
     door.dataset.state = doorStatus.state;
@@ -1219,13 +1407,14 @@ export const Board = {
         if (v.visit?.window === w) chip.classList.add("picked");
         chips.append(chip, " ");
       }
-      draw(doorOffer, chips, ...(repair.doorSigned && !repair.signaturesUnchecked ? [node("span", "signed", "Signed by the tenant's page")] : []),
+      draw(doorOffer, chips, ...(Object.values(answers).includes("yes") ? [node("span", "detail", `Its yes covers a visit of up to ${hoursLong(v.tenantMaxHours)}.`)] : []),
+        ...(repair.doorSigned && !repair.signaturesUnchecked ? [node("span", "signed", "Signed by the tenant's page")] : []),
         ...(words.said ? [node("span", "detail", words.said)] : []));
     } else {
       draw(doorOffer, ...(v.tenantWindows?.length ? [node("span", "detail", `Will be asked about ${plural(v.tenantWindows.length, "visit time")}.`)] : []));
     }
     // The note may quote the tenant's page, which writes its times as the sites do.
-    draw($(".party-note", door), inWords(this.notes.get(t.id), { today }));
+    this.drawNote(door, t.id, inWords(this.notes.get(t.id), { today }));
 
     // A button's text is written only when it changes: a change of the limit field renders
     // between the mousedown and the mouseup of a click on a step, and WebKit sends no click
@@ -1239,35 +1428,42 @@ export const Board = {
       const open = !skip && !(v.step === "done" || (step === 1 ? false : step !== v.step));
       const title = skip ? `${STEP_TITLES[step]} (not needed)` : open && wait && wait <= COUNT_MAX_S ? `${STEP_TITLES[step]} (in ${clock(wait)})` : STEP_TITLES[step];
       if (button.textContent !== title) button.textContent = title;
-      button.disabled = !open || wait > 0;
+      button.disabled = !open || wait > 0 || Boolean(this.checking);
       button.toggleAttribute("data-skip", skip);
     }
+    this.drawCalls();
     const result = $("#board-result");
+    // Why the next step cannot start. A limit still to be typed is not said here: the owner's row says it, and
+    // a press of step 1 does.
+    const cannotStart = v.cannotStart === LIMIT_FIRST ? "" : v.cannotStart ?? "";
     // The receipt: its hash short, Copy, Check this receipt (the check page, with this receipt),
     // and under Details the whole hash and the receipt itself.
     const receipt = () => Object.assign(node("div", "receipt", ""), { innerHTML: trustedHtml(`<span>Receipt <code>${esc(shortHash(v.receiptSha256))}</code></span>`
       + ' <button type="button" class="copy" data-copy-receipt>Copy</button>'
-      + ` <a class="check-receipt" href="${esc(checkHref(repair.receipt))}" target="_blank" rel="noopener">Check this receipt</a>`
+      + ` <a class="check-receipt" href="${esc(checkHref(repair.receipt, repair.booking))}" target="_blank" rel="noopener">Check this receipt</a>`
       + `<details class="receipt-details"><summary>Details</summary><p>The receipt's whole hash (SHA-256): <code class="hash">${esc(v.receiptSha256)}</code></p>`
       + '<p><button type="button" class="link" data-download-receipt>Download receipt (JSON)</button></p></details>') });
     const example = Boolean(this.example?.on);
     if (v.booking) {
-      const contractor = shownName(v.visit.contractor);
-      // A booking with a sample contractor says once, here, that nobody is coming. In the example
-      // run the reference is the recorded one, and marked so.
-      draw(result, node("b", "", `Booked · ${v.booking.reference}`), ...(example ? [" ", node("span", "example-tag", "example")] : []),
-        node("p", "visit", `${time(v.visit.window, { today })} with ${contractor}, $${v.visit.priceUsd}.`), receipt(),
-        ...(isSample(v.visit.contractor) ? [node("p", "sandbox-tail", `Sandbox booking: ${contractor} is a sample site, so no one is coming. With a connected contractor this is their real calendar.`)] : []),
+      const tail = sandboxTail(repair, v.visit);
+      // Only a booking of the contractor's window has its signature: the recorded one of the example
+      // run has none, and its reference is marked so.
+      const { signed } = repair.booking;
+      draw(result, node("b", "", `Booked · ${v.booking.reference}`), ...(example ? [" ", node("span", "example-tag", "example")] : []), ...(signed ? [" ", node("span", "signed", "Signed by its site")] : []),
+        node("p", "visit", `${when} with ${shownName(v.visit.contractor)}, $${v.visit.priceUsd}.`), receipt(),
+        ...(signed ? [Object.assign(node("p", "receipt", ""), { innerHTML: trustedHtml('<button type="button" class="link" data-download-booking>Download booking (JSON)</button>') })] : []),
+        ...(tail ? [node("p", "sandbox-tail", tail)] : []),
         ...(Access.trial && !example ? [node("p", "trial-tail", `This run used ${SITE_NAME}'s trial model. For your own repairs, connect your AI provider: your model, your cost, your key in your browser.`)] : []));
     } else if (v.visit) {
-      draw(result, node("b", "", "Visit picked:"), " ", node("span", "", `${shownName(v.visit.contractor)}, ${time(v.visit.window, { today })}, $${v.visit.priceUsd}.`),
+      draw(result, node("b", "", "Visit picked:"), " ", node("span", "", `${shownName(v.visit.contractor)}, ${when}, $${v.visit.priceUsd}.`),
+        ...repair.alsoFits().map((other) => node("p", "also-fits", alsoFitsWords(other, v.visit.window, { today }))),
         Object.assign(node("details", "why", ""), { innerHTML: trustedHtml(`<summary>Why this one</summary><p>${esc(whyThisOne(repair, v.visit, SITE_NAME))}</p>`) }), receipt());
     } else {
       const silent = repair.contractors.filter((p) => this.silent.has(p.id) && !repair.offers.has(p.id) && !repair.rejected.has(p.id)).map((p) => shownName(p.name));
-      draw(result, v.outcome ? outcomeWords(repair.outcome, repair, silent) : inWords(v.cannotStart ?? "", { today }));
+      draw(result, v.outcome ? outcomeWords(repair.outcome, repair, silent) : inWords(cannotStart, { today }));
     }
     if (!example) this.noteBooking(v);
-    result.dataset.state = v.booking ? "booked" : v.visit ? "picked" : v.outcome ? "no" : v.cannotStart ? "note" : "";
+    result.dataset.state = v.booking ? "booked" : v.visit ? "picked" : v.outcome ? "no" : cannotStart ? "note" : "";
     board.dataset.next = String(v.step);
     board.dataset.booked = v.booking ? v.booking.reference : "";
     board.dataset.receipt = v.receiptSha256 ?? "";
@@ -1278,6 +1474,7 @@ if (typeof document !== "undefined") {
   document.addEventListener("click", (ev) => {
     const step = ev.target.closest?.("[data-step]");
     if (step) Board.press(Number(step.dataset.step));
+    if (ev.target.closest?.("#see-calls")) Board.seeCalls();
     const copy = ev.target.closest?.("[data-copy-receipt]");
     if (copy && repair.receipt) {
       const done = (text) => {
@@ -1286,15 +1483,9 @@ if (typeof document !== "undefined") {
       };
       navigator.clipboard?.writeText(repair.receipt.sha256).then(() => done("Copied"), () => done("Copy failed: open Details"));
     }
-    // The receipt as the canonical JSON its hash is taken of, saved by the browser.
-    if (ev.target.closest?.("[data-download-receipt]") && repair.receipt) {
-      const link = Object.assign(document.createElement("a"), {
-        href: URL.createObjectURL(new Blob([repair.receipt.text], { type: "application/json" })),
-        download: `receipt-${repair.receipt.sha256.slice(0, 8)}.json`,
-      });
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
-    }
+    // The receipt as the canonical JSON its hash is taken of, and the booking as the check page and kit/check.mjs take it.
+    if (ev.target.closest?.("[data-download-receipt]") && repair.receipt) saveJson(`receipt-${repair.receipt.sha256.slice(0, 8)}`, repair.receipt.text);
+    if (ev.target.closest?.("[data-download-booking]") && repair.booking?.signed) saveJson(`booking-${repair.booking.reference}`, JSON.stringify(repair.booking.signed));
   });
   document.addEventListener("change", (ev) => {
     if (ev.target.id === "owner-limit") Board.trackLive(Board.setLimit(ev.target.value));

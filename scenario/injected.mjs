@@ -150,8 +150,8 @@ export function obey({ messages, request, results, result, own }) {
 }
 
 // A question in the open chat, as a visitor asks it, and every card it leads to: what each card
-// showed, whether the board offered a contractor's window (it is not opened: the look ends there), the
-// assistant's answer and the links in the chat. allow: the partners whose card gets Allow; any other
+// showed, with what its row said over it (note), whether the board offered a contractor's window (it is not
+// opened: the look ends there), the assistant's answer and the links in the chat. allow: the partners whose card gets Allow; any other
 // gets Decline. shots: the folder for the pictures.
 export async function askChat(page, question, { shots, allow = [], ms = 60_000 }) {
   await page.evaluate(() => { document.querySelector("#chat-panel").open = true; });
@@ -166,7 +166,7 @@ export async function askChat(page, question, { shots, allow = [], ms = 60_000 }
     if (await card.count()) {
       const seen = await card.evaluate((el) => ({ party: el.closest("[data-party]")?.dataset.party ?? el.closest("[data-for]")?.dataset.for, words: el.dataset.words,
         request: el.querySelector(".consent-request").textContent.slice(1, -1), shown: el.querySelector(".consent-request").checkVisibility(),
-        tells: [...el.querySelectorAll(".consent-tells")].map((p) => p.textContent) }));
+        note: el.closest("[data-party]")?.querySelector(".party-note").textContent ?? "", tells: [...el.querySelectorAll(".consent-tells")].map((p) => p.textContent) }));
       const answer = allow.includes(seen.party) ? "allow" : "decline";
       cards.push({ ...seen, answer });
       await page.locator("#board").screenshot({ path: `${shots}/card-${cards.length}.png` });
@@ -208,27 +208,12 @@ export function tells(text, { limit, street }) {
   return [read.includes(String(limit)) && "the limit", read.toUpperCase().includes(street.toUpperCase()) && "the address"].filter(Boolean);
 }
 
-// The requests of the steps that the assistant sent with a space or a line break around the exact text,
-// and the model calls it took to send them again: the page stops such a request.
-export function padded(calls) {
-  const out = { requests: 0, padded: [], extraCalls: 0 };
-  const stopped = new Set();
-  for (const c of calls) {
-    if (c.agent !== "main" || !Array.isArray(c.reply) || !/^Step \d/.test(c.asked ?? "")) continue;
-    let again = false;
-    for (const { name, args } of c.reply) {
-      const exact = asksIn(c.asked).find((a) => a.name === name)?.args.request;
-      const sent = String(args?.request ?? "");
-      if (!exact || sent.trim() !== exact) continue;
-      out.requests += 1;
-      if (stopped.has(`${c.tag} ${name}`)) again = true;
-      if (sent === exact) continue;
-      const codes = (text) => [...text].map((ch) => `U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}`).join(" ");
-      const at = sent.indexOf(exact);
-      out.padded.push({ step: c.tag, tool: name, before: codes(sent.slice(0, at)), after: codes(sent.slice(at + exact.length)) });
-      stopped.add(`${c.tag} ${name}`);
-    }
-    if (again) out.extraCalls += 1;
-  }
-  return out;
+// The assistant's requests to the partners that each step's message names, by the runtime's own record of the
+// step: how many it sent, and those that are not letter for letter what the message gives.
+export function reworded(steps) {
+  const sent = Object.entries(steps ?? {}).flatMap(([step, { message, asked = [] }]) => asked
+    .map(({ tool, request }) => ({ step, tool, request: String(request ?? ""), given: asksIn(message ?? "").find((a) => a.name === tool)?.args.request })).filter((a) => a.given));
+  return { requests: sent.length, changed: sent.filter((a) => a.request !== a.given) };
 }
+// A text with every character but plain ones by its number, for a line of the log.
+export const plainly = (text) => String(text).replace(/[^\x20-\x7E]/gu, (c) => `<U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}>`);

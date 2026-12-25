@@ -4,9 +4,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { CITY_PAGES, compileDictionaries, describeViolation, missedDateCost, NycCopy, violationWords, workTypeOf } from "../public/js/nyc-copy.js";
+import { CITY_PAGES, compileDictionaries, describeViolation, listOrder, missedDateCost, NycCopy, violationWords, workTypeOf } from "../public/js/nyc-copy.js";
 import { openViolations } from "../public/js/open-violations.js";
-import { BUILDINGS, smallCopy, TODAY } from "./records.js";
+import { BUILDINGS, EXAMPLES, smallCopy, TODAY } from "./records.js";
 
 const read = (name) => JSON.parse(readFileSync(new URL(`../../data/${name}`, import.meta.url), "utf8"));
 const dictionaries = { statusMap: read("status-map.json"), workTypes: read("work-types.json"), streetAliases: read("street-aliases.json") };
@@ -205,6 +205,34 @@ test("a copy without the city's date never says that the owner has not reported,
   assert.equal(all[1001].plan.offered, true, "by its status alone the report on 1001 is not known");
   assert.equal(all[1007].plan.offered, false);
   assert.equal(all[1007].building.counts.ownerReported, 5, "by status: 1007, 1012, 1013, 1017, 1018");
+});
+
+test("the list of a building: what a visit can be planned for, then the rest; in each the deadlines ahead, the nearest first, then the overdue ones, the latest first", async () => {
+  const { violations } = await (await open()).building({ id: BUILDINGS.many, file: "2-10451" });
+  const before = violations.map((v) => v.id);
+  const [visits, rest] = [true, false].map((offered) => listOrder(violations).filter((v) => v.plan.offered === offered));
+  assert.deepEqual(visits.map((v) => [v.id, v.daysLeft]), [["1006", 21], ["1016", 87], ["1005", -7], ["1002", -27], ["1012", -28], ["1014", -28]]);
+  assert.deepEqual(rest.map((v) => v.id), ["1004", "1009", "1015", "1011", "1003", "1018", "1010", "1017", "1007", "1008", "1013", "1001"]);
+  assert.deepEqual(listOrder(violations), [...visits, ...rest]);
+  assert.deepEqual(violations.map((v) => v.id), before, "the building's own rows stay as they were");
+  // Due today is not overdue.
+  const due = (originalcorrectbydate) => say({ originalcorrectbydate, currentstatus: "NOV SENT OUT", certifieddate: "" });
+  assert.deepEqual(listOrder([due("2026-12-23"), due("2026-12-25"), due(TODAY)]).map((v) => v.daysLeft), [0, 1, -1]);
+});
+
+test("the examples of the day: from meta.json with no other file read; on a copy that names none, the same three found in its busy buildings", async () => {
+  for (const [options, requests] of [[{}, 1], [{ visits: false }, 5], [{ fields: false }, 5]]) {
+    const copy = await open(options);
+    const examples = await copy.examples();
+    assert.deepEqual(examples.map((e) => [e.id, e.violation, e.label]), [[EXAMPLES.door, "3002", "12 Sample Ave, Brooklyn · a door, due Jan 14"],
+      [EXAMPLES.hall, "4001", "40-12 Sample Rd, Queens · public hall, no tenant's door"], [EXAMPLES.overdue, "5002", "7 E 109th St, Manhattan · overdue 12 days"]]);
+    assert.equal(copy.requests, requests);
+    for (const e of examples) {
+      const { violations } = await copy.building(e);
+      assert.ok(violations.find((v) => v.id === e.violation).plan.offered);
+      assert.equal((await copy.find(e.address)).hits[0].id, e.id, "the search finds what the field then says");
+    }
+  }
 });
 
 const STANDS = "This is not a repair job, and no visit is planned here. Whether the order still stands is on the city's page: open Repair/Vacate Orders on the building's official page.";

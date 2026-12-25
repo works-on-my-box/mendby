@@ -48,7 +48,7 @@ async function step(r, n, run = record) {
 // The signatures on a receipt, checked with the keys of the record.
 const states = async ({ receipt }, run) => Object.fromEntries((await checkSignatures(receipt, async (id) => run.keys?.[id] ?? null))
   .filter((s) => s.answers).map((s) => [s.party, s.state]));
-const ALL = (state) => ({ larkspur: state, thriftwell: state, "tenant-door": state });
+const ALL = (state) => ({ larkspur: state, tamarack: state, thriftwell: state, "tenant-door": state });
 
 // The same run as if the sites had signed their answers with keys made here, each next to its
 // line, as the scenario records them now. The signatures are inside what the receipt's hash
@@ -59,9 +59,9 @@ async function withSignatures(run) {
   out.keys = Object.fromEntries(Object.entries(keys).map(([id, key]) => [id, [publicKey(key)]]));
   for (const answer of out.steps.filter((s) => s.step < 3).flatMap((s) => s.answers)) {
     const party = partners.find((p) => p.id === answer.partner);
-    const { line, offer, answers } = await (party.role === "tenant" ? readAnswerLine : readOfferLine)(answer.text);
-    const statement = offer ? offerStatement(party, offer, run.asOf) : answerStatement(party, answers, run.asOf);
-    answer.returned = [{ line, signed: await signStatement(statement, keys[party.id]) }];
+    const read = await (party.role === "tenant" ? readAnswerLine : readOfferLine)(answer.text);
+    const statement = read.offer ? offerStatement(party, read.offer, run.asOf) : answerStatement(party, read, run.asOf);
+    answer.returned = [{ line: read.line, signed: await signStatement(statement, keys[party.id]) }];
   }
   const r = replay(out);
   await step(r, 1, out);
@@ -77,7 +77,7 @@ test("the record: a real run on the trial model, with the day, the copy's date, 
   assert.match(record.asOf, /^\d{4}-\d{2}-\d{2}$/);
   assert.match(record.sources[0].copiedAtNewYork, /^\d{4}-\d{2}-\d{2}T/);
   assert.ok(record.building.violations.some((v) => v.id === record.violationId && v.plan.offered));
-  assert.deepEqual(record.steps.map((s) => [s.step, s.modelCalls]), [[1, 6], [2, 4], [3, 4]]);
+  assert.deepEqual(record.steps.map((s) => [s.step, s.modelCalls]), [[1, 4], [2, 2], [3, 2]]);
   assert.match(record.window.reference, /^[A-Z]{2,4}B-[0-9A-F]{6}$/);
 });
 
@@ -87,6 +87,8 @@ test("the recorded answers through the site's code: the receipt hash and the boo
   assert.equal(r.step, 2);
   await step(r, 2);
   assert.equal(r.receipt?.sha256, record.window.receiptSha256);
+  // The run has a choice in it: the cheapest is refused for its license, and a later and cheaper offer fits too.
+  assert.deepEqual([r.receipt.receipt.decision.party, r.problems("thriftwell")[0]?.kind, r.alsoFits().map((o) => [o.party, o.laterDays > 0, o.lessUsd > 0])], ["larkspur", "license", [["tamarack", true, true]]]);
   await step(r, 3);
   assert.equal(r.booking?.reference, record.window.reference);
   // A record made since the sites sign names the keys its answers were signed with.
@@ -125,6 +127,9 @@ test("a lower limit: no agreement, in words, and the same visit again at the rec
     const r = replay(run);
     await step(r, 1, run);
     await step(r, 2, run);
+    // Below the picked price, and not below the other's: the later and cheaper offer, on the recorded answers.
+    await r.setOwnerLimit(r.alsoFits()[0].limitBelow - 1);
+    assert.deepEqual([r.step, r.receipt?.receipt.decision.party], [3, "tamarack"]);
     await r.setOwnerLimit(100);
     assert.equal(r.receipt, null);
     assert.match(outcomeWords(r.outcome, r), /^No visit fits yet\. Raise your limit by \$\d+ and an offer fits\./);
@@ -136,7 +141,7 @@ test("a lower limit: no agreement, in words, and the same visit again at the rec
 
 test("the build serves the record and the receipt check page, which takes a receipt from the address's fragment", async () => {
   assert.deepEqual(JSON.parse(await readFile(path.join(OUT, "public/data/example-run.json"), "utf8")), record);
-  assert.deepEqual((await readdir(path.join(OUT, "public/verify"))).sort(), ["accord", "check.js", "index.html", "sample-keys.json", "sample-receipt.json", "sample-receipt.sha256", "verify.js", "words.js"]);
+  assert.deepEqual((await readdir(path.join(OUT, "public/verify"))).sort(), ["accord", "check.js", "index.html", "place.js", "sample-keys.json", "sample-receipt.json", "sample-receipt.sha256", "verify.js", "words.js"]);
   assert.deepEqual((await readdir(path.join(OUT, "public/verify/accord"))).sort(), (await readdir(path.join(OUT, "public/accord"))).sort());
   const page = await readFile(path.join(OUT, "public/verify/index.html"), "utf8");
   // The page's script is a file of its own (the page's Content-Security-Policy runs no inline script).

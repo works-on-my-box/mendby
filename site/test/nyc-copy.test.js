@@ -4,8 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  normStreet, streetKey, parseAddress, sourceLine, pickExamples, describeViolation, compileDictionaries,
-  workTypeOf, licenseOnDay, nyToday, shortDate,
+  normStreet, streetKey, parseAddress, sourceLine, pickExamples, pickVisits, describeViolation, compileDictionaries,
+  workTypeOf, licenseOnDay, nyToday, shortDate, shortStreet,
 } from "../public/js/nyc-copy.js";
 
 const read = (name) => JSON.parse(readFileSync(new URL(`../../data/${name}`, import.meta.url), "utf8"));
@@ -112,7 +112,37 @@ test("New York's date, not the visitor's: late evening in New York is still that
   assert.equal(nyToday(new Date("2026-12-02T05:30:00Z")), "2026-12-02");
 });
 
-test("three examples of the day: the candidates with the most deadlines still ahead today", () => {
+test("a street of the copy as people write it, read by the search as the same street", () => {
+  for (const [name, written] of [["GERARD AVENUE", "Gerard Ave"], ["EAST 109 STREET", "E 109th St"], ["WEST 161 STREET", "W 161st St"], ["3 AVENUE", "3rd Ave"], ["EAST 2 STREET", "E 2nd St"],
+    ["EAST 111 STREET", "E 111th St"], ["BEACH 13 STREET", "Beach 13th St"], ["AVENUE U", "Avenue U"], ["COURT STREET", "Court St"], ["PARK AVENUE SOUTH", "Park Ave South"], ["WEST END AVENUE", "West End Ave"],
+    ["WEST STREET", "West St"], ["ST NICHOLAS PLACE", "St Nicholas Pl"], ["ST GEORGE'S CRESCENT", "St George's Crescent"], ["GRAND CONCOURSE", "Grand Concourse"], ["EAST 9TH STREET", "E 9th St"]]) {
+    assert.equal(shortStreet(name), written);
+    assert.ok(same(name, written), written);
+  }
+});
+
+// Candidates of the copy for each kind of example, the best first, as copy/build_copy.py lists them.
+const visit = (violationid, boro, correct_by) => ({ violationid, boro, correct_by, buildingid: `9${violationid}`, file: "f", housenumber: "19", streetname: "EAST 109 STREET" });
+const visits = {
+  door: [visit("1", "BRONX", "2027-01-14"), visit("2", "BROOKLYN", "2027-01-20")],
+  hall: [visit("3", "BRONX", "2027-02-01"), visit("4", "BROOKLYN", "2027-01-09"), visit("5", "QUEENS", "2027-02-02")],
+  overdue: [visit("6", "BROOKLYN", "2026-12-23"), visit("7", "MANHATTAN", "2026-12-12")],
+};
+
+test("the examples of the day: a door, a public hall and an overdue one, each in a borough of its own, and what the button says", () => {
+  const on = (today) => pickVisits(visits, today).map((e) => [e.violation, e.label]);
+  assert.deepEqual(pickVisits(visits, "2026-12-24")[0],
+    { id: "91", file: "f", violation: "1", boro: "BRONX", address: "19 E 109th St, Bronx", label: "19 E 109th St, Bronx · a door, due Jan 14" });
+  assert.deepEqual(on("2026-12-24"), [["1", "19 E 109th St, Bronx · a door, due Jan 14"], ["4", "19 E 109th St, Brooklyn · public hall, no tenant's door"],
+    ["7", "19 E 109th St, Manhattan · overdue 12 days"]]);
+  // Five days ahead is far enough for a visit in time, four is not.
+  assert.deepEqual(on("2027-01-09").map(([id]) => id), ["1", "5", "6"]);
+  assert.deepEqual(on("2027-01-10").map(([id]) => id), ["2", "3", "7"]);
+  assert.match(pickVisits(visits, "2026-12-13").find((e) => e.violation === "7").label, /· overdue 1 day$/);
+  assert.deepEqual(pickVisits({ ...visits, hall: [] }, "2026-12-24").map((e) => e.violation), ["1", "6"]);
+});
+
+test("the busiest buildings of the copy: the candidates with the most deadlines still ahead today", () => {
   assert.deepEqual(pickExamples(meta, "2026-12-01").map((e) => e.id), ["1", "2", "3"]);
   // equal counts keep the build's order
   assert.deepEqual(pickExamples(meta, "2026-12-02").map((e) => [e.id, e.ahead]), [["2", 4], ["3", 3], ["1", 1]]);

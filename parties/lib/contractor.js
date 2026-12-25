@@ -5,25 +5,35 @@
 // same id, so asking again never gets a better price, and the site can run on stateless
 // functions. The offer id carries what is needed to work the offer out again at booking time:
 // the day it was made, the trade, the borough and the correct-by date, with a check over that
-// request, the price and the windows. The offer is worked out again on the terms as they are
-// then: when its price or its free times have changed, the id is another one, and the old id gives
-// no offer and books nothing. The check is not a secret and not a signature. It ties an id to its
-// offer; it does not stop someone who knows an offer from writing its id. An id of a day to come
-// is refused whatever its check: no offer has been made then.
+// request, the price, the windows, the hours of a visit and the days until the work is finished. The
+// offer is worked out again on the terms as they are then: when one of these has changed, the id is
+// another one, and the old id gives no offer and books nothing. The check is not a secret and not a
+// signature. It ties an id to its offer; it does not stop someone who knows an offer from writing its
+// id. An id of a day to come is refused whatever its check: no offer has been made then.
 // Bookings are not stored either: this is a sample contractor, and booking the same window twice
 // gives the same reference. A booking reference is a checksum of the visit and its receipt
 // (bookingReference in offer-line.js), which the calling site works out itself.
 //
-// party: the public profile (party.json). terms: the private terms. today: "YYYY-MM-DD" in
-// New York. key: the private signing key (private/key.json); with it a new offer comes signed, and
+// A booking names the place and the violation, and a visit inside an apartment is booked only on the
+// tenant's signed yes for that time and for a visit of that length (doorProblem). Nobody can check
+// here that the place is the one on the receipt: this server has only the receipt's hash. It signs
+// what it booked, the place with the hash (bookedStatement in offer-line.js), and whoever has the
+// receipt compares the two.
+//
+// party: the public profile (party.json), with the hours one visit takes. terms: the private terms; a
+// trade there may have hours of its own, and finishDays when its work goes on after the visit: it is
+// finished so many days after the day of the visit. today: "YYYY-MM-DD" in New York.
+// key: the private signing key (private/key.json); with it a new offer comes signed, and
 // next to it the list of its times alone, signed for the tenant's page (offered-times.js). An offer
 // that is looked up again gets neither: they carry the day they are made on, and only a new offer is
-// of today.
+// of today. A booking comes signed too. known: the public keys of the tenant's page this contractor
+// knows, { "<id>": [key, ...] }: the build writes them into known-parties.json.
 
 import { addDays, dayName, dayNumber, daysBetween, fromDayNumber, isDate } from "./dates.js";
-import { bookingReference, formatOfferLine, offerStatement } from "./offer-line.js";
+import { bookedStatement, bookingReference, formatOfferLine, offerStatement, sha256Hex } from "./offer-line.js";
 import { timesStatement } from "./offered-times.js";
-import { signStatement } from "./sign.js";
+import { readFrom, signStatement } from "./sign.js";
+import { hoursLong } from "./when.js";
 
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"; // base 32 without I, L, O and U
 const QUOTE_EPOCH = dayNumber("2020-01-01");
@@ -53,30 +63,69 @@ export async function lookUpOffer(offerId, party, terms, today) {
   return offer;
 }
 
-export async function book(input, party, terms, today) {
+// The offer of a visit that can be booked: everything a booking needs but the visitor's own details.
+// The contractor's window asks this before it shows the visit, and book() asks it again.
+// input: { offerId, window, receiptSha256, place: { address, apartment, violation }, door }, the
+// apartment null or left out when the work is not in one; door: the tenant's signed answer, needed for
+// an apartment.
+export async function lookUpVisit(input, party, terms, today, known = {}) {
   if (!input || typeof input !== "object") return { ok: false, reason: "The request has no booking." };
   const offer = await lookUpOffer(String(input.offerId ?? ""), party, terms, today);
   if (!offer.ok) return offer;
-  const window = String(input.window ?? "");
+  const { window, receiptSha256, place, door } = input;
   if (!offer.windows.includes(window)) return { ok: false, reason: "That window is not part of the offer." };
   if (window.slice(0, 10) < today) return { ok: false, reason: "That window has passed." };
-  if (!HASH.test(String(input.receiptSha256 ?? ""))) {
+  if (typeof receiptSha256 !== "string" || !HASH.test(receiptSha256)) {
     return { ok: false, reason: "The receipt hash is needed: 64 lowercase hex characters." };
   }
+  if (!isPlace(place)) return { ok: false, reason: "The booking needs the address and the violation." };
+  const problem = place.apartment == null ? null : await doorProblem(door, window, offer.hours, today, known);
+  return problem ? { ok: false, reason: problem } : offer;
+}
+
+export async function book(input, party, terms, today, known = {}, key = null) {
+  const offer = await lookUpVisit(input, party, terms, today, known);
+  if (!offer.ok) return offer;
+  const { window, receiptSha256, place } = input;
   const name = typeof input.contactName === "string" ? input.contactName.trim() : "";
   if (!name || name.length > 60) return { ok: false, reason: "A contact name of 1 to 60 characters is needed." };
   if (input.phone != null && (typeof input.phone !== "string" || input.phone.length > 20)) {
     return { ok: false, reason: "The phone number is too long." };
   }
-  return {
+  const booked = {
     ok: true,
-    reference: await bookingReference(party.offerPrefix, { offerId: offer.offerId, window, receiptSha256: input.receiptSha256 }),
+    reference: await bookingReference(party.offerPrefix, { offerId: offer.offerId, window, receiptSha256 }),
     offerId: offer.offerId,
     window,
     usd: offer.usd,
     licence: offer.licence,
-    receiptSha256: input.receiptSha256,
+    receiptSha256,
   };
+  if (!key) return booked;
+  // A door is part of the visit only when the work is in an apartment.
+  const door = place.apartment == null ? null : input.door;
+  return { ...booked, signed: await signStatement(await bookedStatement(party, { offer, window, receiptSha256, place, door }, today), key) };
+}
+
+function isPlace(place) {
+  const text = (value, most) => typeof value === "string" && value.trim() !== "" && value.length <= most;
+  return Boolean(place) && text(place.address, 120) && typeof place.violation === "string" && /^\d{1,12}$/.test(place.violation)
+    && (place.apartment == null || text(place.apartment, 10));
+}
+
+// Why the tenant's signed answer opens no door at this time for a visit of so many hours, or null when
+// it does. It is the statement that the tenant's page signs (answerStatement in answer-line.js), good on
+// its own day only. One that names no longest visit is for a visit of any length.
+async function doorProblem(door, window, hours, today, known) {
+  const statement = await readFrom(door, known);
+  const [term, ...more] = statement?.format === "accord-signed/1" && Array.isArray(statement.terms) ? statement.terms : [];
+  const answer = term?.kind === "access" && !more.length && Object.hasOwn(term.answers ?? {}, window) ? term.answers[window] : null;
+  if (answer !== "yes" && answer !== "no") {
+    return "This site books a visit inside an apartment only with the tenant's signed yes for that time. None came with this request.";
+  }
+  if (statement.day !== today) return "The tenant's answer is of another day. Ask the tenant's page again.";
+  if (answer === "no") return `The tenant's page said no to ${window}.`;
+  return term.maxHours < hours ? `The tenant's yes covers a visit of up to ${hoursLong(term.maxHours)}; this visit takes ${hoursLong(hours)}.` : null;
 }
 
 function requestProblem(input, party) {
@@ -97,9 +146,10 @@ async function workOut(key, party, terms) {
     return { ok: false, reason: `No free visit window in the next ${terms.calendar.horizonDays} days.` };
   }
   const usd = priceFor(terms, key);
+  const { hours = party.visitHours, finishDays = 0 } = terms.trades[key.trade];
   const offer = {
     ok: true,
-    offerId: await encodeOfferId(party, key, { usd, windows }),
+    offerId: await encodeOfferId(party, key, { usd, windows, hours, finishDays }),
     contractor: party.name,
     trade: key.trade,
     borough: key.borough,
@@ -107,7 +157,8 @@ async function workOut(key, party, terms) {
     usd,
     currency: "USD",
     windows,
-    visitHours: party.visitHours,
+    hours,
+    finishDays,
     licence: party.licence.number,
     validUntil: addDays(key.quoteDay, terms.offerValidDays),
   };
@@ -138,13 +189,13 @@ function freeWindows(calendar, quoteDay) {
 }
 
 // Offer id: the contractor's prefix, then 7 characters for the request (day of the offer,
-// trade, borough, correct-by date) and 5 for a check over the contractor, the request, the price
-// and the windows: the first 25 bits of the SHA-256 of
-// "<id>|<prefix>|<the request as a number>|<price>|<window>,<window>,...".
-export async function encodeOfferId(party, { quoteDay, trade, borough, correctBy }, { usd, windows }) {
+// trade, borough, correct-by date) and 5 for a check over the contractor, the request, the price,
+// the windows, the hours of a visit and the days until the work is finished: the first 25 bits of the
+// SHA-256 of "<id>|<prefix>|<the request as a number>|<price>|<window>,<window>,...|<hours>|<days>".
+export async function encodeOfferId(party, { quoteDay, trade, borough, correctBy }, { usd, windows, hours, finishDays }) {
   const payload = (((dayNumber(quoteDay) - QUOTE_EPOCH) * 8 + party.trades.indexOf(trade)) * 8
     + party.boroughs.indexOf(borough)) * 32768 + (dayNumber(correctBy) - DUE_EPOCH);
-  const digest = await sha256Hex(`${party.id}|${party.offerPrefix}|${payload}|${usd}|${windows.join(",")}`);
+  const digest = await sha256Hex(`${party.id}|${party.offerPrefix}|${payload}|${usd}|${windows.join(",")}|${hours}|${finishDays}`);
   return `${party.offerPrefix}-${toBase32(payload, 7)}${toBase32(parseInt(digest.slice(0, 7), 16) >>> 3, 5)}`;
 }
 
@@ -179,9 +230,3 @@ function toBase32(n, width) {
 function fromBase32(text) {
   return [...text].reduce((n, ch) => n * 32 + ALPHABET.indexOf(ch), 0);
 }
-
-async function sha256Hex(text) {
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-

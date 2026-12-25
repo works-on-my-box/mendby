@@ -45,6 +45,8 @@
         "id": { "type": "string", "minLength": 1, "maxLength": 64 },
         "usd": { "$ref": "#/$defs/usd" },
         "windows": { "type": "array", "items": { "$ref": "#/$defs/window" } },
+        "hours": { "type": "integer", "minimum": 1, "description": "How many hours one slot takes. Absent: the offer does not say." },
+        "finishDays": { "type": "integer", "minimum": 0, "description": "The work is finished this many days after the day of the slot. 0 or absent: in the slot itself." },
         "credential": {
           "description": "The provider's credential as found in a register by whoever builds the deal, not as the provider states it. status null: the register has no such number. expires null or absent: the register keeps no expiry date, so only the status counts.",
           "type": "object",
@@ -71,7 +73,7 @@
       }
     },
     "deadline": {
-      "description": "The slot must fall on or before date. When date is already past on the deal's asOf, there is no cut-off: the aim is the earliest slot, and the decision says how many days overdue.",
+      "description": "The work must be finished on or before date. When date is already past on the deal's asOf, there is no cut-off: the aim is the earliest finish, and the decision says how many days overdue.",
       "type": "object",
       "required": ["kind", "date"],
       "additionalProperties": false,
@@ -82,7 +84,7 @@
       }
     },
     "credential": {
-      "description": "The offer's credential must have one of these statuses and must not expire before the day of the slot.",
+      "description": "The offer's credential must have one of these statuses and must not expire before the day the work is finished.",
       "type": "object",
       "required": ["kind", "label", "statuses"],
       "additionalProperties": false,
@@ -105,6 +107,7 @@
           "propertyNames": { "$ref": "#/$defs/window" },
           "additionalProperties": { "enum": ["yes", "no"] }
         },
+        "maxHours": { "type": "integer", "minimum": 1, "description": "The yeses are for slots of up to this many hours: an offer with more hours, or with none given, has no yes. Absent: for slots of any length." },
         "visibility": { "$ref": "#/$defs/public" }
       }
     }

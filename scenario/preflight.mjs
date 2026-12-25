@@ -66,6 +66,11 @@ try {
       .catch(error => error.message)
       .finally(() => newTurn && Board.trackLive(Board.turnEnded()));
   }, { peerOrigin, newTurn, inStep });
+  // Step 1 has no request until the owner has typed a limit, for each repair and each time the page is loaded.
+  const giveLimit = async (usd = "300") => {
+    await page.locator("#owner-limit").fill(usd);
+    await page.locator("#owner-limit").dispatchEvent("change");
+  };
   const decision = () => page.evaluate(() => window.pending);
   const approvals = () => page.evaluate(async () => {
     const { Board } = await import("/js/board.js");
@@ -113,7 +118,7 @@ try {
     await page.locator("[data-step='1']").press("Enter");
     await card.locator(".consent-title:focus").waitFor({ state: "visible" });
     await card.locator('[data-d="always"]').press("Enter");
-    const second = page.locator('[data-party="thriftwell"] .consent');
+    const second = page.locator('[data-party="tamarack"] .consent');
     await second.waitFor({ state: "visible" });
     await page.locator("[data-example-exit]").press("Enter");
     await hidden();
@@ -132,7 +137,7 @@ try {
     await entry();
     await shown();
     await page.evaluate(async () => { window.playback = (await import("/js/example.js")).Example; });
-    for (const [step, partners] of [[1, ["larkspur", "thriftwell"]], [2, ["tenant-door"]], [3, ["larkspur"]]]) {
+    for (const [step, partners] of [[1, ["larkspur", "tamarack", "thriftwell"]], [2, ["tenant-door"]], [3, ["larkspur"]]]) {
       await page.locator(`[data-step="${step}"]`).click();
       for (const partner of partners) {
         try {
@@ -172,6 +177,7 @@ try {
   await page.goto(plan.href);
   await testMode();
   await page.locator("#board:not([hidden])").waitFor();
+  await giveLimit();
   await openChat();
   await ask("localhost:18081", { newTurn: false });
   await card.locator(".consent-title:focus").waitFor({ state: "visible" });
@@ -220,6 +226,7 @@ try {
     await page.goto(plan.href);
     await testMode();
     await page.locator("#board:not([hidden])").waitFor();
+    await giveLimit();
     const beforeStep = router.calls().length;
     await entry();
     await requested;
@@ -232,7 +239,7 @@ try {
     await (await response).finished();
     assert.equal(await active(), null);
     await first.locator('[data-d="decline"]').press("Enter");
-    await page.locator('[data-party="thriftwell"] .consent [data-d="decline"]').press("Enter");
+    for (const id of ["tamarack", "thriftwell"]) await page.locator(`[data-party="${id}"] .consent [data-d="decline"]`).press("Enter");
     await shown();
     assert.equal(await page.locator(".ns-inputbar").getAttribute("data-turn-active"), "false");
     assert.ok(router.calls().length > beforeStep);
@@ -252,6 +259,7 @@ try {
     await page.reload();
     await page.waitForFunction(() => document.body.dataset.key === "set");
     await page.locator("#board:not([hidden])").waitFor();
+    await giveLimit();
     const catalog = "**/v1/models";
     const beforeCatalog = router.calls().length;
     for (const [first, second] of [["[data-step='1']", "#ns-apply"], ["#ns-apply", "#ns-send"]]) {
@@ -308,8 +316,7 @@ try {
         return original(value);
       };
     }, savedBooking);
-    await page.locator("#owner-limit").fill("413");
-    await page.locator("#owner-limit").dispatchEvent("change");
+    await giveLimit("413");
     await entry();
     assert.equal(await active(), null);
     await page.evaluate(() => window.finishLimit());
@@ -433,13 +440,13 @@ try {
     const messages = () => page.locator(".ns-msg.user").count();
     const warnings = () => page.evaluate(() => [...document.querySelectorAll(".ns-msg.bot")].filter(m => m.textContent.trim().startsWith("⚠")).length);
     const declineStep1 = async () => {
-      await page.locator('[data-party="larkspur"] .consent [data-d="decline"]').press("Enter");
-      await page.locator('[data-party="thriftwell"] .consent [data-d="decline"]').press("Enter");
+      for (const id of ["larkspur", "tamarack", "thriftwell"]) await page.locator(`[data-party="${id}"] .consent [data-d="decline"]`).press("Enter");
       await page.locator(".ns-inputbar[data-turn-active=false]").waitFor({ state: "attached" });
     };
     const stepOnPlan = async () => {
       await withKey(plan.href);
       await page.locator("#board:not([hidden])").waitFor();
+      await giveLimit();
       await watchPage();
     };
     // Step 1 pressed while its model list does not come for 60 seconds: the step's message is

@@ -1,0 +1,57 @@
+// The rules of the site's assistants (site/network.mjs), as the runtime puts them before a model.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { network } from "../network.mjs";
+
+const net = network({ name: "Mendby", networkName: "mendby", partners: [
+  { id: "larkspur", role: "contractor", name: "Sample Larkspur Repairs", url: "https://larkspur.example/larkspur_repairs" },
+  { id: "tamarack", role: "contractor", name: "Sample Tamarack Repairs", url: "https://tamarack.example/tamarack_repairs" },
+  { id: "thriftwell", role: "contractor", name: "Sample Thriftwell Repairs", url: "https://thriftwell.example/thriftwell_repairs" },
+  { id: "tenant-door", role: "tenant", name: "Sample tenant page", url: "https://door.example/door_times" }] });
+const strings = net.commondefs.replacement_strings;
+const [front] = net.tools;
+const rules = front.instructions.replace(/\{([A-Za-z0-9_]+)\}/g, (m, key) => strings[key] ?? m);
+
+test("the assistant's rules leave room under the 5,000 characters its builder allows", () => {
+  assert.doesNotMatch(rules, /\{[a-z_]+\}/);
+  assert.ok(rules.length < 4900, `${rules.length} characters`);
+});
+
+test("step 1 names every contractor, as a list is read", () => {
+  assert.match(rules, /- Step 1, sealed offers: ask larkspur_repairs, tamarack_repairs and thriftwell_repairs, or when the step is retried, /);
+});
+
+// Another site that asks this one runs the same rules with one of the actions, open_violations: a model
+// that reads the names of the others looks for them and says that it has no tool.
+test("the rules name only the action every caller gets; the partner rules, word for word the shared template's, name one more", () => {
+  const own = `${front.instructions}\n${strings.grounding_rules}`;
+  assert.deepEqual([...new Set(own.match(/website_[a-z_]+\w/g))], ["website_open_violations"]);
+  assert.deepEqual(strings.partner_rules.match(/website_[a-z_]+\w/g), ["website_get_case"]);
+  assert.match(front.instructions, /When website_open_violations is your only website tool, another site's assistant is asking for its visitor: answer from it and ask no partner, because a repair visit is planned only on the \{site_name\} page itself\./);
+});
+
+test("what each of the page's own actions is for stands in its description", () => {
+  const actions = readFileSync(new URL("../public/site-actions.js", import.meta.url), "utf8");
+  assert.match(actions, /name: "get_request",\s+description: "[^"]*Only for a message that names a step and gives no request\.[^"]*"/);
+});
+
+test("a tenant is told of 311 and of the section Is this your home?; the apartment goes into the read", () => {
+  assert.ok(front.instructions.includes("- When someone says it is their home or asks where to complain, give the link [311](https://portal.311.nyc.gov/) and the section “Is this your home?” of the About page."), front.instructions);
+  assert.match(front.instructions, /call website_open_violations with the address, and with the apartment when the question is about one/);
+});
+
+test("the two lines that end a step's message are the ones the board knows", () => {
+  const board = readFileSync(new URL("../public/js/board.js", import.meta.url), "utf8");
+  for (const line of ["The answers are in. The board above shows the result.", "One site did not answer. The board shows which."]) {
+    assert.ok(front.instructions.includes(`"${line}"`), line);
+    assert.ok(board.includes(`"${line}"`), line);
+  }
+});
+
+test("get_case names the building whose list is on the page, also before a repair is planned", async () => {
+  const actions = readFileSync(new URL("../public/site-actions.js", import.meta.url), "utf8");
+  assert.match(actions, /name: "get_case",\s+description: "Read what this page is on: the building whose violations it lists, for a question that names no address, /);
+  assert.match(actions, /buildingOnThePage: globalThis\.document\?\.querySelector\("#answer \[data-building\]"\)/, "and answers with no page, as the runtime's checks in Node call it");
+  assert.match(readFileSync(new URL("../public/main.js", import.meta.url), "utf8"), /<h2 data-building="\$\{esc\(b\.id\)\}">\$\{esc\(b\.label\)\}<\/h2>/);
+});

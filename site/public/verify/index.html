@@ -20,15 +20,20 @@
   <p class="lead">%NAME% receipts use the open Accord format, so anyone can check one.</p>
   <p id="verdict" role="status"></p>
   <ul id="lines"></ul>
+  <p id="try" class="verify-actions" hidden><button id="price" type="button" class="plain"></button></p>
 
   <details id="details">
     <summary>Details</summary>
     <ul id="tech"></ul>
-    <p class="verify-how">The check recomputes the receipt's SHA-256 hash and works the visit out again from the receipt's own data, in your browser. To check the signatures it reads the public key file of each partner site; the receipt itself is sent nowhere. A signature shows that the holder of a site's key gave an answer with that date on it. It does not show that the site would give the same answer now, and an answer left off a receipt leaves no trace on it. Nobody signs the address, the violation, the owner's terms or the license status: someone who edits a receipt can change them and the signatures still fit.</p>
+    <p class="verify-how">The check recomputes the receipt's SHA-256 hash and works the visit out again from the receipt's own data, in your browser. To check the signatures it reads the public key file of each partner site; the receipt itself is sent nowhere. A signature shows that the holder of a site's key gave an answer with that date on it. It does not show that the site would give the same answer now, and an answer left off a receipt leaves no trace on it. Nobody signs the address, the violation, the owner's terms or the license status: someone who edits a receipt can change them and the signatures still fit. A booking next to the receipt closes that: the contractor's site signs in it the receipt's hash, the visit and its price, the address, the apartment and the violation it was given, and the tenant's answer it saw. A receipt edited after it, or a booking for another address, does not check out.</p>
     <label for="file">Receipt file (JSON)</label>
     <input id="file" type="file" accept=".json,application/json">
     <label for="text">or paste the receipt</label>
     <textarea id="text" spellcheck="false"></textarea>
+    <label for="booking-file">Booking file (JSON), once the visit is booked</label>
+    <input id="booking-file" type="file" accept=".json,application/json">
+    <label for="booking">or paste the booking</label>
+    <textarea id="booking" spellcheck="false"></textarea>
     <label for="hash">The hash you were shown (SHA-256, 64 hex characters)</label>
     <input id="hash" type="text" spellcheck="false" autocomplete="off">
     <p class="verify-actions">
@@ -39,7 +44,7 @@
 </main>
 
 <footer class="wrap site-foot">
-  <nav aria-label="About %NAME%"><a href="../about.html#how-it-works">How it works</a> · <a href="../about.html#real-and-sample">Real and sample</a> · <a href="../about.html#privacy">Privacy</a> · <a href="../about.html#for-contractors">For contractors and developers</a>%SOURCE_LINK%%CONTACT_LINK%</nav>
+  <nav aria-label="About %NAME%"><a href="../about.html#how-it-works">How it works</a> · <a href="../about.html#real-and-sample">Real and sample</a> · <a href="../about.html#your-home">Is this your home?</a> · <a href="../about.html#privacy">Privacy</a> · <a href="../about.html#for-contractors">For contractors and developers</a>%SOURCE_LINK%%CONTACT_LINK%</nav>
   <p>%NAME% is not affiliated with the City of New York, HPD or DCWP. Nothing here is legal advice; check the official building page before acting.</p>
 </footer>
 

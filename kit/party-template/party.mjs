@@ -12,7 +12,7 @@
 // carries only the slots the offer names. The day comes from the caller (asOf), so that the
 // guide's example is the same on any day: a caller that asks for many days can collect the
 // calendar, and a real party would take the day from its own clock. handle() is a plain Fetch API
-// handler: on Cloudflare Workers or Deno, `export default { fetch: handle }`.
+// handler: on Cloudflare Workers or Deno a file next to this one exports it (kit/README.md).
 
 import profile from "./accord-party.json" with { type: "json" };
 import terms from "./private-terms.json" with { type: "json" };

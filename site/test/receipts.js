@@ -6,11 +6,16 @@
 //   named   the terminal with the keys of the three parties, and all three named: its exit code
 //   none    the terminal with no keys: its exit code
 //   states  each answering party's signature, as checkSignatures gives it
+//
+// book(receipt, over): the booking that the server of the receipt's contractor signs for it, by its own
+// code, with what else it was asked for in over; sign(receipt, over, key): the same statement with
+// other fields, which that server would not sign, signed with any key.
 
 import { readFileSync } from "node:fs";
 import { canonicalJson, issueReceipt, sha256Hex } from "../../accord/index.js";
 import { sampleDeal } from "../../kit/examples/sample-deal.mjs";
-import { makeOffer } from "../../parties/lib/contractor.js";
+import { book as bookVisit, makeOffer } from "../../parties/lib/contractor.js";
+import { bookedStatement } from "../../parties/lib/offer-line.js";
 import { newKey, publicKey, signStatement } from "../../parties/lib/sign.js";
 import { answerWithLine } from "../../parties/lib/tenant.js";
 
@@ -33,18 +38,18 @@ export async function receipts() {
   const L = await offerOf("larkspur");
   const T = await offerOf("thriftwell");
   const contractor = (id, o) => ({ id, role: "contractor", sample: true, signed: o.signed,
-    terms: [{ kind: "offer", id: o.offerId, usd: o.usd, windows: o.windows, credential: { ...LICENCES[id] } }] });
+    terms: [{ kind: "offer", id: o.offerId, usd: o.usd, windows: o.windows, hours: o.hours, finishDays: o.finishDays, credential: { ...LICENCES[id] } }] });
   const windows = [...new Set([...L.windows, ...T.windows])].sort();
-  const door = { hours: { Tue: ["13:00"], Wed: ["13:00"], Thu: ["09:00"] }, away: [] };
+  const door = { hours: { Tue: ["13:00"], Wed: ["13:00"], Thu: ["09:00"] }, away: [], longestVisitHours: 3 };
   const A = await answerWithLine({ windows, offered: [L.times, T.times] }, party["tenant-door"], door, keys, DAY, key["tenant-door"]);
   const answers = Object.fromEntries(A.answers.map((a) => [a.window, a.answer]));
-  const yes = [{ kind: "access", answers: Object.fromEntries(windows.map((w) => [w, "yes"])) }];
+  const yes = [{ kind: "access", answers: Object.fromEntries(windows.map((w) => [w, "yes"])), maxHours: A.maxHours }];
   const owner = (usd = 400) => ({ id: "owner", role: "owner", terms: [{ kind: "maxPrice", usd, visibility: "private" }, { kind: "deadline", date: JOB.correctBy },
     { kind: "credential", label: "Home improvement contractor license", statuses: ["Active", "Ready for Renewal"] }] });
   const subject = (apartment) => ({ building: { id: "300001", address: "100 SAMPLE STREET, Brooklyn 11201" },
     violation: { id: "17000001", apartment, text: "PAINT", correctBy: JOB.correctBy }, work: JOB.trade, borough: JOB.borough, correctBy: JOB.correctBy });
   const honest = { asOf: DAY, subject: subject("11E"), sources: [], parties: [owner(), contractor("larkspur", L), contractor("thriftwell", T),
-    { id: "tenant-door", role: "tenant", sample: true, signed: A.signed, terms: [{ kind: "access", answers }] }] };
+    { id: "tenant-door", role: "tenant", sample: true, signed: A.signed, terms: [{ kind: "access", answers, maxHours: A.maxHours }] }] };
 
   const P = (d, id) => d.parties.find((p) => p.id === id);
   const drop = (d, id) => { d.parties = d.parties.filter((p) => p.id !== id); };
@@ -137,7 +142,7 @@ export async function receipts() {
   await add("20 windows: 5", says(both("bad"), 1, 1, "larkspur=bad/terms tenant-door=signed thriftwell=signed"), undefined, { edit: (r) => { P(r, "larkspur").terms[0].windows = 5; } });
   await add("21 a credential the party signed itself", says(both("bad"), 1, 1, "larkspur=signed tenant-door=signed thriftwell=bad/terms"), async (d) => {
     P(d, "thriftwell").signed = await signedBy("thriftwell", { ...statementOf(P(d, "thriftwell")),
-      terms: [{ kind: "offer", id: T.offerId, usd: T.usd, windows: T.windows, credential: { number: "SAMPLE-HIC-2002", status: "Active" } }] });
+      terms: [{ kind: "offer", id: T.offerId, usd: T.usd, windows: T.windows, hours: T.hours, finishDays: T.finishDays, credential: { number: "SAMPLE-HIC-2002", status: "Active" } }] });
   });
   await add("22 the party's own signature under a text of another format", says(both("bad"), 1, 1, "larkspur=bad/format tenant-door=signed thriftwell=signed"), async (d) => {
     P(d, "larkspur").signed = await signedBy("larkspur", { format: "offered-times/1", party: "larkspur", day: DAY, validUntil: L.validUntil, windows: L.windows });
@@ -192,6 +197,24 @@ export async function receipts() {
     d.subject.violation = { id: "1", apartment: "1A", text: "OTHER", correctBy: JOB.correctBy };
   });
 
+  // Terms that a site signed and this one does not take: an offer without the length of a visit, or whose
+  // work goes on after it, and an answer that names no longest visit. The terminal does not know that rule.
+  const restated = async (d, id, change) => {
+    const p = P(d, id);
+    const statement = statementOf(p);
+    for (const term of [p.terms[0], statement.terms[0]]) change(term);
+    p.signed = await signedBy(id, statement);
+  };
+  const NO_LENGTH = both("no-length");
+  await add("39 an offer that does not say how long the visit takes", says(NO_LENGTH, 0, 0, ALL), (d) => restated(d, "larkspur", (t) => { delete t.hours; }));
+  await add("40 the same, no word of whether the visit finishes the work", says(NO_LENGTH, 0, 0, ALL), (d) => restated(d, "larkspur", (t) => { delete t.finishDays; }));
+  await add("41 an offer whose work is finished two days after the visit", says(NO_LENGTH, 0, 0, ALL), (d) => restated(d, "thriftwell", (t) => { t.finishDays = 2; }));
+  await add("42 the tenant's answer names no longest visit", says(both("no-door-length"), 0, 0, ALL), (d) => restated(d, "tenant-door", (t) => { delete t.maxHours; }));
+  await add("43 the hours of the picked offer changed next to its signature", says(both("bad"), 1, 1, "larkspur=signed tenant-door=signed thriftwell=bad/terms"),
+    (d) => { P(d, "thriftwell").terms[0].hours = 1; });
+  await add("44 the longest visit of the tenant's yes changed next to its signature", says(both("bad"), 1, 1, "larkspur=signed tenant-door=bad/terms thriftwell=signed"),
+    (d) => { P(d, "tenant-door").terms[0].maxHours = 8; });
+
   // The kit's own receipts with nothing signed: the terminal with no keys says what it said before.
   const unsigned = { dock: { asOf: "2027-01-11", subject: { load: "PO 4471, 22 pallets" }, parties: [
     { id: "store", role: "receiver", terms: [{ kind: "deadline", date: "2027-01-14" }, { kind: "maxPrice", usd: 400, visibility: "private" }] },
@@ -203,5 +226,24 @@ export async function receipts() {
     const { text, sha256 } = await issueReceipt({ ...deal, parties: deal.parties.map(({ signed, ...p }) => p) });
     plain.push({ name, text, sha256 });
   }
-  return { cases, plain, keys, otherKeys };
+
+  // The visit on a receipt as the site that asks sends it: no apartment and no door for the whole building.
+  const asked = ({ text, sha256 }) => {
+    const { decision, subject: { building, violation }, parties } = JSON.parse(text);
+    const whole = ["", "BLDG", "ENTIRE"].includes(violation.apartment ?? "");
+    return { id: decision.party, offerId: decision.offer, usd: decision.usd, window: decision.window, receiptSha256: sha256,
+      place: { address: building.address, apartment: whole ? null : violation.apartment, violation: violation.id },
+      door: whole ? null : parties.find((p) => p.id === "tenant-door")?.signed ?? null };
+  };
+  const book = async (receipt, over = {}) => {
+    const { id, ...visit } = asked(receipt);
+    const reply = await bookVisit({ ...visit, contactName: "Dana Reyes", ...over }, party[id], read(`${id}/private/terms.json`), DAY, { "tenant-door": keys["tenant-door"] }, key[id]);
+    if (!reply.ok) throw new Error(reply.reason);
+    return JSON.stringify(reply.signed);
+  };
+  const sign = async (receipt, { id = asked(receipt).id, usd, licence = LICENCES[id].number, ...over } = {}, by = key[id]) => {
+    const visit = { ...asked(receipt), ...over };
+    return JSON.stringify(await signStatement(await bookedStatement(party[id], { ...visit, offer: { offerId: visit.offerId, usd: usd ?? visit.usd, licence } }, DAY), by));
+  };
+  return { cases, plain, keys, otherKeys, book, sign, key, stranger };
 }

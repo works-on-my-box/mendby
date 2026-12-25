@@ -2,11 +2,11 @@
 // from the same dated copy the page shows. It runs on the page for this site's assistant and
 // in the action bridge (a hidden frame on this site's origin, with no page) for any caller.
 
-import { NycCopy } from "./nyc-copy.js";
+import { NycCopy, placeOf, wholeBuilding } from "./nyc-copy.js";
 
 export const MAX_ROWS = 25;
 
-export const OPEN_VIOLATIONS_DESCRIPTION = "Read the open housing code violations at one New York City address from the site's dated copy of NYC Open Data: for each, its class, apartment, text, correct-by date and days left or overdue, the status as the city writes it, the kind of work and whether a repair visit can be planned. At most 25, the nearest deadlines first, with the totals. Also says when the address is outside the city, not found or not an address. Changes nothing.";
+export const OPEN_VIOLATIONS_DESCRIPTION = "Read the open housing code violations at one New York City address, or of one apartment there, from the site's dated copy of NYC Open Data: for each, its class, apartment, text, correct-by date and days left or overdue, the status as the city writes it, the kind of work, whether a repair visit can be planned, and what else the city's record says of the owner's report or the city's own check. At most 25, the nearest deadlines first, with the totals. Also says when the address is outside the city, not found or not an address, and where a tenant can turn. Changes nothing.";
 
 export const OPEN_VIOLATIONS_SCHEMA = {
   type: "object",
@@ -14,8 +14,22 @@ export const OPEN_VIOLATIONS_SCHEMA = {
   required: ["address"],
   properties: {
     address: { type: "string", minLength: 3, maxLength: 120, description: "A street address in New York City, such as 19 E 109th St, Manhattan." },
+    apartment: { type: "string", maxLength: 20, description: "Only this apartment's violations, such as 6C. Leave it out for the whole building." },
   },
 };
+
+// Where a tenant can turn, said once with an address: 311, HPD's letter and this site's own section.
+// The links are Markdown's, as the chat shows an address without them as plain text.
+const YOUR_HOME = "Not fixed, or a new problem: make a complaint to [311](https://portal.311.nyc.gov/). "
+  + "When the record says the owner reported it corrected and it is not, the tenant can challenge that report, as HPD's letter to the tenant (form CIV-14) says. "
+  + `More: [Is this your home?](${new URL("../about.html#your-home", import.meta.url).href})`;
+
+// This site's page opened on a building: a caller's assistant cannot plan a visit there itself.
+const pageOf = (building) => new URL(`../?q=${encodeURIComponent(building.label)}`, import.meta.url).href;
+
+// An apartment in any spelling: "6C", "6-c", "Apt. #6C"; a floor by the page's words for it, too.
+const unit = (text) => String(text ?? "").toUpperCase().replace(/^\s*(?:APARTMENT|APT|UNIT)\b/, "").replace(/[^A-Z0-9]/g, "");
+const inApartment = (apartment) => (v) => !wholeBuilding(v.apartment) && [v.apartment, placeOf(v.apartment).label].some((name) => unit(name) === unit(apartment));
 
 export function fetchJson(url) {
   return fetch(url).then(async (r) => {
@@ -25,28 +39,45 @@ export function fetchJson(url) {
   });
 }
 
-// copy: an opened NycCopy. Returns plain data for a model.
-export async function openViolations(copy, { address }) {
+// copy: an opened NycCopy. Returns plain data for a model. A model may give an empty apartment for none.
+export async function openViolations(copy, { address, apartment: asked = "" }) {
+  const apartment = asked.trim();
   const r = await copy.find(address);
   const source = copy.source();
   const base = { today: copy.today(), source: source.text, copyWarning: source.warning };
   if (r.kind === "outside") return { ...base, found: false, answer: `Outside New York City: ${r.why}.` };
   if (r.kind === "unparsed") return { ...base, found: false, answer: "Not an address yet: give a house number and a street." };
-  if (r.kind === "none") return { ...base, found: false, answer: `No building at this address has open violations with a correct-by date in this copy (from ${copy.meta.scope_cutoff} on).` };
+  if (r.kind === "none") return { ...base, found: false, ifThisIsYourHome: YOUR_HOME,
+    answer: `No building at this address has open violations with a correct-by date in this copy (from ${copy.meta.scope_cutoff} on).` };
   const b = r.building;
-  const rows = [...b.violations].sort((x, y) => (x.correctBy < y.correctBy ? -1 : x.correctBy > y.correctBy ? 1 : 0));
+  const of = apartment ? b.violations.filter(inApartment(apartment)) : b.violations;
+  const rows = [...of].sort((x, y) => (x.correctBy < y.correctBy ? -1 : x.correctBy > y.correctBy ? 1 : 0));
+  const count = (test) => rows.filter(test).length;
   return {
     ...base,
     found: true,
     building: b.label,
     officialPage: b.officialUrl,
-    counts: b.counts,
+    // Of one apartment: its own counts, and in words, which a model cannot take for another number, the rest.
+    ...(apartment ? { apartment,
+      counts: { total: rows.length, planable: count((v) => v.plan.offered), overdue: count((v) => v.overdue), ownerReported: count((v) => v.reported) },
+      notListedHere: `The other open violations at this address: ${b.counts.total - rows.length}, of which ${b.violations.filter((v) => wholeBuilding(v.apartment)).length} are about the whole building, such as its halls, and not about one apartment.`,
+    } : { counts: b.counts }),
+    ...(rows.length ? {} : { answer: `This copy has no open violation of apartment ${apartment} with a correct-by date from ${copy.meta.scope_cutoff} on. Older ones are only on the city's page.` }),
+    ...(count((v) => v.plan.offered) ? { planAVisit: `Only on this site's own page, where the owner sets a limit and allows each request: [${b.label}](${pageOf(b)})` } : {}),
+    ifThisIsYourHome: YOUR_HOME,
     shown: Math.min(rows.length, MAX_ROWS),
-    violations: rows.slice(0, MAX_ROWS).map((v) => ({
-      id: v.id, class: `${v.class} (${v.classWord})`, apartment: v.apartment || "building", text: v.text,
-      correctBy: v.correctBy, when: v.when, status: v.status, work: v.work.label,
-      visit: v.plan.offered ? "can be planned" : v.plan.reason,
-    })),
+    violations: rows.slice(0, MAX_ROWS).map((v) => {
+      // The page's lines about the record: not the one that is the reason already, nor what a
+      // tenant can do, which is said once above.
+      const record = copy.words(v, b).lines.map((line) => line.text).filter((text) => text !== v.plan.reason && !text.startsWith("Not fixed?")).join(" ");
+      return {
+        id: v.id, class: `${v.class} (${v.classWord})`, apartment: v.apartment || "building", text: v.text,
+        correctBy: v.correctBy, when: v.when, status: v.status, work: v.work.label,
+        visit: v.plan.offered ? "can be planned" : v.plan.reason,
+        ...(record ? { record } : {}),
+      };
+    }),
   };
 }
 

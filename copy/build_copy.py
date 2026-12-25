@@ -10,7 +10,8 @@ Scope: open violations whose correct-by date (new date if set, otherwise the ori
 
 SITE_DIR receives:
   meta.json                     dataset date, copy time in New York, scope, counts by class, the numbers the
-                                site is described with (counts), example candidates
+                                site is described with (counts), candidates for the examples of the day
+                                (example_visits), the busiest buildings (examples)
   buildings.json                every building of the copy, for address suggestions (street list + rows)
   violations/<boro>-<zip>.json  violations by building, one file per borough and ZIP code (split if large)
   licenses/<digit>.json         license number, business name, status, expiration date; one file per last
@@ -72,7 +73,7 @@ PAUSE = float(opt("--pause") or 30)            # before the second try; each nex
 TRIES = 6
 VIOLATIONS, LICENSES = "wvxf-dwi5", "w7w3-xahh"
 USER_AGENT = "nyc-open-violations-build-copy/0.2"
-LAYOUT = 2                                     # of the site files; 2: certifieddate, ordernumber, counts
+LAYOUT = 3                                     # of the site files; 2: certifieddate, ordernumber, counts; 3: example_visits
 FIELDS = ("violationid,buildingid,bin,bbl,boroid,boro,housenumber,lowhousenumber,highhousenumber,streetname,"
           "zip,apartment,story,class,inspectiondate,novissueddate,originalcorrectbydate,newcorrectbydate,"
           "originalcertifybydate,newcertifybydate,novdescription,currentstatus,currentstatusdate,"
@@ -84,7 +85,8 @@ PAGE = 50000
 ROWS_MIN, ROWS_MAX = 100000, 250000          # expected size of the scope
 MAX_FILES, MAX_FILE_BYTES = 2000, 1000000      # site files: count, bytes each (uncompressed)
 SPLIT_TARGET = 900000                          # a ZIP file larger than this is split into parts
-EXAMPLES, EXAMPLES_PER_BORO = 20, 4
+EXAMPLES, EXAMPLES_PER_BORO = 20, 4            # the busiest buildings
+VISITS_PER_BORO = 3                            # candidates for each kind of the examples of the day
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")
 STATUS_MAP = json.load(open(os.path.join(DATA, "status-map.json"), encoding="utf-8"))
 WORK_TYPES = json.load(open(os.path.join(DATA, "work-types.json"), encoding="utf-8"))
@@ -313,16 +315,29 @@ def place(row):
 
 
 def visits_and_orders(building_rows):
-    """Of one building: how many violations the site offers a visit for, and how many are about an
-    order to vacate. No visit is offered in a place that a record says is about such an order."""
+    """Of one building: the violations the site offers a visit for, and how many are about an order
+    to vacate. No visit is offered in a place that a record says is about such an order."""
     verdicts = [work_verdict(r) for r in building_rows]
     ordered = {place(r) for r, verdict in zip(building_rows, verdicts) if verdict == "order"}
-    visits = 0
+    visits = []
     for r, verdict in zip(building_rows, verdicts):
         reported, found, _ = record_says(r)
         suggested = found != "corrected" if found else not reported
-        visits += verdict == "assign" and suggested and not ordered & {"", place(r)}
+        if verdict == "assign" and suggested and not ordered & {"", place(r)}:
+            visits.append(r)
     return visits, verdicts.count("order")
+
+
+def example_kinds(row, today):
+    """Which examples of the day a violation the site offers a visit for can be: EXAMPLES in
+    ../site/public/js/nyc-copy.js, and an apartment written as in an apartment house, a floor and a letter."""
+    text = (row.get("novdescription") or "").upper()
+    ahead = (dt.date.fromisoformat(due(row)) - today).days
+    flat = re.fullmatch("[0-9]{1,2}[A-Z]", place(row)) and re.search("PLASTER|PAINT", text)
+    return {"door": bool(flat) and row.get("class") != "A" and ahead >= 5,
+            "hall": not place(row) and "PUBLIC HALL" in text and ahead >= 5
+                    and bool(re.search("PLASTER|PAINT|DOOR|FLOOR|TILE", text)),
+            "overdue": bool(flat) and ahead < 0}
 
 
 def license_file(number):
@@ -507,7 +522,7 @@ for name in sorted(lic_files):
 # The numbers the site is described with, on the copy date and by the site's own rules.
 today = ny_today.isoformat()
 overdue = [r for r in site_rows if due(r) < today]
-visits, orders = (sum(n) for n in zip(*map(visits_and_orders, by_building.values())))
+of_building = {b: visits_and_orders(vs) for b, vs in by_building.items()}
 numbers = day["numbers"] = {
     "date": today, "violations": len(rows), "buildings": buildings_n, "overdue": len(overdue),
     "owner_reported": sum(record_says(r)[0] for r in site_rows),
@@ -515,13 +530,34 @@ numbers = day["numbers"] = {
     "reported_before_notice": sum(record_says(r)[2] for r in site_rows),
     "overdue_report_date_ahead": sum(short_date(r.get("newcertifybydate") or r.get("originalcertifybydate")) >= today
                                      for r in overdue),
-    "visit_can_be_planned": visits, "order_to_vacate": orders}
+    "visit_can_be_planned": sum(len(visits) for visits, _ in of_building.values()),
+    "order_to_vacate": sum(orders for _, orders in of_building.values())}
 # By status: rows with the city's date of the owner's report, with one before the present notice, and without.
 by_status = Counter(r.get("currentstatus") for r in rows)
 before = Counter(r.get("currentstatus") for r in rows if record_says(r)[2])
 undated = Counter(r.get("currentstatus") for r in rows if not r.get("certifieddate"))
 
-# Example candidates: per borough, the buildings with the most correct-by dates still ahead on the copy date;
+# The examples of the day: for each kind the best candidates, up to VISITS_PER_BORO in a borough, one in a
+# building; the page takes from them the first that still fits on the day it is shown. The smallest buildings
+# come first, then the farthest deadlines, which last longest (of the overdue ones, the latest).
+example_visits = {}
+for kind in ("door", "hall", "overdue"):
+    found = []
+    for b, (visits, _) in of_building.items():
+        fit = [r for r in visits if example_kinds(r, ny_today)[kind]]
+        if fit:
+            found.append((len(by_building[b]), -dt.date.fromisoformat(due(fit[-1])).toordinal(), fit[-1]["violationid"], fit[-1]))
+    seen = Counter()
+    example_visits[kind] = []
+    for n, _, _, r in sorted(found, key=lambda x: x[:3]):
+        seen[r["boroid"]] += 1
+        if seen[r["boroid"]] <= VISITS_PER_BORO:
+            example_visits[kind].append({
+                "buildingid": r["buildingid"], "file": file_of[r["buildingid"]], "housenumber": r["housenumber"],
+                "streetname": r["streetname"], "boro": r["boro"], "violations": n,
+                "violationid": r["violationid"], "correct_by": due(r)})
+
+# The busiest buildings: per borough, those with the most correct-by dates still ahead on the copy date;
 # each comes with [date, violations] pairs so that a page can pick the best ones on the day it is shown.
 # Violations the owner has already reported as corrected are not counted: there is nothing to plan for them.
 ahead = {b: sorted(due(r) for r in vs if due(r) >= today and not record_says(r)[0]) for b, vs in by_building.items()}
@@ -552,6 +588,11 @@ meta = {
     "replaced": {"character": "U+001A", "rows": replaced["rows"], "apostrophe": replaced["apostrophe"],
                  "hyphen": replaced["hyphen"], "space": replaced["space"],
                  "rule": "between a letter and S an apostrophe, between two digits a hyphen, otherwise a space"},
+    "example_visits_rule": "for each kind of example (door: paint or plaster in an apartment, class B or C, due in 5 days "
+                           "or more; hall: paint, plaster, a door or a floor of a public hall, due in 5 days or more; "
+                           "overdue: paint or plaster in an apartment), violations that a visit can be planned for, up to "
+                           "3 in a borough: the smallest buildings first, then the farthest dates",
+    "example_visits": example_visits,
     "examples_rule": "per borough, the buildings with the most correct-by dates on or after the copy date, "
                      "not counting violations reported as corrected; correct_by_ahead lists [date, violations]",
     "examples": [{"buildingid": b, "file": file_of[b],

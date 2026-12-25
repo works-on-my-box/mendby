@@ -10,10 +10,9 @@
 // can pass for the other.
 
 import { isDate, isWindow } from "./dates.js";
-import { madeBy } from "./sign.js";
+import { hasOnly, readFrom } from "./sign.js";
 
-export const MAX_LISTS = 8;         // in one request
-export const MAX_STATEMENT = 1024;  // characters; eight times need fewer than 300
+export const MAX_LISTS = 8; // in one request
 const FORMAT = "offered-times/1";
 const FIELDS = ["day", "format", "party", "validUntil", "windows"];
 const MAX_TIMES = 8;
@@ -25,21 +24,9 @@ export function timesStatement(party, offer, day) {
 // The list as an object when a contractor of this name signed it; null for anything else, however
 // malformed. known: { "<contractor's id>": its public keys }. The day is for the reader to compare.
 export async function readTimes(signed, known) {
-  if (!hasOnly(signed, ["sig", "statement"]) || typeof signed.sig !== "string"
-    || typeof signed.statement !== "string" || signed.statement.length > MAX_STATEMENT) return null;
-  let list;
-  try {
-    list = JSON.parse(signed.statement);
-  } catch {
-    return null;
-  }
-  const fits = hasOnly(list, FIELDS) && list.format === FORMAT && typeof list.party === "string" && Object.hasOwn(known, list.party)
+  const list = await readFrom(signed, known);
+  const fits = hasOnly(list, FIELDS) && list.format === FORMAT
     && isDate(list.day) && isDate(list.validUntil) && list.day <= list.validUntil
     && Array.isArray(list.windows) && list.windows.length >= 1 && list.windows.length <= MAX_TIMES && list.windows.every(isWindow);
-  return fits && await madeBy(signed, known[list.party]) ? list : null;
-}
-
-// An object with exactly these fields, named in alphabetical order.
-function hasOnly(value, fields) {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value) && Object.keys(value).sort().join() === fields.join();
+  return fits ? list : null;
 }

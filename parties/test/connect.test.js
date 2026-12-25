@@ -1,10 +1,10 @@
-// "Connect a contractor" of parties/README.md, gone through on a copy of the repository: a third
+// "Connect a contractor" of parties/README.md, gone through on a copy of the repository: a fourth
 // contractor built with the others, and one whose site somebody else runs, both to a receipt that
 // the kit's check passes with the keys the sites publish. The party file, the license and the
 // commands come from the README itself.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -16,7 +16,8 @@ import { startSite } from "../serve.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const run = promisify(execFile);
-const IDS = ["larkspur", "thriftwell", "tenant-door", "fernhill"];
+const OURS = ["larkspur", "tamarack", "thriftwell", "tenant-door"]; // the sites of the repository
+const IDS = [...OURS, "fernhill"];
 const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const today = todayIn();
 const correctBy = addDays(today, 20);
@@ -76,7 +77,7 @@ async function agree(dir, folders) {
       keys: async ({ id }) => (await (await fetch(`${sites[id].origin}/.well-known/accord-party.json`)).json()).keys });
     board.start({ id: "300001", label: "100 SAMPLE STREET", address: { boroid: "3" }, officialUrl: "https://hpdonline.nyc.gov/hpdonline/building/300001" },
       { id: "17000001", class: "B", apartment: "11E", status: "NOV SENT OUT", text: "PAINT THE PLASTERED SURFACES", correctBy, work: { type: "general_repair", label: "General repair" }, plan: { offered: true } });
-    assert.deepEqual(board.requests(1).requests.map((q) => q.tool).sort(), ["fernhill_repairs", "larkspur_repairs", "thriftwell_repairs"]);
+    assert.deepEqual(board.requests(1).requests.map((q) => q.tool).sort(), ["fernhill_repairs", "larkspur_repairs", "tamarack_repairs", "thriftwell_repairs"]);
     for (const { id } of board.contractors) {
       const offer = await post(id, "offer", { trade: "plaster_paint", borough: "BROOKLYN", correctBy });
       assert.equal((await board.takeAnswer(id, offer.line, { returned: [offer] })).ok, true, id);
@@ -87,8 +88,15 @@ async function agree(dir, folders) {
     assert.equal((await board.takeAnswer("tenant-door", door.line, { returned: [door] })).agreed, true);
     const { decision } = board.receipt.receipt;
     assert.deepEqual([decision.party, decision.window], ["fernhill", `${addDays(today, 1)}T13:00`]);
-    const booked = await post("fernhill", "book", { offerId: decision.offer, window: decision.window, receiptSha256: board.receipt.sha256, contactName: "Dana" });
-    assert.equal((await board.takeAnswer("fernhill", "", { returned: [booked] })).ok, true, booked.reason);
+    const visit = { offerId: decision.offer, window: decision.window, receiptSha256: board.receipt.sha256, contactName: "Dana",
+      place: { address: "100 SAMPLE STREET", apartment: "11E", violation: "17000001" } };
+    assert.match((await post("fernhill", "book", visit)).reason, /only with the tenant's signed yes/);
+    const booked = await post("fernhill", "book", { ...visit, door: door.signed });
+    assert.equal(booked.ok, true, booked.reason);
+    assert.equal(JSON.parse(booked.signed.statement).receiptSha256, board.receipt.sha256);
+    // As the contractor's window returns it: the signature apart, where no model reads it.
+    const { signed: by, ...rest } = booked;
+    assert.deepEqual(await board.takeAnswer("fernhill", "", { returned: [{ ...rest, sly_data: { signed: by } }] }), { ok: true, booking: board.booking });
     await writeFile(path.join(dir, "receipt.json"), board.receipt.text);
     const signed = board.receipt.receipt.parties.filter((p) => p.signed).map((p) => p.id);
     assert.deepEqual(signed.sort(), [...IDS].sort());
@@ -99,19 +107,28 @@ async function agree(dir, folders) {
   }
 }
 
-test("a third contractor on your computer, by the README: its offer wins, it books, and the receipt checks out", async () => {
+test("a fourth contractor on your computer, by the README: its offer wins, it books, and the receipt checks out", async () => {
   const dir = await clone("own");
   await addFernhill(dir);
   const { stdout } = await shell(dir, blocks("shell")[1]);
   const said = /answers for the times of [a-z, ]+/.exec(guide)[0];
   assert.ok(stdout.includes(said), stdout);
-  assert.match(await readFile(path.join(dir, "dist/site/public/index.html"), "utf8"), /three sample contractors and a sample tenant page/);
+  assert.match(await readFile(path.join(dir, "dist/site/public/index.html"), "utf8"), /four sample contractors and a sample tenant page/);
   await agree(dir, Object.fromEntries(IDS.map((id) => [id, path.join(dir, "dist/parties", id)])));
 });
 
 test("a contractor that runs its own site: the main site's side builds with its party file, address and public key alone", async () => {
-  const theirs = await clone("theirs");
+  const [theirs, dir] = [await clone("theirs"), await clone("main")];
   await addFernhill(theirs, { sample: undefined });
+  // Only so that this day's visit is the same as in the first test; not part of connecting.
+  for (const rel of ["parties/sample-register.json", "parties/sites/tenant-door/private/door.json"]) await cp(path.join(theirs, rel), path.join(dir, rel));
+  // Step 1 of the contractor's: the other folders go, and of the tenant's page its party file stays.
+  for (const rel of ["larkspur", "tamarack", "thriftwell", "tenant-door/private"]) await rename(path.join(theirs, "parties/sites", rel), path.join(temp, `left-${path.basename(rel)}`));
+  await json(path.join(theirs, "parties/sites/tenant-door/party.json"), (page) => { page.site = "https://sample-tenant.example"; });
+  assert.match((await node(theirs, "parties/build.mjs")).stdout, /^contractor fernhill: [^\n]*; books inside an apartment on the signed yes of tenant-door\n$/);
+  // Here the tenant's page is the main site's own local build, which signs with the example key.
+  const { x: doorKey } = await json(path.join(dir, "parties/sites/tenant-door/private/key.json"));
+  await json(path.join(theirs, "parties/sites/tenant-door/party.json"), (page) => { page.knownKeys = [doorKey]; });
   await node(theirs, "parties/build.mjs");
   const built = path.join(theirs, "dist/parties/fernhill");
   const file = await json(path.join(built, "public/.well-known/accord-party.json"));
@@ -120,19 +137,20 @@ test("a contractor that runs its own site: the main site's side builds with its 
   const page = await readFile(path.join(built, "public/index.html"), "utf8");
   assert.ok(!page.includes('class="sides"') && page.includes('<section class="in-visit"') && !page.includes("{{"), page);
 
-  const dir = await clone("main");
   const site = path.join(dir, "parties/sites/fernhill");
   await mkdir(site);
   const party = await json(path.join(theirs, "parties/sites/fernhill/party.json"));
-  await writeFile(path.join(site, "party.json"), JSON.stringify({ ...party, site: "http://localhost:18084", knownKeys: [file.keys[0].x] }));
-  // Only so that this day's visit is the same as in the first test; not part of connecting.
-  for (const rel of ["parties/sample-register.json", "parties/sites/tenant-door/private/door.json"]) await cp(path.join(theirs, rel), path.join(dir, rel));
+  await writeFile(path.join(site, "party.json"), JSON.stringify({ ...party, site: "http://localhost:18085", knownKeys: [file.keys[0].x] }));
   await node(dir, "parties/build.mjs");
   await node(dir, "site/build.mjs");
   await assert.rejects(stat(path.join(dir, "dist/parties/fernhill")), { code: "ENOENT" });
-  const side = /<a class="side" href="http:\/\/localhost:18084\/#from-main"[^]*?<\/a>/.exec(await readFile(path.join(dir, "dist/site/public/index.html"), "utf8"))?.[0] ?? "";
+  const side = /<a class="side" href="http:\/\/localhost:18085\/#from-main"[^]*?<\/a>/.exec(await readFile(path.join(dir, "dist/site/public/index.html"), "utf8"))?.[0] ?? "";
   assert.ok(side.includes("<b>Contractor</b>") && !side.includes("party-tag"), `among the sides, with no sample tag: ${side}`);
-  await agree(dir, { ...Object.fromEntries(IDS.slice(0, 3).map((id) => [id, path.join(dir, "dist/parties", id)])), fernhill: built });
+  await agree(dir, { ...Object.fromEntries(OURS.map((id) => [id, path.join(dir, "dist/parties", id)])), fernhill: built });
+
+  // Without the tenant's page the contractor's build says what it cannot book.
+  await rename(path.join(theirs, "parties/sites/tenant-door"), path.join(temp, "left-tenant-door"));
+  assert.match((await node(theirs, "parties/build.mjs")).stdout, /; knows no tenant's page, so it books no visit inside an apartment\n$/);
 
   // What the build does not take in such a party file.
   const refused = async (over, reason) => {
@@ -142,7 +160,7 @@ test("a contractor that runs its own site: the main site's side builds with its 
   await refused({ site: "https://repairs.example/visits" }, /site must be the address/);
   await refused({ site: "http://repairs.example" }, /site must be the address/);
   await refused({ knownKeys: undefined }, /knownKeys needs the public key/);
-  await refused({ role: "tenant" }, /site is only for a contractor/);
+  await refused({ role: "tenant" }, /fernhill and tenant-door are both a tenant's page/);
   for (const host of ["https://repairs.example/", "https://repairs.example;sandbox", "https://*", "https://a.example,b.example"]) await refused({ site: host }, /site must be the address/);
   await refused({ knownKeys: [(await json(path.join(dir, "parties/sites/larkspur/private/key.json"))).x] }, /have the same key/);
   await writeFile(path.join(site, "party.json"), JSON.stringify({ ...party, site: "http://localhost:18081", knownKeys: [file.keys[0].x] }));
@@ -159,7 +177,7 @@ test("with --private, the example key of this repository is no key of a contract
   const own = path.join(temp, "example-key-private");
   const change = { terms: (t) => { for (const p of Object.values(t.trades)) { p.list += 7; p.floor += 7; } Object.assign(t.calendar, { closed: ["2030-01-01"], hours: { Mon: ["11:00"] } }); },
     door: (d) => { Object.assign(d, { away: ["2030-01-01"], hours: { Mon: ["11:00"] } }); } };
-  for (const id of IDS.slice(0, 3)) {
+  for (const id of OURS) {
     const [name, folder] = [id === "tenant-door" ? "door" : "terms", path.join(own, id)];
     await mkdir(folder, { recursive: true });
     await cp(path.join(dir, "parties/sites", id, "private", `${name}.json`), path.join(folder, `${name}.json`));
@@ -199,13 +217,13 @@ test("slips that a browser would show only as a contractor that never answers st
 test("the main site's build stops on a copied network name or offer prefix, and on a fifth contractor", async () => {
   const dir = await clone("copied");
   const site = await addFernhill(dir, { network: "larkspur_repairs" });
-  const build = () => node(dir, "site/build.mjs", "--partners", [...IDS, "fifth", "sixth"].map((id, i) => `${id}=http://localhost:${19000 + i}`).join());
+  const build = () => node(dir, "site/build.mjs", "--partners", [...IDS, "fifth"].map((id, i) => `${id}=http://localhost:${19000 + i}`).join());
   const party = await json(path.join(site, "party.json"));
   await assert.rejects(build(), /network "larkspur_repairs" is another party's/);
   await writeFile(path.join(site, "party.json"), JSON.stringify({ ...party, network: "fernhill_repairs", offerPrefix: "LK" }));
   await assert.rejects(build(), /offerPrefix "LK" is another party's/);
-  for (const [id, offerPrefix] of [["fernhill", "FH"], ["fifth", "FI"], ["sixth", "SI"]]) {
-    if (offerPrefix === "SI") await build();
+  for (const [id, offerPrefix] of [["fernhill", "FH"], ["fifth", "FI"]]) {
+    if (offerPrefix === "FI") await build();
     await mkdir(path.join(dir, "parties/sites", id), { recursive: true });
     await writeFile(path.join(dir, "parties/sites", id, "party.json"), JSON.stringify({ ...party, id, network: `${id}_repairs`, offerPrefix }));
   }

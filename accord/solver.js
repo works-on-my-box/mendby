@@ -1,6 +1,6 @@
-// Accord solver: given the terms of every party, pick the earliest time slot that all of
-// them accept, or name the smallest change that would make an agreement. Plain code,
-// no model and no network: the same deal always gives the same answer.
+// Accord solver: given the terms of every party, pick the time slot that all of them accept and
+// that finishes the work earliest, or name the smallest change that would make an agreement. Plain
+// code, no model and no network: the same deal always gives the same answer.
 //
 // A deal is plain data:
 //
@@ -13,25 +13,30 @@
 //
 // Roles are labels. What a party asks for or offers is its list of terms, one of these kinds:
 //
-//   offer       { id, usd, windows: ["YYYY-MM-DDTHH:MM", ...], credential? }
+//   offer       { id, usd, windows: ["YYYY-MM-DDTHH:MM", ...], hours?, finishDays?, credential? }
 //               A provider's offer: a price and the time slots it can do (local time).
+//               hours: how long one slot takes, a whole number from 1; with none, nobody said.
+//               finishDays: the work is finished this many days after the day of the slot, a whole
+//               number from 0; 0 or none: in the slot itself.
 //               credential = { number, status, expires: "YYYY-MM-DD" } as found in a register,
 //               expires: null for a register that keeps no expiry date (then only the status
 //               counts), or { number, status: null } when the register has no such number.
 //   maxPrice    { usd }               the price must not exceed usd
-//   deadline    { date }              the slot must fall on or before date; when date is already
-//                                     past on asOf, there is no cut-off and the aim is the
-//                                     earliest slot
+//   deadline    { date }              the work must be finished on or before date; when date is
+//                                     already past on asOf, there is no cut-off and the aim is the
+//                                     earliest finish
 //   credential  { label, statuses }   the offer's credential must have one of these statuses and
-//                                     must not expire before the day of the slot
-//   access      { answers: { "YYYY-MM-DDTHH:MM": "yes" | "no" } }
-//               only slots answered "yes" work (someone has to open the door)
+//                                     must not expire before the day the work is finished
+//   access      { answers: { "YYYY-MM-DDTHH:MM": "yes" | "no" }, maxHours? }
+//               only slots answered "yes" work (someone has to open the door). maxHours: the yeses
+//               are for slots of up to this many hours, a whole number from 1; an offer that does
+//               not say its hours has no yes then
 //
 // Every term may carry visibility: "public" (default) or "private". Private terms are left
 // out of receipts. Only maxPrice may be private: a receipt can still be checked without it
 // (see receipt.js).
 
-export const SOLVER_VERSION = "accord-solver/1.0.0";
+export const SOLVER_VERSION = "accord-solver/1.1.0";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const WINDOW = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
@@ -39,21 +44,28 @@ const DAY_MS = 86_400_000;
 
 const dayOf = (window) => window.slice(0, 10);
 const cents = (usd) => Math.round(usd * 100) / 100;
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const dayNumber = (date) => Math.round(Date.parse(`${date}T00:00:00Z`) / DAY_MS);
 
 export function daysBetween(from, to) {
-  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
+  return dayNumber(to) - dayNumber(from);
 }
 
-// Why a credential does not hold on a given day, or null when it does.
-function credentialProblem(term, credential, day) {
+// The day the work of a candidate is finished, as a day number.
+const finish = (c) => dayNumber(dayOf(c.window)) + (c.finishDays ?? 0);
+
+// Why a candidate's credential does not hold to the day its work is finished, or null when it does.
+function credentialProblem(term, c) {
+  const { credential } = c;
   if (!credential || credential.status == null) return "not-found";
   if (!term.statuses.includes(credential.status)) return "status";
-  if (credential.expires != null && credential.expires < day) return "expires";
+  if (credential.expires != null && dayNumber(credential.expires) < finish(c)) return "expires";
   return null;
 }
 
-// What each kind of term checks. A kind with `gap` can be relaxed: when there is no
-// agreement, the solver says how far. A kind with `assume` may be private.
+// What each kind of term checks in a candidate: { window, usd, hours, finishDays, credential }. A kind
+// with `gap` can be relaxed: when there is no agreement, the solver says how far. A kind with `assume`
+// may be private.
 export const KINDS = {
   maxPrice: {
     passes: (term, c) => c.usd <= term.usd,
@@ -65,17 +77,20 @@ export const KINDS = {
     assume: (term, decision) => ({ kind: "maxPrice", usd: decision.usd }),
   },
   deadline: {
-    passes: (term, c, asOf) => term.date < asOf || dayOf(c.window) <= term.date,
+    passes: (term, c, asOf) => term.date < asOf || finish(c) <= dayNumber(term.date),
     gap: (term, cands) => {
-      const laterDays = Math.min(...cands.map((c) => daysBetween(term.date, dayOf(c.window))));
-      return { laterDays, text: `The earliest workable slot is ${laterDays} days after ${term.date}.` };
+      const first = Math.min(...cands.map(finish));
+      const laterDays = first - dayNumber(term.date);
+      const inSlot = cands.some((c) => finish(c) === first && !c.finishDays);
+      return { laterDays, text: inSlot ? `The earliest workable slot is ${laterDays} days after ${term.date}.`
+        : `The earliest finish is ${plural(laterDays, "day")} after ${term.date}.` };
     },
   },
   credential: {
-    passes: (term, c) => credentialProblem(term, c.credential, dayOf(c.window)) === null,
+    passes: (term, c) => credentialProblem(term, c) === null,
   },
   access: {
-    passes: (term, c) => term.answers[c.window] === "yes",
+    passes: (term, c) => term.answers[c.window] === "yes" && (term.maxHours === undefined || c.hours <= term.maxHours),
   },
 };
 
@@ -96,7 +111,7 @@ export function solve(deal) {
   for (const { party, term } of offers) {
     for (const window of [...new Set(term.windows)].sort()) {
       if (dayOf(window) < asOf) continue;
-      candidates.push({ party, offer: term.id, window, usd: term.usd, credential: term.credential });
+      candidates.push({ party, offer: term.id, window, usd: term.usd, hours: term.hours, finishDays: term.finishDays, credential: term.credential });
     }
   }
 
@@ -114,7 +129,7 @@ export function solve(deal) {
       deadlines: conditions.filter(({ term }) => term.kind === "deadline").map(({ party, term }) => {
         return term.date < asOf
           ? { party, date: term.date, overdueDays: daysBetween(term.date, asOf) }
-          : { party, date: term.date, spareDays: daysBetween(dayOf(best.window), term.date) };
+          : { party, date: term.date, spareDays: dayNumber(term.date) - finish(best) };
       }),
     };
     return { solver: SOLVER_VERSION, agreed: true, decision, facts };
@@ -135,16 +150,18 @@ export function solve(deal) {
   return { solver: SOLVER_VERSION, agreed: false, gaps, facts };
 }
 
-// Earliest slot first; on the same slot, the lower price; then the offer id, so the
-// order of the input never changes the answer.
+// Earliest finish first; on the same day, the earlier slot; on the same slot, the lower price; then
+// the offer id, so the order of the input never changes the answer.
 function byRank(a, b) {
+  if (finish(a) !== finish(b)) return finish(a) - finish(b);
   if (a.window !== b.window) return a.window < b.window ? -1 : 1;
   if (a.usd !== b.usd) return a.usd - b.usd;
   return a.offer < b.offer ? -1 : a.offer > b.offer ? 1 : 0;
 }
 
 // Refusals that no concession could fix are stated as facts with their dates:
-// a credential that does not hold on the day, a door that is closed at every slot.
+// a credential that does not hold on the day, a door that is closed at every slot or open for a
+// shorter one only.
 function describeRefusals(offers, conditions, candidates, asOf) {
   const facts = [];
   for (const { party, term } of conditions) {
@@ -152,9 +169,9 @@ function describeRefusals(offers, conditions, candidates, asOf) {
       for (const offer of offers) {
         const cred = offer.term.credential;
         const slots = candidates.filter((c) => c.offer === offer.term.id);
-        const refused = slots.filter((c) => credentialProblem(term, cred, dayOf(c.window)));
+        const refused = slots.filter((c) => credentialProblem(term, c));
         if (!refused.length) continue;
-        const reason = credentialProblem(term, cred, dayOf(refused[0].window));
+        const reason = credentialProblem(term, refused[0]);
         const base = { party, kind: "credential", offer: offer.term.id, reason, number: cred?.number ?? null };
         if (reason === "not-found") {
           facts.push({ ...base, text: `${term.label} ${base.number ?? "(no number)"} is not in the register.` });
@@ -163,16 +180,23 @@ function describeRefusals(offers, conditions, candidates, asOf) {
           facts.push({ ...base, status: cred.status, expires: cred.expires ?? null,
             text: `${term.label} ${cred.number} has status "${cred.status}"${until}: not valid on any day.` });
         } else {
-          facts.push({ ...base, expires: cred.expires, windows: refused.map((c) => c.window),
-            text: `${term.label} ${cred.number} expires ${cred.expires}, before ${refused.map((c) => c.window).join(", ")}.` });
+          const windows = refused.map((c) => c.window);
+          const before = offer.term.finishDays ? `the work of ${windows.join(", ")} is finished` : windows.join(", ");
+          facts.push({ ...base, expires: cred.expires, windows, text: `${term.label} ${cred.number} expires ${cred.expires}, before ${before}.` });
         }
       }
     }
     if (term.kind === "access") {
-      const offered = [...new Set(candidates.map((c) => c.window))];
-      if (offered.length && !offered.some((w) => term.answers[w] === "yes")) {
-        facts.push({ party, kind: "access", reason: "none-accepted", windows: offered.sort(),
+      const offered = [...new Set(candidates.map((c) => c.window))].sort();
+      const open = offered.filter((w) => term.answers[w] === "yes");
+      const atOpen = candidates.filter((c) => open.includes(c.window));
+      if (offered.length && !open.length) {
+        facts.push({ party, kind: "access", reason: "none-accepted", windows: offered,
           text: `${party} said yes to none of the ${offered.length} offered slots.` });
+      } else if (atOpen.length && !atOpen.some((c) => KINDS.access.passes(term, c))) {
+        const unknown = atOpen.some((c) => c.hours === undefined) ? " or does not say how long it takes" : "";
+        facts.push({ party, kind: "access", reason: "too-long", maxHours: term.maxHours, windows: open,
+          text: `${party} said yes only for slots of up to ${plural(term.maxHours, "hour")}; every offer at those slots takes longer${unknown}.` });
       }
     }
   }
@@ -186,6 +210,10 @@ function readDeal(deal) {
   const isWindow = (s) => typeof s === "string" && WINDOW.test(s) && isDate(dayOf(s))
     && Number(s.slice(11, 13)) < 24 && Number(s.slice(14, 16)) < 60;
   const isUsd = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
+  // A field that may be left out: a whole number, not below least.
+  const count = (term, field, least, here) => {
+    if (term[field] !== undefined && !(Number.isInteger(term[field]) && term[field] >= least)) fail(`${here}.${field}`, `expected a whole number, ${least} or more`);
+  };
 
   if (!deal || typeof deal !== "object") fail("deal", "expected an object");
   if (!isDate(deal.asOf)) fail("deal.asOf", "expected a date YYYY-MM-DD");
@@ -213,6 +241,8 @@ function readDeal(deal) {
         if (!isUsd(term.usd)) fail(`${here}.usd`, "expected a price of 0 or more");
         if (!Array.isArray(term.windows)) fail(`${here}.windows`, "expected a list");
         term.windows.forEach((w, i) => { if (!isWindow(w)) fail(`${here}.windows[${i}]`, `"${w}" is not YYYY-MM-DDTHH:MM`); });
+        count(term, "hours", 1, here);
+        count(term, "finishDays", 0, here);
         const cred = term.credential;
         if (cred != null && cred.expires != null && !isDate(cred.expires)) fail(`${here}.credential.expires`, "expected a date YYYY-MM-DD or null");
       }
@@ -227,6 +257,7 @@ function readDeal(deal) {
           if (!isWindow(w)) fail(`${here}.answers`, `"${w}" is not YYYY-MM-DDTHH:MM`);
           if (a !== "yes" && a !== "no") fail(`${here}.answers["${w}"]`, `expected "yes" or "no"`);
         }
+        count(term, "maxHours", 1, here);
       }
     });
   });

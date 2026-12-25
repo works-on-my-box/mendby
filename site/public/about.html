@@ -18,18 +18,20 @@
 <main class="wrap about">
   <h1>About %NAME%</h1>
   <p id="copy-date" class="source">The city's data on this site comes from a dated copy of NYC Open Data.</p>
-  <nav class="about-toc" aria-label="On this page"><a href="#how-it-works">How it works</a> · <a href="#real-and-sample">Real and sample</a> · <a href="#privacy">Privacy</a> · <a href="#for-contractors">For contractors and developers</a></nav>
+  <nav class="about-toc" aria-label="On this page"><a href="#how-it-works">How it works</a> · <a href="#real-and-sample">Real and sample</a> · <a href="#your-home">Is this your home?</a> · <a href="#privacy">Privacy</a> · <a href="#for-contractors">For contractors and developers</a></nav>
 
   <section id="how-it-works" aria-labelledby="how-heading">
     <h2 id="how-heading">How it works</h2>
     <ol>
       <li><b>See what must be fixed, and by when.</b> Type an address: the building's open violations, each with its legal deadline and the days left. Repairs you can plan a visit for come first.</li>
-      <li><b>Get prices without a phone call.</b> Set your limit and ask. Each contractor answers with one price and three visit times. They learn the kind of work, the borough and the deadline, not your limit.</li>
-      <li><b>Find a time when someone can open the door.</b> The tenant's page says yes or no to the times that fit, and only to times a contractor has offered. It gives no list of door times. Work on the building itself skips this step.</li>
-      <li><b>Get the earliest visit that works.</b> It is within your limit and by the deadline (or as soon as possible when the deadline has passed), the tenant said yes, and the contractor's license is valid on that day. If nothing fits, you see what would help, such as how much higher your limit would need to be.</li>
-      <li><b>Book it and keep the receipt.</b> You confirm in the contractor's own window and type your contact details there. The receipt says what was agreed. Anyone can check that the visit follows from the answers on it, and that each site signed its answer.</li>
+      <li><b>Get prices without a phone call.</b> Type your limit and ask. Each contractor answers with one price, three visit times, how long the visit takes and whether one visit finishes the work. They learn the kind of work, the borough and the deadline, not your limit.</li>
+      <li><b>Find a time when someone can open the door.</b> The tenant's page says yes or no to the times that fit, and only to times a contractor has offered, and says the longest visit its yes covers. It gives no list of door times. Work on the building itself skips this step.</li>
+      <li><b>Get the earliest visit that works.</b> It is within your limit, it finishes the work by the deadline (or as soon as possible when the deadline has passed), the tenant said yes to that time and to a visit of that length, and the contractor's license is valid on that day. If nothing fits, you see what would help, such as how much higher your limit would need to be.</li>
+      <li><b>Book it and keep the receipt.</b> The contractor you book, and only that one, gets the address, the city's number and text of the violation and the tenant's signed answer. You confirm in its own window and type your contact details there. The receipt says what was agreed, and the contractor's site signs the booking. Anyone can check that the visit follows from the answers on the receipt, and that each site signed its own.</li>
     </ol>
     <p>No price, license or date is left to the AI model: %NAME%'s code checks them and picks the visit. The assistant carries the questions and the answers, and asks another site only after you press Allow.</p>
+    <p><b>Why an AI model at all.</b> %NAME% and a contractor's site never agreed on an API. %NAME% sends one plain sentence, such as “Sealed offer for plaster_paint work in BROOKLYN, correct by 2027-01-12.”, and that site's own assistant turns it into that site's own action, on that site's terms. A contractor with other software, prices or rules can answer the same sentence. What binds anyone is not an assistant's words but the line each site's server signs. A full run usually makes %MODEL_CALLS% model calls, and none of them decides anything: %SENDING_CALLS% send the requests the code wrote, %READING_CALLS% read them on the other side.</p>
+    <p>Every model call and every message between the assistants, since the page was loaded, is listed under Chat with the assistant, Developer, with Export JSON; See every call, under the step buttons, opens the list. What the page's own code adds to a message is not in that list; the message's card names it.</p>
     %MODEL_HOW%
   </section>
 
@@ -38,6 +40,32 @@
     <p><b>Real:</b> the violations, their classes, deadlines and statuses; the copy of the city's register of home improvement contractor licenses (DCWP) and the license check against it; the rule that a license must be valid on the day of the visit; the code that picks the visit, and its receipts.</p>
     <p><b>Sample:</b> %SAMPLE_CONTRACTORS% and the tenant's page: their sites, their licenses (in a sample register), their prices and their calendars. No real company or household receives anything you do here.</p>
     <p>The sample licenses are checked by the same code that checks a real license number against the copy of the city's register: <a href="./#licence-heading">try a real number in the license check</a>.</p>
+    <p><b>One visit.</b> %NAME% agrees a single visit. A contractor whose work needs a later visit too says so in its offer, and %NAME% does not take that offer.</p>
+    <h3>What the data does not say</h3>
+    <ul>
+      <li><b>What changed after the copy was made.</b> Each building links to its official HPD page.</li>
+      <li><b>Anything older.</b> Violations more than 30 days past their correct-by date when the copy was made are not in it, so “no open violations” here does not mean that the building has none.</li>
+      <li><b>Whether the repair was done.</b> When the record says that the owner has reported a correction, that is the owner's word. %NAME% shows it and plans no visit, unless the record also says that the city found the violation still there, returned it to open or sent a new notice.</li>
+      <li><b>Why a repair is late,</b> or whether the tenant agrees with the record.</li>
+      <li><b>Orders to vacate.</b> The copy holds only violations with a correct-by date, so an order itself is not in it. Where the city wrote that a vacated apartment was lived in again, %NAME% says so and plans no visit there. For any other apartment, check Repair/Vacate Orders on the building's official page.</li>
+      <li><b>Court cases and complaints:</b> only on the city's page.</li>
+      <li><b>The first correct-by date.</b> The correct-by date here is the current one. The city's page shows the original date, so the two differ where the city gave more time.</li>
+      <li><b>Who runs a website.</b> A contractor's site declares its license number, and %NAME% checks the number, not the site.</li>
+    </ul>
+    <p>%NAME% does not check who you are either. Anyone can type an address and plan a visit there with the samples, and nobody comes. A real contractor and a real tenant's page have to make sure who is asking before they say yes.</p>
+  </section>
+
+  <section id="your-home" aria-labelledby="home-heading">
+    <h2 id="home-heading">Is this your home?</h2>
+    <p>These records are the city's, not %NAME%'s. %NAME% shows a copy of NYC Open Data and adds the days left and the kind of work.</p>
+    <ul>
+      <li><b>Not fixed, or a new problem:</b> make a complaint to <a href="https://portal.311.nyc.gov/article/?kanumber=KA-01074">311</a>. HPD, the city's housing department, first tries to reach the building's managing agent and then you. If the problem is not corrected, or HPD cannot reach you, it sends an inspector and can issue a violation.</li>
+      <li><b>The record says the owner reported it corrected, and it is not:</b> HPD sends the tenant a notice of the owner's report (<a href="https://www.nyc.gov/assets/hpd/downloads/pdfs/services/certification-of-corrections-cy25.pdf">form CIV-14</a>) when that report is in order. The tenant can challenge it by phone, e-mail or mail, as the letter says. Unless the city inspects again, it <a href="https://www.nyc.gov/site/hpd/services-and-information/penalties-and-fees.page">closes the violation 70 days after the owner's report</a>. Lead paint, and mold of class B or C, are exceptions.</li>
+      <li><b>The record is wrong:</b> only HPD can change it. Its Code Enforcement offices are listed by borough on <a href="https://www.nyc.gov/site/hpd/contact/borough-service-centers.page">HPD's page</a>.</li>
+      <li>%NAME% has no accounts and keeps nothing about you. It cannot change the city's record.</li>
+      <li>A sample page answers for the tenant on this site. Nobody who lives at an address shown here was asked anything, and nothing was sent to them.</li>
+      <li>Write to us: <a href="mailto:%EMAIL%">%EMAIL%</a>. An <a href="%CONTACT%">issue on GitHub</a> is public: do not put your address in one.</li>
+    </ul>
   </section>
 
   <section id="privacy" aria-labelledby="privacy-heading">
@@ -46,8 +74,18 @@
       <li>No accounts, no cookies, no analytics. Like any website, the hosting provider (Cloudflare) processes your IP address to deliver the pages.</li>
       <li>There is no search server: your browser downloads the building index and the data file of the building you open.</li>
       %MODEL_PRIVACY%
-      <li>A partner site gets only the requests you allow on its card, which shows what will be sent, and reads of its public key file: your browser reads it to check the signature on that site's answer, on this page after you allowed a request to it, and on the receipt check page when you check a receipt. Those reads say nothing about the repair. After Always allow, this site's own step requests to that partner go without a card for the rest of this visit; any other message still asks. If the assistant changes a step's request, nothing is sent. The three steps never send your limit to a partner. In the open chat a partner gets exactly the text on its card, so read the card before you allow it. The receipt leaves your limit out and names only the offers within it, so it shows that your limit is at least the dearest price on it.</li>
-      <li>The contact name and phone you type in a contractor's window go to that contractor's site, not to %NAME%. The sample contractors do not store them.</li>
+      <li>A partner site gets only the requests you allow, and its card shows what will be sent:
+        <ul>
+          <li>Step 1, each contractor: the kind of work, the borough and the deadline.</li>
+          <li>Step 2, the tenant's page: the visit times, with the contractors' signed lists of the times they offered. Not the address, the apartment, a price or how long each contractor needs.</li>
+          <li>Step 3, the contractor you book and no other: the visit time, its own offer number and the receipt code; and, from this site's code and not through the AI model, the address, the apartment, the city's number and text of the violation, and the tenant's signed answer: yes to this time, with its answers for the other times you asked about, and the longest visit its yes covers. Work on the building itself has no apartment and no tenant's answer to send.</li>
+        </ul>
+        No step sends your limit to a partner, or one contractor's price to another. If the assistant rewords a step's request, the site sends its own text instead.</li>
+      <li>After Always allow, this site's own step requests to that partner go without a card until you load the page again, step 3's with the address too: the card that opens the contractor's window then says what it gets. Any other message still asks.</li>
+      <li>In the open chat a partner gets the text on its card, so read the card before you allow it. When that text books the visit on the board, the contractor also gets what step 3 sends.</li>
+      <li>Your browser also reads a partner's public key file, to check the signature on its answer: on this page after you allowed a request to it, and on the receipt check page when you check a receipt. Those reads say nothing about the repair.</li>
+      <li>Your limit, the violation and the answers on the board stay in this browser tab until you close it or plan another repair, so that changing the AI connection does not lose them. When the page loads again it checks them again and, for that, reads the public key file of each site that had answered.</li>
+      <li>The contact name and phone you type in a contractor's window go to that contractor's site, not to %NAME%. The sample contractors store neither them nor the address.</li>
       %RECEIPT_PRIVACY%
     </ul>
   </section>
@@ -55,20 +93,29 @@
   <section id="for-contractors" aria-labelledby="contractors-heading">
     <h2 id="contractors-heading">For contractors and developers</h2>
     <ul>
-      <li>A contractor's site becomes a party with the Accord kit: it publishes a small file about itself at /.well-known/accord-party.json and answers requests with its own terms.%KIT_LINK% The steps for a contractor are in parties/README.md, "Connect a contractor".</li>
-      <li>Its prices, calendar and lowest price stay on its own server. Other sites get only its offers: one price and the next three free times.</li>
-      <li>An offer and a tenant's yes or no each come from their own site's server, signed with that site's key. %NAME% counts an answer only when that site's own page returned it to your browser in the same message and the signature fits the key the site publishes. What an assistant changes, leaves out or writes itself does not count: in a step %NAME% takes the answer from the site's page, not from the assistant's words. The signatures stay on the receipt, where anyone can check them again. A signature shows that the holder of a site's key gave an answer with that date on it; it does not show that the site is a real business. A booking counts only when the contractor's own window returned it, for the visit and the price on the receipt.</li>
-      <li>A contractor asked again on the same day with the same terms gives the same offer, and an offer's number no longer works once its price or its times have changed. A tenant's page answers at most %MAX_WINDOWS% exact times in one request, and only times in a signed list from a contractor it knows. The sample contractors give an offer to anyone, so a caller can still learn the tenant's answer for the times they offer, a few each day; asked day after day, these add up to its usual hours.</li>
+      <li>A contractor's site becomes a party with the <a href="%REPO%/tree/main/kit">Accord kit</a>: it publishes a small file about itself at /.well-known/accord-party.json and answers requests with its own terms. The steps are in <a href="%REPO%/blob/main/parties/README.md#connect-a-contractor">parties/README.md</a>, “Connect a contractor”.</li>
+      <li>Its prices, calendar and lowest price stay on its own server. Other sites get only its offers: one price, the next three free times, how long a visit takes and when the work is finished.</li>
+      <li>An offer and a tenant's yes or no each come from their own site's server, signed with that site's key. %NAME% counts an answer only when that site's own page returned it to your browser in the same message and the signature fits the key the site publishes. What an assistant changes, leaves out or writes itself does not count: in a step %NAME% takes the answer from the site's page, not from the assistant's words. The signatures stay on the receipt, where anyone can check them again. A signature shows that the holder of a site's key gave an answer with that date on it; it does not show that the site is a real business. A booking counts only when the contractor's own window returned it and that contractor's site signed it for this visit, price, address and receipt.</li>
+      <li>A visit inside an apartment needs the tenant's signed yes on the contractor's side as well: a sample contractor's server checks that the yes is for that time, for a visit that long and of the same day, and books nothing without it.</li>
+      <li>A contractor asked again on the same day with the same terms gives the same offer, and an offer's number no longer works once its price, its times or the length of its visit have changed. A tenant's page answers at most %MAX_WINDOWS% exact times in one request, and only times in a signed list from a contractor it knows. The sample contractors give an offer to anyone, so a caller can still learn the tenant's answer for the times they offer, a few each day; asked day after day, these add up to its usual hours.</li>
       <li>Every agreement has a receipt with a SHA-256 hash that anyone can check again. The code that picks the visit and the check are plain code with no AI model.</li>
-      <li>Other sites can read the open violations at an address from this site, from the same dated copy, through its shared action for open violations.</li>
     </ul>
+    <h3 id="call-this-site">Call this site from yours</h3>
+    <p>Any agent site on the <a href="https://github.com/cognizant-ai-labs/agentic-web">agentic-web</a> runtime of December 11, 2026 or newer can ask this one for the open violations at an address, or of one apartment there: up to 25, from the same dated copy, with its source and its date. Your visitor allows the call on your page and needs no account here. The call runs on the AI model your page uses, and changes nothing.</p>
+    <dl class="call-site">
+      <dt>The network's address</dt><dd><code><span class="this-site">%SITE%</span>/%NETWORK%</code></dd>
+      <dt>In your agent-manifest.json</dt><dd><code>"allowed_peers": ["<span class="this-site">%SITE%</span>"]</code></dd>
+      <dt>In the agent that asks, in your network file</dt><dd><code>"tools": ["<span class="this-site">%SITE%</span>/%NETWORK%"]</code></dd>
+      <dt>Check it first, from a clone of the agentic-web repository</dt><dd><code>node skills/agentify-website/scripts/check_partner.mjs <span class="this-site">%SITE%</span>/%NETWORK%</code></dd>
+    </dl>
+    <p>A repair visit is planned only on this page, because the owner's limit and the owner's Allow stay in the owner's browser. The sample contractors' sites give any agent site an offer in the same way, and book only for the sites they name. For an agreement on your own site, take the <a href="%REPO%/tree/main/kit">Accord kit</a>.</p>
   </section>
 
   %SOURCE_SECTION%
 </main>
 
 <footer class="wrap site-foot">
-  <nav aria-label="About %NAME%"><a href="about.html#how-it-works">How it works</a> · <a href="about.html#real-and-sample">Real and sample</a> · <a href="about.html#privacy">Privacy</a> · <a href="about.html#for-contractors">For contractors and developers</a>%SOURCE_LINK%%CONTACT_LINK%</nav>
+  <nav aria-label="About %NAME%"><a href="about.html#how-it-works">How it works</a> · <a href="about.html#real-and-sample">Real and sample</a> · <a href="about.html#your-home">Is this your home?</a> · <a href="about.html#privacy">Privacy</a> · <a href="about.html#for-contractors">For contractors and developers</a>%SOURCE_LINK%%CONTACT_LINK%</nav>
   <p>%NAME% is not affiliated with the City of New York, HPD or DCWP. Nothing here is legal advice; check the official building page before acting.</p>
 </footer>
 

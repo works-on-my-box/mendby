@@ -25,7 +25,7 @@ before(async () => {
   stranger = await newKey();
   const offers = { larkspur: await offerFor("larkspur"), thriftwell: await offerFor("thriftwell") };
   const windows = [...new Set(Object.values(offers).flatMap((o) => o.windows))].sort();
-  const door = { hours: { Tue: ["13:00"], Wed: ["13:00"], Thu: ["09:00"] }, away: [] };
+  const door = { hours: { Tue: ["13:00"], Wed: ["13:00"], Thu: ["09:00"] }, away: [], longestVisitHours: 3 };
   const known = { larkspur: [publicKey(key.larkspur)], thriftwell: [publicKey(key.thriftwell)] };
   const answer = await answerWithLine({ windows, offered: Object.values(offers).map((o) => o.times) }, party["tenant-door"], door, known, DAY, key["tenant-door"]);
   deal = {
@@ -34,8 +34,9 @@ before(async () => {
     parties: [
       { id: "owner", role: "owner", terms: [{ kind: "maxPrice", usd: 400, visibility: "private" }, { kind: "deadline", date: JOB.correctBy }] },
       ...Object.entries(offers).map(([id, o]) => ({ id, role: "contractor", sample: true, signed: o.signed,
-        terms: [{ kind: "offer", id: o.offerId, usd: o.usd, windows: o.windows, credential: LICENCES[id] }] })),
-      { id: "tenant-door", role: "tenant", sample: true, signed: answer.signed, terms: [{ kind: "access", answers: Object.fromEntries(answer.answers.map((a) => [a.window, a.answer])) }] },
+        terms: [{ kind: "offer", id: o.offerId, usd: o.usd, windows: o.windows, hours: o.hours, finishDays: o.finishDays, credential: LICENCES[id] }] })),
+      { id: "tenant-door", role: "tenant", sample: true, signed: answer.signed,
+        terms: [{ kind: "access", answers: Object.fromEntries(answer.answers.map((a) => [a.window, a.answer])), maxHours: answer.maxHours }] },
     ],
   };
   ({ receipt } = await issueReceipt(deal));
@@ -85,6 +86,11 @@ test("the receipt gives other terms than the party signed: a price, an answer, o
   await bad("terms", "larkspur", changed((r) => { of(r, "larkspur").terms[0].usd = 95; }), "the price");
   await bad("terms", "tenant-door", changed((r) => { const { answers } = of(r, "tenant-door").terms[0]; for (const w of Object.keys(answers)) answers[w] = "yes"; }), "the answers");
   await bad("terms", "thriftwell", changed((r) => { of(r, "thriftwell").terms[0].windows.push("2026-12-11T09:00"); }), "one more time");
+  // How long a visit takes, when its work is finished, how long a visit the yes is for: changed, or taken off.
+  for (const [id, field, value] of [["larkspur", "hours", 1], ["larkspur", "finishDays", 1], ["tenant-door", "maxHours", 9]]) {
+    await bad("terms", id, changed((r) => { of(r, id).terms[0][field] = value; }), field);
+    await bad("terms", id, changed((r) => { delete of(r, id).terms[0][field]; }), `no ${field}`);
+  }
   for (const windows of [5, {}, true, null]) await bad("terms", "larkspur", changed((r) => { of(r, "larkspur").terms[0].windows = windows; }), `windows ${JSON.stringify(windows)}`);
   await bad("terms", "larkspur", changed((r) => { of(r, "larkspur").terms.push(null); }), "a term that is null");
   // The order of the times does not count, nor a time named twice.

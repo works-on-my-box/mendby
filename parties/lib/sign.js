@@ -39,6 +39,29 @@ export async function madeBy({ statement, sig }, keys) {
   return false;
 }
 
+export const MAX_STATEMENT = 1024; // characters; eight times need fewer than 500
+
+// The statement of { statement, sig } as an object when the party it names is a known one and one of
+// that party's keys signed it; null for anything else, however malformed. known: { "<id>": its public
+// keys }. What the statement says is for the reader to look at.
+export async function readFrom(signed, known) {
+  if (!hasOnly(signed, ["sig", "statement"]) || typeof signed.sig !== "string"
+    || typeof signed.statement !== "string" || signed.statement.length > MAX_STATEMENT) return null;
+  let said;
+  try {
+    said = JSON.parse(signed.statement);
+  } catch {
+    return null;
+  }
+  const named = Boolean(said) && typeof said.party === "string" && Object.hasOwn(known, said.party);
+  return named && await madeBy(signed, known[said.party]) ? said : null;
+}
+
+// An object with exactly these fields, named in alphabetical order.
+export function hasOnly(value, fields) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value) && Object.keys(value).sort().join() === fields.join();
+}
+
 // The public half of a private key, as the party file lists it.
 export const publicKey = (key) => ({ kty: "OKP", crv: ED, x: key.x });
 

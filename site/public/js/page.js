@@ -44,10 +44,13 @@ function keys(partner, { fresh = false } = {}) {
 
 export const repair = new Repair({ partners: PARTNERS, licence, keys, today: () => copy.today() });
 
+// What the receipt of a repair planned now says of the data it was planned from.
+export const sources = () => [
+  { name: copy.meta.source, datasetModified: copy.meta.dataset_modified, copiedAtNewYork: copy.meta.copied_at_new_york },
+  { name: "Sample license register of the sample contractors", note: "not the city register" },
+];
+
 export const ready = copy.open().then(() => {
-  repair.sources = [
-    { name: copy.meta.source, datasetModified: copy.meta.dataset_modified, copiedAtNewYork: copy.meta.copied_at_new_york },
-    { name: "Sample license register of the sample contractors", note: "not the city register" },
-  ];
+  repair.sources = sources();
   return copy;
 });

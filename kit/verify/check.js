@@ -1,18 +1,24 @@
 // The receipt check in words, for the page and for Node: recompute the hash of the receipt,
 // compare it with the hash the other side showed, run the solver again on the receipt's own
 // data, and check who signed the terms on it, when whoever checks gives the parties' keys. The
-// same module runs in the browser and in Node. On the page ./accord/ sits next to it
-// (kit/build.mjs puts it there); kit/check.mjs passes the Accord code in instead.
+// same module runs in the browser and in Node. On the page ./accord/ and ./place.js, the words for a
+// place in a building (site/public/js/place.js), sit next to it (kit/build.mjs puts them there);
+// kit/check.mjs passes both in instead.
 
 const HASH = /^[0-9a-f]{64}$/;
 // A receipt is a few KB. The solver's work grows much faster than the text: a long one, which
 // anybody can put into a link, would hold the page for minutes.
 const MAX_TEXT = 65_536;
+const MAX_BOOKING = 4_096; // a booking is one statement: about a fifth of this
 
 // What the check comes to, by name: a page may say it in its own words (outcome in the result).
 const VERDICTS = {
   refused: "The receipt does not check out.",
   bad: "The receipt does not check out.",
+  "no-booking": "What came next to this receipt is not a signed booking.",
+  "stranger-booking": "The booking next to this receipt is not signed by its contractor's site.",
+  "other-booking": "The booking next to this receipt is for another receipt, visit or address.",
+  booked: "The receipt checks out, and the contractor's site signed the booking for it.",
   unsigned: "The choice follows from this receipt's data, but not every party's terms are signed with a key you gave.",
   unread: "The choice follows from this receipt's data. Its signatures were not checked: a party's keys could not be read.",
   platform: "The choice follows from this receipt's data. Its signatures were not checked: there is no Ed25519 here.",
@@ -22,7 +28,8 @@ const VERDICTS = {
   unchecked: "The receipt checks out. Its signatures were not checked.",
   good: "The receipt checks out.",
 };
-const TONES = { good: "yes", unchecked: "yes", refused: "no", bad: "no" };
+const TONES = { good: "yes", unchecked: "yes", booked: "yes", refused: "no", bad: "no", "no-booking": "no", "stranger-booking": "no", "other-booking": "no" };
+const AGAINST = { format: "no-booking", stranger: "stranger-booking", other: "other-booking" }; // by the booking's state
 const result = (outcome, rest) => ({ ok: TONES[outcome] === "yes", outcome, verdict: VERDICTS[outcome], tone: TONES[outcome] ?? "", ...rest });
 const refuse = (line) => result("refused", { lines: [line] });
 
@@ -40,18 +47,96 @@ const refuse = (line) => result("refused", { lines: [line] });
 //   sample    { sha256, keys }, the kit's sample receipt (readSample below). The receipt with
 //             that hash, and no other, is checked with those keys, which are examples that
 //             anyone can read, and not with keysFor.
+//   booking   { text, bookedStatement, wholeBuilding }, the booking of the visit that its contractor's
+//             site signed, as text (checkBooking below). With one the receipt checks out only when it
+//             is for this receipt and one of that site's keys signed it. The contractor signed the
+//             receipt's hash in it, so no other hash is needed then to compare with.
+//   placeWords  (apartment) -> where that is in the building, in words; by default the one in ./place.js.
 // Without any keys the signatures are not checked, and the verdict says so. Terms on the receipt
 // that are not the ones in the statement next to them fail it with keys and without.
 export async function checkReceipt(text, expected = "", accord, options = {}) {
   const modules = accord ?? await import("./accord/index.js");
+  const placeWords = options.placeWords ?? (await import("./place.js")).placeWords;
   try {
-    return await check(text, expected, modules, options);
+    return await check(text, expected, modules, { ...options, placeWords });
   } catch (error) {
     return refuse(`This receipt cannot be read: ${error.message}`);
   }
 }
 
-async function check(text, expected, { SOLVER_VERSION, checkSignatures, verifyReceipt }, { fromLink = false, keysFor = null, named = [], sample = null }) {
+// Whether a contractor's site signed the booking of exactly the visit on this receipt. What it signs is
+// worked out from the receipt and compared whole: the receipt's hash, the offer, the time, the price
+// and the license, the address, the apartment and the violation, and the tenant's signed answer.
+//   text     the booking, { statement, sig } as JSON text, as the contractor's window gave it back
+//   receipt  the receipt, an object
+//   keysFor  as in checkReceipt; without it the signature is not checked
+//   bookedStatement, wholeBuilding   what a contractor signs for a booking (parties/lib/offer-line.js),
+//            and whether an apartment on a receipt stands for the whole building, which a booking gives
+//            as null (site/public/js/nyc-copy.js); from the caller, as accord is
+// Gives { state, party, said }: the contractor's id on the receipt and the statement, once it is one.
+//   "signed"     one of the site's keys signed the booking of this visit
+//   "format"     it is not a booking
+//   "stranger"   none of the site's keys made the signature
+//   "other"      it is for another receipt, visit or address; differs: the fields that are not this
+//                receipt's
+//   "unchecked"  it is for this receipt, and nobody checked who signed it; why: "no-keys" (no keysFor),
+//                "no-site", "unread" or "platform", as checkSignatures gives them
+export async function checkBooking(text, receipt, { keysFor = null, bookedStatement, wholeBuilding, accord = null }) {
+  const { canCheckSignatures, canonicalJson, madeBy, sha256Hex } = accord ?? await import("./accord/index.js");
+  const { decision, subject } = receipt;
+  const parties = Array.isArray(receipt.parties) ? receipt.parties : [];
+  const party = decision?.party;
+  const signed = readBooking(text);
+  if (!signed) return { state: "format", party };
+  const said = JSON.parse(signed.statement);
+
+  let made = null;
+  let why = "no-keys";
+  if (keysFor) {
+    try {
+      const keys = await keysFor(party);
+      why = !Array.isArray(keys) ? "no-site" : "platform";
+      if (Array.isArray(keys) && await canCheckSignatures()) made = await madeBy(signed, keys);
+    } catch {
+      why = "unread";
+    }
+  }
+  if (made === false) return { state: "stranger", party, said };
+
+  const terms = (p) => (Array.isArray(p?.terms) ? p.terms : []);
+  const contractor = parties.find((p) => p?.id === party);
+  const { building, violation } = subject ?? {};
+  const apartment = wholeBuilding(violation?.apartment) ? null : violation.apartment;
+  // Whatever is not on the receipt as it should be is left out, and so equals nothing that was signed.
+  const own = await bookedStatement({ id: party, sample: contractor?.sample }, {
+    offer: { offerId: decision?.offer, usd: decision?.usd, licence: terms(contractor).find((t) => t?.id === decision?.offer)?.credential?.number },
+    window: decision?.window,
+    receiptSha256: await sha256Hex(canonicalJson(receipt)),
+    place: { address: building?.address, apartment, violation: violation?.id },
+    door: apartment === null ? null : parties.find((p) => terms(p).some((t) => t?.kind === "access"))?.signed ?? null,
+  }, said.day).catch(() => ({}));
+  const form = (value) => { try { return canonicalJson(value); } catch { return null; } };
+  const differs = [...new Set([...Object.keys(own), ...Object.keys(said)])].filter((key) => form(said[key]) === null || form(said[key]) !== form(own[key])).sort();
+  if (differs.length) return { state: "other", party, differs, said };
+  return made ? { state: "signed", party, said } : { state: "unchecked", party, why, said };
+}
+
+// { statement, sig } from the text of a booking, when it is exactly that and the statement is one of a
+// booking, with a day that is in the calendar; null for anything else.
+function readBooking(text) {
+  if (text.length > MAX_BOOKING) return null;
+  try {
+    const signed = JSON.parse(text);
+    if (Object.keys(signed).sort().join() !== "sig,statement") return null;
+    const { format, day } = JSON.parse(signed.statement);
+    return format === "accord-booked/1" && typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day) && new Date(`${day}T00:00:00Z`).toISOString().startsWith(day) ? signed : null;
+  } catch {
+    return null;
+  }
+}
+
+async function check(text, expected, accord, { fromLink = false, keysFor = null, named = [], sample = null, booking = null, placeWords }) {
+  const { SOLVER_VERSION, checkSignatures, verifyReceipt } = accord;
   if (text.length > MAX_TEXT) return refuse("This receipt is too large to check.");
   let receipt;
   try {
@@ -67,6 +152,7 @@ async function check(text, expected, { SOLVER_VERSION, checkSignatures, verifyRe
   const bySample = Boolean(sample) && r.sha256 === sample.sha256;
   const keys = bySample ? async (id) => (Object.hasOwn(sample.keys, id) ? sample.keys[id] : null) : keysFor;
   const signatures = await checkSignatures(receipt, keys ?? undefined);
+  const booked = booking && await checkBooking(booking.text, receipt, { ...booking, keysFor: keys, accord });
   const lines = [`SHA-256 of this receipt: ${r.sha256}`];
   lines.push(!want ? "No hash given to compare with."
     : !fromLink ? `Same as the hash you have: ${r.hashMatches ? "yes" : "no, the receipt was changed or it is another receipt"}`
@@ -89,6 +175,15 @@ async function check(text, expected, { SOLVER_VERSION, checkSignatures, verifyRe
   const missing = named.filter((id) => !parties.some((p) => p?.id === id));
   if (bySample) lines.push("This sample is signed with the example keys of the source, which anyone can read: its signatures show how the check works, not who signed.");
   lines.push(...signatureLines(signatures, must, Boolean(keys), receipt.asOf), ...missing.map((id) => `${id} is not on this receipt.`));
+  // Where in the building the work is, in words; what is no text at all is quoted, and so is the apartment that a
+  // receipt with no violation does not have.
+  const place = (at) => (at && (at.apartment == null || typeof at.apartment === "string") ? placeWords(at.apartment) : `apartment ${written(at?.apartment)}`);
+  if (booked) lines.push(bookingLine(booked, place));
+  // Where the work is: on a receipt it stands in its subject, which no party signs.
+  const { building, violation } = receipt.subject ?? {};
+  if (booked?.state !== "signed" && (building?.address || violation?.id)) {
+    lines.push(`Nobody signed the address and the violation on this receipt: ${written(building?.address)}, ${place(violation)}, violation ${written(violation?.id)}. A booking signed by the contractor's site covers them.`);
+  }
   // A party that gave conditions and no offer or answer, such as the owner, need not be signed, and
   // the check does not know what its conditions were, or whether there were any: whoever checks
   // compares them.
@@ -111,19 +206,31 @@ async function check(text, expected, { SOLVER_VERSION, checkSignatures, verifyRe
   }
 
   // The first that applies. The receipt checks out when it is the receipt with the hash you were
-  // shown, its choice follows from its data and, with keys, every party in must is signed and
-  // every party named is there.
+  // shown, or that the contractor's site signed in the booking, its choice follows from its data and,
+  // with keys, every party in must is signed and every party named is there.
   const some = (test) => must.some(test);
   const outcome = signatures.some((s) => s.state === "bad") ? "bad"
     : !r.choiceFollows || (want && !r.hashMatches) ? "refused"
-      : keys && some((s) => s.state === "unsigned" || s.why === "no-site") ? "unsigned"
-        : keys && some((s) => s.why === "unread") ? "unread"
-          : keys && some((s) => s.why === "platform") ? "platform"
-            : missing.length ? "missing"
-              : !want ? "no-hash"
-                : fromLink ? "link"
-                  : !keys && signatures.some((s) => s.state !== "unsigned") ? "unchecked" : "good";
-  return result(outcome, { ...r, expected: want || null, samples, signatures, bySample, lines });
+      : AGAINST[booked?.state] ? AGAINST[booked.state]
+        : keys && some((s) => s.state === "unsigned" || s.why === "no-site") ? "unsigned"
+          : keys && some((s) => s.why === "unread") ? "unread"
+            : keys && some((s) => s.why === "platform") ? "platform"
+              : missing.length ? "missing"
+                : booked?.state === "signed" ? "booked"
+                  : !want ? "no-hash"
+                    : fromLink ? "link"
+                      : !keys && (booked || signatures.some((s) => s.state !== "unsigned")) ? "unchecked" : "good";
+  return result(outcome, { ...r, expected: want || null, samples, signatures, bySample, booking: booked, lines });
+}
+
+function bookingLine({ state, party, said, differs }, place) {
+  if (state === "format") return "The booking is not { statement, sig } with a statement of the format accord-booked/1.";
+  if (state === "stranger") return `The booking: none of the keys given for ${party} made its signature.`;
+  if (state === "other") return `The booking is for another receipt, visit or address. Not this receipt's: ${differs.join(", ")}.`;
+  if (state === "unchecked") return "The booking is for this receipt, and its signature was not checked.";
+  const { address, apartment, violation } = said.place;
+  return `Booked: ${party} signed on ${said.day} the booking of offer ${said.offer} for this receipt, ${said.window}, $${said.usd}, at ${address}, ${apartment === null ? "not in an apartment" : place(said.place)}, violation ${violation}`
+    + `${said.door ? `, on the signed answer of ${said.door.party}, dated ${said.door.day}` : ""}.`;
 }
 
 // A day or a time as the receipt writes it; what is no text at all is quoted.

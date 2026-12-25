@@ -1,16 +1,36 @@
 # Party sites
 
-Each party to a repair visit has its own site: two sample contractors and a sample tenant page. [Connect a contractor](#connect-a-contractor) adds another one. A party's private terms stay on its own server; other sites only get what the party's functions answer.
+Each party to a repair visit has its own site: three sample contractors and a sample tenant page. [Connect a contractor](#connect-a-contractor) adds another one. A party's private terms stay on its own server; other sites only get what the party's functions answer.
 
-- `templates/contractor/` — a contractor site. `POST /api/offer` gives a sealed offer for a trade, a borough and a correct-by date: a price, three visit windows, the license number and the offer as one line with a checksum, which also names the job the price is for. The same request on the same day gives the same offer with the same id. The id's last five characters are a check over the request, the price and the windows: when the price or the calendar has changed, the site no longer answers to the old id, and an id for a day to come does not exist. The check is not a secret. It ties an id to its offer; it does not stop someone who knows the offer from writing its id. Next to the offer comes `times`, a signed list of its three windows with no price (`lib/offered-times.js`): the site that asked passes it on to the tenant's page. `POST /api/book` books one window of one of this contractor's offers, in a window on the contractor's own site, and answers with a booking reference and the receipt hash it accepted. The booking reference is a checksum of the visit and its receipt, and the calling site works it out itself: the contractor's prefix, `B-` and the first 6 hex digits, in capitals, of the SHA-256 of `<offer id>|<window>|<receipt hash>`.
-- `templates/tenant/` — a tenant page. `POST /api/answer` says yes or no for exact visit windows, at most 8 per request, from today to 14 days ahead, also as one line with a checksum: the site that asked reads only that line. The door times are never sent as a list. The page answers only about times in a signed list from a contractor it knows; the build gives it the contractors' public keys. It keeps no count of requests, and the sample contractors give an offer to anyone, so a caller can still learn the answer for the times they offer, a few each day, and asked day after day these add up to its usual hours: a limit of this sample page. The caller sends those lists in `offered`, next to `windows`, as the contractors gave them; a list counts only on the day it is dated.
-- `sites/<id>/` — one data set per site: `party.json` (public: name, colour, license number, trades) and `private/` (the prices with the lowest price for each trade and the working calendar, or the door times; and the site's signing key, `key.json`). Two contractors come from the same template with different data.
+- `templates/contractor/` — a contractor site. `POST /api/offer` gives a sealed offer for a trade, a borough and a correct-by date: a price, three visit windows, `hours` (how long one visit takes), `finishDays` (how many days after the day of the visit the work is finished, `0` for in the visit itself), the license number and the offer as one line with a checksum, which also names the job the price is for. The same request on the same day gives the same offer with the same id. The id's last five characters are a check over the request, the price, the windows, the hours and the days: when one of them has changed, the site no longer answers to the old id, and an id for a day to come does not exist. The check is not a secret. It ties an id to its offer; it does not stop someone who knows the offer from writing its id. Next to the offer comes `times`, a signed list of its three windows with no price (`lib/offered-times.js`): the site that asked passes it on to the tenant's page. `POST /api/book` books one window of one of this contractor's offers, in a window on the contractor's own site, and answers with a booking reference, the receipt hash it accepted and `signed`, this site's signature on the booking. [A booking](#a-booking) says what it needs. The booking reference is a checksum of the visit and its receipt, and the calling site works it out itself: the contractor's prefix, `B-` and the first 6 hex digits, in capitals, of the SHA-256 of `<offer id>|<window>|<receipt hash>`.
+- `templates/tenant/` — a tenant page. `POST /api/answer` says yes or no for exact visit windows, at most 8 per request, from today to 14 days ahead, also as one line with a checksum: the site that asked reads only that line. With the answers comes `maxHours`, the longest visit its yes is for: the page is not told how long a visit takes, and whoever books compares the two. The door times are never sent as a list. The page answers only about times in a signed list from a contractor it knows; the build gives it the contractors' public keys. It keeps no count of requests, and the sample contractors give an offer to anyone, so a caller can still learn the answer for the times they offer, a few each day, and asked day after day these add up to its usual hours: a limit of this sample page. The caller sends those lists in `offered`, next to `windows`, as the contractors gave them; a list counts only on the day it is dated.
+- `sites/<id>/` — one data set per site: `party.json` (public: name, colour, license number, trades) and `private/` (the prices with the lowest price for each trade and the working calendar, or the door times; and the site's signing key, `key.json`). The three contractors come from the same template with different data: Larkspur is the first with a valid license, Tamarack is later and cheaper, and Thriftwell, the cheapest and the earliest, has a license that has expired.
 - The files in `sites/<id>/private/` are examples: anyone can read them here, and they serve a local run and the tests. The sites that are online run on other prices, calendars, door times and keys, kept in a folder outside this repository and given to the build with `--private`.
-- Each site signs what it answers: an offer, or a tenant's yes and no (`lib/sign.js`, Ed25519). The private key is `sites/<id>/private/key.json`, next to the terms; the public key is in the site's `/.well-known/accord-party.json`, in `keys`. `node parties/make-key.mjs <folder>` makes a key. The keys in this repository are examples that anyone can read, so their signatures prove nothing: the sites online sign with their own, and a build with `--private` stops on any example key. A site that changes its key lists the earlier public key in `previous` of its `key.json`, so that receipts signed with it still check. A contractor that changes its key is built and deployed together with the tenant's page: that page's `known-parties.json`, next to its functions, holds the key each contractor signs with now and no earlier one, so a key that was taken and changed opens no door. `knownKeys` in the `party.json` of a site built here is read only by a build without `--private`: it lets a local site accept signatures that the same site made online. For a contractor that runs its own site it holds that contractor's key.
+- Each site signs what it answers: an offer and a booking, or a tenant's yes and no (`lib/sign.js`, Ed25519). The private key is `sites/<id>/private/key.json`, next to the terms; the public key is in the site's `/.well-known/accord-party.json`, in `keys`. `node parties/make-key.mjs <folder>` makes a key. The keys in this repository are examples that anyone can read, so their signatures prove nothing: the sites online sign with their own, and a build with `--private` stops on any example key. A site that changes its key lists the earlier public key in `previous` of its `key.json`, so that receipts signed with it still check. A site that changes its key is built and deployed together with the other side of the visit: the `known-parties.json` next to a site's functions holds the key each site of the other side signs with now and no earlier one, so a key that was taken and changed opens no door. The tenant's page has the contractors' keys there, a contractor has the tenant's page's. `knownKeys` in the `party.json` of a site built here is read only by a build without `--private`: it lets a local site accept signatures that the same site made online. For a site that somebody else runs it holds that site's key.
 - `sample-register.json` — the licenses of the sample contractors. They are not in the city register.
 - `lib/` — the code behind the functions; `lib/offer-line.js` and `lib/answer-line.js` also read and check an offer line and an answer line on the receiving side.
 
 Each site publishes `/.well-known/accord-party.json`: its id, its role, its name, its public keys and, for a contractor, the license number it declares.
+
+## A booking
+
+An offer is made for a kind of work, a borough and a deadline. The contractor learns where the work is only when a visit is booked, and only the picked contractor does. The code of the site that asks adds two fields to the call of `book_visit`; its assistant sees neither:
+
+- `place`: `address` (1 to 120 characters), `apartment` (up to 10, left out when the work is not in one), `violation` (its number, digits as text), `text` (the city's text, up to 600 characters) and `work`;
+- `door`: the tenant's page's signed answer, `{ "statement", "sig" }`, as that page gave it in `signed`. It is needed when `place` has an apartment. The signature covers the whole statement, so the contractor also sees the tenant's answers for the other times that were asked about with this one.
+
+Before the window shows anything, the contractor's server checks the offer, the time, the place and the tenant's answer (`lookUpVisit()` in `lib/contractor.js`), and `POST /api/book` checks them again. The answer must be signed with the key of a tenant's page that the contractor's build knows, be of today in New York, say yes to this very time and, when it names a longest visit, be for one at least as long as this one. Otherwise the site gives the reason and books nothing.
+
+The server signs what it booked (`bookedStatement()` in `lib/offer-line.js`):
+
+```json
+{ "format": "accord-booked/1", "party": "larkspur", "sample": true, "day": "2026-12-24", "offer": "LK-4ZAB9MJ7807Q", "window": "2026-12-28T13:00",
+  "usd": 310, "licence": "SAMPLE-HIC-1001", "receiptSha256": "<64 hex digits>",
+  "place": { "address": "691 Gerard Avenue, Bronx 10451", "apartment": "2E", "violation": "19371271" },
+  "door": { "party": "tenant-door", "day": "2026-12-24", "sha256": "<the SHA-256 of the text of the tenant's signed statement>" } }
+```
+
+With no apartment, `apartment` and `door` are `null`. The contractor does not have the receipt, only its hash, so it cannot tell whether the place is the one on it: whoever has the receipt compares the two. The window gives the page that asked the signed booking as `sly_data.signed`, next to `reference`, `window`, `usd`, `licence` and `receiptSha256`: the browser runtime takes `sly_data` out of a result before a model reads it, so no AI provider gets the address this way.
 
 ## Connect a contractor
 
@@ -18,7 +38,7 @@ The board takes up to four contractors: step 1 asks all of them in one message, 
 
 ### On your computer
 
-This adds a third sample contractor to a clone of the repository. The commands run in its root. The tests are written for the three sites in `sites/`, so run `npm test` before you add yours.
+This adds a fourth sample contractor to a clone of the repository. The commands run in its root. The tests are written for the four sites in `sites/`, so run `npm test` before you add yours.
 
 1. **Make its folder**, with a signing key of its own. Do not copy another site's `key.json`.
 
@@ -39,26 +59,27 @@ This adds a third sample contractor to a clone of the repository. The commands r
      "network": "fernhill_repairs",
      "colour": "#1f4f63",
      "offerPrefix": "FH",
-     "licence": { "label": "Home improvement contractor license", "number": "SAMPLE-HIC-3003" },
+     "licence": { "label": "Home improvement contractor license", "number": "SAMPLE-HIC-4004" },
      "trades": ["carpentry", "plaster_paint", "doors_floors"],
      "boroughs": ["BROOKLYN", "QUEENS", "MANHATTAN", "BRONX", "STATEN ISLAND"],
      "visitHours": 2
    }
    ```
 
-   `id` is the name of the folder. `network` and `offerPrefix` (2 to 4 capital letters) must differ from every other party's. `network` has lower case letters, digits and `_`; the license number has letters, digits and hyphens. `trades` are any of the three above, and `boroughs` any of the five: the board asks for no others. A name that starts with "Sample" gets the sample mark on the board, and `"sample": true` puts it on the receipt.
+   `id` is the name of the folder. `network` and `offerPrefix` (2 to 4 capital letters) must differ from every other party's. `network` has lower case letters, digits and `_`; the license number has letters, digits and hyphens. `trades` are any of the three above, and `boroughs` any of the five: the board asks for no others. `visitHours` is how long one visit takes, in whole hours. A name that starts with "Sample" gets the sample mark on the board, and `"sample": true` puts it on the receipt.
 
 3. **Set its terms** in `parties/sites/fernhill/private/terms.json`. The trades must be the ones in `party.json`.
    - `list` is the price of a trade, and `floor` the lowest one, which never leaves the server. A job due in `longLeadDays` or more gets the discount `longLeadDiscount`, unless that goes below `floor`.
+   - `hours` of a trade, when a visit for it takes another time than `visitHours` of `party.json`, and `finishDays`, when its work is finished only so many days after the visit. Neither is needed. The board agrees a single visit: it does not take an offer with `finishDays` above 0.
    - `offerValidDays`: how many days an offer holds.
    - `calendar`: `hours` for `Mon` to `Sun`, each time as `HH:MM`; `closed`, whole days off; `leadDays` and `horizonDays`, the first and the last day offered, counted from today. The tenant's page answers for the next 14 days: a contractor with no time in them gets no visit to an apartment.
 
-   For a visit that wins over Sample Larkspur, give it an earlier first day (`"leadDays": 1`) and hours on every weekday. The tenant's page says yes only to times in `parties/sites/tenant-door/private/door.json`.
+   For a visit that wins over Sample Larkspur, give it an earlier first day (`"leadDays": 1`) and hours on every weekday. The tenant's page says yes only to times in `parties/sites/tenant-door/private/door.json`, and only for visits of up to `longestVisitHours` there.
 
 4. **Give it a license.** A number that starts with `SAMPLE-` is looked up in `parties/sample-register.json`. Add a row to its `licenses`, or the board says that the license is not in the register:
 
    ```json
-   { "license_nbr": "SAMPLE-HIC-3003", "business_name": "SAMPLE FERNHILL REPAIRS", "business_category": "Home Improvement Contractor", "license_status": "Active", "lic_expir_dd": "2027-12-31" }
+   { "license_nbr": "SAMPLE-HIC-4004", "business_name": "SAMPLE FERNHILL REPAIRS", "business_category": "Home Improvement Contractor", "license_status": "Active", "lic_expir_dd": "2027-12-31" }
    ```
 
 5. **Build all the sites again.** The main site needs the new address, and the tenant's page the new key: it answers only about times signed by a contractor its build knows. `--partners` replaces the usual addresses, so it names every site:
@@ -66,33 +87,33 @@ This adds a third sample contractor to a clone of the repository. The commands r
    ```shell
    node parties/build.mjs --out dist/parties --runtime runtime
    node site/build.mjs --out dist/site --runtime runtime --copy-url https://mendby-data.pages.dev/ \
-     --partners "larkspur=http://localhost:18081,thriftwell=http://localhost:18082,tenant-door=http://[::1]:18083,fernhill=http://localhost:18084"
+     --partners "larkspur=http://localhost:18081,thriftwell=http://localhost:18082,tenant-door=http://[::1]:18083,tamarack=http://localhost:18084,fernhill=http://localhost:18085"
    ```
 
-   The first command says of the tenant's page which contractors it knows: `answers for the times of fernhill, larkspur, thriftwell`.
+   The first command says of the tenant's page which contractors it knows: `answers for the times of fernhill, larkspur, tamarack, thriftwell`.
 
-6. **Start the four sites** as in the [README of the repository](../README.md) (stop them first if they are running), and the new one:
+6. **Start the five sites** as in the [README of the repository](../README.md) (stop them first if they are running), and the new one:
 
    ```shell
-   node parties/serve.mjs dist/parties/fernhill --port 18084
+   node parties/serve.mjs dist/parties/fernhill --port 18085
    ```
 
-   Open http://127.0.0.1:18080/ and plan a repair: the board has three contractors, and step 1 asks all three. The steps need an AI provider or a key, as with two contractors. The example run is a recording without your contractor, so it shows that one as not answering.
+   Open http://127.0.0.1:18080/ and plan a repair: the board has four contractors, and step 1 asks all four. The steps need an AI provider or a key, as with three contractors. The example run is a recording without your contractor, so it shows that one as not answering.
 
    To try the steps with no key, run `node scenario/scripted-router.mjs`, a scripted model that costs nothing. On the page choose to paste a key, and in the advanced settings give any key, the model `scripted-1` and the provider URL `http://127.0.0.1:18091/v1`.
 
 Without the board, `curl` shows what the new site answers:
 
 ```shell
-curl -s -X POST http://localhost:18084/api/offer -H 'Content-Type: application/json' \
+curl -s -X POST http://localhost:18085/api/offer -H 'Content-Type: application/json' \
   -d '{"trade":"carpentry","borough":"BROOKLYN","correctBy":"2027-03-01"}'
 ```
 
-The answer has the price, three times, `signed` and `times`. To check a receipt from the board in the terminal, name every contractor on it and the tenant's page:
+The answer has the price, three times, `hours`, `finishDays`, `signed` and `times`. To check a receipt from the board in the terminal, name every contractor on it and the tenant's page:
 
 ```text
-node kit/check.mjs <receipt file> <hash> --party fernhill=http://localhost:18084 --party larkspur=http://localhost:18081 \
-  --party thriftwell=http://localhost:18082 --party "tenant-door=http://[::1]:18083"
+node kit/check.mjs <receipt file> <hash> --party fernhill=http://localhost:18085 --party larkspur=http://localhost:18081 \
+  --party tamarack=http://localhost:18084 --party thriftwell=http://localhost:18082 --party "tenant-door=http://[::1]:18083"
 ```
 
 What the board says when something is missing:
@@ -101,7 +122,10 @@ What the board says when something is missing:
 |---|---|
 | Not usable: its license number is not in the register | step 4, then build the main site again |
 | Did not answer | is the contractor's site running? Is the main site's address in its `--callers`? |
+| the offer does not say how long the visit takes and whether it finishes the work | the contractor's site runs an older version of this template: build it again |
+| the work is not finished in the visit | `finishDays` in its `terms.json`: the board agrees a single visit |
 | Only times that a contractor has offered are answered; or: This page answers a repair site that brings a contractor's signed list; or: does not know the key this contractor signs with now | build the tenant's page and the main site again, and start their servers again; for a contractor with its own site, is the key it signs with now first in `knownKeys`? |
+| This site books a visit inside an apartment only with the tenant's signed yes for that time | was the contractor's site built with the tenant's page's key? The build says so: `books inside an apartment on the signed yes of tenant-door`. After the tenant's page changes its key, build the contractors' sites again too |
 | no row for the contractor | the main site was not built again |
 
 ### A contractor that runs its own site
@@ -110,13 +134,13 @@ The contractor keeps its prices, its calendar and its signing key. The owner of 
 
 **The contractor**, in a private clone of this repository:
 
-1. Makes its folder as in steps 1 to 3 above, with its real name (no double quotes, backquotes, `&`, `<`, `>`, `$` or backslash) and DCWP license number and without `"sample": true`, and removes the other folders from `parties/sites/`. Every price, the hours and the days off must be its own: this build does not check that they differ from the example. The folder's `private/` has real terms now, so the clone stays private. `npm test` and `npm run scenario` need the sample sites and fail in this clone.
+1. Makes its folder as in steps 1 to 3 above, with its real name (no double quotes, backquotes, `&`, `<`, `>`, `$` or backslash) and DCWP license number and without `"sample": true`, and removes the other contractors' folders from `parties/sites/`. Of the tenant's page it keeps only `parties/sites/tenant-door/party.json`, without `private/`, and adds that page's address to it, `"site": "https://sample-tenant.example"`; the first of its `knownKeys` must be the first of `keys` in that page's `/.well-known/accord-party.json`. By this key the contractor's server knows the tenant's signed yes: a build without it books no visit inside an apartment, and says so. Every price, the hours and the days off must be its own: this build does not check that they differ from the example. The folder's `private/` has real terms now, so the clone stays private. `npm test` and `npm run scenario` need the sample sites and fail in this clone.
 2. Makes the template its own. It is written as a demonstration:
    - `public/index.html` and `public/bridge/visit-window.js` say that the site is a sample and that nobody gets the booking;
    - the line about the sides of a repair visit is written only for a site with `"sample": true`; "This site in a repair visit" on `public/index.html` says what the template's functions do, so change it when you change them;
-   - `functions/api/book.js` keeps no bookings: it checks the request and answers with a reference. A real site records the visit there, in a store of its own, and leaves the booked times out of its offers (`freeWindows()` in `lib/contractor.js`): `terms.json` can close only whole days;
+   - `functions/api/book.js` keeps no bookings: it checks the request and answers with a reference and a signature. A real site records the visit there, with its `place` and the visitor's contact, in a store of its own, and leaves the booked times out of its offers (`freeWindows()` in `lib/contractor.js`): `terms.json` can close only whole days;
    - in `network.mjs`, keep the first sentence of the assistant's instructions: the main site's trial model answers only assistants that start with it.
-3. Builds with the main site's address in `--callers`: only the assistants of the sites named there can use its actions and its booking window. The offers themselves are not secret: `POST /api/offer` answers anybody. Add a local address after a comma for a trial on one computer.
+3. Builds with the main site's address in `--callers`: only the sites named there can open its booking window. An offer is not secret: any site's assistant can ask for one (`get_offer`), and `POST /api/offer` answers anybody. Add a local address after a comma for a trial on one computer.
 
    ```shell
    node parties/build.mjs --out dist/parties --runtime runtime --callers https://mendby.pages.dev
@@ -144,6 +168,8 @@ When the contractor changes its `id`, `name`, `network`, `offerPrefix`, license 
 
 To change its key, the contractor moves the old `key.json` away (`make-key.mjs` never writes over one), makes a new one and puts the old public key into its `previous`, so that earlier receipts still check. It sends the new public key to the owner, who puts it first in `knownKeys` and builds and deploys the tenant's page and the main site; then the contractor deploys its site with the new key. Between the two deployments the board refuses that contractor's offers and says why in its row; the other contractors go on.
 
+When the tenant's page changes its key, every contractor needs the new one: a contractor that runs its own site puts it first in `knownKeys` of `parties/sites/tenant-door/party.json`, builds and deploys. Until then it books no visit inside an apartment.
+
 ## Build, run, test
 
 ```shell
@@ -152,8 +178,8 @@ node parties/serve.mjs dist/parties/larkspur --port 18081
 npm test
 ```
 
-A built site is laid out for Cloudflare Pages: `public/` is the site, `functions/` holds the functions, and `lib/`, `party.json`, `private/` and, in the tenant's site, `known-parties.json` are bundled into the functions and never served. `serve.mjs` runs the same function files locally, with the headers from `public/_headers`. The functions take only `Content-Type: application/json`, so a page of another site cannot post to them from a visitor's browser. Options of the build:
+A built site is laid out for Cloudflare Pages: `public/` is the site, `functions/` holds the functions, and `lib/`, `party.json`, `known-parties.json` and `private/` are bundled into the functions and never served. `serve.mjs` runs the same function files locally, with the headers from `public/_headers`. The functions take only `Content-Type: application/json`, so a page of another site cannot post to them from a visitor's browser. Options of the build:
 
-- `--callers`: the origins allowed to call a site's shared actions, the main site first (the page's foot links it).
+- `--callers`: the origins allowed to book in a contractor's window and to ask the tenant's page, the main site first (the page's foot links it). Any site can ask for a contractor's offer.
 - `--runtime`: a copy of the agentic-web browser runtime for the assistant on each page.
-- `--private`: the folder with the private terms and the signing keys of the sites that go online: `<folder>/larkspur/terms.json`, `<folder>/thriftwell/terms.json` and `<folder>/tenant-door/door.json`, with the same fields as the examples, and next to each of them `key.json`, as `make-key.mjs` writes it. The build stops when a file is missing or still has a price, a calendar or door times of an example, when a key is one of the example keys or its public part does not belong to its private one, and its last lines say whose terms each site got.
+- `--private`: the folder with the private terms and the signing keys of the sites that go online: `<folder>/larkspur/terms.json`, `<folder>/tamarack/terms.json`, `<folder>/thriftwell/terms.json` and `<folder>/tenant-door/door.json`, with the same fields as the examples, and next to each of them `key.json`, as `make-key.mjs` writes it. The build stops when a file is missing or still has a price, a calendar or door times of an example, when a key is one of the example keys or its public part does not belong to its private one, and its last lines say whose terms each site got.

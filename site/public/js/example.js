@@ -69,7 +69,6 @@ export const Example = {
     repair.sources = record.sources;
     repair.lookUpLicence = async (number) => record.licences[number]
       ?? { number, status: null, expires: null, register: "sample register, not the city register" };
-    repair.ownerLimit = record.ownerLimitUsd;
     // The signatures are checked with the keys the sites published then; a browser that cannot
     // check them plays the run all the same (checkSigned in repair.js).
     repair.lookUpKeys = async (partner) => record.keys[partner.id];
@@ -83,6 +82,9 @@ export const Example = {
     this.band();
     document.dispatchEvent(new CustomEvent("example-start", { detail: { building: record.building, violation: record.violationId } }));
     Board.plan(record.building, violation);
+    // A repair is planned without a limit; the recorded one had this one.
+    repair.ownerLimit = record.ownerLimitUsd;
+    Board.render();
     Board.showLine();
     Board.say("");
     const range = $("#owner-limit-range");

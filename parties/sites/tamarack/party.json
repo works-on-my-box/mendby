@@ -1,0 +1,14 @@
+{
+  "id": "tamarack",
+  "role": "contractor",
+  "name": "Sample Tamarack Repairs",
+  "sample": true,
+  "network": "tamarack_repairs",
+  "colour": "#7a2e3a",
+  "offerPrefix": "TM",
+  "licence": { "label": "Home improvement contractor license", "number": "SAMPLE-HIC-3003" },
+  "trades": ["carpentry", "plaster_paint", "doors_floors"],
+  "boroughs": ["BROOKLYN", "QUEENS", "MANHATTAN", "BRONX", "STATEN ISLAND"],
+  "visitHours": 2,
+  "knownKeys": ["Wy9lHhV0WpzvRtcMtXMRkReNO0S2qEoVkOJ_6Rf88fg"]
+}

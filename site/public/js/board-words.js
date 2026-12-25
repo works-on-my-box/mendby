@@ -5,7 +5,7 @@
 
 import { CITY_SEARCH_URL, namesAddress, officialBuildingUrl, placeOf } from "./nyc-copy.js";
 import { DOOR_DAYS, tradeFor } from "./repair.js";
-import { day, time } from "./when.js";
+import { day, hoursLong, time } from "./when.js";
 
 const TRADE_WORDS = { plaster_paint: "plaster and paint", doors_floors: "doors and floors", carpentry: "carpentry" };
 // The trades a violation's text names; carpentry is the contractors' default for the rest of
@@ -15,6 +15,8 @@ const tradeWords = (trade) => TRADE_WORDS[trade] ?? String(trade).replace(/_/g, 
 const titleCase = (s) => String(s).toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
 const boroughWords = (borough) => (borough === "BRONX" ? "the Bronx" : titleCase(borough));
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+// What the contractor of the picked visit gets of the violation (bookingArgs in repair.js), and signs the number of.
+const CITY_RECORD = "the city's number and text of the violation";
 
 // A violation in plain words, "Plaster and paint · Apartment 11E": its kind of work and where
 // it is. Null when the kind of work is not known (not a repair job, or not in the repair list):
@@ -54,24 +56,48 @@ export function consentWords(repair, step, partnerId, requestText) {
   if (step === 1) {
     const work = `${tradeWords(repair.trade)}${repair.trade === "carpentry" ? ", the contractors' name for general repair" : ""}`;
     return { title: `Ask ${shownName(partner.name)} for a sealed offer?`,
-      gets: `It gets: the kind of work (${work}), the borough (${titleCase(repair.borough)}) and the deadline (${day(repair.violation.correctBy, { today })}). Not your address, your limit or your name.` };
+      gets: `It gets: the kind of work (${work}), the borough (${titleCase(repair.borough)}) and the deadline (${day(repair.violation.correctBy, { today })}). `
+        + "Not your address, your limit or your name: the contractor you book gets the address in step 3, and only that one." };
   }
   if (step === 2) {
     const times = repair.doorWindows.map((w) => time(w, { today })).join("; ");
     return { title: "Ask the tenant's page about the door?",
       gets: `It gets: ${plural(repair.doorWindows.length, "visit time")} — ${times}, `
-        + "with the contractors' signed lists of the times they offered, so it can see that these times were really offered. It answers yes or no for each. Not the address, the apartment or the price." };
+        + "with the contractors' signed lists of the times they offered, so it can see that these times were really offered. It answers yes or no for each and says the longest visit its yes covers. "
+        + "Not the address, the apartment, the price or how long each contractor needs." };
   }
-  const d = repair.receipt.receipt.decision;
+  // What goes with the request is what bookingArgs in repair.js sends. The tenant's page signs all its
+  // answers at once, so the one to this time cannot go without the others.
+  const { decision, subject } = repair.receipt.receipt;
+  const address = `the address (${subject.building.address})`;
+  const { whole, floor, apartment } = placeOf(subject.violation.apartment);
+  const place = floor ? `the place in the building (${floor})` : `the apartment (${apartment})`;
+  const others = Object.keys(repair.answers ?? {}).length > 1 ? ", with its answers for the other times you asked about," : "";
+  const extra = whole ? `${address} and ${CITY_RECORD}. No apartment door is part of this visit. Not your limit or the other offers.`
+    : `${address}, ${place}, ${CITY_RECORD} and the tenant's signed answer: yes to this time${others} and the longest visit its yes covers. Not your limit or the other offers' prices.`;
   return { title: `Ask ${shownName(partner.name)} to book the visit?`,
-    gets: `It gets: the visit time (${time(d.window, { today })}), its own offer number and this agreement's receipt code. You confirm and type your contact details in its own window, not here.` };
+    gets: `It gets: the visit time (${time(decision.window, { today })}), its own offer number and this agreement's receipt code. With them, from this site's code and not through the AI model: `
+      + `${extra} You confirm and type your contact details in its own window, not here.` };
+}
+
+// Under a booking with a sample contractor: that nobody is coming, and with a sample tenant's page asked
+// about the door, that nobody at the address was asked. "" for a contractor that is no sample.
+export function sandboxTail(repair, visit) {
+  if (!isSample(visit.contractor)) return "";
+  const contractor = shownName(visit.contractor);
+  const who = repair.doorNeeded && isSample(repair.tenant.name)
+    ? `${contractor} and the tenant's page are samples, so no one is coming and nobody at this address was asked`
+    : `${contractor} is a sample site, so no one is coming`;
+  return `Sandbox booking: ${who}. With a connected contractor this is their real calendar.`;
 }
 
 // What a text of the open chat tells the partner it goes to, of what a step's request to a partner keeps
 // back: the owner's limit, the address and the apartment of the repair being planned. A sentence each, for its
 // card. The numbers and names are read as people write them ("$1,200", "19 E 109th St", "apt 11-E");
 // one told in other words ("three hundred") is not noticed, so no sentence is no promise.
-export function textTells(text, repair) {
+// partnerId: who it goes to. The contractor of the picked visit can book it only from a text with the receipt's code
+// in it (isPickedVisit), and its window then gets what it gets in step 3 (bookingArgs): the last sentence says so.
+export function textTells(text, repair, partnerId = null) {
   if (!repair.violation) return [];
   const said = String(text).normalize("NFKC");
   const tells = [];
@@ -79,6 +105,10 @@ export function textTells(text, repair) {
   if ([...numbers].some(([, whole, cents = ""]) => Number(whole.replaceAll(",", "") + cents) === repair.ownerLimit)) tells.push(`This message tells them your limit ($${repair.ownerLimit}).`);
   if (namesAddress(said, repair.building.label)) tells.push("This message has the address in it.");
   if (namesPlace(said, placeOf(repair.apartment))) tells.push("This message names the apartment.");
+  if (repair.receipt?.receipt.decision.party === partnerId && said.includes(repair.receipt.sha256)) {
+    tells.push(`This message can book the picked visit. If the contractor's window opens for that, this site gives it ${repair.doorNeeded
+      ? `the address, the apartment, ${CITY_RECORD} and the tenant's signed answer` : `the address and ${CITY_RECORD}`} too.`);
+  }
   return tells;
 }
 
@@ -115,6 +145,8 @@ export function offerWhy(problems, { today }) {
   if (first.kind === "no-key") return "Offer refused: the contractor's signing key could not be read from its site. Press step 1 again.";
   if (first.kind === "day") return "Offer refused: the contractor's site signed this offer on a later day than today on this computer. Check the computer's date.";
   if (first.kind === "times") return "Offer refused: one of its dates or times cannot be read.";
+  if (first.kind === "no-length") return "Offer refused: the offer does not say how long the visit takes and whether it finishes the work.";
+  if (first.kind === "visits") return `Offer refused: its site says the work is not finished in the visit, only ${plural(first.days, "day")} later. This board agrees a single visit.`;
   if (first.kind === "unknown-key") return "Offer refused: the tenant's page does not know the key this contractor signs with now.";
   if (first.kind === "no-list") return "Offer refused: it came without the signed list of its times, which the tenant's page asks for.";
   if (first.kind === "browser") return "Offer refused: this browser cannot check signatures. Update the browser, or see the example run.";
@@ -147,10 +179,12 @@ export function outcomeWords(outcome, repair, silent = []) {
   for (const f of outcome.facts ?? []) {
     if (f.kind === "credential") lines.push(`${nameOf(f.offer)}: ${offerWhy([{ ...f, kind: "license" }], { today }).replace(/^Not usable: /, "")}`);
     if (f.kind === "access") {
-      const declined = f.windows.filter((w) => repair.answers?.[w] === "no");
+      const short = f.reason === "too-long";
+      const declined = short ? [] : f.windows.filter((w) => repair.answers?.[w] === "no");
+      if (short) lines.push(`The tenant's page said yes only to visits of up to ${hoursLong(f.maxHours)}, and the visits offered at those times take longer.`);
       if (declined.length === 1) lines.push("The tenant's page said no to the one time we asked about.");
       if (declined.length > 1) lines.push(`The tenant's page said no to all ${declined.length} times we asked about.`);
-      if (declined.length && repair.later?.length) lines.push(`Press step 2 again to ask about ${repair.later.length === 1 ? "the one later time" : `the ${repair.later.length} later times`}.`);
+      if ((short || declined.length) && repair.later?.length) lines.push(`Press step 2 again to ask about ${repair.later.length === 1 ? "the one later time" : `the ${repair.later.length} later times`}.`);
     }
     if (f.kind === "far") lines.push(`No offered time is within ${DOOR_DAYS} days, as far ahead as the tenant's page answers.`);
     // With no offer on the board there is no offered time to speak of.
@@ -163,14 +197,62 @@ export function outcomeWords(outcome, repair, silent = []) {
 // "Larkspur Repairs", "Larkspur Repairs and Thriftwell Repairs", "A, B and C".
 export const listed = (names) => names.map((name, i, all) => (!i ? name : `${i === all.length - 1 ? " and " : ", "}${name}`)).join("");
 
-// "Why this one", under the picked visit: why this time, and who picked it. site: this site's name.
+// The owner's row with a visit picked: the price next to the limit, and the day on which the visit finishes
+// the work, its own (acceptOffers in repair.js takes no other offer), next to the deadline.
+export function ownerYes({ priceUsd, window, deadlines: [{ overdueDays, spareDays }] }, limit, { today }) {
+  return `Yes: $${priceUsd} is within your limit of $${limit}, and ${overdueDays ? "this is the earliest visit that finishes the work"
+    : `the visit finishes the work on ${day(window, { today })}, ${spareDays ? `${plural(spareDays, "day")} before the deadline` : "the day of the deadline"}`}.`;
+}
+
+// The tenant's row once its page has answered. A yes that is only for shorter visits than the offered ones is no
+// yes to any of them, and no "no" either.
+export function doorWords({ receipt, outcome, later }) {
+  if (receipt) return "Yes";
+  if (outcome?.facts?.some((f) => f.reason === "too-long")) return "Yes, but only to shorter visits";
+  return later.length ? "No to these times" : "No: none of the offered times works";
+}
+
+// "Why this one", under the picked visit: why this time, what the sites signed about its length, and who
+// picked it. site: this site's name.
 export function whyThisOne(repair, visit, site) {
   const overdue = Boolean(visit.deadlines?.[0]?.overdueDays);
   const terms = ["your limit", ...(overdue ? [] : ["the deadline"]), "a valid license", ...(repair.doorNeeded ? ["the tenant's yes"] : [])];
   const list = `${terms.slice(0, -1).join(", ")} and ${terms.at(-1)}`;
-  return `${overdue ? "The deadline has passed, so this is the earliest time" : "The earliest time"} that fits ${list}. `
+  const { parties } = repair.receipt.receipt;
+  const signed = (id) => !repair.signaturesUnchecked && parties.some((p) => p.id === id && p.signed);
+  const name = shownName(visit.contractor);
+  const length = signed(repair.receipt.receipt.decision.party) ? `${name}${name.endsWith("s") ? "'" : "'s"} site signed that this one visit of ${hoursLong(visit.hours)} finishes the work`
+    + `${signed(repair.tenant.id) ? `, and the tenant's page signed a yes for this time and for visits of up to ${hoursLong(repair.doorMaxHours)}` : ""}. ` : "";
+  return `${overdue ? "The deadline has passed, so this is the earliest time" : "The earliest time"} that fits ${list}. ${length}`
     + `Picked by ${site}'s code from the sites' signed answers, not by an AI model. The assistants carried the questions; they cannot change a price, a time or a license check.`;
 }
+
+// "Also fits", under the picked visit, for another offer that fits too (alsoFits in repair.js): when and for how
+// much, next to the picked visit's window, and the owner's limit that makes the code pick it.
+export function alsoFitsWords({ contractor, window, usd, laterDays, lessUsd, limitBelow, atOnce }, picked, { today }) {
+  const later = laterDays ? `${plural(laterDays, "day")} later` : window === picked ? "at the same time" : "later the same day";
+  const price = lessUsd > 0 ? `$${lessUsd} less` : lessUsd < 0 ? `$${-lessUsd} more` : "the same price";
+  const how = limitBelow === null ? "At any limit another offer comes first."
+    : `Set your limit below $${limitBelow} and ${atOnce ? "the code picks it" : "press step 2 again: the code then picks it"}.`;
+  return `Also fits: ${shownName(contractor)}, ${time(window, { today })}, $${usd} — ${later}, ${price}. ${how}`;
+}
+
+// The line under the step buttons: how many model calls the page has made, whose they were, and what the provider
+// itself said of their tokens and price; nothing is worked out in its place. calls: Board.calls; site: this site's
+// name; on: the model, and who pays for it; again: the page was loaded again, and the calls before that are not here.
+export function callsWords(calls, { site, on, again = false }) {
+  const add = (list, what) => list.reduce((sum, call) => sum + call[what], 0);
+  const whose = [["send", `by ${site}'s assistant to send the requests`], ["read", "by the other sites' assistants to read them"], ["chat", "for the open chat"]]
+    .map(([by, words]) => [calls.filter((call) => call.by === by).length, words]).filter(([n]) => n).map((part) => part.join(" "));
+  const lost = calls.filter((call) => !call.answered).length;
+  const counted = calls.filter((call) => call.tokens !== null);
+  const spent = [counted.length ? `${add(counted, "tokens").toLocaleString("en-US")} tokens` : "", counted.length && counted.every((call) => call.usd !== null) ? usdWords(add(counted, "usd")) : ""].filter(Boolean).join(", ");
+  const some = counted.length < calls.length ? ` for the ${plural(counted.length, "call")} the provider counted` : "";
+  return `Model calls ${again ? "since the page was loaded again" : "so far"}: ${calls.length} — ${whose.join(", ")}. ${lost ? `${lost} brought no answer. ` : ""}${spent ? `${spent}${some}, on` : "On"} ${on}.`;
+}
+
+// A provider's price of a few calls, which is mostly a part of a cent.
+const usdWords = (usd) => (!usd ? "$0" : usd < 0.0001 ? "less than $0.0001" : `$${usd.toFixed(usd < 1 ? 4 : 2)}`);
 
 // The tenant's row: whose answers these are. A sample page is called one, stands in for the household of the
 // violation's place, and none of its answers is a person's.
@@ -179,7 +261,7 @@ export function tenantWords(tenant, apartment) {
   if (!isSample(tenant.name)) return { name: place.tenant, standsFor: "", said: "" };
   if (place.whole) return { name: "Sample tenant page", standsFor: "", said: "" };
   const where = place.floor ? `the ${place.floor}` : `apartment ${place.apartment}`;
-  const lives = place.floor && place.floor !== "basement" ? "on" : "in";
+  const lives = /floor$/.test(place.floor) ? "on" : "in";
   return { name: "Sample tenant page", standsFor: `stands in for ${where}`, said: `Sample answers. Nobody who lives ${lives} ${where} was asked.` };
 }
 

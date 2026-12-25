@@ -1,0 +1,83 @@
+// What the site's shared read of an address gives an assistant: the records of one apartment, what
+// the city's record says besides the reason for no visit, and where a tenant can turn. On the small
+// invented copy (records.js).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { NycCopy } from "../public/js/nyc-copy.js";
+import { OPEN_VIOLATIONS_SCHEMA, openViolations } from "../public/js/open-violations.js";
+import { smallCopy, TODAY } from "./records.js";
+
+const read = (name) => JSON.parse(readFileSync(new URL(`../../data/${name}`, import.meta.url), "utf8"));
+async function open(options) {
+  const files = smallCopy(options);
+  const fetchJson = async (url) => {
+    const found = url.startsWith("copy/") ? files[url.slice(5)] : read(url.slice(5));
+    assert.ok(found, url);
+    return { data: JSON.parse(JSON.stringify(found)), bytes: 0 };
+  };
+  return new NycCopy({ copyBase: "copy/", dictBase: "data/", fetchJson, now: () => new Date(`${TODAY}T17:00:00Z`) }).open();
+}
+const ADDRESS = "1 Sample St, Bronx";
+const ask = async (args) => openViolations(await open(), { address: ADDRESS, ...args });
+const ids = (r) => r.violations.map((v) => v.id);
+
+test("one apartment: only its records, with their own counts, in any spelling of its number", async () => {
+  assert.deepEqual(Object.keys(OPEN_VIOLATIONS_SCHEMA.properties), ["address", "apartment"]);
+  assert.deepEqual(OPEN_VIOLATIONS_SCHEMA.required, ["address"]);
+  for (const apartment of ["6C", "6c", " 6-C", "Apt 6C", "apartment 6C", "Apt. #6 C", "#6C", "Unit 6C"]) {
+    const r = await ask({ apartment });
+    assert.deepEqual(ids(r), ["1004", "1003"], apartment);
+    assert.equal(r.found, true);
+    assert.equal(r.building, "1 SAMPLE STREET, Bronx 10451");
+    assert.deepEqual(r.counts, { total: 2, planable: 0, overdue: 0, ownerReported: 0 }, "the apartment's, not the building's");
+    assert.equal(r.notListedHere, "The other open violations at this address: 16, of which 1 are about the whole building, such as its halls, and not about one apartment.");
+  }
+  assert.deepEqual(ids(await ask({ apartment: "16C" })), []);
+  for (const none of [{}, { apartment: "" }, { apartment: " " }]) {
+    assert.equal((await ask(none)).counts.total, 18);
+    assert.equal("notListedHere" in await ask(none), false);
+  }
+});
+
+test("where a visit is planned: this site's own page, opened on the building; nothing where no visit can be", async () => {
+  const at = new URL("../public/?q=1%20SAMPLE%20STREET%2C%20Bronx%2010451", import.meta.url).href;
+  for (const args of [{}, { apartment: "2E" }]) {
+    assert.equal((await ask(args)).planAVisit, `Only on this site's own page, where the owner sets a limit and allows each request: [1 SAMPLE STREET, Bronx 10451](${at})`);
+  }
+  assert.equal((await ask({ apartment: "6C" })).planAVisit, undefined);
+});
+
+test("an apartment with no record: said so, with the day the copy begins and the city's page", async () => {
+  const r = await ask({ apartment: "9Z" });
+  assert.equal(r.found, true);
+  assert.equal(r.shown, 0);
+  assert.equal(r.answer, "This copy has no open violation of apartment 9Z with a correct-by date from 2026-11-23 on. Older ones are only on the city's page.");
+  assert.equal(r.officialPage, "https://hpdonline.nyc.gov/hpdonline/building/900001");
+});
+
+test("next to the reason for no visit, what else the city's record says: the city's own check, a new notice, the last day to report", async () => {
+  const r = await ask({});
+  const said = Object.fromEntries(r.violations.map((v) => [v.id, v.record]));
+  assert.equal(said[1002], "The owner told the city on Dec 2 that this is corrected. On Dec 8 the city inspected again and found it not corrected.");
+  assert.equal(said[1005], "The date to correct has passed. The owner can still report the correction to the city until Dec 31.");
+  assert.equal(said[1012], "The owner told the city on Nov 20 that this is corrected. The city inspected again, found it not corrected and recorded the owner's report as false.");
+  assert.match(said[1016], /The city sent a new notice on Dec 16, 2026\.$/);
+  assert.equal(said[1007], "Unless the city inspects again, it closes the violation on the owner's word 70 days after that report: on or after Feb 4, 2027.");
+  assert.match(said[1003], /Living there\? HPD Emergency Housing Services: 212-863-7660\.$/);
+  // Nothing twice: what "visit" says already is not in "record", and a record with nothing more has none.
+  for (const v of r.violations) assert.ok(!v.record?.includes(v.visit), v.id);
+  assert.equal(r.violations.find((v) => v.id === "1006").record, undefined);
+  assert.equal(r.violations.find((v) => v.id === "1001").record, undefined);
+});
+
+test("where a tenant can turn is said once, with the 311 link and this site's section about it", async () => {
+  const about = new URL("../public/about.html#your-home", import.meta.url).href;
+  for (const r of [await ask({}), await ask({ apartment: "9Z" }), await openViolations(await open(), { address: "7 Nowhere St, Bronx" })]) {
+    assert.equal(r.ifThisIsYourHome, "Not fixed, or a new problem: make a complaint to [311](https://portal.311.nyc.gov/). "
+      + "When the record says the owner reported it corrected and it is not, the tenant can challenge that report, as HPD's letter to the tenant (form CIV-14) says. "
+      + `More: [Is this your home?](${about})`);
+  }
+  assert.doesNotMatch(JSON.stringify((await ask({})).violations), /Not fixed\?/, "not under each record again");
+  assert.equal((await openViolations(await open(), { address: "1 Infinite Loop, Cupertino, CA 95014" })).ifThisIsYourHome, undefined);
+});

@@ -7,7 +7,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { NycCopy, officialBuildingUrl, compileDictionaries, numberFits, parseAddress, workTypeOf, statusOf, wholeBuilding } from "../public/js/nyc-copy.js";
+import { NycCopy, officialBuildingUrl, compileDictionaries, normStreet, numberFits, parseAddress, shortStreet, streetKey, workTypeOf, statusOf, wholeBuilding } from "../public/js/nyc-copy.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const COPY = path.resolve(process.env.COPY_DIR || path.join(ROOT, "dist/copy"));
@@ -136,19 +136,34 @@ test("the copy's age: plain at 1 and 3 days, a warning at 10; counters keep goin
   });
 });
 
-test("three examples of the day open with one request each", { skip }, async () => {
-  for (const offset of [1, 10]) {
+test("three examples of the day, a door, a public hall and an overdue one, in three boroughs: picked with no request when meta.json names them, open with one each", { skip }, async (t) => {
+  for (const offset of [0, 1, 10, 20]) {
     const c = await openCopy(atNoon(copyDay, offset));
-    const examples = c.examples();
+    const start = c.requests;
+    const examples = await c.examples();
+    if (c.meta.example_visits) assert.equal(c.requests, start);
     assert.equal(examples.length, 3);
-    assert.ok(examples.every((e) => e.ahead > 0));
+    assert.equal(new Set(examples.map((e) => e.boro)).size, 3);
+    const visits = [];
     for (const e of examples) {
       const before = c.requests;
       const b = await c.building(e);
       assert.ok(c.requests - before <= 1);
-      assert.ok(b.violations.some((v) => !v.overdue && !v.reported));
+      visits.push(b.violations.find((v) => v.id === e.violation));
+      assert.ok((await c.find(e.address)).hits.some((h) => h.id === e.id), e.address);
     }
+    assert.ok(visits.every((v) => v.plan.offered));
+    const [door, hall, overdue] = visits;
+    assert.ok(!wholeBuilding(door.apartment) && door.class !== "A" && door.daysLeft >= 5, door.id);
+    assert.ok(wholeBuilding(hall.apartment) && /PUBLIC HALL/.test(hall.text) && hall.daysLeft >= 5, hall.id);
+    assert.ok(!wholeBuilding(overdue.apartment) && overdue.overdue, overdue.id);
+    t.diagnostic(`${offset} days on: ${examples.map((e) => e.label).join("; ")}`);
   }
+});
+
+test("every street of the copy, written as people write it, is found by the search", { skip }, async () => {
+  const c = await loaded();
+  for (const name of c.streetNames) assert.equal(streetKey(normStreet(shortStreet(name))), streetKey(normStreet(name)), shortStreet(name));
 });
 
 test("license by number: one request, valid only Active or Ready for Renewal on the day", { skip }, async () => {

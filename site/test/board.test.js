@@ -68,6 +68,105 @@ test("the tenant's page gets the contractors' lists with step 2 only, for the ti
   assert.equal(got.pop(), job);
 });
 
+test("the contractor's window gets the place and the tenant's signed answer from the page's code, in a step and in the open chat, and never what the model wrote in their place; no other action gets them", async (t) => {
+  const { Board, repair, start, share } = await stepRunning(t, 3, ["larkspur"]);
+  const window = "2026-12-28T13:00";
+  const door = { statement: "the tenant's statement", sig: "s" };
+  const text = `${"PLASTER ".repeat(80)}END`;
+  const pick = (apartment) => Object.assign(repair, { doorSigned: door, receipt: { sha256: "a".repeat(64), text: "{}", receipt: { decision: { party: "larkspur", offer: "LK-1", window, usd: 310 },
+    subject: { building: { id: "300001", address: "100 SAMPLE STREET, Brooklyn 11201" }, violation: { id: "17000001", apartment, text }, work: "plaster_paint" } } } });
+  const visit = { offerId: "LK-1", window, receiptSha256: "a".repeat(64) };
+  const written = { ...visit, place: { address: "1 OTHER STREET", violation: "1", text: "x" }, door: { statement: "{}", sig: "x" } };
+  const place = { address: "100 SAMPLE STREET, Brooklyn 11201", apartment: "11E", violation: "17000001", text: text.slice(0, 600), work: "plaster_paint" };
+  const got = [];
+  const run = (id, name, effect) => share(id, name, effect, async (args) => { got.push(args); return { ok: true }; });
+  for (const step of [3, null]) {
+    start();
+    Object.assign(Board, { turnStep: step });
+    pick("11E");
+    for (const args of [visit, written]) {
+      const given = Object.freeze({ ...args });
+      await run("larkspur", "book_visit", "irreversible")(given);
+      assert.deepEqual(got.pop(), { ...visit, place, door }, `step ${step}`);
+      assert.deepEqual(given, args, "the call itself is not changed");
+    }
+    // The whole building: no apartment, and no answer of the tenant's to send.
+    for (const none of [null, "", "BLDG", "ENTIRE"]) {
+      pick(none);
+      await run("larkspur", "book_visit", "irreversible")(written);
+      const { apartment, ...rest } = place;
+      assert.deepEqual(got.pop(), { ...visit, place: rest }, String(none));
+    }
+    pick("11E");
+    // Another visit than the picked one, and another contractor: no window, and nothing sent.
+    for (const [id, args] of [["larkspur", { ...written, window: "2026-12-29T09:00" }], ["thriftwell", written]]) {
+      assert.deepEqual(await run(id, "book_visit", "irreversible")(args), { ok: false, reason: "No window was opened: this is not the picked visit. Nothing was booked." });
+      assert.equal(got.length, 0);
+    }
+    // An action that reads gets the call as it is.
+    await run("larkspur", "get_offer", "read")(written);
+    assert.equal(got.pop(), written);
+  }
+
+  // The visitor plans another violation while the contractor's window waits its turn: what goes is still of the visit it was asked for.
+  start();
+  pick("11E");
+  let turn;
+  t.mock.method(Board, "inWindow", (open) => new Promise((done) => { turn = () => done(open()); }));
+  const waiting = run("larkspur", "book_visit", "irreversible")(visit);
+  repair.start({ ...building, label: "2 OTHER STREET, Brooklyn 11201" }, violation("17000002"));
+  turn();
+  await waiting;
+  assert.deepEqual(got.pop(), { ...visit, place, door });
+});
+
+test("in a step a partner's network is given the text its card showed, whatever the assistant's call says; the open chat and the partner's own calls keep theirs", async (t) => {
+  const { Board } = await chatPage(t);
+  const site = "https://site.example";
+  const manifest = { allowed_peers: partners.map((p) => new URL(p.url).origin) };
+  const engine = new Engine({ originUrl: site });
+  engine.top = { base: site, manifest };
+  // Larkspur's network as the runtime keeps it for every later message; nothing may be written into it.
+  const { url, network } = partners.find((p) => p.id === "larkspur");
+  const folder = url.slice(0, url.lastIndexOf("/"));
+  const given = [];
+  const session = Object.freeze({ invoke: async (...call) => { given.push(call); return { result: "Its answer.", slyData: {} }; } });
+  engine.registry.set(folder, network, session);
+  Board.attach(engine);
+
+  const request = Object.freeze({ user_message: Object.freeze({ type: "HUMAN", text: "The assistant's own words." }), sly_data: {}, chat_filter: { chat_filter_type: "MINIMAL" } });
+  const options = { parentSpan: "s1", chain: [], composition: {} };
+  const ask = async (base = site) => {
+    const remote = await engine.resolveRemote(url, [], null, manifest, base);
+    assert.deepEqual(await remote.invoke(request, options), { result: "Its answer.", slyData: {} });
+    const [sent, how] = given.pop();
+    assert.equal(how, options);
+    assert.deepEqual({ ...sent, user_message: { ...sent.user_message, text: request.user_message.text } }, request, "nothing but the text is another");
+    return sent.user_message.text;
+  };
+  const written = "Sealed offer for plaster_paint work in BROOKLYN, correct by 2027-01-10.";
+  Board.turnStep = 1;
+  Board.turnStarted();
+  Board.written.set("larkspur", written);
+  assert.equal(await ask(), written);
+  assert.equal(await ask(partners.find((p) => p.id === "thriftwell").page.replace(/\/$/, "")), written, "asked by another partner's network too");
+  assert.equal(await ask(folder), "The assistant's own words.", "one network of a partner's site asks another of it");
+  assert.equal(engine.registry.get(folder, network), session);
+
+  // A call that the runtime makes in the step is the step's, though its network comes after the message is over.
+  let comes;
+  const slow = { resolveRemote: () => new Promise((done) => { comes = () => done(session); }) };
+  Board.sendWritten(slow);
+  const late = slow.resolveRemote(url, [], null, manifest, site);
+  await Board.turnEnded();
+  Board.turnStarted();
+  comes();
+  await (await late).invoke(request, options);
+  assert.equal(given.pop()[0].user_message.text, written);
+  // The next message, here one of the open chat, has nothing of the step's.
+  assert.equal(await ask(), "The assistant's own words.");
+});
+
 test("a contractor's window stops the message's clock while it is open, and lets the next card through however it ends", async (t) => {
   const { Board } = await page(t);
   Board.engine = new Engine({ originUrl: "https://example.com" });
@@ -126,8 +225,11 @@ async function chatPage(t) {
     sent.push(input.value);
     Board.holdStart("chatStarting");
   } };
-  const parts = { "#ns-input": input, "#ns-send": send, "#owner-limit": { value: String(repair.ownerLimit), readOnly: false }, "#owner-limit-range": { disabled: false },
-    "#owner-limit-why": { childNodes: [], replaceChildren() {} } };
+  // The field has the limit that the owner has given: a page has none by itself.
+  const field = { value: "300", readOnly: false, focus() { globalThis.document.activeElement = field; }, scrollIntoView() {} };
+  const message = { textContent: "", scrollIntoView() {} };
+  const parts = { "#ns-input": input, "#ns-send": send, "#owner-limit": field, "#owner-limit-range": { disabled: false },
+    "#owner-limit-why": { childNodes: [], replaceChildren() {} }, "#board-message": message };
   globalThis.document = { body: {}, activeElement: {}, querySelector: (selector) => parts[selector] ?? null, querySelectorAll: () => [], dispatchEvent() {} };
   const today = repair.today;
   repair.today = () => "2026-12-24";
@@ -137,6 +239,7 @@ async function chatPage(t) {
       sent: null, again: false, holdUntil: 0, trouble: null });
     Access.state = "set";
     sent.length = 0;
+    repair.ownerLimit = 300;
     repair.start(building, violation());
   };
   fresh();
@@ -164,7 +267,7 @@ async function chatPage(t) {
     Board.engine.history.push(u(text), a(reply));
     await Board.turnEnded();
   };
-  return { Board, repair, sent, fresh, turn };
+  return { Board, repair, sent, fresh, turn, field, message };
 }
 
 test("before a step's message the assistant's conversation loses the earlier steps and every turn that ended in a fixed line, and keeps the rest", async (t) => {
@@ -260,6 +363,37 @@ test("while a message runs a step button sends nothing", async (t) => {
   assert.equal(sent.length, 1);
   assert.equal(Board.turnStep, 1);
   await turn({ cards: ["larkspur", "thriftwell"] });
+});
+
+test("a step pressed with no limit in its field sends nothing: the board says what to type, with the focus in the field, until a number is there", async (t) => {
+  const { Board, repair, sent, field, message } = await chatPage(t);
+  const press = async (typed, given) => {
+    [field.value, repair.ownerLimit, message.textContent, globalThis.document.activeElement] = [typed, given, "", {}];
+    await Board.press(1);
+    return { sent: sent.length, limit: repair.ownerLimit, message: message.textContent, focused: globalThis.document.activeElement === field };
+  };
+  const first = "Type your limit first: the most you would pay for this repair. The contractors do not get it.";
+  const wrong = "The limit must be a number of dollars, 0 or more.";
+  assert.deepEqual(await press("", null), { sent: 0, limit: null, message: first, focused: true });
+  assert.deepEqual(await press("-5", null), { sent: 0, limit: null, message: wrong, focused: true });
+  // Emptied, or spoiled, after a limit was given: what the field does not show is not used.
+  assert.deepEqual(await press("", 300), { sent: 0, limit: 300, message: first, focused: true });
+  assert.deepEqual(await press("-5", 300), { sent: 0, limit: 300, message: wrong, focused: true });
+
+  // A number: the line that asked for it goes, and with a step so does the message.
+  for (const asked of [first, wrong, "No answer came."]) {
+    message.textContent = asked;
+    assert.equal(await Board.setLimit("280"), true);
+    assert.equal(message.textContent, asked.startsWith("No") ? asked : "", asked);
+  }
+  // The field left empty with no limit given says nothing more; with one given, that it is no limit.
+  for (const [given, said] of [[null, ""], [300, wrong]]) {
+    [repair.ownerLimit, message.textContent] = [given, ""];
+    assert.equal(await Board.setLimit(""), false);
+    assert.deepEqual([repair.ownerLimit, message.textContent], [given, said]);
+  }
+  assert.deepEqual(await press("300", null), { sent: 1, limit: 300, message: "", focused: false });
+  assert.match(sent[0], /^Step 1, sealed offers\. Ask /);
 });
 
 test("a refusal inside the stream is read whole from the runtime's trace, not from an earlier refused response with the same status", async (t) => {
@@ -377,6 +511,7 @@ test("in the open chat no offer and no answer of the tenant's page comes to the 
   assert.deepEqual([taken, Board.notes.size, [...Board.heard]], [[], 0, ["larkspur", "tenant-door", "thriftwell"]], "nothing is taken, and no row says anything");
 
   t.mock.method(repair, "isPickedVisit", () => true);
+  t.mock.method(repair, "bookingArgs", (args) => args);
   start();
   const booked = { ok: true, reference: "LKB-ABC123", window: "2026-12-28T10:00", usd: 170, receiptSha256: "0".repeat(64) };
   await page("larkspur", booked, { name: "book_visit", effect: "irreversible" });
@@ -422,6 +557,7 @@ test("in a step a partner's assistant is done with what its own page returned; t
 
   // Step 3: what the window gave, not the offer the assistant looks at on the way to it.
   const window = { name: "book_visit", effect: "irreversible" };
+  t.mock.method(repair, "bookingArgs", (args) => args);
   const inStep3 = () => {
     start();
     Object.assign(Board, { turnStep: 3, named: ["larkspur"] });

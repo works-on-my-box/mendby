@@ -74,9 +74,11 @@ const { text, sha256 } = await issueReceipt(deal);
 const d = result.decision;
 const days = (n) => `${n} day${n === 1 ? "" : "s"}`;
 say(`Agreed: ${d.party}, offer ${d.offer}, ${d.window}, $${d.usd}.`);
+// The days before a date are counted from the day the work is finished: said, when that is after the slot.
+const later = deal.parties.flatMap((p) => p.terms).find((t) => t.kind === "offer" && t.id === d.offer).finishDays;
 for (const line of d.deadlines) {
-  say(line.overdueDays != null ? `  ${line.party}'s date ${line.date} was ${days(line.overdueDays)} ago: earliest slot taken.`
-    : `  ${days(line.spareDays)} before ${line.party}'s date ${line.date}.`);
+  say(line.overdueDays != null ? `  ${line.party}'s date ${line.date} was ${days(line.overdueDays)} ago: earliest finish taken.`
+    : `  ${later ? "Finished " : ""}${days(line.spareDays)} before ${line.party}'s date ${line.date}.`);
 }
 say(`Receipt SHA-256: ${sha256}`);
 if (out) {

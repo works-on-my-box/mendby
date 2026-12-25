@@ -2,7 +2,7 @@
 // Changed by agentic-web. See README.md in this folder for what changed.
 // Changed again in this repository, on top of the file of its commit 287d599: an error the provider
 // sends inside the stream of an HTTP 200 is its refusal, and an answer cut off at its length limit
-// is no answer.
+// is no answer; and a call to Otari names its conversation, when the page gives it a name.
 
 import { assertModelForRouter, normalizeModelName } from "./model.js";
 import { ProviderError } from "./provider-error.js";
@@ -11,6 +11,11 @@ import { ProviderHttpError } from "./provider-http-error.js";
 function hostOf(url) {
   try { return new URL(url).host; } catch { return url || "?"; }
 }
+
+// Otari's two gateways, US and EU. Otari shows the calls that name the same conversation as one session of the
+// visitor's traces, and a call with no name as a session of its own. Other providers do not get the header: a
+// browser asks a provider first whether a page may send it, and one that does not know it refuses the call.
+const OTARI_HOSTS = new Set(["api.otari.ai", "eu.api.otari.ai"]);
 
 export function isMockResponse(configuredMock, routeKind, model) {
   return !!configuredMock || routeKind === "mock" || /neuro-san-mock/.test(model || "");
@@ -79,10 +84,13 @@ export class LlmClient {
       throw new Error(`An AI provider key is required for ${hostOf(this.baseUrl) || "the configured provider"}. Open ⚙ AI model settings, paste your key, then select Save and start. Your key stays in this browser and is sent only to the configured provider.`);
     }
     assertModelForRouter(model, this.mock, hostOf(this.baseUrl));
+    // The page names the conversation of each site's agents: trace.conversationOf(origin).
+    const conversation = OTARI_HOSTS.has(hostOf(this.baseUrl)) ? this.trace?.conversationOf?.(origin) : null;
     const span = this.trace?.start("model_call", {
       parent: parentSpan,
       origin,
       model,
+      ...(conversation ? { conversation } : {}),
       mock: this.mock,
       routerHost: hostOf(this.baseUrl),
       endpoint: `${this.baseUrl}/chat/completions`,
@@ -123,6 +131,7 @@ export class LlmClient {
       const headers = {
         "Content-Type": "application/json",
         ...(this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : {}),
+        ...(conversation ? { "Otari-Conversation-Id": conversation } : {}),
       };
       if (hostOf(this.baseUrl) === "api.anthropic.com") {
         headers["anthropic-dangerous-direct-browser-access"] = "true";

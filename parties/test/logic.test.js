@@ -8,14 +8,15 @@ import { readSigned, readStatement } from "../../accord/signed.js";
 import { answerStatement, formatAnswerLine, readAnswerLine } from "../lib/answer-line.js";
 import { book, decodeOfferId, encodeOfferId, lookUpOffer, makeOffer } from "../lib/contractor.js";
 import { addDays } from "../lib/dates.js";
-import { formatOfferLine, offerStatement, readOfferLine } from "../lib/offer-line.js";
+import { bookedStatement, formatOfferLine, offerStatement, readOfferLine } from "../lib/offer-line.js";
 import { madeBy, newKey, publicKey, signStatement } from "../lib/sign.js";
 import { answerWithLine } from "../lib/tenant.js";
-import { inWords } from "../lib/when.js";
+import { hoursLong, inWords, timeRange } from "../lib/when.js";
 
 const load = async (rel) => JSON.parse(await readFile(new URL(`../sites/${rel}`, import.meta.url), "utf8"));
 const larkspur = { party: await load("larkspur/party.json"), terms: await load("larkspur/private/terms.json") };
 const thriftwell = { party: await load("thriftwell/party.json"), terms: await load("thriftwell/private/terms.json") };
+const tamarack = { party: await load("tamarack/party.json"), terms: await load("tamarack/private/terms.json") };
 const tenant = { party: await load("tenant-door/party.json"), door: await load("tenant-door/private/door.json") };
 const register = JSON.parse(await readFile(new URL("../sample-register.json", import.meta.url), "utf8"));
 
@@ -23,6 +24,8 @@ const MONDAY = "2026-12-07";
 const HASH = "a".repeat(64);
 const ask = (c, input, today = MONDAY) => makeOffer(input, c.party, c.terms, today);
 const job = { trade: "plaster_paint", borough: "BROOKLYN", correctBy: "2026-12-18" };
+// A place that is not in an apartment: a booking for it asks for no door (booking.test.js has the doors).
+const hall = { address: "100 Sample Street, Brooklyn 11201", violation: "17000001" };
 // The contractors the tenant's page knows, each with a key made here, and a list of offered times as
 // a contractor's server signs it. by: the key it is signed with; fields: others than an honest one's.
 const keys = { larkspur: await newKey(), thriftwell: await newKey() };
@@ -57,7 +60,7 @@ const NOT_NOW = { ok: false, reason: "This site has no such offer now. If it was
 const BASE32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const lookUp = (c, id, today = MONDAY, terms = c.terms) => lookUpOffer(id, c.party, terms, today);
 
-test("the offer id carries the request, and its last five characters check the request, the price and the windows", async () => {
+test("the offer id carries the request, and its last five characters check the request, the price, the windows, the hours of a visit and the day the work is finished", async () => {
   const request = { trade: "doors_floors", borough: "STATEN ISLAND", correctBy: "2019-03-04" };
   const offer = await ask(larkspur, request);
   const id = offer.offerId;
@@ -67,7 +70,7 @@ test("the offer id carries the request, and its last five characters check the r
   assert.equal(await decodeOfferId(thriftwell.party, id), null);
   // The check, worked out here from its description: the first 25 bits of a SHA-256.
   const number = (text) => [...text].reduce((n, ch) => n * 32 + BASE32.indexOf(ch), 0);
-  const digest = createHash("sha256").update(`larkspur|LK|${number(id.slice(3, 10))}|${offer.usd}|${offer.windows.join(",")}`).digest("hex");
+  const digest = createHash("sha256").update(`larkspur|LK|${number(id.slice(3, 10))}|${offer.usd}|${offer.windows.join(",")}|2|0`).digest("hex");
   assert.equal(number(id.slice(10)), parseInt(digest.slice(0, 7), 16) >>> 3);
   // An id with one character changed, or with another contractor's prefix, is no offer of anyone.
   for (let i = 10; i < 15; i += 1) {
@@ -82,7 +85,7 @@ test("the offer id carries the request, and its last five characters check the r
 
 test("an offer id stops working when the contractor's price or its free times change: no offer, no booking", async () => {
   const offer = await ask(larkspur, job);
-  const visit = { offerId: offer.offerId, window: offer.windows[2], receiptSha256: HASH, contactName: "Dana" };
+  const visit = { offerId: offer.offerId, window: offer.windows[2], receiptSha256: HASH, place: hall, contactName: "Dana" };
   const dearer = structuredClone(larkspur.terms);
   dearer.trades.plaster_paint.list += 140;
   // The first offered day is closed now: the offer would name other windows, the booked one among them.
@@ -101,6 +104,32 @@ test("an offer id stops working when the contractor's price or its free times ch
   other.trades.carpentry.list += 140;
   assert.deepEqual(await lookUp(larkspur, offer.offerId, MONDAY, other), offer);
   assert.equal((await book(visit, larkspur.party, other, MONDAY)).ok, true);
+});
+
+test("how long a visit takes and when its work is finished: from the profile, or from the terms of the trade; when either changes the offer has another id and the old one books nothing", async () => {
+  const offer = await ask(larkspur, job);
+  assert.deepEqual([offer.hours, offer.finishDays, "visitHours" in offer], [2, 0, false]);
+  const visit = { offerId: offer.offerId, window: offer.windows[2], receiptSha256: HASH, place: hall, contactName: "Dana" };
+  const withTrade = (own) => {
+    const terms = structuredClone(larkspur.terms);
+    Object.assign(terms.trades.plaster_paint, own);
+    return terms;
+  };
+  for (const own of [{ hours: 4 }, { finishDays: 2 }, { hours: 4, finishDays: 2 }]) {
+    const terms = withTrade(own);
+    const other = await makeOffer(job, larkspur.party, terms, MONDAY);
+    assert.deepEqual([other.hours, other.finishDays, other.usd, other.windows], [own.hours ?? 2, own.finishDays ?? 0, offer.usd, offer.windows]);
+    assert.notEqual(other.offerId, offer.offerId);
+    assert.ok(other.line.includes(`; hours=${other.hours}; finish=${other.finishDays}; sum=`), other.line);
+    assert.deepEqual(await lookUp(larkspur, offer.offerId, MONDAY, terms), NOT_NOW);
+    assert.deepEqual(await book(visit, larkspur.party, terms, MONDAY), NOT_NOW);
+    assert.equal((await book({ ...visit, offerId: other.offerId }, larkspur.party, terms, MONDAY)).ok, true);
+    // Another trade of the same contractor is not touched.
+    assert.equal((await makeOffer({ ...job, trade: "carpentry" }, larkspur.party, terms, MONDAY)).hours, 2);
+  }
+  const slower = { ...larkspur.party, visitHours: 3 };
+  assert.equal((await makeOffer(job, slower, larkspur.terms, MONDAY)).hours, 3);
+  assert.deepEqual(await lookUpOffer(offer.offerId, slower, larkspur.terms, MONDAY), NOT_NOW);
 });
 
 test("an offer id of a day to come does not exist, whoever worked it out", async () => {
@@ -141,6 +170,27 @@ test("Thriftwell offers earlier windows; its licence is expired in the sample re
   assert.equal(b.licence, thriftwell.party.licence.number);
 });
 
+test("Tamarack is cheaper than Larkspur and dearer than Thriftwell, its license is valid, and its first visit that the tenant's page opens the door for is on a later day than Larkspur's", async () => {
+  const license = register.licenses.find((l) => l.license_nbr === tamarack.party.licence.number);
+  assert.deepEqual([license.license_status, license.lic_expir_dd], ["Active", "2027-06-30"]);
+  const opens = async (windows, today) => (await answer(windows, { today })).answers.filter((a) => a.answer === "yes").map((a) => a.window)[0];
+  let days = 0;
+  for (let today = "2026-12-25"; today <= "2027-04-30"; today = addDays(today, 1)) {
+    for (const trade of larkspur.party.trades) for (const due of [-3, 9, 10, 13, 14, 30]) {
+      const [a, b, c] = await Promise.all([larkspur, tamarack, thriftwell].map((x) => ask(x, { ...job, trade, correctBy: addDays(today, due) }, today)));
+      assert.ok(c.usd < b.usd && b.usd < a.usd, `${trade}, ${today}, due in ${due} days: ${c.usd} < ${b.usd} < ${a.usd}`);
+    }
+    const [a, b] = [await ask(larkspur, job, today), await ask(tamarack, job, today)];
+    assert.ok(a.windows[0] < b.windows[0], today);
+    const [first, next] = [await opens(a.windows, today), await opens(b.windows, today)];
+    assert.ok(next, `${today}: ${b.windows}`);
+    if (!first) continue; // no door at any of Larkspur's times: Tamarack's is the visit
+    assert.ok(first.slice(0, 10) < next.slice(0, 10), `${today}: ${first}, ${next}`);
+    days += 1;
+  }
+  assert.ok(days > 120, `${days} days with a choice of two`);
+});
+
 test("requests a contractor does not take are refused with the reason", async () => {
   assert.match((await ask(larkspur, { ...job, trade: "plumbing" })).reason, /do not quote "plumbing"/);
   assert.match((await ask(thriftwell, { ...job, borough: "NASSAU" })).reason, /do not work in NASSAU/);
@@ -155,9 +205,16 @@ test("the offer line: the server writes it, a changed line is refused", async ()
   assert.equal(read.ok, true);
   assert.deepEqual(read.offer, {
     offerId: offer.offerId, trade: job.trade, borough: job.borough, correctBy: job.correctBy, usd: offer.usd, windows: offer.windows,
-    licence: offer.licence, validUntil: offer.validUntil,
+    licence: offer.licence, validUntil: offer.validUntil, hours: 2, finishDays: 0,
   });
   assert.match(offer.line, /^offer=LK-[0-9A-Z]{12}; trade=plaster_paint; borough=BROOKLYN; by=2026-12-18; usd=310; /);
+  assert.match(offer.line, /; licence=SAMPLE-HIC-1001; valid=2026-12-09; hours=2; finish=0; sum=[0-9a-f]{8}$/);
+  const longer = await formatOfferLine({ ...offer, hours: 12, finishDays: 14 });
+  assert.ok(longer.includes("; hours=12; finish=14; sum="), longer);
+  const { hours, finishDays } = (await readOfferLine(longer)).offer;
+  assert.deepEqual([hours, finishDays], [12, 14]);
+  for (const own of [{ hours: undefined }, { hours: 100 }, { hours: 1.5 }, { finishDays: undefined }, { finishDays: -1 }]) await assert.rejects(formatOfferLine({ ...offer, ...own }), TypeError, JSON.stringify(own));
+  for (const [was, is] of [["hours=2", "hours=1"], ["finish=0", "finish=3"]]) assert.match((await readOfferLine(offer.line.replace(was, is))).reason, /checksum does not match/);
   const cheaper = offer.line.replace(`usd=${offer.usd};`, `usd=${offer.usd - 40};`);
   assert.match((await readOfferLine(cheaper)).reason, /checksum does not match/);
   const moved = offer.line.replace("T09:00", "T08:00");
@@ -165,9 +222,31 @@ test("the offer line: the server writes it, a changed line is refused", async ()
   assert.equal((await readOfferLine("no line here")).ok, false);
 });
 
+// What a server of the version before wrote: the same line without the last two fields, with its own sum.
+const summed = (body) => `${body}; sum=${createHash("sha256").update(body).digest("hex").slice(0, 8)}`;
+
+test("a line of the version before, with a right checksum and without the length of a visit, is known as one: it is no offer and no answer", async () => {
+  const offer = await ask(larkspur, job);
+  const oldOffer = summed(offer.line.replace(/; hours=2; finish=0; sum=.*$/, ""));
+  assert.match(oldOffer, /; valid=2026-12-09; sum=[0-9a-f]{8}$/);
+  const read = await readOfferLine(`Our offer:\n${oldOffer}`);
+  assert.deepEqual([read.ok, read.old, read.line], [false, true, oldOffer]);
+  const changed = await readOfferLine(oldOffer.replace("usd=310", "usd=210"));
+  assert.deepEqual([changed.ok, changed.old], [false, undefined]);
+  assert.match(changed.reason, /checksum does not match/);
+  assert.equal((await readOfferLine(offer.line)).old, undefined);
+
+  const { line } = await answer(["2026-12-08T13:00", "2026-12-09T09:00"]);
+  const oldAnswer = summed(line.replace(/; upto=3; sum=.*$/, ""));
+  const said = await readAnswerLine(oldAnswer);
+  assert.deepEqual([said.ok, said.old, said.changed, said.line, said.door], [false, true, false, oldAnswer, "tenant-door"]);
+  const turned = await readAnswerLine(oldAnswer.replace("=no", "=yes"));
+  assert.deepEqual([turned.ok, turned.old, turned.changed], [false, undefined, true]);
+});
+
 test("booking: the offer's own id and window are booked; anything else is refused", async () => {
   const offer = await ask(larkspur, job);
-  const good = { offerId: offer.offerId, window: offer.windows[1], receiptSha256: HASH, contactName: "Dana" };
+  const good = { offerId: offer.offerId, window: offer.windows[1], receiptSha256: HASH, place: hall, contactName: "Dana" };
   const booked = await book(good, larkspur.party, larkspur.terms, MONDAY);
   assert.deepEqual(booked, {
     ok: true, reference: booked.reference, offerId: offer.offerId, window: offer.windows[1],
@@ -181,10 +260,37 @@ test("booking: the offer's own id and window are booked; anything else is refuse
   assert.equal(await refused({ offerId: theirs.offerId, window: theirs.windows[0] }), "There is no offer with that id.");
   assert.equal(await refused({ offerId: "LK-0000000000000" }), "There is no offer with that id.");
   assert.equal(await refused({ window: "2026-12-11T09:00" }), "That window is not part of the offer.");
-  assert.match(await refused({ receiptSha256: "abc" }), /receipt hash is needed/);
+  for (const receiptSha256 of ["abc", [HASH], undefined]) assert.match(await refused({ receiptSha256 }), /receipt hash is needed/);
   assert.match(await refused({ contactName: " " }), /contact name/);
   assert.match(await refused({}, addDays(offer.validUntil, 1)), /expired on 2026-12-09/);
   assert.equal((await lookUpOffer(offer.offerId, larkspur.party, larkspur.terms, offer.validUntil)).offerId, offer.offerId);
+});
+
+test("a booking made with the contractor's key comes signed, and the site that asked writes the same statement for the visit it picked", async () => {
+  const [key, doorKey] = [await newKey(), await newKey()];
+  const tenants = { "tenant-door": [publicKey(doorKey)] };
+  const { signed: yes } = await answer(["2026-12-09T09:00", "2026-12-09T13:00"], { key: doorKey });
+  const offer = await ask(larkspur, job);
+  const place = { ...hall, apartment: "11E", text: "REPAIR THE PLASTER", work: "plaster_paint" };
+  const visit = { offerId: offer.offerId, window: "2026-12-09T13:00", receiptSha256: HASH, place, door: yes, contactName: "Dana" };
+  const bare = await book(visit, larkspur.party, larkspur.terms, MONDAY, tenants);
+  assert.equal(bare.ok, true, bare.reason);
+  assert.equal(bare.signed, undefined, "without a key nothing is signed");
+  const { signed, ...booked } = await book(visit, larkspur.party, larkspur.terms, MONDAY, tenants, key);
+  assert.deepEqual(booked, bare, "the signature comes next to the booking and changes nothing in it");
+  assert.equal(signed.statement, `{"format":"accord-booked/1","party":"larkspur","sample":true,"day":"2026-12-07","offer":"${offer.offerId}","window":"2026-12-09T13:00",`
+    + `"usd":310,"licence":"SAMPLE-HIC-1001","receiptSha256":"${HASH}",`
+    + `"place":{"address":"100 Sample Street, Brooklyn 11201","apartment":"11E","violation":"17000001"},`
+    + `"door":{"party":"tenant-door","day":"2026-12-07","sha256":"${createHash("sha256").update(yes.statement).digest("hex")}"}}`);
+  assert.equal(await madeBy(signed, [publicKey(key)]), true);
+  // The other side has the offer from its line, and the receipt with the tenant's signed answer in it.
+  const read = (await readOfferLine(offer.line)).offer;
+  assert.deepEqual(await bookedStatement(larkspur.party, { offer: read, window: visit.window, receiptSha256: HASH, place, door: yes }, MONDAY), JSON.parse(signed.statement));
+  // A signed booking is not a statement a receipt's check reads: it cannot pass for signed terms.
+  assert.equal(readStatement(signed), null);
+  // Known to nobody, the tenant's key opens nothing: a contractor built without the tenant's page.
+  assert.match((await book(visit, larkspur.party, larkspur.terms, MONDAY, {}, key)).reason, /only with the tenant's signed yes/);
+  assert.match((await book(visit, larkspur.party, larkspur.terms, MONDAY)).reason, /only with the tenant's signed yes/);
 });
 
 test("the answer line: the tenant's server writes it, a changed line is refused", async () => {
@@ -192,18 +298,23 @@ test("the answer line: the tenant's server writes it, a changed line is refused"
   const reply = await answer(windows);
   assert.deepEqual(reply.answers.map((a) => a.answer), ["no", "yes", "yes", "yes"]);
   // Each window once, in the order asked, and the first 8 hex digits of the SHA-256 of the text before it.
-  const body = "door=tenant-door; answers=2026-12-08T13:00=no,2026-12-09T09:00=yes,2026-12-09T13:00=yes";
-  assert.equal(reply.line, `${body}; sum=${createHash("sha256").update(body).digest("hex").slice(0, 8)}`);
+  assert.equal(reply.line, summed("door=tenant-door; answers=2026-12-08T13:00=no,2026-12-09T09:00=yes,2026-12-09T13:00=yes; upto=3"));
+  assert.equal(reply.maxHours, 3, "the longest visit in its private door times");
+  const short = await answerWithLine({ windows, offered: [await list(windows)] }, tenant.party, { ...tenant.door, longestVisitHours: 1 }, known, MONDAY);
+  assert.deepEqual([short.maxHours, (await readAnswerLine(short.line)).maxHours], [1, 1]);
   const read = await readAnswerLine(`The answers:\n${reply.line}\nTwo of the times work.`);
-  assert.deepEqual(read, { ok: true, line: reply.line, door: "tenant-door", answers: reply.answers.slice(0, 3) });
-  for (const changed of [reply.line.replace("=no", "=yes"), reply.line.replace("T13:00", "T14:00"), reply.line.replace("tenant-door", "other-door")]) {
+  assert.deepEqual(read, { ok: true, line: reply.line, door: "tenant-door", answers: reply.answers.slice(0, 3), maxHours: 3 });
+  for (const changed of [reply.line.replace("=no", "=yes"), reply.line.replace("T13:00", "T14:00"), reply.line.replace("tenant-door", "other-door"), reply.line.replace("upto=3", "upto=5")]) {
     const refused = await readAnswerLine(changed);
     assert.equal(refused.ok, false);
     assert.equal(refused.changed, true);
   }
   assert.equal((await readAnswerLine("2026-12-09T09:00 yes")).changed, false);
   assert.equal((await answer([])).line, undefined);
-  await assert.rejects(formatAnswerLine("tenant-door", [{ window: "2026-12-09T09:00", answer: "maybe" }]), TypeError);
+  const line = (answer_, maxHours) => formatAnswerLine("tenant-door", { answers: [{ window: "2026-12-09T09:00", answer: answer_ }], maxHours });
+  assert.match(await line("yes", 3), /; upto=3; sum=/);
+  await assert.rejects(line("maybe", 3), TypeError);
+  for (const maxHours of [undefined, 100, 1.5]) await assert.rejects(line("yes", maxHours), TypeError);
 });
 
 test("an offer made with the contractor's key comes signed: its terms, its day, its licence number and the job", async () => {
@@ -215,7 +326,7 @@ test("an offer made with the contractor's key comes signed: its terms, its day, 
   assert.deepEqual(Object.keys(signed).sort(), ["sig", "statement"]);
   const statement = await readSigned(signed, [publicKey(key)]);
   assert.deepEqual(statement, { format: "accord-signed/1", party: "larkspur", sample: true, day: MONDAY, validUntil: "2026-12-09",
-    terms: [{ kind: "offer", id: bare.offerId, usd: 310, windows: ["2026-12-09T09:00", "2026-12-09T13:00", "2026-12-10T09:00"] }],
+    terms: [{ kind: "offer", id: bare.offerId, usd: 310, windows: ["2026-12-09T09:00", "2026-12-09T13:00", "2026-12-10T09:00"], hours: 2, finishDays: 0 }],
     licence: "SAMPLE-HIC-1001", about: { work: "plaster_paint", borough: "BROOKLYN", correctBy: "2026-12-18" } });
   // The site that asked builds the same statement from the offer's line, with the server's own function.
   assert.deepEqual(statement, offerStatement(larkspur.party, (await readOfferLine(offer.line)).offer, MONDAY));
@@ -227,7 +338,7 @@ test("an offer made with the contractor's key comes signed: its terms, its day, 
   assert.deepEqual(Object.keys(await makeOffer({ ...job, trade: "plumbing" }, larkspur.party, larkspur.terms, MONDAY, key)), ["ok", "reason"]);
 });
 
-test("a tenant's answer made with its page's key comes signed: yes or no for each window, and the day", async () => {
+test("a tenant's answer made with its page's key comes signed: yes or no for each window, the longest visit a yes is for, and the day", async () => {
   const key = await newKey();
   const windows = ["2026-12-09T09:00", "2026-12-08T13:00"];
   const bare = await answer(windows);
@@ -236,8 +347,8 @@ test("a tenant's answer made with its page's key comes signed: yes or no for eac
   assert.deepEqual(reply, bare, "the signature comes next to the answer and changes nothing in it");
   const statement = await readSigned(signed, [publicKey(key)]);
   assert.deepEqual(statement, { format: "accord-signed/1", party: "tenant-door", sample: true, day: MONDAY,
-    terms: [{ kind: "access", answers: { "2026-12-09T09:00": "yes", "2026-12-08T13:00": "no" } }] });
-  assert.deepEqual(statement, answerStatement(tenant.party, (await readAnswerLine(reply.line)).answers, MONDAY));
+    terms: [{ kind: "access", answers: { "2026-12-09T09:00": "yes", "2026-12-08T13:00": "no" }, maxHours: 3 }] });
+  assert.deepEqual(statement, answerStatement(tenant.party, await readAnswerLine(reply.line), MONDAY));
   assert.deepEqual((await answer(windows, { key })).signed, signed, "the same answer, the same signature");
   assert.equal(await readSigned(signed, [publicKey(await newKey())]), null, "another key did not make it");
   assert.deepEqual(Object.keys(await answer([], { key })), ["ok", "reason"], "a refusal is not signed");
@@ -384,6 +495,14 @@ test("no refusal depends on the door: it is looked at only once every time has p
     else assert.deepEqual(reply, { ok: false, reason });
   }
   await assert.rejects(ask_(windows.slice(0, 1), [good]), /the door was looked at/);
+});
+
+test("a visit from its start to its end: the end names its day only when it is another one", () => {
+  const said = (...args) => timeRange(...args).replaceAll("\u00a0", " ");
+  assert.equal(said("2026-12-28T14:00", 2, { today: MONDAY }), "Mon Dec 28, 2 PM to 4 PM");
+  assert.equal(said("2026-12-28T11:30", 1, { year: true }), "Mon Dec 28, 2026, 11:30 AM to 12:30 PM");
+  assert.equal(said("2026-12-31T22:00", 4, { today: MONDAY }), "Thu Dec 31, 10 PM to Fri Jan 1, 2027, 2 AM");
+  assert.deepEqual([1, 2, 12].map(hoursLong), ["1 hour", "2 hours", "12 hours"]);
 });
 
 test("dates and times in a text are put in words, and one that no calendar has stays as it is", () => {

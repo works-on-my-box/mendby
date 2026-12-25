@@ -1,8 +1,8 @@
 # Accord kit
 
-Accord lets a few sites agree on one thing, such as a time slot at a price, when each site keeps its own terms on its own server. Every party answers with the terms it is willing to show. Plain code picks the earliest slot that every party accepts, with no model and no network. The result is a receipt: canonical JSON with a SHA-256 hash, which anyone can check later by recomputing the hash and running the solver again on the receipt's own data.
+Accord lets a few sites agree on one thing, such as a time slot at a price, when each site keeps its own terms on its own server. Every party answers with the terms it is willing to show. Plain code picks the slot that every party accepts and that finishes the work earliest, with no model and no network. The result is a receipt: canonical JSON with a SHA-256 hash, which anyone can check later by recomputing the hash and running the solver again on the receipt's own data.
 
-The repair site in this repository (`site/`) uses it to agree a repair visit between a building owner, two contractors' sites and the tenant's page. This kit is the part another developer can reuse: make your own site a party, and check a receipt somebody else made.
+The repair site in this repository (`site/`) uses it to agree a repair visit between a building owner, the contractors' sites and the tenant's page. This kit is the part another developer can reuse: make your own site a party, and check a receipt somebody else made.
 
 Every path in this README is from the root of the repository, and every command runs there.
 
@@ -20,7 +20,7 @@ Every path in this README is from the root of the repository, and every command 
 
 ## Fifteen minutes: your site as a party
 
-You need Node 20.10 or later, `curl`, and a clone of this repository. There is nothing to install. The files you make on the way (`my-terms.json`, `my-receipt.json`, `my-deal.json`) land in the root of the clone and are yours.
+You need Node 20.17 or later, `curl`, and a clone of this repository. There is nothing to install. The files you make on the way (`my-terms.json`, `my-receipt.json`, `my-deal.json`) land in the root of the clone and are yours.
 
 ### 1. Start a party
 
@@ -40,7 +40,7 @@ The template is three files:
 |---|---|---|
 | `kit/party-template/accord-party.json` | The profile: format, id, role, name, where to ask for terms. Served at `/.well-known/accord-party.json`. | Everyone, from any site (`Access-Control-Allow-Origin: *`) |
 | `kit/party-template/private-terms.json` | The price and the working calendar. Read once when the party starts. | Only the party's own server |
-| `kit/party-template/party.mjs` | The server, under ninety lines with no dependencies. `handle(request)` is a plain Fetch API handler, so on Cloudflare Workers or Deno you write `export default { fetch: handle }`. | Only the party's own server |
+| `kit/party-template/party.mjs` | The server, under ninety lines with no dependencies. `handle(request)` is a plain Fetch API handler, which also runs on Cloudflare Workers and Deno (below). | Only the party's own server |
 
 The fields of `private-terms.json`:
 
@@ -51,6 +51,15 @@ The fields of `private-terms.json`:
 - `horizonDays`: the last day the party offers, counted the same way.
 - `show`: how many slots one offer names, the earliest free ones.
 - `note`: a comment for whoever edits the file. The server does not read it.
+
+On Cloudflare Workers or Deno, put a file of two lines next to `party.mjs`, say `worker.mjs`, and run that one, with `wrangler dev worker.mjs` or `deno serve worker.mjs`:
+
+```js
+import { handle } from "./party.mjs";
+export default { fetch: handle };
+```
+
+Keep the two lines in a file of their own: added to `party.mjs` itself they do not work on Deno, which then also starts the server that the file starts in Node.
 
 ### 2. Answer a request
 
@@ -72,7 +81,7 @@ node kit/agree.mjs kit/examples/your-deal.json my-terms.json --out my-receipt.js
 ```text
 Agreed: sample-glazier, offer sample-glazier-2027-01-11, 2027-01-13T14:00, $180.
   2 days before requester's date 2027-01-15.
-Receipt SHA-256: 2aebf9dbcc7ac1eebac24455b6287c1cf91c71efad695f6312e6abb448a9fd91
+Receipt SHA-256: 962938af7ad989fd3d3cd88f548e3c4d9102805e7ac36066d0c083c59bd59a45
 Receipt written to my-receipt.json
 ```
 
@@ -101,15 +110,15 @@ The requester still wants a slot by 2027-01-15 at no more than $200.
 In the terminal, give the receipt and the hash `agree.mjs` printed. With the template's own terms it is this one:
 
 ```shell
-node kit/check.mjs my-receipt.json 2aebf9dbcc7ac1eebac24455b6287c1cf91c71efad695f6312e6abb448a9fd91
+node kit/check.mjs my-receipt.json 962938af7ad989fd3d3cd88f548e3c4d9102805e7ac36066d0c083c59bd59a45
 ```
 
 ```text
 The receipt checks out.
-  SHA-256 of this receipt: 2aebf9dbcc7ac1eebac24455b6287c1cf91c71efad695f6312e6abb448a9fd91
+  SHA-256 of this receipt: 962938af7ad989fd3d3cd88f548e3c4d9102805e7ac36066d0c083c59bd59a45
   Same as the hash you have: yes
   Sample parties (demonstrations, not real businesses or households): sample-glazier.
-  Solver: accord-solver/1.0.0, the one this check runs.
+  Solver: accord-solver/1.1.0, the one this check runs.
   requester's maxPrice is private and not on the receipt; checked with the lowest value that allows the choice, $180.
   The choice follows from the receipt's own data: yes
   No signed terms on this receipt: it does not show who gave them.
@@ -127,7 +136,7 @@ node parties/serve.mjs dist/kit --port 18200
 
 Open `http://127.0.0.1:18200/`. Choose `my-receipt.json` as the receipt file, paste the hash `agree.mjs` printed, and press **Check**: "The receipt checks out." The page recomputes the hash in your browser and runs the solver again. Nothing is sent anywhere.
 
-Then check a receipt somebody else made. **Load the sample receipt** loads `kit/examples/sample-receipt.json` with its hash, `b8c0323a274afae7a267c6f0932ea5cc3db2c0ec70a2667fd0630d6f31fb9356`. It is a repair visit agreed by the sample sites in `parties/` on 2026-12-07. Sample Thriftwell was cheaper and earlier, but its sample license had expired. The tenant said no to Tuesday, so the visit went to Sample Larkspur on Wednesday 09:00 at $310. The owner's limit is private, so the page checks the choice with the lowest limit that allows it, $310. That shows the visit is the earliest among the offers at or under its price. Whether a dearer offer on the receipt was within the real limit, the check cannot know. The sample's parties signed their answers, and the page checks the signatures with the example keys next to it, `kit/examples/sample-keys.json`. Change `310` to `290` in the `decision` part of the text and press **Check** again: the hash no longer matches.
+Then check a receipt somebody else made. **Load the sample receipt** loads `kit/examples/sample-receipt.json` with its hash, `14df8a24b0723bfea896d7525e5f6680833063b7d7bae0b63b452064c8432dac`. It is a repair visit agreed by the sample sites in `parties/` on 2026-12-07. Sample Thriftwell was cheaper and earlier, but its sample license had expired. The tenant said no to Tuesday, so the visit went to Sample Larkspur on Wednesday 09:00 at $310. The owner's limit is private, so the page checks the choice with the lowest limit that allows it, $310. That shows the visit is the earliest among the offers at or under its price. Whether a dearer offer on the receipt was within the real limit, the check cannot know. The sample's parties signed their answers, and the page checks the signatures with the example keys next to it, `kit/examples/sample-keys.json`. Change `310` to `290` in the `decision` part of the text and press **Check** again: the hash no longer matches.
 
 In the terminal the same sample checks out too. The file is pretty-printed for reading, so `sha256sum` of it is not the receipt's hash, while `kit/check.mjs` gives it. Without keys the terminal does not check the signatures, and says so; "Signed terms" below gives it the keys:
 
@@ -143,15 +152,17 @@ A party is `{ id, role, terms }`, with `"sample": true` when it is a demonstrati
 
 | kind | Fields | Meaning |
 |---|---|---|
-| `offer` | `id`, `usd`, `windows`, optional `credential` | A provider's price and the slots it can do. A slot is `YYYY-MM-DDTHH:MM`, local time where the work happens. |
+| `offer` | `id`, `usd`, `windows`, optional `hours`, `finishDays` and `credential` | A provider's price and the slots it can do. A slot is `YYYY-MM-DDTHH:MM`, local time where the work happens. `hours` is how long one slot takes, a whole number from 1. `finishDays` says that the work is finished this many days after the day of the slot, a whole number; `0`, or no such field, means in the slot itself. |
 | `maxPrice` | `usd` | The price must not exceed this. **The only kind that may be `"visibility": "private"`.** |
-| `deadline` | `date` | The slot must fall on or before this date. If the date has already passed on the deal's `asOf`, there is no cut-off: the earliest slot wins, and the decision says how many days overdue. |
-| `credential` | `label`, `statuses` | The offer's credential must have one of these statuses, and must not expire before the day of the slot. |
-| `access` | `answers` | Only slots answered `"yes"` work: someone has to open the door. Answers are for exact slots only. |
+| `deadline` | `date` | The work must be finished on or before this date. If the date has already passed on the deal's `asOf`, there is no cut-off: the earliest finish wins, and the decision says how many days overdue. |
+| `credential` | `label`, `statuses` | The offer's credential must have one of these statuses, and must not expire before the day the work is finished. |
+| `access` | `answers`, optional `maxHours` | Only slots answered `"yes"` work: someone has to open the door. Answers are for exact slots only. With `maxHours`, a whole number from 1, the yeses are for slots of up to that many hours: an offer with more `hours`, or with no `hours`, has no yes. |
 
 An offer's `credential` is `{ number, status, expires }` as found in a register by whoever builds the deal, not as the provider states it. `status: null` means the register has no such number. `expires: null` means the register keeps no expiry date, so only the status counts.
 
-The solver forms every pair of an offer and one of its slots, from `asOf` on, and keeps the pairs that pass every term. It picks the earliest slot. On the same slot the lower price wins, then the offer id, so the order of the input never changes the answer. With no agreement it gives, for each term that can be relaxed, the smallest change that would let a slot through while every other term stays as it is (`Raise the limit by $30.`, `The earliest workable slot is 3 days after 2027-01-14.`). A refusal that no concession can fix is stated as a fact with its date, such as a license that expires before the slot or a door that is closed at every offered slot.
+The solver forms every pair of an offer and one of its slots, from `asOf` on, and keeps the pairs that pass every term. It picks the earliest finish; on the same day the earlier slot, then the lower price, then the offer id. The order of the input never changes the answer. With no agreement it gives, for each term that can be relaxed, the smallest change that would let a slot through while every other term stays as it is (`Raise the limit by $30.`, `The earliest workable slot is 3 days after 2027-01-14.`). A refusal that no concession can fix is stated as a fact with its date, such as a license that expires before the work is finished, a door that is closed at every offered slot, or one that is open only for shorter slots.
+
+Since `accord-solver/1.1.0` an offer can say how long a slot takes and when the work is finished, and an access answer can say the longest slot it covers. A deadline is compared with the day the work is finished, not with the day the slot starts. This came out of a question in the agentic-web discussions, [#375](https://github.com/cognizant-ai-labs/agentic-web/discussions/375).
 
 Check a party in your own code. Save this as `check-party.mjs` in the root and run `node check-party.mjs`:
 
@@ -193,9 +204,17 @@ node kit/check.mjs receipt.json <hash> --party larkspur=https://larkspur.example
 node kit/check.mjs kit/examples/sample-receipt.json $(cat kit/examples/sample-receipt.sha256) --keys kit/examples/sample-keys.json
 ```
 
-`--party` reads the keys from that site's party file. `--keys` takes a file `{ "<id>": [key, ...] }` and needs no network. With either, the check passes only when every party that gave an offer or an answer is signed with a key you gave for it, and every party you named is on the receipt. A site that does not answer, a missing signature and a missing party each fail it, with a line that says which. A party with conditions only, such as the owner, need not be signed: the check names it and the kinds of its terms, or says that no party sets any, and you compare them with what you know. Name only the parties you expect on the receipt: an answer left off a receipt leaves no trace on it, and naming the party is how you ask for it.
+`--party` reads the keys from that site's party file, and tries once more when the first read fails. `--keys` takes a file `{ "<id>": [key, ...] }` and needs no network. With either, the check passes only when every party that gave an offer or an answer is signed with a key you gave for it, and every party you named is on the receipt. A site that does not answer, a missing signature and a missing party each fail it, with a line that says which. A party with conditions only, such as the owner, need not be signed: the check names it and the kinds of its terms, or says that no party sets any, and you compare them with what you know. Name only the parties you expect on the receipt: an answer left off a receipt leaves no trace on it, and naming the party is how you ask for it.
 
-With no keys the check does not look at who signed, and says so. It still fails a receipt whose terms differ from the statement that lies next to them.
+Nobody signs a receipt's `subject`. For a repair visit that is the address, the apartment and the violation: someone who edits them and works the hash out again has a receipt whose signatures still fit, and the check says so in a line of its own. What closes this is the booking. When a visit is booked, the contractor's site signs `{ "format": "accord-booked/1", ... }`: the receipt's hash, the offer, the time, the price, its license number, the address, the apartment (`null` for the common parts), the violation it was given, and the hash of the tenant's signed answer. The file of a booking is that signature alone, `{ "statement": "<the text>", "sig": "<base64url>" }`:
+
+```shell
+node kit/check.mjs receipt.json --booking booking.json --party larkspur=https://larkspur.example --party tenant-door=https://door.example
+```
+
+The check works out what the contractor would sign for this receipt and compares it whole. It passes, "The receipt checks out, and the contractor's site signed the booking for it.", when they are the same, one of that site's keys made the signature and the rest of the receipt checks out. The receipt's hash is in the booking, so you need no other to compare with. A booking of another receipt, time, price or address fails it, and a line names the fields that differ; so does one that another key signed. The contractor signs the address it was given: it does not look up whether the violation is there.
+
+With no keys the check does not look at who signed, and says so. It still fails a receipt whose terms differ from the statement that lies next to them, and one with a booking that is not for it.
 
 A good signature shows that whoever holds that site's key stated these terms, with that date on them. It does not show that the site is a real business, that the key was not taken, that the date is the day it signed, or that the party would say the same now. The sample receipt is signed with the example keys of this repository (`parties/sites/*/private/key.json`). Anyone can read them, so those signatures show how the check works and nothing else. The sites online sign with other keys.
 
@@ -237,8 +256,8 @@ For a party that agents talk to through the agent-network browser runtime, with 
 The repair site shares one read with every other agent site: `open_violations`. It returns the open housing code violations at one New York City address from the site's dated copy of NYC Open Data. These are the same facts its public page shows to anyone, and the read changes nothing.
 
 - Shared through the runtime's action bridge with `callerOrigins: ["*"]`: any site may call it, with no sign-in. It runs as plain code in a hidden frame on the repair site's origin and reads the same dated copy the page reads. The calling site needs the agentic-web runtime at commit `f977c39` (2026-12-11) or newer.
-- Input: `{ "address": "19 E 109th St, Manhattan" }`, 3 to 120 characters.
-- Answer: `today` (New York), `source` (when the city last updated the dataset and when the copy was made), `copyWarning` when the copy is more than three days old, and `found`. When the building is found: `building`, `officialPage` (the city's own page for the building), `counts`, and up to 25 `violations` with the nearest deadlines first. Each has its `id`, `class`, `apartment`, `text`, `correctBy`, `when` (days left or overdue), `status` exactly as the city writes it, `work` (kind of work) and `visit` (whether a repair visit can be planned, or why not). When nothing is found, `answer` says which of three cases it is: outside the city, no open violations with a correct-by date in the copy, or not an address yet.
+- Input: `{ "address": "19 E 109th St, Manhattan", "apartment": "6C" }`: the address in 3 to 120 characters; the apartment may be left out, and with it only the records of that apartment come.
+- Answer: `today` (New York), `source` (when the city last updated the dataset and when the copy was made), `copyWarning` when the copy is more than three days old, and `found`. When the building is found: `building`, `officialPage` (the city's own page for the building), `counts`, and up to 25 `violations` with the nearest deadlines first. Each has its `id`, `class`, `apartment`, `text`, `correctBy`, `when` (days left or overdue), `status` exactly as the city writes it, `work` (kind of work) and `visit` (whether a repair visit can be planned, or why not). When nothing is found, `answer` says which of three cases it is: outside the city, no open violations with a correct-by date in the copy, or not an address yet. A violation has a `record` where the city wrote more than its status. Next to the list, `notListedHere` says in words what the answer leaves out, `planAVisit` is the page to plan a repair on, and `ifThisIsYourHome` says where a tenant can turn.
 - Locally the site's network URL is `http://127.0.0.1:18080/mendby` (see `site/README.md`, "Run locally"). `check_partner.mjs http://127.0.0.1:18080/mendby` from the agentic-web repository, with no `--origin`, checks that another site can call it.
 
 ## Another trade in twenty lines
@@ -266,7 +285,7 @@ const { receipt, sha256 } = await issueReceipt(deal);
 console.log(receipt.decision, sha256);
 ```
 
-`node kit/examples/dock-window.mjs` picks North Haul on 2027-01-13 at 06:00. East Freight's earlier slot costs more than the store's limit, and the door is busy at North Haul's first slot. It prints the decision and the receipt hash, `3183a64fe75fc94ef89138f5429ba0703d9f46e4fdfa4e0a90c491ff3b8b5832`. The file is `kit/examples/dock-window.mjs`, so its import path starts from there.
+`node kit/examples/dock-window.mjs` picks North Haul on 2027-01-13 at 06:00. East Freight's earlier slot costs more than the store's limit, and the door is busy at North Haul's first slot. It prints the decision and the receipt hash, `4ffa43f6e127663cbc8f1c976dc4e688c13594b41a1d659e3c6db704151a56f1`. The file is `kit/examples/dock-window.mjs`, so its import path starts from there.
 
 ## Tests
 
@@ -275,7 +294,9 @@ console.log(receipt.decision, sha256);
 - the schema on what the sample contractors' and tenant's sites answer;
 - the schema and the solver refusing the same mistakes;
 - the party template over HTTP, including that one answer carries only the offered slots;
-- the coordinator command, the receipt file it writes and the terminal check, with keys from a file, from the parties' sites and without;
+- the coordinator command, the receipt file it writes and the terminal check, with keys from a file, from the parties' sites and without, and with a booking;
 - the sample receipt and tampered copies of it, signatures taken off or left next to changed terms;
 - the build of the check page;
 - this README's twenty-line example against its file, and the outputs it shows against its commands.
+
+Two of them compare the price and the hours of the template with the ones it comes with: "the party template: …" and "the outputs in the README …". After you edit `kit/party-template/private-terms.json` they fail, and that says nothing against your party.

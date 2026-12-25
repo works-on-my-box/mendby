@@ -45,6 +45,25 @@ before(async () => {
     // Reported before the city's present notice: of that notice only the status INVALID CERTIFICATION speaks.
     { certifieddate: day(-40) }, { currentstatus: "NOT COMPLIED WITH", certifieddate: day(-40) }, { currentstatus: "INVALID CERTIFICATION", certifieddate: day(-40) }];
   kinds.forEach((kind, k) => { for (let i = k < 16 ? k : 18 + 9 * (k - 16); i < 9000; i += 153) Object.assign(rows[i], kind); });
+  // Small buildings for the examples of the day, in the place of the last rows: a violation each (its number,
+  // borough, apartment and days left) and so many others that no visit is planned for. 701 to 704, 711, 712,
+  // 721 and 722 are examples; each other one misses one thing: a fourth in the borough, no floor and letter
+  // in the apartment, class A, four days left, reported, not in the public hall, no plain trade.
+  const HALL = "REPAIR THE SELF-CLOSING DOORS AT PUBLIC HALL, 1st STORY";
+  const SMALL = [
+    ["701", "BRONX", "3F", 30, 0], ["702", "QUEENS", "12A", 20, 0], ["703", "BRONX", "4B", 33, 1], ["704", "BRONX", "1C", 34, 2],
+    ["705", "BRONX", "2C", 34, 3], ["706", "BRONX", "1", 31, 0], ["707", "BRONX", "PVT", 31, 0], ["708", "QUEENS", "2B", 31, 0, { class: "A" }], ["709", "QUEENS", "2B", 4, 0],
+    ["710", "QUEENS", "5D", 31, 0, { currentstatus: "NOV CERTIFIED ON TIME", certifieddate: day(-3) }],
+    ["711", "BRONX", "", 25, 0, { novdescription: HALL, class: "A" }], ["712", "QUEENS", "BLDG", 26, 0, { novdescription: HALL }],
+    ["713", "BRONX", "", 26, 0, { novdescription: "REPAIR THE FRONT DOOR" }], ["714", "BRONX", "", 26, 0, { novdescription: "REPAIR THE HOSE TO TEST THE SPRINKLERS AT PUBLIC HALL" }],
+    ["721", "BRONX", "3C", -2, 0, { class: "A" }], ["722", "QUEENS", "3C", -9, 0], ["723", "QUEENS", "3C", -1, 0, { novdescription: "REPAIR THE FLOOR" }],
+  ].flatMap(([id, boro, apartment, left, others, over]) => {
+    const house = String(Number(id) - 200);
+    const row = { ...rows[0], violationid: id, buildingid: house, boroid: boro === "BRONX" ? "2" : "4", boro, housenumber: house, lowhousenumber: house, highhousenumber: house, streetname: "SMALL STREET",
+      zip: boro === "BRONX" ? "10451" : "11101", apartment, class: "B", originalcorrectbydate: day(left), originalcertifybydate: day(left + 14), currentstatus: "NOV SENT OUT", certifieddate: "", ...over };
+    return [row, ...Array.from({ length: others }, (_, i) => ({ ...row, violationid: `${id}${i}`, novdescription: "ABATE THE INFESTATION" }))];
+  });
+  rows.splice(ROWS - SMALL.length, SMALL.length, ...SMALL);
   const licenses = Array.from({ length: 30 }, (_, i) => ({ license_nbr: `${2_000_000 + i}-DCWP`, business_name: "SAMPLE REPAIRS",
     license_status: "Active", lic_expir_dd: "2027-02-28T00:00:00.000" }));
   portal = await startPortal({ rows, licenses, modified: MODIFIED });
@@ -66,15 +85,21 @@ async function run(name, { always = null, answers = [], unknown = [], meta = nul
   return { code, stdout, site, built: /^built=(.*)$/m.exec(await readFile(output, "utf8"))?.[1],
     asked: portal.requests.filter((r) => r.path !== "/meta.json") };
 }
-const online = (over = {}) => ({ layout: 2, dataset_modified: "Sun, 20 Dec 2026 15:51:04 GMT", copied_at_new_york: "2026-12-20T15:45-05:00", rows: 105_000, buildings: 11_000, ...over });
+const online = (over = {}) => ({ layout: 3, dataset_modified: "Sun, 20 Dec 2026 15:51:04 GMT", copied_at_new_york: "2026-12-20T15:45-05:00", rows: 105_000, buildings: 11_000, ...over });
 const metaOf = async (r) => JSON.parse(await readFile(path.join(r.site, "meta.json"), "utf8"));
 
-// The numbers of meta.json as the site counts them, building by building, on the day of the copy.
-async function countedBySite(r) {
+// The copy as the site opens it, on the day of the copy.
+async function openCopy(r) {
   const root = new URL("../../data/", import.meta.url);
   const fetchJson = async (url) => ({ data: JSON.parse(await readFile(url.startsWith("copy:") ? path.join(r.site, url.slice(5).replace(/^\//, "")) : new URL(url.replace(/^data:\/?/, ""), root), "utf8")), bytes: 0 });
   const meta = await metaOf(r);
-  const copy = await new NycCopy({ copyBase: "copy:", dictBase: "data:", fetchJson, now: () => new Date(`${meta.counts.date}T17:00:00Z`) }).open();
+  return new NycCopy({ copyBase: "copy:", dictBase: "data:", fetchJson, now: () => new Date(`${meta.counts.date}T17:00:00Z`) }).open();
+}
+
+// The numbers of meta.json as the site counts them, building by building.
+async function countedBySite(r) {
+  const meta = await metaOf(r);
+  const copy = await openCopy(r);
   await copy.loadBuildings();
   const all = [];
   for (const b of copy.list) all.push(...(await copy.building(b)).violations);
@@ -108,7 +133,7 @@ test("a busy portal is asked again, and the copy is whole", { skip }, async () =
 test("the city's date of the owner's report and the order number are kept in that copy, and its numbers are the site's own", { skip }, async () => {
   const r = { site: path.join(temp, "busy", "site") };
   const meta = await metaOf(r);
-  assert.deepEqual([meta.layout, meta.fields_missing], [2, []]);
+  assert.deepEqual([meta.layout, meta.fields_missing], [3, []]);
   assert.deepEqual(meta.status_by_certified["CIV14 MAILED"], { with_date: 59, before_notice: 0, without_date: 0 });
   assert.deepEqual(meta.status_by_certified["NOT COMPLIED WITH"], { with_date: 59, before_notice: 59, without_date: 59 });
   assert.deepEqual(meta.status_by_certified["INVALID CERTIFICATION"], { with_date: 59, before_notice: 0, without_date: 59 });
@@ -124,6 +149,30 @@ test("the city's date of the owner's report and the order number are kept in tha
   const rows = file.buildings["1000"].violations;
   assert.deepEqual([...new Set(rows.map((v) => v.at(-2)))].sort(), ["", addDays(todayIn(), -2), addDays(todayIn(), -3), addDays(todayIn(), -4), addDays(todayIn(), -9)].sort());
   assert.ok(rows.every((v) => v.at(-1) === "579"));
+});
+
+test("the examples of the day in meta.json: the smallest buildings first, the farthest deadline next, up to three in a borough, each a violation the site offers a visit for", { skip }, async () => {
+  const r = { site: path.join(temp, "busy", "site") };
+  const meta = await metaOf(r);
+  const today = todayIn();
+  assert.deepEqual(Object.keys(meta.example_visits), ["door", "hall", "overdue"]);
+  const said = Object.fromEntries(Object.entries(meta.example_visits).map(([kind, list]) => [kind, list.map((e) => [e.boro, e.violationid, e.violations])]));
+  assert.deepEqual(said.door.slice(0, 4), [["BRONX", "701", 1], ["QUEENS", "702", 1], ["BRONX", "703", 2], ["BRONX", "704", 3]]);
+  assert.deepEqual(said.hall, [["QUEENS", "712", 1], ["BRONX", "711", 1]]);
+  assert.deepEqual(said.overdue.slice(0, 2), [["BRONX", "721", 1], ["QUEENS", "722", 1]]);
+  for (const list of Object.values(said)) assert.ok(["BRONX", "BROOKLYN", "QUEENS"].every((boro) => list.filter((e) => e[0] === boro).length <= 3));
+  assert.equal(said.door.filter((e) => e[0] === "BROOKLYN").length, 3);
+  assert.deepEqual(meta.example_visits.door[0], { buildingid: "501", file: "2-10451", housenumber: "501", streetname: "SMALL STREET", boro: "BRONX", violations: 1, violationid: "701", correct_by: addDays(today, 30) });
+  // The site's own rules on them, as a page that opens the copy has it.
+  const copy = await openCopy(r);
+  const examples = await copy.examples();
+  assert.deepEqual(examples.map((e) => [e.violation, e.boro]), [["701", "BRONX"], ["712", "QUEENS"], [said.overdue.find((e) => e[0] === "BROOKLYN")[1], "BROOKLYN"]]);
+  for (const list of Object.values(meta.example_visits)) {
+    for (const e of list) {
+      const v = (await copy.building({ id: e.buildingid, file: e.file })).violations.find((x) => x.id === e.violationid);
+      assert.deepEqual([v.plan.offered, v.work.type, v.correctBy], [true, "general_repair", e.correct_by], e.violationid);
+    }
+  }
 });
 
 test("a portal without one of the later fields: asked again without them, named in meta.json, not taken for empty", { skip }, async () => {
@@ -150,8 +199,10 @@ test("a full copy saved before the later fields is rebuilt without them", { skip
 });
 
 test("a copy online with an earlier layout is built again, although the dataset is the same", { skip }, async () => {
-  const r = await run("earlier-layout", { meta: online({ layout: undefined, dataset_modified: MODIFIED, copied_at_new_york: `${todayIn()}T00:05-05:00` }) });
-  assert.deepEqual([r.code, r.built], [0, "yes"], r.stdout);
+  for (const layout of [undefined, 2]) {
+    const r = await run(`earlier-layout-${layout}`, { meta: online({ layout, dataset_modified: MODIFIED, copied_at_new_york: `${todayIn()}T00:05-05:00` }) });
+    assert.deepEqual([r.code, r.built], [0, "yes"], r.stdout);
+  }
 });
 
 test("the dataset version that is online already: nothing is built", { skip }, async () => {

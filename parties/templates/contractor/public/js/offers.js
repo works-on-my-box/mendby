@@ -19,8 +19,8 @@ export function requestOffer(input) {
   return post("offer", input);
 }
 
-export function lookUpOffer(offerId) {
-  return post("offer-lookup", { offerId });
+export function lookUpVisit(visit) {
+  return post("offer-lookup", visit);
 }
 
 export function bookVisit(input) {
@@ -38,4 +38,4 @@ export const OFFER_SCHEMA = {
   },
 };
 
-export const OFFER_DESCRIPTION = "Get this contractor's sealed offer for one job: the price, three visit windows, the licence number and the offer line. The price is final for these terms: asking again with the same terms on the same day returns the same offer with the same id. Changes nothing.";
+export const OFFER_DESCRIPTION = "Get this contractor's sealed offer for one job: the price, three visit windows, how long a visit takes (hours), how many days after the visit the work is finished (finishDays, 0: in the visit itself), the licence number and the offer line. The price is final for these terms: asking again with the same terms on the same day returns the same offer with the same id. Changes nothing.";

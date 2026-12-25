@@ -1,5 +1,6 @@
 // What the runtime makes of a model's answer that came with HTTP 200 and is not one: an error the provider sent
-// inside the stream, and an answer cut off at its length limit.
+// inside the stream, and an answer cut off at its length limit. And the name of the conversation that a call to
+// Otari has with it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LlmClient } from "../../runtime/llm.js";
@@ -60,4 +61,28 @@ test("a whole answer comes through as before, an empty error field with it", asy
   const { result, span } = await call(t, `: ping\n\n${words("Two ")}${event({ error: null, choices: [{ delta: { content: "words." }, finish_reason: "stop" }], usage: { total_tokens: 5 } })}data: [DONE]\n\n`);
   assert.deepEqual([result.content, result.finishReason, result.usage.total_tokens, result.model], ["Two words.", "stop", 5, "m-1"]);
   assert.deepEqual([span.status, span.httpStatus, span.responseText], ["ok", undefined, undefined]);
+});
+
+test("a call to one of Otari's two addresses names its conversation, when the page gives one; no other provider gets the header", async (t) => {
+  const answer = words("Yes.", "stop");
+  const sent = async (client, conversationOf) => {
+    t.mock.method(globalThis, "fetch", async () => new Response(answer, { status: 200, headers: { "Content-Type": "text/event-stream" } }));
+    const trace = Object.assign(new TraceBus(), { conversationOf });
+    await new LlmClient({ apiKey: KEY, trace, ...client }).chat({ model: "m-1", messages: [], origin: "site.example" });
+    return { headers: fetch.mock.calls[0].arguments[1].headers, span: [...trace.spans.values()][0] };
+  };
+  const named = (origin) => `site-1-${origin}`;
+  const plain = ["Authorization", "Content-Type"];
+  for (const baseUrl of ["https://api.otari.ai/api/v1", "https://eu.api.otari.ai/api/v1/"]) {
+    const { headers, span } = await sent({ baseUrl }, named);
+    assert.equal(headers["Otari-Conversation-Id"], "site-1-site.example");
+    assert.equal(span.conversation, "site-1-site.example", "and the trace says so");
+    for (const none of [undefined, () => null]) assert.deepEqual(Object.keys((await sent({ baseUrl }, none)).headers).sort(), plain);
+  }
+  for (const baseUrl of ["https://openrouter.ai/api/v1", "https://generativelanguage.googleapis.com/v1beta/openai", "http://127.0.0.1:18091/v1", "https://api.otari.ai.example/v1", "https://otari.example/api.otari.ai"]) {
+    const { headers, span } = await sent({ baseUrl }, named);
+    assert.deepEqual([Object.keys(headers).sort(), span.conversation], [plain, undefined], baseUrl);
+  }
+  // The site's own trial model gets neither a key nor the name.
+  assert.deepEqual(Object.keys((await sent({ baseUrl: "https://site.example/api/model", publisherFunded: true }, named)).headers), ["Content-Type"]);
 });

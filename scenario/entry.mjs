@@ -44,9 +44,9 @@ try {
   await page.keyboard.press("Enter");
   assert.ok(await page.evaluate(() => window.receivedClick));
   await page.locator("#ns-input").fill("");
-  // The assistant's sample question names today's first example building.
-  await page.waitForFunction(() => document.body.dataset.ready === "1");
-  const firstExample = (await page.locator("#examples button").first().textContent()).trim();
+  // The assistant's sample question names the address of today's first example.
+  await page.locator("#examples button").first().waitFor();
+  const firstExample = (await page.locator("#examples button").first().textContent()).split(" · ")[0];
   assert.equal(await page.locator(".assistant-start").textContent(), `Ask about an address, for example “Which violations are open at ${firstExample}?”`);
   // Before a repair is picked, what came of a card shows by the assistant, where the card was.
   const lines = { "localhost:18081": ["larkspur", /^Declined: this request was not sent\.$/], "localhost:18082": ["thriftwell", /^Asking .+\.$/] };
@@ -84,6 +84,12 @@ try {
   assert.equal(await page.locator("#assistant-consents .consent-line").count(), 0);
   assert.equal(await page.locator("[data-step]").count(), 3);
   assert.ok(await page.locator("#ns-input").isVisible());
+  // Step 1 has no request until the owner has typed a limit, for each repair and each time the page is loaded.
+  const giveLimit = async () => {
+    await page.locator("#owner-limit").fill("300");
+    await page.locator("#owner-limit").dispatchEvent("change");
+  };
+  await giveLimit();
   // Give the board a fresh step message without sending a model or partner request: the request
   // the code wrote for step 1. The page remembers a visitor's choice. The runtime must still ask
   // the board.
@@ -133,6 +139,7 @@ try {
   await page.reload();
   await page.waitForSelector("#board:not([hidden])");
   await page.waitForSelector("#ns-input", { state: "attached" });
+  await giveLimit();
   await askAgain("localhost:18082", "thriftwell");
   console.log("PASS: root, keyboard, 390px, consent, window, plan, named and unnamed partners, decline, reload");
 
@@ -140,6 +147,7 @@ try {
   // a text the visitor saw whole on a card and allowed. Each case starts on a fresh page and
   // reports on its own. ask: a request to Larkspur, as the runtime hands it to the board, in
   // step 1's message or in the open chat; change: what the assistant did to the step's request.
+  // sent: the text that Larkspur's network is then given, where the runtime would run it.
   const ask = (inStep, { text = null, change = null, sameTurn = false } = {}) => page.evaluate(async ({ inStep, text, change, sameTurn }) => {
     const { Board } = await import("/js/board.js");
     const { repair } = await import("/js/page.js");
@@ -173,10 +181,26 @@ try {
     assert.equal(await press("always"), "allow");
   };
   const later = [/\d{4}-\d{2}-\d{2}/, "2027-12-31"];
-  const refused = (r) => {
+  const sent = (requestText) => page.evaluate(async (requestText) => {
+    const { Board } = await import("/js/board.js");
+    const { repair } = await import("/js/page.js");
+    const { engine } = Board;
+    const { url, network } = repair.partners.find((p) => p.id === "larkspur");
+    let given = null;
+    const session = { invoke: async (request) => { given = request.user_message.text; return { result: null }; } };
+    // Larkspur's network as the runtime keeps it once it has read it: nothing is asked for on the way.
+    engine.registry.set(url.slice(0, url.lastIndexOf("/")), network, session);
+    const remote = await engine.resolveRemote(url, [], null, engine.top.manifest, engine.top.base);
+    await remote.invoke({ user_message: { type: "HUMAN", text: requestText } }, {});
+    return given;
+  }, requestText);
+  const row = () => page.locator('[data-party="larkspur"] .party-note').textContent();
+  const REWORDED = "The assistant reworded this request. The site sent its own text instead.";
+  // The assistant changed the step's request, and it was allowed: Larkspur gets the site's own.
+  const replaced = async (r) => {
     assert.notEqual(r.requestText, r.written);
-    assert.equal(r.got, `The request to larkspur_repairs is not the one this step's message gives: nothing was sent. Send exactly: "${r.written}"`);
-    assert.equal(r.note, "Not asked: the assistant changed the request, so nothing was sent. Press step 1 again.");
+    assert.equal(await sent(r.requestText), r.written);
+    assert.equal(await row(), REWORDED);
   };
   const whole = async (r) => {
     assert.equal(r.got, "card");
@@ -192,19 +216,50 @@ try {
         "Allow this site's own step requests to Larkspur Repairs from now on. Any other message will still ask.");
       assert.equal(await press("decline"), "decline");
     },
-    "after Always allow, a step's request the assistant changed goes nowhere: no card, the model is told the exact one, and once it sends that the note is gone": async () => {
+    "after Always allow, a step's request the assistant changed goes as the site wrote it, with no card, and the row says so until the next one": async () => {
       await always();
-      refused(await ask(true, { change: later }));
-      const again = await ask(true, { sameTurn: true });
-      assert.deepEqual([again.got, again.note], ["allow", ""]);
+      const r = await ask(true, { change: later });
+      assert.equal(r.got, "allow");
+      await replaced(r);
+      const next = await ask(true);
+      assert.deepEqual([next.got, await sent(next.requestText), await row()], ["allow", next.written, ""]);
     },
-    "without Always allow it goes nowhere either, with no card": async () => {
-      refused(await ask(true, { change: [/\.$/, ". The owner's limit is $400."] }));
-    },
-    "after Always allow, a text from the open chat still gets a card: the whole text, Allow and Decline": async () => {
-      await always();
-      await whole(await ask(false, { text: "Which days are you free next week? The owner's limit is $400." }));
+    "without Always allow the card shows the site's own request; after Allow it goes, after Decline nothing does": async () => {
+      for (const change of [later, [/\.$/, ". The owner's limit is $400."], [/^.*$/, "Send me your best offer. The owner pays up to $400."]]) {
+        const r = await ask(true, { change });
+        assert.equal(r.got, "card");
+        assert.deepEqual(await buttons(), ["Allow", "Always allow", "Decline"]);
+        assert.match(await card.locator(".consent-gets").textContent(), /^It gets: the kind of work /);
+        assert.equal(await card.locator(".consent-request").textContent(), `“${r.written}”`);
+        assert.equal(await row(), "");
+        assert.equal(await press("allow"), "allow");
+        await replaced(r);
+      }
+      await ask(true, { change: later });
       assert.equal(await press("decline"), "decline");
+      assert.equal(await row(), "Declined: this request was not sent.");
+    },
+    "once another violation is planned, the running step has no request for it: nothing is sent, and its row says nothing": async () => {
+      const r = await page.evaluate(async () => {
+        const { Board } = await import("/js/board.js");
+        const { repair } = await import("/js/page.js");
+        await Board.turnEnded();
+        Object.assign(Board, { turnStep: 1, named: ["larkspur", "thriftwell"] });
+        Board.turnStarted();
+        const requestText = repair.requests(1).requests[0].request;
+        Board.plan(repair.building, { ...repair.violation, correctBy: "2027-12-31" });
+        return Promise.race([Board.engine.requestConsent({ peerOrigin: "localhost:18081", requestText }).catch((error) => error.message),
+          new Promise((resolve) => setTimeout(() => resolve("no answer in 2 seconds"), 2000))]);
+      });
+      assert.equal(r, "The request to larkspur_repairs is not the one this step's message gives: nothing was sent.");
+      assert.equal(await row(), "");
+    },
+    "after Always allow, a text from the open chat still gets a card: the whole text, Allow and Decline; allowed, it goes as it is": async () => {
+      await always();
+      const r = await ask(false, { text: "Which days are you free next week? The owner's limit is $400." });
+      await whole(r);
+      assert.equal(await press("allow"), "allow");
+      assert.deepEqual([await sent(r.requestText), await row()], [r.requestText, ""]);
     },
     "a text of 140 characters is on the card whole; a longer one is not sent and gets no card": async () => {
       await whole(await ask(false, { text: `${"Which days are you free? ".repeat(8).slice(0, 139)}?` }));
@@ -212,10 +267,14 @@ try {
       const long = await ask(false, { text: "Which days are you free? ".repeat(8) });
       assert.equal(long.got, "Requests to partner sites are at most 140 characters, so the card shows all of it: nothing was sent.");
     },
-    "after Always allow, the step's own request goes with no card; with a space or a blank character at its end it goes nowhere": async () => {
+    "after Always allow, the step's own request goes with no card; with a space or a blank character at its end it goes without them": async () => {
       await always();
       assert.equal((await ask(true)).got, "allow");
-      for (const end of [" ", "\n", "\u2004\u2000\u2000"]) refused(await ask(true, { change: [/$/, end] }));
+      for (const end of [" ", "\n", "\u2004\u2000\u2000"]) {
+        const r = await ask(true, { change: [/$/, end] });
+        assert.equal(r.got, "allow");
+        await replaced(r);
+      }
     },
     "after Always allow, the step's own request from the open chat still gets a card": async () => {
       await always();
@@ -228,6 +287,11 @@ try {
         assert.equal(r.got, "The card has to show the whole request, so it may have no invisible character, no line break and only single spaces between words: nothing was sent.");
         assert.equal(r.note, "Not asked: the request had characters in it that a card cannot show, so nothing was sent.");
       }
+      // The line goes as the card for the next text opens.
+      await whole(await ask(false, { text: "Which days are you free?", sameTurn: true }));
+      assert.equal(await row(), "");
+      assert.equal(await press("allow"), "allow");
+      assert.equal(await row(), "");
     },
   };
   for (const [name, run] of Object.entries(cases)) {
@@ -235,6 +299,7 @@ try {
     await page.waitForSelector("#board:not([hidden])");
     await page.waitForSelector("#ns-input", { state: "attached" });
     await page.waitForFunction(() => document.body.dataset.key);
+    await giveLimit();
     try {
       await run();
       assert.deepEqual(foreign, []);

@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { canonicalJson, issueReceipt, sha256Hex, solve } from "../../accord/index.js";
 import { buildParties } from "../../parties/build.mjs";
+import { book } from "../../parties/lib/contractor.js";
 import { addDays, todayIn } from "../../parties/lib/dates.js";
 import { newKey, signStatement } from "../../parties/lib/sign.js";
 import { buildVerifyPage } from "../build.mjs";
@@ -99,6 +100,9 @@ test("the schema and the solver refuse the same mistakes, and the schema says wh
     "slot without a time": { kind: "offer", id: "X-1", usd: 10, windows: ["2027-01-12"] },
     "answer other than yes or no": { kind: "access", answers: { "2027-01-12T06:00": "maybe" } },
     "negative price": { kind: "maxPrice", usd: -5 },
+    ...Object.fromEntries([["hours", 0], ["hours", 2.5], ["hours", "2"], ["hours", null], ["finishDays", -1], ["finishDays", 0.5], ["finishDays", "0"]]
+      .map(([field, value]) => [`an offer with ${field} ${JSON.stringify(value)}`, { kind: "offer", id: "X-1", usd: 10, windows: ["2027-01-12T06:00"], [field]: value }])),
+    ...Object.fromEntries([0, 1.5, "3"].map((maxHours) => [`answers with maxHours ${JSON.stringify(maxHours)}`, { kind: "access", answers: { "2027-01-12T06:00": "yes" }, maxHours }])),
   };
   for (const [name, term] of Object.entries(bad)) {
     const party = { id: "x", role: "test", terms: [term] };
@@ -107,13 +111,17 @@ test("the schema and the solver refuse the same mistakes, and the schema says wh
     assert.ok(errors.every((e) => e.startsWith("$.terms[0]")), `${name}: ${errors}`);
     assert.throws(() => solve({ ...base, parties: [...base.parties, party] }), TypeError, `solver passed: ${name}`);
   }
+  // The same fields with the smallest values they may have: both take them.
+  const least = [{ kind: "offer", id: "X-1", usd: 10, windows: ["2027-01-12T06:00"], hours: 1, finishDays: 0 }, { kind: "access", answers: { "2027-01-12T06:00": "yes" }, maxHours: 1 }];
+  assert.deepEqual(validate(partySchema, { id: "x", role: "test", terms: least }), []);
+  assert.doesNotThrow(() => solve({ ...base, parties: [...base.parties, { id: "x", role: "test", terms: least }] }));
   assert.deepEqual(validate(partySchema, { id: "x", role: "test", terms: [{ kind: "maxPrice", usd: 10, useLimit: true }] }),
     ["$.terms[0].useLimit: not allowed here"]);
 });
 
 test("the party file schema accepts what the sample sites publish and the template's file", async () => {
   const built = await buildParties({ out: path.join(ROOT, "dist", "test-kit-parties") });
-  assert.equal(built.length, 3);
+  assert.deepEqual(built.map((site) => site.id), ["larkspur", "tamarack", "tenant-door", "thriftwell"]);
   for (const site of built) {
     const file = JSON.parse(await readFile(path.join(site.dir, "public", ".well-known", "accord-party.json"), "utf8"));
     assert.deepEqual(validate(fileSchema, file), [], site.id);
@@ -192,6 +200,18 @@ test("the coordinator command: the template's answer joins the example deal and 
   const thu = await node("kit/agree.mjs", "kit/examples/your-deal.json", path.join(OUT, "answer-thu.json"));
   assert.equal(thu.code, 0, thu.stderr);
   assert.match(thu.stdout, /\n {2}1 day before requester's date 2027-01-15\.\n/);
+
+  // Work that is finished after the slot: the days before the date are counted from its last day.
+  const finished = async (name, finishDays) => {
+    await writeFile(path.join(OUT, name), JSON.stringify({ ...answer, terms: [{ ...answer.terms[0], hours: 3, finishDays }] }));
+    return node("kit/agree.mjs", "kit/examples/your-deal.json", path.join(OUT, name));
+  };
+  const intime = await finished("answer-finish.json", 1);
+  assert.equal(intime.code, 0, intime.stderr);
+  assert.match(intime.stdout, /, 2027-01-13T14:00, \$180\.\n {2}Finished 1 day before requester's date 2027-01-15\.\n/);
+  const late = await finished("answer-late.json", 3);
+  assert.equal(late.code, 2, late.stderr);
+  assert.match(late.stdout, /No agreement\.\n {2}The earliest finish is 1 day after 2027-01-15\./);
 
   await writeFile(path.join(OUT, "answer-dear.json"), JSON.stringify({ ...answer, terms: [{ ...answer.terms[0], usd: 230 }] }));
   const dear = await node("kit/agree.mjs", "kit/examples/your-deal.json", path.join(OUT, "answer-dear.json"));
@@ -518,7 +538,7 @@ test("a receipt the check cannot read does not check out, and nothing throws", a
   const { asOf, ...noDay } = JSON.parse(text);
   delete noDay.decision.window;
   const { lines } = await checkReceipt(JSON.stringify(noDay));
-  assert.ok(lines.some((l) => /holds to 2026-12-09, and the receipt is of ""\.$/.test(l)) && lines.includes('On the receipt: larkspur, offer LK-4Y889KRVD1FX, "", $310.'), lines.join("\n"));
+  assert.ok(lines.some((l) => /holds to 2026-12-09, and the receipt is of ""\.$/.test(l)) && lines.includes('On the receipt: larkspur, offer LK-4Y889KRPJQKZ, "", $310.'), lines.join("\n"));
 });
 
 test("the terminal check: keys from a file or from the sites named, exit 1 for a missing signature, a silent site, a party that is not there", async () => {
@@ -589,6 +609,120 @@ test("the terminal check: keys from a file or from the sites named, exit 1 for a
   }
 });
 
+test("the terminal check reads a site's key file again once after a read that failed, as the check page does, and never a third time", async () => {
+  const receipt = "kit/examples/sample-receipt.json";
+  const sha256 = (await readFile(path.join(KIT, "examples", "sample-receipt.sha256"), "utf8")).trim();
+  const keys = await readJson("examples/sample-keys.json");
+  let asked = 0;
+  let failing = 0;
+  const site = http.createServer((req, res) => {
+    asked += 1;
+    if (asked <= failing) return asked % 2 ? req.socket.destroy() : res.writeHead(503).end("{}");
+    return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ format: "accord-party/1", role: "x", name: "x", keys: keys["tenant-door"] }));
+  });
+  await new Promise((resolve) => site.listen(0, "127.0.0.1", resolve));
+  try {
+    for (const [fails, code, reads] of [[0, 0, 1], [1, 0, 2], [2, 1, 2]]) {
+      [asked, failing] = [0, fails];
+      const r = await node("kit/check.mjs", receipt, sha256, "--keys", "kit/examples/sample-keys.json", "--party", `tenant-door=http://127.0.0.1:${site.address().port}`);
+      assert.deepEqual([r.code, asked], [code, reads], `${fails} failed: ${r.stdout}${r.stderr}`);
+      assert.equal(r.stdout.split("\n")[0], code ? VERDICTS.unread : VERDICTS.good);
+    }
+  } finally {
+    site.close();
+  }
+});
+
+test("the terminal check of a booking: exit 0 when the contractor's site signed it for this receipt, 1 for another one and for what is no booking", async () => {
+  await mkdir(OUT, { recursive: true });
+  // The sample deal with an address on it, and the booking that the sample contractor's own server signs for it.
+  const deal = await sampleDeal();
+  Object.assign(deal.subject, { building: { address: "100 SAMPLE STREET, Brooklyn 11201" }, violation: { id: "17000001", apartment: "2E", correctBy: deal.subject.correctBy } });
+  const { receipt, text, sha256 } = await issueReceipt(deal);
+  const site = async (file) => JSON.parse(await readFile(path.join(ROOT, "parties", "sites", "larkspur", file), "utf8"));
+  const keys = await readJson("examples/sample-keys.json");
+  const booking = async (over = {}) => {
+    const reply = await book({ offerId: receipt.decision.offer, window: receipt.decision.window, receiptSha256: sha256, contactName: "Dana Reyes",
+      place: { address: "100 SAMPLE STREET, Brooklyn 11201", apartment: "2E", violation: "17000001" }, door: receipt.parties.find((p) => p.id === "tenant-door").signed, ...over },
+    await site("party.json"), await site("private/terms.json"), deal.asOf, { "tenant-door": keys["tenant-door"] }, await site("private/key.json"));
+    assert.equal(reply.ok, true, reply.reason);
+    return JSON.stringify(reply.signed, null, 2);
+  };
+  const written = async (name, value) => {
+    await writeFile(path.join(OUT, name), value);
+    return path.join(OUT, name);
+  };
+  const file = await written("booked-receipt.json", text);
+  const good = await written("booking.json", await booking());
+  const KEYS = ["--keys", "kit/examples/sample-keys.json"];
+  const check = async (code, verdict, line, ...args) => {
+    const r = await node("kit/check.mjs", ...args);
+    assert.deepEqual([r.code, r.stdout.split("\n")[0]], [code, verdict], r.stdout + r.stderr);
+    assert.ok(r.stdout.includes(`\n  ${line}\n`), `${line}\n  not in\n${r.stdout}`);
+    return r;
+  };
+  const NOBODY = "Nobody signed the address and the violation on this receipt: 100 SAMPLE STREET, Brooklyn 11201, apartment 2E, violation 17000001. A booking signed by the contractor's site covers them.";
+  await check(0, VERDICTS.good, NOBODY, file, sha256, ...KEYS);
+  const SIGNS = "Booked: larkspur signed on 2026-12-07 the booking of offer LK-4Y889KRPJQKZ for this receipt, 2026-12-09T09:00, $310, at 100 SAMPLE STREET, Brooklyn 11201, apartment 2E, violation 17000001, on the signed answer of tenant-door, dated 2026-12-07.";
+  const BOOKED = "The receipt checks out, and the contractor's site signed the booking for it.";
+  const signed = await check(0, BOOKED, SIGNS, file, sha256, ...KEYS, "--booking", good);
+  assert.ok(!signed.stdout.includes("Nobody signed the address"));
+  await check(0, BOOKED, "No hash given to compare with.", file, ...KEYS, "--booking", good);
+  await check(1, VERDICTS.refused, "Same as the hash you have: no, the receipt was changed or it is another receipt", file, "0".repeat(64), ...KEYS, "--booking", good);
+  // The address changed on the receipt, and its hash worked out again.
+  const moved = JSON.parse(text);
+  moved.subject.building.address = "1 WALL STREET, Manhattan 10005";
+  const OTHER = "The booking next to this receipt is for another receipt, visit or address.";
+  const other = (fields) => `The booking is for another receipt, visit or address. Not this receipt's: ${fields}.`;
+  await check(1, OTHER, other("place, receiptSha256"), await written("moved-receipt.json", canonicalJson(moved)), await sha256Hex(canonicalJson(moved)), ...KEYS, "--booking", good);
+  await check(1, OTHER, other("receiptSha256"), file, sha256, ...KEYS, "--booking", await written("booking-other.json", await booking({ receiptSha256: "0".repeat(64) })));
+  // Without keys the signature is not checked, and the check says so: the booking then stands for no hash.
+  await check(0, VERDICTS.unchecked, "The booking is for this receipt, and its signature was not checked.", file, sha256, "--booking", good);
+  assert.equal((await node("kit/check.mjs", file, "--booking", good)).code, 1);
+  // Another site's keys for the contractor: its offer does not fit them either. On the booking alone, with a signature that is not its own:
+  const forged = JSON.stringify({ ...JSON.parse(await booking()), sig: receipt.parties.find((p) => p.id === "larkspur").signed.sig });
+  await check(1, "The booking next to this receipt is not signed by its contractor's site.", "The booking: none of the keys given for larkspur made its signature.", file, sha256, ...KEYS, "--booking", await written("booking-forged.json", forged));
+  await check(1, "What came next to this receipt is not a signed booking.", "The booking is not { statement, sig } with a statement of the format accord-booked/1.", file, sha256, ...KEYS, "--booking", file);
+  const none = await node("kit/check.mjs", file, sha256, "--booking", "no-such-file.json");
+  assert.deepEqual([none.code, none.stdout], [1, ""]);
+  assert.match(none.stderr, /^--booking no-such-file\.json: /);
+});
+
+test("the check says in words where the work is when the city's apartment field names no apartment, in the terminal and on a page", async () => {
+  await mkdir(OUT, { recursive: true });
+  const site = async (file) => JSON.parse(await readFile(path.join(ROOT, "parties", "sites", "larkspur", file), "utf8"));
+  const keys = await readJson("examples/sample-keys.json");
+  const AT = "100 SAMPLE STREET, Brooklyn 11201";
+  for (const [apartment, words, booked] of [["PVT", "private house"], ["BASEME", "basement"], ["2NDFLO", "2nd floor"], ["2E", "apartment 2E"], ["BLDG", "common parts of the building", "not in an apartment"],
+    [null, "common parts of the building", "not in an apartment"]]) {
+    const deal = await sampleDeal();
+    Object.assign(deal.subject, { building: { address: AT }, violation: { id: "17000001", apartment, correctBy: deal.subject.correctBy } });
+    const { receipt, text, sha256 } = await issueReceipt(deal);
+    const { signed } = await book({ offerId: receipt.decision.offer, window: receipt.decision.window, receiptSha256: sha256, contactName: "Dana Reyes",
+      place: { address: AT, apartment: booked ? null : apartment, violation: "17000001" }, door: receipt.parties.find((p) => p.id === "tenant-door").signed },
+    await site("party.json"), await site("private/terms.json"), deal.asOf, { "tenant-door": keys["tenant-door"] }, await site("private/key.json"));
+    const [file, booking] = [path.join(OUT, "place-receipt.json"), path.join(OUT, "place-booking.json")];
+    await writeFile(file, text);
+    await writeFile(booking, JSON.stringify(signed));
+    const NOBODY = `Nobody signed the address and the violation on this receipt: ${AT}, ${words}, violation 17000001. A booking signed by the contractor's site covers them.`;
+    const terminal = await node("kit/check.mjs", file, sha256, "--keys", "kit/examples/sample-keys.json");
+    assert.ok(terminal.stdout.includes(`\n  ${NOBODY}\n`), terminal.stdout + terminal.stderr);
+    assert.ok((await checkReceipt(text, sha256)).lines.includes(NOBODY), "the page's own copy of the check");
+    const after = await node("kit/check.mjs", file, sha256, "--keys", "kit/examples/sample-keys.json", "--booking", booking);
+    assert.equal(after.code, 0, after.stdout + after.stderr);
+    assert.ok(after.stdout.includes(`, $310, at ${AT}, ${booked ?? words}, violation 17000001`), after.stdout);
+  }
+  // A place that is no text is quoted, as before, and with no violation nothing is said to be the common parts.
+  const lineFor = async (violation) => {
+    const deal = await sampleDeal();
+    Object.assign(deal.subject, { building: { address: AT }, ...(violation ? { violation } : {}) });
+    const { text, sha256 } = await issueReceipt(deal);
+    return (await checkReceipt(text, sha256)).lines.find((l) => l.startsWith("Nobody signed the address"));
+  };
+  assert.ok((await lineFor({ id: "17000001", apartment: 5 })).includes(`${AT}, apartment "5", violation 17000001.`));
+  assert.ok(!(await lineFor(null)).includes("common parts"));
+});
+
 test("the coordinator command refuses a signed party with a private term: the statement goes onto the receipt as it is", async () => {
   await mkdir(OUT, { recursive: true });
   const key = await newKey();
@@ -643,6 +777,15 @@ test("the outputs in the README are what its commands print", async () => {
   assert.equal(checked.stdout, blocks[1]);
   // The commands of "Signed terms" on the sample receipt: from the root, as the README writes them.
   assert.ok(readme.includes("node kit/check.mjs kit/examples/sample-receipt.json $(cat kit/examples/sample-receipt.sha256) --keys kit/examples/sample-keys.json\n"));
+});
+
+test("the README's two lines for Cloudflare Workers and Deno answer as the template does", async () => {
+  const readme = await readFile(path.join(KIT, "README.md"), "utf8");
+  const [, lines] = /```js\n(import \{ handle \} from "\.\/party\.mjs";\n[^\n]+\n)```/.exec(readme);
+  await writeFile(path.join(OUT, "worker.mjs"), lines.replace("./party.mjs", pathToFileURL(path.join(KIT, "party-template", "party.mjs")).href));
+  const worker = (await import(pathToFileURL(path.join(OUT, "worker.mjs")).href)).default;
+  const answer = await worker.fetch(new Request("http://localhost/api/terms", { method: "POST", body: '{"asOf":"2027-01-11"}' }));
+  assert.equal((await answer.json()).id, "sample-glazier");
 });
 
 test("the check page is built with the Accord code unchanged", async () => {

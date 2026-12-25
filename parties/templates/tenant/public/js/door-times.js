@@ -40,7 +40,7 @@ const WEEK = Array.from({ length: 8 }, (_, i) => {
   return `${date.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short" })} ${date.toISOString().slice(0, 10)}`;
 });
 
-export const ANSWER_DESCRIPTION = `Answer yes or no for each proposed repair visit window: can someone open the apartment door then. Only times that a contractor has offered are answered. At most {{maxWindows}} exact windows per call, from today to {{horizonDays}} days ahead. Today in New York is ${WEEK[0]}; the coming week: ${WEEK.slice(1).join(", ")}. Changes nothing.`;
+export const ANSWER_DESCRIPTION = `Answer yes or no for each proposed repair visit window: can someone open the apartment door then. With the answers it says the longest visit, in hours, that a yes covers (maxHours). Only times that a contractor has offered are answered. At most {{maxWindows}} exact windows per call, from today to {{horizonDays}} days ahead. Today in New York is ${WEEK[0]}; the coming week: ${WEEK.slice(1).join(", ")}. Changes nothing.`;
 
 export async function answerWindows(input) {
   const response = await fetch(new URL("answer", API), {

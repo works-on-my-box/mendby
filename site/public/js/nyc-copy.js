@@ -9,6 +9,9 @@
 // Dates are "YYYY-MM-DD" strings in New York; "today" is New York's date on the visitor's
 // clock, so days left keep counting whatever the age of the copy.
 
+import { placeOf, wholeBuilding } from "./place.js";
+export { placeOf, wholeBuilding };
+
 export const NEW_YORK = "America/New_York";
 export const CITY_SEARCH_URL = "https://hpdonline.nyc.gov/hpdonline/";
 export const officialBuildingUrl = (id) => `https://hpdonline.nyc.gov/hpdonline/building/${encodeURIComponent(id)}`;
@@ -67,7 +70,35 @@ export function sourceLine(meta, today) {
   };
 }
 
-// Three example buildings for today: of the candidates in meta.json, those with the most
+// The examples of the day are three ways to a repair visit, one violation of each kind:
+//   door     an apartment, class B or C, with time before the deadline: three yeses
+//   hall     a public hall, with no tenant's door to ask about: two yeses
+//   overdue  an apartment, the deadline has passed: the earliest visit
+// is: whether a violation a visit can be planned for is of the kind, among those whose text names a
+// plain trade; left: whether it still is with so many days left; says: what the button says after the
+// address. copy/build_copy.py picks the candidates by the same rules.
+const PAINT = /PLASTER|PAINT/;
+const EXAMPLES = {
+  door: { is: (v) => !wholeBuilding(v.apartment) && v.class !== "A" && PAINT.test(v.text), left: (days) => days >= 5, says: (due) => `a door, due ${shortDate(due, due)}` },
+  hall: { is: (v) => wholeBuilding(v.apartment) && /PUBLIC HALL/.test(v.text) && /PLASTER|PAINT|DOOR|FLOOR|TILE/.test(v.text), left: (days) => days >= 5, says: () => "public hall, no tenant's door" },
+  overdue: { is: (v) => !wholeBuilding(v.apartment) && PAINT.test(v.text), left: (days) => days < 0, says: (due, days) => `overdue ${plural(-days, "day")}` },
+};
+
+// Today's examples from the candidates for each kind, the best first (example_visits in meta.json):
+// the first of its kind that still is one, in a borough no other example is in.
+export function pickVisits(candidates, today) {
+  const picked = [];
+  for (const [kind, { left, says }] of Object.entries(EXAMPLES)) {
+    const e = candidates[kind]?.find((x) => left(daysBetween(today, x.correct_by)) && !picked.some((p) => p.boro === x.boro));
+    if (!e) continue;
+    const address = `${e.housenumber} ${shortStreet(e.streetname)}, ${titleCase(e.boro)}`;
+    picked.push({ id: String(e.buildingid), file: e.file, violation: e.violationid, boro: e.boro, address,
+      label: `${address} · ${says(e.correct_by, daysBetween(today, e.correct_by))}` });
+  }
+  return picked;
+}
+
+// The busiest buildings of the copy: of those listed in meta.json, the ones with the most
 // correct-by dates still ahead today.
 export function pickExamples(meta, today, n = 3) {
   return meta.examples
@@ -114,6 +145,19 @@ export function normStreet(text) {
   const last = out.length - 1;
   if (out.length >= 3 && DIRECTIONS[out[last]] && STREET_TYPES.has(out[last - 1])) out[last] = DIRECTIONS[out[last]];
   return out.join(" ");
+}
+
+const SHORT = { STREET: "St", AVENUE: "Ave", PLACE: "Pl", BOULEVARD: "Blvd", ROAD: "Rd", DRIVE: "Dr", PARKWAY: "Pkwy", COURT: "Ct", LANE: "Ln", TERRACE: "Ter" };
+const nth = (n) => `${n}${(n % 100 > 10 && n % 100 < 14 ? "" : ["", "st", "nd", "rd"][n % 10]) || "th"}`;
+
+// A street of the copy as people write it: "EAST 109 STREET" is "E 109th St", "GERARD AVENUE"
+// "Gerard Ave". A direction is shortened before a number only: West End Ave keeps its name.
+export function shortStreet(name) {
+  return name.split(/\s+/).filter(Boolean).map((w, i, all) => {
+    if (i > 0 && SHORT[w]) return SHORT[w];
+    if (i === 0 && /^\d/.test(all[1] ?? "") && Object.values(DIRECTIONS).includes(w)) return w[0];
+    return /^\d+$/.test(w) ? nth(Number(w)) : w[0] + w.slice(1).toLowerCase();
+  }).join(" ");
 }
 
 // The key streets are compared by: spaces and JR removed (Mac Dougal = MacDougal, De Kalb = DeKalb).
@@ -278,27 +322,6 @@ export function workTypeOf(description, dicts, orderNumber) {
   return { type: null, verdict: "unmatched", label: "Not in the repair list", notRepair: false };
 }
 
-// The city's apartment field also holds a few words that are not an apartment: the whole
-// building (BLDG, ENTIRE), a floor (1STFLO, 2NDFLO) or the basement (BASEME, BSMT).
-const WHOLE_BUILDING = new Set(["BLDG", "ENTIRE"]);
-const PLACES = { "1STFLO": "1st floor", "2NDFLO": "2nd floor", BASEME: "basement", BSMT: "basement" };
-
-// A violation with no apartment, or one the city marks as the whole building.
-export function wholeBuilding(apartment) {
-  const a = String(apartment ?? "").trim().toUpperCase();
-  return !a || WHOLE_BUILDING.has(a);
-}
-
-// Where the violation is, as the page shows it: label "Apartment 11E", "2nd floor",
-// "Basement" or "Whole building"; tenant: the household of that place.
-export function placeOf(apartment) {
-  const a = String(apartment ?? "").trim();
-  if (wholeBuilding(a)) return { whole: true, label: "Whole building", tenant: "Tenant" };
-  const named = PLACES[a.toUpperCase()];
-  if (!named) return { whole: false, label: `Apartment ${a}`, tenant: `Tenant of apartment ${a}`, apartment: a };
-  return { whole: false, label: named[0].toUpperCase() + named.slice(1), tenant: named === "basement" ? "Tenant in the basement" : `Tenant on the ${named}`, floor: named };
-}
-
 // What the record says of the owner's report and of what the city saw after it: the first
 // sentences under a violation, "" when there is nothing to say.
 function reportSaid(st, { status, statusDate, certified, issued, certifyBy }, today) {
@@ -359,6 +382,13 @@ export function describeViolation(v, today, dicts, order = null) {
     certifyBy,
     work, plan: { offered: reason === null, reason, target: daysLeft < 0 ? "earliest visit" : "visit by the correct-by date" },
   };
+}
+
+// The order of a building's list: the violations a visit can be planned for, then the rest; in each
+// the deadlines ahead, the nearest first, then the overdue ones, the latest first.
+export function listOrder(violations) {
+  const group = (v) => (v.plan.offered ? 0 : 2) + (v.overdue ? 1 : 0);
+  return [...violations].sort((a, b) => group(a) - group(b) || (a.overdue ? b.daysLeft - a.daysLeft : a.daysLeft - b.daysLeft));
 }
 
 // The city's pages that the lines under a violation link.
@@ -475,7 +505,27 @@ export class NycCopy {
 
   today() { return nyToday(this.now()); }
   source() { return sourceLine(this.meta, this.today()); }
-  examples(n = 3) { return pickExamples(this.meta, this.today(), n); }
+  async examples() {
+    const today = this.today();
+    return pickVisits(this.meta.example_visits ?? await this.visitsInExamples(), today);
+  }
+
+  // One candidate for each kind of example, for a copy whose meta.json names none: found in the busiest
+  // buildings it lists, the one with the shortest list first, each in another borough. Reads their files.
+  async visitsInExamples() {
+    const buildings = [...this.meta.examples].sort((a, b) => a.violations - b.violations);
+    const found = {};
+    for (const [kind, { is, left }] of Object.entries(EXAMPLES)) {
+      for (const e of buildings.filter((x) => !Object.values(found).some(([f]) => f.boro === x.boro))) {
+        const { violations } = await this.building({ id: String(e.buildingid), file: e.file });
+        const v = violations.filter((x) => x.plan.offered && is(x) && left(x.daysLeft)).at(-1);
+        if (!v) continue;
+        found[kind] = [{ ...e, violationid: v.id, correct_by: v.correctBy }];
+        break;
+      }
+    }
+    return found;
+  }
 
   async loadBuildings() {
     if (this.list) return;

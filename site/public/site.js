@@ -89,8 +89,9 @@ async function start() {
       const { API_KEY_PROVIDERS } = await import("./runtime/ui.js");
       const { InUseLine } = await import("./runtime/in-use-line.js");
       Access.set("set");
+      Access.provider = InUseLine.providerLabel(engine.top.llm.baseUrl, API_KEY_PROVIDERS);
       engine.trace.addEventListener("event", ({ detail: ev }) => {
-        if (ev.kind === "model_call" && ev.phase === "end" && ev.status === "ok") Access.answered(ev.model, InUseLine.providerLabel(engine.top.llm.baseUrl, API_KEY_PROVIDERS));
+        if (ev.kind === "model_call" && ev.phase === "end" && ev.status === "ok") Access.answered(ev.model);
       });
     } else if (engine.publisherFundedLLM) {
       // The site's default router is its trial model: whether it can answer today.

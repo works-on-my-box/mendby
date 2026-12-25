@@ -6,7 +6,11 @@
 // are looked at only once every window has passed. Nothing here counts requests, so whoever gets an
 // offer from a contractor can learn the answer for its times.
 //
-// door: the private door times ({ hours: { Mon: ["13:00"], ... }, away: ["YYYY-MM-DD", ...] }).
+// It is not told how long a visit takes: with the answers it says the longest visit its yes is for,
+// and whoever books compares.
+//
+// door: the private door times ({ hours: { Mon: ["13:00"], ... }, away: ["YYYY-MM-DD", ...] }), and
+// longestVisitHours, that longest visit.
 // known: the public keys of the contractors this page knows, { "<id>": [key, ...] }: the build writes
 // them into known-parties.json, so the page asks no contractor's site for them.
 // today: "YYYY-MM-DD" in New York. key: the page's private signing key (private/key.json); with it
@@ -20,15 +24,16 @@ import { signStatement } from "./sign.js";
 export const MAX_WINDOWS = 8;
 export const HORIZON_DAYS = 14;
 
-// What the site's function answers: yes or no for each window, and the same as one line with a
-// checksum, which the site that asked reads and checks (answer-line.js), and the page's signature.
+// What the site's function answers: yes or no for each window and maxHours, the hours of the longest
+// visit a yes is for, and the same as one line with a checksum, which the site that asked reads and
+// checks (answer-line.js), and the page's signature.
 // input: { windows: ["YYYY-MM-DDTHH:MM", ...], offered: [{ statement, sig }, ...] }.
 export async function answerWithLine(input, party, door, known, today, key = null) {
   const reason = windowsProblem(input?.windows, today) ?? await offeredProblem(input, known, today);
   if (reason) return { ok: false, reason };
-  const answers = input.windows.map((window) => ({ window, answer: opens(door, window) ? "yes" : "no" }));
-  const reply = { ok: true, answers, line: await formatAnswerLine(party.id, answers) };
-  return key ? { ...reply, signed: await signStatement(answerStatement(party, answers, today), key) } : reply;
+  const said = { answers: input.windows.map((window) => ({ window, answer: opens(door, window) ? "yes" : "no" })), maxHours: door.longestVisitHours };
+  const reply = { ok: true, ...said, line: await formatAnswerLine(party.id, said) };
+  return key ? { ...reply, signed: await signStatement(answerStatement(party, said, today), key) } : reply;
 }
 
 function windowsProblem(windows, today) {

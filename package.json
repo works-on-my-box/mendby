@@ -2,7 +2,7 @@
   "private": true,
   "type": "module",
   "license": "MIT",
-  "engines": { "node": ">=20.10" },
+  "engines": { "node": ">=20.17" },
   "scripts": {
     "test": "node --test accord/test/*.test.js copy/test/*.test.js parties/test/*.test.js site/test/*.test.js kit/test/*.test.js",
     "scenario": "node scenario/run.mjs"

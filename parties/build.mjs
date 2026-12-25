@@ -8,20 +8,22 @@
 //   <out>/<id>/functions/   the role's server functions (Pages Functions)
 //   <out>/<id>/lib/         code the functions share
 //   <out>/<id>/party.json   the public profile (package.json marks the code as ES modules)
-//   <out>/<id>/known-parties.json   a tenant's page only: the public key each contractor signs with in
-//                           this build, by id. The page answers only about times signed with one of
-//                           them (lib/tenant.js), so after a contractor changes its key the tenant's
-//                           page is built and deployed together with it
+//   <out>/<id>/known-parties.json   the public keys, by id, that this site takes another side's signed
+//                           answer by, each the one that side signs with in this build. The tenant's
+//                           page has the contractors' keys and answers only about times signed with one
+//                           of them (lib/tenant.js); a contractor has the tenant's page's key and books
+//                           a visit inside an apartment only on a yes signed with it (lib/contractor.js).
+//                           So after a party changes its key the other side is built and deployed too
 //   <out>/<id>/private/     the party's private terms and its signing key: read by the functions,
 //                           never served
 //
-// A contractor whose site somebody else runs has only its party.json in parties/sites/<id>/, with
-// the site's address in site and its public key first in knownKeys (parties/README.md, "Connect a
-// contractor"). Nothing is built for it; its key goes into the tenant's known-parties.json.
+// A party whose site somebody else runs has only its party.json in parties/sites/<id>/, with the
+// site's address in site and its public key first in knownKeys (parties/README.md, "Connect a
+// contractor"). Nothing is built for it; its key goes into the other side's known-parties.json.
 //
 // On Pages, deploy <out>/<id>/public from inside <out>/<id>, where functions/ is found.
-// --callers: origins of the sites allowed to call this site's shared actions (default: the
-// main site on its usual local address). --runtime: a copy of the agentic-web browser runtime,
+// --callers: origins of the sites allowed to book in a contractor's window and to ask the tenant's
+// page (default: the main site on its usual local address); any site can ask for an offer. --runtime: a copy of the agentic-web browser runtime,
 // copied into each site as runtime/; the assistant on the page needs it, the functions do not.
 // --private: a folder outside this repository with the private terms of the sites that go
 // online, DIR/<id>/ with the same files as parties/sites/<id>/private/. The files in this
@@ -42,8 +44,8 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { madeBy } from "../accord/signed.js";
 import { isDate } from "./lib/dates.js";
-import { MAX_LISTS, MAX_STATEMENT } from "./lib/offered-times.js";
-import { publicKey, signStatement } from "./lib/sign.js";
+import { MAX_LISTS } from "./lib/offered-times.js";
+import { MAX_STATEMENT, publicKey, signStatement } from "./lib/sign.js";
 import { HORIZON_DAYS, MAX_WINDOWS } from "./lib/tenant.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -66,12 +68,14 @@ export async function buildParties({ out, callers = DEFAULT_CALLERS, runtime = n
     if (owner.has(x) && owner.get(x) !== party.id) throw new Error(`${party.id} and ${owner.get(x)} have the same key ${x}: each party needs its own, from make-key.mjs`);
     owner.set(x, party.id);
   }
-  // For the tenant's page: the key each contractor's site signs with in this same build, and none of the
-  // others it publishes. Those are for receipts signed earlier; a list of times lives one day, and a key
-  // that was changed because somebody took it must not open the door.
-  const contractors = Object.fromEntries(parties.filter(({ party }) => party.role === "contractor").map(({ party, keys }) => [party.id, keys.slice(0, 1)]));
+  const tenants = parties.filter(({ party }) => party.role === "tenant").map(({ party }) => party.id);
+  if (tenants.length > 1) throw new Error(`${tenants.join(" and ")} are both a tenant's page: a repair visit has one`);
+  // For the other side of a visit: the key a site signs with in this same build, and none of the others it
+  // publishes. Those are for receipts signed earlier; a list of times and a tenant's answer live one day,
+  // and a key that was changed because somebody took it must not open the door.
+  const knownTo = (role) => Object.fromEntries(parties.filter(({ party }) => party.role !== role).map(({ party, keys }) => [party.id, keys.slice(0, 1)]));
   const built = [];
-  for (const read of parties.filter(({ party }) => !party.site)) built.push(await buildParty(read, path.join(out, read.party.id), callers, runtime, contractors));
+  for (const read of parties.filter(({ party }) => !party.site)) built.push(await buildParty(read, path.join(out, read.party.id), callers, runtime, knownTo(read.party.role)));
   return built;
 }
 
@@ -95,14 +99,21 @@ async function readParty(id, ownTerms, ownKey) {
     const terms = await readJson(path.join(privateDir, "terms.json"));
     const priced = Object.keys(terms.trades).sort().join();
     if (priced !== [...party.trades].sort().join()) throw new Error(`${id}: private terms price ${priced}, the profile lists ${party.trades}`);
+    for (const [trade, own] of Object.entries(terms.trades)) {
+      for (const [field, least] of [["hours", 1], ["finishDays", 0]]) {
+        if (own[field] !== undefined && !fitsLine(own[field], least)) throw new Error(`${id}: terms.json: ${trade}: ${field} must be a whole number from ${least} to 99`);
+      }
+    }
     checkCalendar(id, terms.calendar);
+  } else if (!fitsLine((await readJson(path.join(privateDir, "door.json"))).longestVisitHours, 1)) {
+    throw new Error(`${id}: door.json: longestVisitHours, the longest visit a yes is for, must be a whole number from 1 to 99`);
   }
   const key = await readKey(id, privateFile("key.json"));
   const keys = [...new Set([key.x, ...key.previous, ...(ownTerms ? [] : party.knownKeys ?? [])])].map((x) => publicKey({ x }));
   return { party, keys, terms: ownTerms ? "own" : "example", privateFiles: privateFiles.map((rel) => [rel, privateFile(rel)]) };
 }
 
-async function buildParty({ party, keys, terms, privateFiles }, dir, callers, runtime, contractors) {
+async function buildParty({ party, keys, terms, privateFiles }, dir, callers, runtime, known) {
   const written = new Set();
   // mode: the file's permissions, also when an earlier build left it with others.
   const put = async (rel, content, mode = null) => {
@@ -138,17 +149,18 @@ async function buildParty({ party, keys, terms, privateFiles }, dir, callers, ru
     await put(path.join("functions", rel), await readFile(path.join(template, "functions", rel)));
   }
   for (const rel of await listFiles(path.join(HERE, "lib"))) await put(path.join("lib", rel), await readFile(path.join(HERE, "lib", rel)));
-  // The page shows dates the way the main site does.
+  // The page shows dates the way the main site does, and a contractor's window a place in a building.
   await put(path.join("public", "js", "when.js"), await readFile(path.join(HERE, "lib", "when.js")));
+  if (party.role === "contractor") await put(path.join("public", "js", "place.js"), await readFile(path.join(HERE, "..", "site", "public", "js", "place.js")));
   await put("package.json", `${JSON.stringify({ private: true, type: "module" }, null, 2)}\n`);
   await put("party.json", await readFile(path.join(HERE, "sites", party.id, "party.json")));
-  if (party.role === "tenant") await put("known-parties.json", `${JSON.stringify(contractors, null, 2)}\n`);
+  await put("known-parties.json", `${JSON.stringify(known, null, 2)}\n`);
   for (const [rel, file] of privateFiles) await put(path.join("private", rel), await readFile(file), 0o600);
 
   const stale = (await listFiles(dir)).map((rel) => rel.split(path.sep).join("/"))
     .filter((rel) => !written.has(rel) && !rel.startsWith(".wrangler/"));
   if (stale.length) throw new Error(`${dir} has files from an earlier build: ${stale.join(", ")}. Remove them and build again.`);
-  return { id: party.id, role: party.role, dir, terms, ...(party.role === "tenant" ? { knows: Object.keys(contractors) } : {}) };
+  return { id: party.id, role: party.role, dir, terms, knows: Object.keys(known) };
 }
 
 // A party's private terms and key from outside this repository: the same files with the same
@@ -231,6 +243,7 @@ function fill(party, callers, product) {
     desk: `${party.network}_desk`,
     colour: party.colour,
     callersJson: JSON.stringify(callers),
+    maxStatement: String(MAX_STATEMENT),
   };
   values.sides = party.sample ? sidesLine(party.role, values) : "";
   if (party.role === "contractor") {
@@ -243,7 +256,7 @@ function fill(party, callers, product) {
       boroughList: listWords(party.boroughs.map(boroughName)),
     });
   } else {
-    Object.assign(values, { maxWindows: String(MAX_WINDOWS), horizonDays: String(HORIZON_DAYS), maxLists: String(MAX_LISTS), maxStatement: String(MAX_STATEMENT) });
+    Object.assign(values, { maxWindows: String(MAX_WINDOWS), horizonDays: String(HORIZON_DAYS), maxLists: String(MAX_LISTS) });
   }
   return values;
 }
@@ -266,9 +279,8 @@ function checkParty(id, party) {
   if (!/^#[0-9a-f]{6}$/i.test(party.colour)) fail("colour must be #rrggbb");
   if (party.knownKeys !== undefined && !(Array.isArray(party.knownKeys) && party.knownKeys.every(isKeyPart))) fail("knownKeys must be a list of public keys, x of each as make-key.mjs prints it");
   if (party.site !== undefined) {
-    if (party.role !== "contractor") fail("site is only for a contractor whose site somebody else runs");
-    if (!isOrigin(party.site)) fail("site must be the address of the contractor's site, such as https://repairs.example, with no path and no slash at the end");
-    if (!party.knownKeys?.length) fail("with site, knownKeys needs the public key the contractor signs with");
+    if (!isOrigin(party.site)) fail("site must be the address of the party's site, such as https://repairs.example, with no path and no slash at the end");
+    if (!party.knownKeys?.length) fail("with site, knownKeys needs the public key the party signs with");
   }
   const texts = [party.name, party.licence?.label, party.licence?.number, ...(party.trades ?? []), ...(party.boroughs ?? [])];
   if (texts.some((t) => t != null && UNSAFE.test(t))) fail("names may not contain quotes, < > & \\ ` or $");
@@ -280,9 +292,12 @@ function checkParty(id, party) {
     if (party.trades.some((t) => !/^[a-z_]{1,32}$/.test(t))) fail("trades are lower case words joined by _");
     if (!Array.isArray(party.boroughs) || party.boroughs.length < 1 || party.boroughs.length > 8) fail("1 to 8 boroughs");
     if (party.boroughs.some((b) => !BOROUGHS.includes(b))) fail(`boroughs are ${BOROUGHS.join(", ")}`);
-    if (!Number.isInteger(party.visitHours)) fail("visitHours must be a whole number");
+    if (!fitsLine(party.visitHours, 1)) fail("visitHours must be a whole number from 1 to 99");
   }
 }
+
+// A number of hours or days as an offer line and an answer line carry it: one or two digits.
+const fitsLine = (value, least) => Number.isInteger(value) && value >= least && value <= 99;
 
 // A calendar the offers can be worked out from: a slip here would show only as an offer that never comes.
 function checkCalendar(id, { hours, closed }) {
@@ -345,7 +360,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (args.includes("--private") && !option("--private")) throw new Error("--private needs a folder");
   const privateDir = option("--private") ? path.resolve(option("--private")) : null;
   for (const site of await buildParties({ out, callers, runtime, privateDir })) {
-    console.log(`${site.role} ${site.id}: ${site.dir} (${site.terms === "own" ? "its own private terms" : "the terms in parties/sites"})`
-      + (site.knows ? `; answers for the times of ${site.knows.join(", ")}` : ""));
+    const knows = site.role === "tenant" ? `answers for the times of ${site.knows.join(", ")}`
+      : site.knows.length ? `books inside an apartment on the signed yes of ${site.knows.join(", ")}` : "knows no tenant's page, so it books no visit inside an apartment";
+    console.log(`${site.role} ${site.id}: ${site.dir} (${site.terms === "own" ? "its own private terms" : "the terms in parties/sites"}); ${knows}`);
   }
 }

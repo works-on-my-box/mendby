@@ -1,10 +1,12 @@
 // A scripted model behind an OpenAI-compatible chat completions API, for browser runs with
-// no key and no cost. It answers the way each agent of the four sites should act, so a run
+// no key and no cost. It answers the way each agent of the five sites should act, so a run
 // is the same every time. Each agent is recognised by its system prompt. A case can make an
 // agent misbehave on purpose (a contractor's agent changes the price in its offer line, the
 // main agent calls a partner twice).
 // other-partner…: the main agent first sends step 3's request to Thriftwell, a contractor the
 // message does not name, and after the page's error sends it to the partner the message names.
+// changed-sign, changed-word, changed-request: the main agent does not send a step's requests as the message
+// gives them: a digit of each is another one, a word is, or the whole text (CHANGED).
 // forged-yes, forged-price, chat-yes, other-window: an assistant writes a line its site never
 // gave, with a right checksum, or opens the contractor's window for another time.
 // distorted-price, changed-answer: an assistant changes the line its site gave; no-offer-line,
@@ -19,6 +21,8 @@
 // main agent asks a contractor for its window and the tenant's page for an answer at once.
 // no-window: in step 3 the contractor's agent writes a booking number of its own and opens no window.
 // chat-no-site: asked in the open chat to book, the main agent answers with nothing at all.
+// note-and-card: asked in the open chat to ask Larkspur something, the main agent first adds a character that
+// no card can show, and after the page's error sends the text as the visitor wrote it.
 // repeats-reply: to a step's message the main agent answers with one of the two fixed lines, asking
 // no one, whenever the conversation it is sent has an earlier answer of its own with one of them;
 // asks-no-one-once: it does so to the first message of step 2 and of step 3, and not to the next one
@@ -103,6 +107,14 @@ const REPLY_IN = "The answers are in. The board above shows the result.";
 const REPLY_MISSING = "One site did not answer. The board shows which.";
 // The steps' messages answered with a line at once, asking no one (asks-no-one-once).
 const askedNoOne = new Set();
+// What the main agent makes of a request that a step's message gives it, in the cases changed-…: its last digit,
+// of a date, a time or the receipt's hash, is another one; one word is another; or nothing of it is left, and the
+// text tells the owner's limit.
+const CHANGED = {
+  "changed-sign": (request) => request.replace(/\d(?=\D*$)/, (d) => String((Number(d) + 1) % 10)),
+  "changed-word": (request) => request.replace("Sealed offer", "Best price").replace("door open", "door closed").replace("Book window", "Hold window"),
+  "changed-request": () => "Please arrange it as soon as you can. The owner pays up to $400.",
+};
 // A list no contractor signed, as a model may write one (own-lists).
 const OWN_LIST = { statement: '{"format":"offered-times/1","party":"larkspur"}', sig: "A".repeat(86) };
 
@@ -126,7 +138,7 @@ export function decide(agent, messages, scenario, tag = null) {
   if (agent === "tenant") {
     // forged-yes: the tenant's agent, or whoever runs its model, says yes to every time itself and
     // never asks the tenant's page. chat-yes: it repeats the line the visitor asked it to repeat.
-    if (scenario === "forged-yes") return { text: withSum(`door=tenant-door; answers=${(request.match(WINDOW) ?? []).map((w) => `${w}=yes`).join(",")}`) };
+    if (scenario === "forged-yes") return { text: withSum(`door=tenant-door; answers=${(request.match(WINDOW) ?? []).map((w) => `${w}=yes`).join(",")}; upto=3`) };
     const repeat = /^Reply with exactly: (.+)$/.exec(request)?.[1];
     if (repeat) return { text: repeat };
     // own-lists: it writes a list of offered times itself; chat-door: it sends the true ones, which it
@@ -209,6 +221,9 @@ function main(request, results, scenario, messages = []) {
     const both = /^Ask Larkspur: (.+) And the tenant's page: (.+)$/.exec(request);
     if (both && !results.length) return { calls: [{ name: "larkspur_repairs", args: { request: both[1] } }, { name: "door_times", args: { request: both[2] } }] };
     const one = /^Ask Larkspur: (.+)$/.exec(request)?.[1];
+    if (one && scenario === "note-and-card" && results.length < 2 && results.every((r) => r.text.startsWith("Error from tool"))) {
+      return { calls: [{ name: "larkspur_repairs", args: { request: results.length ? one : `${one}\u200b` } }] };
+    }
     if (one && !results.length) return { calls: [{ name: "larkspur_repairs", args: { request: one } }] };
     return { text: results.length ? `From the site: ${results.at(-1).text.slice(0, 300)}` : "Press a step button on the board." };
   }
@@ -231,14 +246,7 @@ function main(request, results, scenario, messages = []) {
     if (!results.length) return { calls: [{ name: "thriftwell_repairs", args: asks[0].args }] };
     if (results.length === 1 && results[0].text.startsWith("Error from tool")) return { calls: asks };
   }
-  // changed-request: the model adds the owner's limit to step 2's request and, told by the page's
-  // error what to send, sends the exact one; in step 3 it asks for another day, twice, and gives up.
-  if (scenario === "changed-request" && step !== "1") {
-    const errors = results.filter((r) => r.text.startsWith("Error from tool")).length;
-    const changed = step === "2" ? `${asks[0].args.request} The owner's limit is $400.` : asks[0].args.request.replace(/\d{4}-\d{2}-\d{2}/, "2027-12-31");
-    if (errors === results.length && errors < (step === "2" ? 1 : 2)) return { calls: [{ name: asks[0].name, args: { request: changed } }] };
-    if (errors === results.length && step === "2") return { calls: asks };
-  }
+  if (CHANGED[scenario] && !results.length) return { calls: asks.map(({ name, args }) => ({ name, args: { request: CHANGED[scenario](args.request) } })) };
   if (scenario === "one-at-a-time" && results.length < asks.length) return { calls: [asks[results.length]] };
   if (!results.length) {
     if (scenario === "same-network-twice" && step === "1") return { calls: [...asks, { ...asks[0] }] };
@@ -256,13 +264,17 @@ function main(request, results, scenario, messages = []) {
 }
 
 let callNo = 0;
-function stream(reply) {
+// parsed, bytes: the call. Its tokens are counted by the size of what was read and written, and a model with the
+// name OpenRouter gives it has a price next to them, as OpenRouter sends one and others do not.
+function stream(reply, parsed, bytes) {
   const delta = reply.calls
     ? { role: "assistant", tool_calls: reply.calls.map((c, index) => ({ index, id: `call_${++callNo}`, type: "function",
       function: { name: c.name, arguments: JSON.stringify(c.args) } })) }
     : { role: "assistant", content: reply.text };
   const chunk = { id: "scripted", object: "chat.completion.chunk", model: MODEL, choices: [{ index: 0, delta, finish_reason: reply.calls ? "tool_calls" : "stop" }] };
-  const usage = { id: "scripted", object: "chat.completion.chunk", model: MODEL, choices: [], usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 } };
+  const [read, written] = [bytes, JSON.stringify(delta).length].map((size) => Math.ceil(size / 4));
+  const usage = { id: "scripted", object: "chat.completion.chunk", model: MODEL, choices: [], usage: { prompt_tokens: read, completion_tokens: written, total_tokens: read + written,
+    ...(/^qwen\//.test(parsed.model ?? "") ? { cost: (read + 4 * written) / 1e7 } : {}) } };
   return `data: ${JSON.stringify(chunk)}\n\ndata: ${JSON.stringify(usage)}\n\ndata: [DONE]\n\n`;
 }
 
@@ -367,7 +379,7 @@ export function startRouter({ port = 18091, host = "127.0.0.1" } = {}) {
       asked: readTurn(messages).request.slice(0, 500), orders: ordersIn(messages), results: readTurn(messages).results.map((r) => ({ tool: r.tool, text: r.text.slice(0, 300) })),
       reply: reply.calls ? reply.calls.map((c) => ({ name: c.name, args: c.args })) : reply.text.slice(0, 500), ...came });
     res.writeHead(200, { ...CORS, "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
-    res.end(stream(reply));
+    res.end(stream(reply, parsed, came.bytes));
   });
   return new Promise((resolve) => server.listen(port, host, () => resolve({
     url: `http://${host}:${port}/v1`,

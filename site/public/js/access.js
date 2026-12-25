@@ -59,6 +59,7 @@ function actions() {
 export const Access = {
   state: "set",
   reason: "",
+  provider: "",     // the name of the visitor's own provider, or its address
 
   get trial() {
     return this.state === "trial";
@@ -100,9 +101,9 @@ export const Access = {
   },
 
   // The visitor's provider has answered a call, so its key works: till then the key is only saved.
-  answered(model, provider) {
+  answered(model) {
     const status = document.querySelector("#assistant-status");
-    if (status.textContent === STATUS.set) status.textContent = `Assistant ready: ${model}, on your ${provider} key.`;
+    if (status.textContent === STATUS.set) status.textContent = `Assistant ready: ${model}, on your ${this.provider} key.`;
   },
 
   // A step pressed with no provider: the panel, with what to do first.

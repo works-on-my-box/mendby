@@ -15,7 +15,10 @@ import { newKey, signStatement } from "../lib/sign.js";
 import { HORIZON_DAYS, MAX_WINDOWS } from "../lib/tenant.js";
 import { startSite } from "../serve.mjs";
 
+const CONTRACTORS = ["larkspur", "tamarack", "thriftwell"];
 const HASH = "0123456789abcdef".repeat(4);
+// A place that is not in an apartment: a booking for it asks for no door (booking.test.js has the doors).
+const hall = { address: "100 Sample Street, Brooklyn 11201", violation: "17000001" };
 const sites = {};
 const exchanges = []; // every request these tests send and every answer they get
 
@@ -57,7 +60,7 @@ async function listOf(id, windows, { day = todayIn(), by = null } = {}) {
 const answer = (windows, offered) => call(sites["tenant-door"], "answer", { windows, ...(offered ? { offered } : {}) });
 
 test("a repeated offer request gets the same offer with the same id", async () => {
-  for (const id of ["larkspur", "thriftwell"]) {
+  for (const id of CONTRACTORS) {
     const first = await call(sites[id], "offer", job());
     const again = await call(sites[id], "offer", job());
     assert.equal(first.ok, true, JSON.stringify(first));
@@ -67,22 +70,23 @@ test("a repeated offer request gets the same offer with the same id", async () =
   }
 });
 
-test("both contractors come from one template: same files, different data and colour", async () => {
-  const names = async (id) => (await readdir(path.join(sites[id].dir, "public"), { recursive: true })).map((n) => n.replace("thriftwell", "X").replace("larkspur", "X")).sort();
+test("the contractors come from one template: same files, different data and colour", async () => {
+  const names = async (id) => (await readdir(path.join(sites[id].dir, "public"), { recursive: true })).map((n) => n.replace(id, "X")).sort();
+  assert.deepEqual(await names("tamarack"), await names("larkspur"));
   assert.deepEqual(await names("thriftwell"), await names("larkspur"));
   const css = async (id) => (await fetchText(sites[id], "/styles.css")).text;
   assert.match(await css("larkspur"), /#2f4a3a/);
+  assert.match(await css("tamarack"), /#7a2e3a/);
   assert.match(await css("thriftwell"), /#8a4b14/);
-  const a = await call(sites.larkspur, "offer", job());
-  const b = await call(sites.thriftwell, "offer", job());
-  assert.ok(b.usd < a.usd);
-  assert.notEqual(a.licence, b.licence);
+  const [a, b, c] = await Promise.all(CONTRACTORS.map((id) => call(sites[id], "offer", job())));
+  assert.ok(c.usd < b.usd && b.usd < a.usd);
+  assert.equal(new Set([a, b, c].map((offer) => offer.licence)).size, 3);
 });
 
 test("booking: own offer and window are booked with the receipt hash; another contractor's id is refused", async () => {
   const offer = await call(sites.larkspur, "offer", job());
   const theirs = await call(sites.thriftwell, "offer", job());
-  const booking = { offerId: offer.offerId, window: offer.windows[0], receiptSha256: HASH, contactName: "Dana Reyes", phone: "555-0100" };
+  const booking = { offerId: offer.offerId, window: offer.windows[0], receiptSha256: HASH, place: hall, contactName: "Dana Reyes", phone: "555-0100" };
   const booked = await call(sites.larkspur, "book", booking);
   assert.equal(booked.ok, true, JSON.stringify(booked));
   assert.equal(booked.receiptSha256, HASH);
@@ -94,15 +98,14 @@ test("booking: own offer and window are booked with the receipt hash; another co
   assert.deepEqual(foreign, { ok: false, reason: "There is no offer with that id." });
   const back = await call(sites.thriftwell, "book", booking);
   assert.deepEqual(back, { ok: false, reason: "There is no offer with that id." });
-  const lookup = await call(sites.thriftwell, "offer-lookup", { offerId: offer.offerId });
-  assert.equal(lookup.ok, false);
+  assert.deepEqual(await call(sites.thriftwell, "offer-lookup", booking), back);
   const otherWindow = await call(sites.larkspur, "book", { ...booking, window: theirs.windows.find((w) => !offer.windows.includes(w)) ?? "2030-01-01T09:00" });
   assert.equal(otherWindow.reason, "That window is not part of the offer.");
 });
 
 test("the functions take only JSON: a post that a page of another site can send from a visitor's browser is refused", async () => {
   const offer = await call(sites.larkspur, "offer", job());
-  const booking = JSON.stringify({ offerId: offer.offerId, window: offer.windows[0], receiptSha256: HASH, contactName: "Dana Reyes" });
+  const booking = JSON.stringify({ offerId: offer.offerId, window: offer.windows[0], receiptSha256: HASH, place: hall, contactName: "Dana Reyes" });
   const windows = JSON.stringify({ windows: [offer.windows[0]], offered: [offer.times] });
   for (const [site, name, body] of [[sites.larkspur, "book", booking], [sites.larkspur, "offer", JSON.stringify(job())], [sites["tenant-door"], "answer", windows]]) {
     // What fetch and a form send without asking the server first (CORS): the types of a "simple" request.
@@ -159,7 +162,8 @@ test("the tenant answers only for the times in the lists the contractors' sites 
   assert.equal(good.ok, true, JSON.stringify(good));
   assert.deepEqual(good.answers.map((a) => a.window), windows);
   // An offer looked up again, also yesterday's, comes with no list.
-  assert.equal((await call(sites.larkspur, "offer-lookup", { offerId: offers[0].offerId })).times, undefined);
+  const again = await call(sites.larkspur, "offer-lookup", { offerId: offers[0].offerId, window: offers[0].windows[0], receiptSha256: HASH, place: hall });
+  assert.deepEqual([again.ok, again.times], [true, undefined]);
 });
 
 test("asking about every half hour of the two weeks, eight at a time, gets no answer", async () => {
@@ -189,9 +193,20 @@ test("each sample page says whose side of a repair visit it is, leads to the lis
     const labels = [...block.matchAll(/<dt>([^<]+)<\/dt>/g)].map((m) => m[1]);
     assert.deepEqual(labels, ["It is asked", "It answers", ...(tenant ? [] : ["It books"]), "It keeps"], site.id);
     if (tenant) assert.ok(block.includes(`at most ${MAX_WINDOWS} times a request, up to ${HORIZON_DAYS} days ahead`), block);
+    assert.ok(block.includes(tenant ? "It also says the longest visit its yes covers.</dd>" : "how long a visit takes, when the work is finished"), block);
     for (const rel of await readdir(path.join(site.dir, "public"), { recursive: true })) {
       if (/\.(html|css)$/.test(rel)) assert.ok(!(await readFile(path.join(site.dir, "public", rel), "utf8")).includes("{{"), `${site.id} ${rel}`);
     }
+  }
+});
+
+test("a contractor's window has every module it loads, and names a place in a building by the main site's own words", async () => {
+  for (const site of Object.values(sites).filter((s) => s.role === "contractor")) {
+    const { text } = await fetchText(site, "/bridge/visit-window.js");
+    const modules = [...text.matchAll(/ from "\.\.(\/js\/[\w-]+\.js)"/g)].map((m) => m[1]);
+    assert.deepEqual(modules.sort(), ["/js/offers.js", "/js/place.js", "/js/when.js"]);
+    for (const file of modules) assert.equal((await fetchText(site, file)).response.status, 200, `${site.id} ${file}`);
+    assert.equal((await fetchText(site, "/js/place.js")).text, await readFile(new URL("../../site/public/js/place.js", import.meta.url), "utf8"));
   }
 });
 
@@ -217,20 +232,21 @@ test("each party publishes /.well-known/accord-party.json, open to other sites",
 test("each site signs what it answers, with a key of its own party file: an offer, a tenant's yes and no", async () => {
   const today = todayIn();
   const keysOf = async (id) => JSON.parse((await fetchText(sites[id], "/.well-known/accord-party.json")).text).keys;
-  for (const id of ["larkspur", "thriftwell"]) {
+  for (const id of CONTRACTORS) {
     const offer = await call(sites[id], "offer", job());
     const statement = await readSigned(offer.signed, await keysOf(id));
     assert.deepEqual(statement, offerStatement({ id, sample: true }, (await readOfferLine(offer.line)).offer, today), id);
-    assert.equal(await readSigned(offer.signed, await keysOf(id === "larkspur" ? "thriftwell" : "larkspur")), null, "the other contractor's keys did not make it");
-    // Only an answer that goes into a deal is signed.
-    const again = await call(sites[id], "offer-lookup", { offerId: offer.offerId });
+    for (const other of CONTRACTORS.filter((c) => c !== id)) assert.equal(await readSigned(offer.signed, await keysOf(other)), null, "another contractor's keys did not make it");
+    // An offer looked up again goes into no deal, so it is not signed.
+    const again = await call(sites[id], "offer-lookup", { offerId: offer.offerId, window: offer.windows[0], receiptSha256: HASH, place: hall });
     assert.equal(again.ok, true);
     assert.equal(again.signed, undefined);
   }
   const { times, windows } = await call(sites.larkspur, "offer", job());
   assert.deepEqual(JSON.parse(times.statement), { format: "offered-times/1", party: "larkspur", day: today, validUntil: addDays(today, 2), windows });
   const given = await answer(windows, [times]);
-  assert.deepEqual(await readSigned(given.signed, await keysOf("tenant-door")), answerStatement({ id: "tenant-door", sample: true }, given.answers, today));
+  assert.deepEqual(await readSigned(given.signed, await keysOf("tenant-door")), answerStatement({ id: "tenant-door", sample: true }, given, today));
+  assert.equal(given.maxHours, 3);
 });
 
 test("server files are not served: private terms, signing keys, functions, shared code, the headers file", async () => {
@@ -305,8 +321,9 @@ function privateValues(terms) {
   values.push(JSON.stringify(hours), JSON.stringify(closed));
   for (const [day, times] of Object.entries(hours)) values.push(`"${day}":${JSON.stringify(times)}`);
   const keys = terms.calendar
-    ? ["floor", "longLeadDays", "longLeadDiscount", "offerValidDays", "leadDays", "horizonDays", "hours", "closed"]
-    : ["hours", "away"];
-  values.push(...keys.map((key) => `"${key}":`));
+    ? ["floor", "longLeadDays", "longLeadDiscount", "offerValidDays", "leadDays", "horizonDays", "closed"]
+    : ["away", "longestVisitHours"];
+  // hours is a calendar here; the hours of a visit, a number, are in every offer.
+  values.push(...keys.map((key) => `"${key}":`), '"hours":{');
   return values;
 }

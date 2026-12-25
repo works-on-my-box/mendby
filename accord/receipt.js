@@ -5,8 +5,8 @@
 // and the decision. Private terms appear only as { kind, visibility: "private" } with no
 // value. To check a receipt, the solver runs again on the receipt's own data; a private price
 // limit is taken as the chosen price, the lowest limit that allows it. The same choice at that
-// limit shows that it is the earliest among the offers at or under its price. Whether a dearer
-// offer on the receipt was within the real limit, the check cannot know.
+// limit shows that it finishes the work earliest among the offers at or under its price. Whether a
+// dearer offer on the receipt was within the real limit, the check cannot know.
 
 import { canonicalJson, sha256Hex } from "./canonical.js";
 import { KINDS, SOLVER_VERSION, solve } from "./solver.js";

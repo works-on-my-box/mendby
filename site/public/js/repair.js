@@ -15,22 +15,27 @@
 // changed on the way, but it is not a signature, and anyone can compute one. The signature must be
 // made with a key the partner's site publishes, on exactly the terms the line gives, and hold
 // today (checkSigned). It goes onto the receipt, where anyone can check it again
-// (accord/signed.js). A booking is read from what the contractor's window returned, not from its
-// assistant's words, and must be for the picked visit, its price and its receipt; its reference is
-// one the code works out itself.
+// (accord/signed.js). The contractor of the picked visit, and no other, gets the address and the tenant's
+// signed answer, from this code (bookingArgs). A booking is read from what the contractor's window
+// returned, not from its assistant's words, and must be for the picked visit, its price and its receipt;
+// its reference is one the code works out itself, and its site must have signed exactly this booking.
 //
 // The same module runs in the browser and in Node.
 
-import { KINDS, canCheckSignatures, canonicalJson, holdsOn, issueReceipt, madeBy, readSigned, readStatement, solve } from "../accord/index.js";
+import { KINDS, canCheckSignatures, canonicalJson, daysBetween, holdsOn, issueReceipt, madeBy, readSigned, readStatement, sha256Hex, solve } from "../accord/index.js";
 import { answerStatement, readAnswerLine } from "./answer-line.js";
-import { bookingReference, offerStatement, readOfferLine } from "./offer-line.js";
+import { bookedStatement, bookingReference, offerStatement, readOfferLine } from "./offer-line.js";
 import { VALID_LICENSE_STATUSES, shortDate, wholeBuilding } from "./nyc-copy.js";
 import { plain } from "./plain.js";
+import { checkBooking } from "../verify/check.js";
 
 export const MAX_REQUEST = 140;            // the longest request to a partner's site
 const MAX_ASKED = 6;                       // the most visit times one step 2 asks about: more do not fit in a request
 export const DOOR_DAYS = 14;               // how far ahead the tenant's page answers (HORIZON_DAYS in parties/lib/tenant.js)
 export const LICENCE_LABEL = "Home improvement contractor license";
+// Step 1 with no limit yet, and what is no limit (setOwnerLimit).
+export const LIMIT_FIRST = "Type your limit first: the most you would pay for this repair. The contractors do not get it.";
+export const NOT_A_LIMIT = "The limit must be a number of dollars, 0 or more.";
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 // What the page looks for in a partner's answer.
 const OFFER_START = /offer=[A-Z0-9-]{4,24}; /;
@@ -51,6 +56,7 @@ const ANSWER_REFUSED = {
   changed: "Answer refused: the tenant's answer was changed on the way, so it does not match what the tenant's page wrote. Press step 2 again to ask it.",
   otherPage: "Answer refused: this answer line is not from the tenant's page.",
   notGiven: "Answer refused: the tenant's page did not give this answer line. Press step 2 again to ask it.",
+  noLength: "Answer refused: the tenant's page did not say how long a visit its yes covers. Press step 2 again to ask it.",
   otherTimes: "Answer refused: the tenant's page answered for other times than the ones it was asked about. Press step 2 again to ask it.",
   unsigned: "Answer refused: the tenant's page did not sign this answer. Press step 2 again to ask it.",
   signature: "Answer refused: the signature on this answer does not fit the key on the tenant's page. Press step 2 again to ask it.",
@@ -70,6 +76,14 @@ const OFFER_NOT_SIGNED = {
 
 // Step 3 ended with no booking: the contractor's window gave none.
 export const NOT_CONFIRMED = "Not booked: the contractor's window did not confirm a booking.";
+const MAX_TEXT = 600;                      // how much of the city's text a contractor's window takes
+// Why the booking the contractor's window gave does not count, by what checkBooking says of its signature.
+const BOOKING_REFUSED = {
+  unsigned: "Not booked: the contractor's site did not sign the booking.",
+  other: "Not booked: the contractor's site signed a booking for another visit, address or receipt.",
+  "no-key": "Not booked: the contractor's signing key could not be read from its site. Press step 3 again.",
+  browser: "Not booked: this browser cannot check signatures. Update the browser, or see the example run.",
+};
 
 // Whether a partner's page returned this line. returned: what its bridge gave in the message;
 // null when that is not known: an example run recorded before the sites signed their answers.
@@ -94,6 +108,25 @@ export function tradeFor(violation) {
 
 export const withWeekday = (date) => `${DAY_NAMES[new Date(`${date}T00:00:00Z`).getUTCDay()]}, ${shortDate(date)}`;
 
+// The offers of a deal that fit every term too, next to the one the solver picks: each with its own
+// earliest visit, in the order in which the solver would pick them if the ones before were not there.
+// [{ party, offer, window, usd, laterDays, lessUsd, limitBelow }]: laterDays, how many days after the day
+// of the picked visit, 0 on the same day; lessUsd, how much cheaper than it, below 0 when dearer.
+// limitBelow: with the owner's limit below this many dollars, and not below its own usd, the solver picks
+// this offer, since every offer before it is then over the limit; null when no limit does that, because an
+// offer before it costs no more. Empty when no visit fits.
+export function alsoFits(deal) {
+  const picks = [];
+  const without = () => ({ ...deal, parties: deal.parties.map((p) => ({ ...p, terms: p.terms.filter((t) => t.kind !== "offer" || !picks.some((d) => d.offer === t.id)) })) });
+  for (let next = solve(deal); next.agreed; next = solve(without())) picks.push(next.decision);
+  const [picked, ...others] = picks;
+  return others.map(({ party, offer, window, usd }, i) => {
+    const before = Math.min(...picks.slice(0, i + 1).map((d) => d.usd));
+    return { party, offer, window, usd, laterDays: daysBetween(picked.window.slice(0, 10), window.slice(0, 10)),
+      lessUsd: Math.round((picked.usd - usd) * 100) / 100, limitBelow: usd < before ? before : null };
+  });
+}
+
 export class Repair {
   // partners: [{ id, role, name, sample?, network, url, page, tool, offerPrefix?, licence?, doorKey? }]
   // licence(number) -> Promise<{ number, status, expires, register }>, status null when the
@@ -101,7 +134,9 @@ export class Repair {
   // keys(partner, { fresh }) -> Promise<the public keys the partner's site publishes>; rejects when
   //   they cannot be read. fresh: read again, not from what was read before
   // today() -> "YYYY-MM-DD" in New York; sources: the data copies, for the receipt
-  constructor({ partners, licence, keys = null, today, sources = [], ownerLimit = 300 }) {
+  // ownerLimit: null until the owner gives one, and step 1 asks nobody before that. The page never puts a
+  // number of its own there: the limit is the owner's yes.
+  constructor({ partners, licence, keys = null, today, sources = [], ownerLimit = null }) {
     this.partners = partners;
     this.contractors = partners.filter((p) => p.role === "contractor");
     this.tenant = partners.find((p) => p.role === "tenant");
@@ -128,8 +163,9 @@ export class Repair {
     this.later = [];                // the later windows they allow, which that request has no room for
     this.checkedOn = null;          // the day on which they were worked out
     this.answers = null;            // window -> "yes" | "no"
+    this.doorMaxHours = null;       // the longest visit the yeses among them are for, in hours
     this.doorSigned = null;         // the tenant's signature on those answers: { statement, sig }
-    this.outcome = null;            // the solver's answer after step 1 or step 2
+    this.outcome = null;           // the solver's answer after step 1 or step 2
     this.receipt = null;            // { receipt, text, sha256 }
     this.booking = null;
   }
@@ -147,20 +183,22 @@ export class Repair {
   // A new limit changes what the code accepts: the offers stay, and the windows and the
   // decision are worked out again. Answers the tenant already gave are kept while they cover
   // every window still possible; otherwise step 2 is asked again. Signed answers go onto the
-  // receipt as the tenant's page signed them, so they are kept only whole, for the same windows,
-  // and only while the signature holds. With no apartment door the visit is picked again at once.
+  // receipt as the tenant's page signed them, so they are kept whole, also those for windows of an
+  // offer that is over the new limit, and only while the signature holds. With no apartment door the
+  // visit is picked again at once.
+  // An empty field is not a limit of 0: the limit stays as it was.
   async setOwnerLimit(usd) {
-    const value = Number(usd);
-    if (!Number.isFinite(value) || value < 0) return { ok: false, reason: "The limit must be a number of dollars, 0 or more." };
+    const value = usd === "" ? NaN : Number(usd);
+    if (!Number.isFinite(value) || value < 0) return { ok: false, reason: NOT_A_LIMIT };
     this.ownerLimit = Math.round(value * 100) / 100;
-    const answers = this.answers;
-    const signed = this.doorSigned;
+    const { answers, doorMaxHours, doorSigned: signed } = this;
     if (this.offers.size) this.checkOffers();
     if (!this.doorNeeded) {
       if (this.askedWindows?.length) await this.decide();
     } else if (answers && this.askedWindows.length && this.askedWindows.every((w) => w in answers)
-      && (!signed || (Object.keys(answers).length === this.askedWindows.length && holdsOn(readStatement(signed), this.today())))) {
-      this.answers = Object.fromEntries(this.askedWindows.map((w) => [w, answers[w]]));
+      && (!signed || holdsOn(readStatement(signed), this.today()))) {
+      this.answers = signed ? answers : Object.fromEntries(this.askedWindows.map((w) => [w, answers[w]]));
+      this.doorMaxHours = doorMaxHours;
       this.doorSigned = signed;
       await this.decide();
     }
@@ -175,10 +213,12 @@ export class Repair {
   // lets the contractor in. Step 2 is not needed, and the code picks the visit after step 1.
   // The city marks some such violations with an apartment of BLDG or ENTIRE.
   get doorNeeded() { return !wholeBuilding(this.apartment); }
-  // The windows step 2 asks about now: the earliest ones, and after a no to all of them the next.
+  // The windows step 2 asks about now: the earliest ones, and the next once the answers open the door for
+  // no visit offered at them: a no to all, or a yes only for shorter visits.
   get doorWindows() {
-    const no = this.answers && !Object.values(this.answers).includes("yes");
-    return no && this.later.length ? this.later.slice(0, MAX_ASKED) : this.askedWindows;
+    const shut = this.answers && !this.receipt && !this.askedWindows.some((w) => this.answers[w] === "yes"
+      && [...this.offers.values()].some((o) => this.usableWindows(o.partner).includes(w) && (this.doorMaxHours === null || o.hours <= this.doorMaxHours)));
+    return shut && this.later.length ? this.later.slice(0, MAX_ASKED) : this.askedWindows;
   }
   // The tenant's page refuses a whole request for one window further ahead than it answers.
   inReach(window) { return !this.doorNeeded || window.slice(0, 10) <= new Date(Date.parse(`${this.today()}T00:00:00Z`) + DOOR_DAYS * 86_400_000).toISOString().slice(0, 10); }
@@ -204,6 +244,7 @@ export class Repair {
     if (!this.trade) return { ok: false, reason: `The sample contractors here do general repair only; this is ${this.violation.work.label.toLowerCase()} work.` };
     let list;
     if (step === 1) {
+      if (this.ownerLimit === null) return { ok: false, reason: LIMIT_FIRST };
       const job = `Sealed offer for ${this.trade} work in ${this.borough}, correct by ${this.violation.correctBy}.`;
       // Retrying the step asks only the contractors with no answer yet (an offer line, or a
       // line the code refused); with every answer in, or none, it asks them all. So it does with an
@@ -224,6 +265,11 @@ export class Repair {
       const d = this.receipt.receipt.decision;
       const offer = this.offers.get(d.party);
       if (this.past(offer)) return { ok: false, reason: `The picked offer was valid until ${shortDate(offer.validUntil)}. Press step 1 again for a new one.` };
+      // Left open past midnight: the contractor would refuse yesterday's yes. The tenant's page answers for offers of today only, so step 1 comes first.
+      const yes = this.doorSigned && readStatement(this.doorSigned).day;
+      if (yes && yes !== this.today()) {
+        return { ok: false, reason: `The tenant's page gave its yes on ${shortDate(yes)}, and a contractor books only on a yes of the same day. Press step 1 again for offers of today, then step 2.` };
+      }
       const partner = this.partners.find((p) => p.id === d.party);
       list = [{ partner: partner.name, tool: partner.tool,
         request: `Book window ${d.window} of offer ${d.offer}, receipt hash ${this.receipt.sha256}.` }];
@@ -316,10 +362,10 @@ export class Repair {
     for (const v of returned ?? []) {
       if (typeof v?.line !== "string") continue;
       const read = await readOfferLine(v.line);
-      if (!read.ok || read.line !== v.line) continue;
+      if (read.line !== v.line) continue;
       last = v;
       const o = read.offer;
-      if (o.offerId.startsWith(`${partner.offerPrefix}-`) && o.trade === this.trade && o.borough === this.borough && o.correctBy === this.violation.correctBy) job = v;
+      if (read.ok && o.offerId.startsWith(`${partner.offerPrefix}-`) && o.trade === this.trade && o.borough === this.borough && o.correctBy === this.violation.correctBy) job = v;
     }
     return job ?? last;
   }
@@ -335,18 +381,19 @@ export class Repair {
     for (const v of returned ?? []) {
       if (typeof v?.line !== "string") continue;
       const read = await readAnswerLine(v.line);
-      if (!read.ok || read.line !== v.line) continue;
+      if (read.line !== v.line) continue;
       last = v;
-      if (read.door === this.tenant.id && read.answers.length === asked.length && asked.every((w) => read.answers.some((a) => a.window === w))) exact = v;
+      if (read.ok && read.door === this.tenant.id && read.answers.length === asked.length && asked.every((w) => read.answers.some((a) => a.window === w))) exact = v;
     }
     return exact ?? last;
   }
 
   // Step 1: the offer lines as the contractors' sites wrote them. Each line's checksum, its
-  // contractor, whether that contractor's site returned and signed it, its last day, its licence
-  // and the job it was worked out for (trade, borough, deadline) are checked here; a line that
-  // differs is refused. from: the contractor whose site answered; without it a line counts as its
-  // own contractor's. returned, plan: as in takeAnswer.
+  // contractor, whether that contractor's site returned and signed it, its last day, its licence,
+  // the job it was worked out for (trade, borough, deadline) and that one visit finishes the work are
+  // checked here; a line that differs is refused. The tenant is asked about one visit, so an offer that
+  // needs a second one comes into no deal. from: the contractor whose site answered; without it a line
+  // counts as its own contractor's. returned, plan: as in takeAnswer.
   async acceptOffers(lines, from = null, returned = null, plan = this.plans) {
     if (plan !== this.plans) return { ok: false };
     const results = [];
@@ -358,7 +405,7 @@ export class Repair {
     };
     for (const line of lines) {
       const read = await readOfferLine(line);
-      if (!read.ok) {
+      if (!read.ok && !read.old) {
         const partner = sender ?? this.contractors.find((p) => String(line).includes(`offer=${p.offerPrefix}-`));
         if (partner) refuse(partner, read.reason, { kind: "changed" });
         else results.push({ ok: false, reason: read.reason });
@@ -378,10 +425,14 @@ export class Repair {
         refuse(partner, `${partner.name}'s site did not give the line of offer ${offer.offerId}.`, { kind: "not-given" });
         continue;
       }
-      // A time or a last day that is no date would stop the whole board or the whole of step 2, not only
-      // this row: the solver reads both, the last day as a deadline.
+      if (read.old) {
+        refuse(partner, `Offer ${offer.offerId} does not say how long the visit takes and whether it finishes the work.`, { kind: "no-length" });
+        continue;
+      }
+      // A time or a last day that is no date, or a visit of 0 hours, would stop the whole board or the
+      // whole of step 2, not only this row: the solver reads them, the last day as a deadline.
       try {
-        solve({ asOf: this.today(), parties: [{ id: partner.id, terms: [{ kind: "offer", id: offer.offerId, usd: offer.usd, windows: offer.windows },
+        solve({ asOf: this.today(), parties: [{ id: partner.id, terms: [{ kind: "offer", id: offer.offerId, usd: offer.usd, windows: offer.windows, hours: offer.hours, finishDays: offer.finishDays },
           { kind: "deadline", date: offer.validUntil }] }] });
       } catch {
         refuse(partner, `Offer ${offer.offerId} has a date or a time that cannot be read.`, { kind: "times" });
@@ -412,6 +463,11 @@ export class Repair {
       if (offer.correctBy !== this.violation.correctBy) {
         refuse(partner, `Offer ${offer.offerId} was worked out for a deadline of ${offer.correctBy}; this violation's is ${this.violation.correctBy}.`,
           { kind: "by", by: offer.correctBy, needed: this.violation.correctBy });
+        continue;
+      }
+      if (offer.finishDays > 0) {
+        refuse(partner, `Offer ${offer.offerId} needs more than one visit: its site says the work is finished ${offer.finishDays} day${offer.finishDays === 1 ? "" : "s"} after the first. This site agrees a single visit.`,
+          { kind: "visits", days: offer.finishDays });
         continue;
       }
       // Without its list the tenant's page would refuse the whole of step 2, the other offers' times too.
@@ -466,8 +522,8 @@ export class Repair {
   // licence on the day). Those are the windows the tenant is asked about; with no apartment
   // door, the code picks the earliest of them (see doorNeeded). Several contractors can leave more
   // windows than one request holds: the tenant is then asked about the earliest MAX_ASKED. The code
-  // picks the earliest visit, so a yes to any of them is the same visit as with all of them asked;
-  // after a no to all of them, step 2 asks about the next ones (doorWindows).
+  // picks the earliest visit, so one that a yes to any of them opens is the same visit as with all of them
+  // asked; when they open none, step 2 asks about the next ones (doorWindows).
   checkOffers() {
     this.dropPast();
     const asOf = this.today();
@@ -489,6 +545,7 @@ export class Repair {
     const far = `No offered slot is within ${DOOR_DAYS} days, as far ahead as the tenant's page answers.`;
     this.outcome = result?.agreed ? { agreed: false, gaps: [], facts: [{ kind: "far", text: far }], text: `No agreement. ${far}` } : result && this.explain(result);
     this.answers = null;
+    this.doorMaxHours = null;
     this.doorSigned = null;
     this.receipt = null;
   }
@@ -564,14 +621,15 @@ export class Repair {
     const own = await this.ownAnswer(returned);
     const from = own ? [own] : returned;
     const read = await readAnswerLine(own ? own.line : said);
-    let reason = !read.ok ? ANSWER_REFUSED[read.changed ? "changed" : "noLine"]
+    let reason = !read.ok && !read.old ? ANSWER_REFUSED[read.changed ? "changed" : "noLine"]
       : read.door !== this.tenant.id ? ANSWER_REFUSED.otherPage
-        : !gave(from, read.line) ? ANSWER_REFUSED.notGiven : null;
-    const mark = reason ? {} : await this.checkSigned(this.tenant, from, read.line, (day) => answerStatement(this.tenant, read.answers, day));
+        : !gave(from, read.line) ? ANSWER_REFUSED.notGiven
+          : read.old ? ANSWER_REFUSED.noLength : null;
+    const mark = reason ? {} : await this.checkSigned(this.tenant, from, read.line, (day) => answerStatement(this.tenant, read, day));
     if (plan !== this.plans) return { ok: false };
     if (mark.kind) reason = ANSWER_REFUSED[mark.kind];
     if (!reason) {
-      const picked = await this.pickVisit(read.answers, mark.signed);
+      const picked = await this.pickVisit(read.answers, mark.signed, read.maxHours);
       if (picked.ok || !picked.reason) return picked; // with no reason: the board has moved on (decide)
       reason = ANSWER_REFUSED.otherTimes;
     }
@@ -584,7 +642,8 @@ export class Repair {
 
   // The tenant's answer for each window it was asked about, each once. The code then picks the
   // visit and writes the receipt. signed: the tenant's signature on these answers, for the receipt.
-  async pickVisit(answers, signed = null) {
+  // maxHours: the longest visit its yes is for; null, in the tests of other checks, for any.
+  async pickVisit(answers, signed = null, maxHours = null) {
     if (!this.doorNeeded) return { ok: false, reason: "This violation is for the whole building: the tenant's door is not part of this visit." };
     if (!this.askedWindows?.length) return { ok: false, reason: "Step 1 first: no offered window is still possible." };
     const asked = this.doorWindows;
@@ -601,6 +660,7 @@ export class Repair {
     if (missing.length) return { ok: false, reason: `No answer for ${missing.join(", ")}. Pass the tenant's answer for every window.` };
     if (asked !== this.askedWindows) [this.askedWindows, this.later] = [asked, this.later.slice(asked.length)];
     this.answers = Object.fromEntries(asked.map((w) => [w, given.get(w)]));
+    this.doorMaxHours = maxHours;
     this.doorSigned = signed;
     this.rejected.delete(this.tenant.id);
     return this.decide();
@@ -630,12 +690,18 @@ export class Repair {
   // Step 3: what the contractor's site answered after the visitor confirmed in its window. The
   // reference is a checksum of the visit and its receipt, so the code works it out and accepts
   // no other, and only from the site of the contractor it picked (from). usd: the price the
-  // window booked at, which the reference does not cover; the example run's words name none.
-  // Working the reference out is the only wait, and it comes first: everything is compared with the
-  // board as it is when the booking goes onto it, whatever the visitor has chosen meanwhile.
-  async recordBooking({ reference, window, receiptSha256, usd }, from) {
-    const asked = this.receipt?.receipt.decision;
-    const right = asked && await bookingReference(this.partners.find((p) => p.id === asked.party).offerPrefix, { offerId: asked.offer, window, receiptSha256 });
+  // window booked at, which the reference does not cover; the example run's words name none, and
+  // a booking of those words has no signature. sly_data.signed: the booking as the contractor's
+  // server signed it, which the runtime keeps from the models; without it a window's booking does not count.
+  // Working the reference out and checking the signature are the only waits, and they come first, on the
+  // receipt as it was: everything is compared with the board as it is when the booking goes onto it,
+  // whatever the visitor has chosen meanwhile.
+  async recordBooking({ reference, window, receiptSha256, usd, sly_data }, from) {
+    const picked = this.receipt?.receipt;
+    const partner = picked && this.partners.find((p) => p.id === picked.decision.party);
+    const right = picked && await bookingReference(partner.offerPrefix, { offerId: picked.decision.offer, window, receiptSha256 });
+    const signed = usd === undefined ? null : sly_data?.signed ?? null;
+    const refused = picked && usd !== undefined ? await this.bookingRefused(partner, signed, picked) : null;
     if (!this.receipt) return { ok: false, reason: "No visit has been picked, so there is nothing to book." };
     const d = this.receipt.receipt.decision;
     if (receiptSha256 !== this.receipt.sha256) {
@@ -648,8 +714,36 @@ export class Repair {
     if (usd !== undefined && usd !== d.usd) {
       return { ok: false, reason: `The contractor booked this visit at $${usd}, not the $${d.usd} of its offer (reference ${reference}). Check with the contractor before the visit.` };
     }
-    this.booking = { reference, window, receiptSha256, party: d.party };
+    if (refused) return { ok: false, reason: refused };
+    this.booking = { reference, window, receiptSha256, party: d.party, ...(signed ? { signed } : {}) };
     return { ok: true, booking: this.booking };
+  }
+
+  // Why a booking does not count by its signature; null when a key the contractor's site publishes signed
+  // today exactly what this receipt says of the visit: the check that the receipt check page makes
+  // (checkBooking). As with an offer, the keys are read again when none of the known ones fits.
+  async bookingRefused(partner, signed, receipt) {
+    let check;
+    for (const fresh of [false, true]) {
+      check = await checkBooking(JSON.stringify(signed), receipt, { keysFor: () => this.lookUpKeys(partner, { fresh }), bookedStatement, wholeBuilding,
+        accord: { canCheckSignatures: this.canCheck, canonicalJson, madeBy, sha256Hex } });
+      if (check.state !== "stranger") break;
+    }
+    const { state, why, said } = check;
+    if (state === "signed") return said.day === this.today() ? null : BOOKING_REFUSED.other;
+    if (state === "unchecked") return BOOKING_REFUSED[why === "platform" ? "browser" : "no-key"];
+    return BOOKING_REFUSED[state === "other" ? "other" : "unsigned"];
+  }
+
+  // The arguments of book_visit as the page's code sends them, for a call isPickedVisit allows: the place, as
+  // the receipt has it, and the tenant's signed answer are the code's own, or not there when the visit is
+  // not in an apartment; whatever the call had in their place is left out.
+  bookingArgs({ place, door, ...visit }) {
+    const { building, violation, work } = this.receipt.receipt.subject;
+    const inside = !wholeBuilding(violation.apartment);
+    return { ...visit,
+      place: { address: building.address, ...(inside ? { apartment: violation.apartment } : {}), violation: violation.id, text: violation.text.slice(0, MAX_TEXT), work },
+      ...(inside && this.doorSigned ? { door: this.doorSigned } : {}) };
   }
 
   // Whether a contractor's window is asked to open for exactly the visit the code picked: its
@@ -677,10 +771,11 @@ export class Repair {
     const parties = [{ id: "owner", role: "owner", terms: this.ownerTerms() }];
     for (const o of this.offers.values()) {
       if (withinLimit && o.usd > this.ownerLimit) continue;
-      parties.push({ id: o.partner, role: "contractor", ...mark(o.partner), ...(o.signed ? { signed: o.signed } : {}), terms: [{ kind: "offer", id: o.offerId, usd: o.usd, windows: o.windows,
+      parties.push({ id: o.partner, role: "contractor", ...mark(o.partner), ...(o.signed ? { signed: o.signed } : {}), terms: [{ kind: "offer", id: o.offerId, usd: o.usd, windows: o.windows, hours: o.hours, finishDays: o.finishDays,
         credential: { number: o.credential.number, status: o.credential.status, expires: o.credential.expires ?? null } }] });
     }
-    if (answers) parties.push({ id: this.tenant.id, role: "tenant", ...mark(this.tenant.id), ...(this.doorSigned ? { signed: this.doorSigned } : {}), terms: [{ kind: "access", answers }] });
+    if (answers) parties.push({ id: this.tenant.id, role: "tenant", ...mark(this.tenant.id), ...(this.doorSigned ? { signed: this.doorSigned } : {}),
+      terms: [{ kind: "access", answers, ...(this.doorMaxHours === null ? {} : { maxHours: this.doorMaxHours }) }] });
     return {
       asOf: this.today(),
       subject: {
@@ -701,7 +796,9 @@ export class Repair {
   explain(result) {
     if (result.agreed) return { agreed: true };
     // With later windows left, the solver's count of the offered ones is not what the tenant was asked.
-    const words = (f) => (f.kind === "access" && this.later.length ? `${f.party} said no to all ${this.askedWindows.length} slots it was asked about; step 2 again asks about later ones.` : f.text);
+    const words = (f) => (f.kind !== "access" || !this.later.length ? f.text
+      : f.reason === "too-long" ? f.text.replace(/\.$/, "; step 2 again asks about later ones.")
+        : `${f.party} said no to all ${this.askedWindows.length} slots it was asked about; step 2 again asks about later ones.`);
     const lines = [...result.gaps.map((g) => g.text), ...result.facts.map(words)];
     return { agreed: false, gaps: result.gaps, facts: result.facts,
       text: `No agreement. ${lines.length ? lines.join(" ") : "No offered window works."}` };
@@ -712,7 +809,21 @@ export class Repair {
     const d = this.receipt.receipt.decision;
     const partner = this.partners.find((p) => p.id === d.party);
     return { contractor: partner.name, offerId: d.offer, window: d.window, when: `${withWeekday(d.window.slice(0, 10))} at ${d.window.slice(11)}`,
-      priceUsd: d.usd, deadlines: d.deadlines, certifyBy: this.violation.certifyBy ?? null };
+      hours: this.receipt.receipt.parties.find((p) => p.id === d.party).terms[0].hours, priceUsd: d.usd, deadlines: d.deadlines, certifyBy: this.violation.certifyBy ?? null };
+  }
+
+  // The other offers that fit too, next to the picked visit, for the board: alsoFits, with each contractor's
+  // name and the hours of its visit, on the day of the receipt. Empty with no visit picked. atOnce: below
+  // limitBelow the code picks the offer as soon as the limit is given (setOwnerLimit). Otherwise the tenant's
+  // page is asked again first: a time that the offers over the limit left no room for has no answer yet, or
+  // the signed answer is of another day.
+  alsoFits() {
+    if (!this.receipt) return [];
+    const holds = !this.doorSigned || holdsOn(readStatement(this.doorSigned), this.today());
+    const answered = (limit) => holds && [...new Set([...this.offers.values()].filter((o) => o.usd < limit).flatMap((o) => this.usableWindows(o.partner)))].sort()
+      .slice(0, MAX_ASKED).every((w) => w in this.answers);
+    return alsoFits({ ...this.deal(this.answers), asOf: this.receipt.receipt.asOf }).map((o) => ({ ...o, contractor: this.partners.find((p) => p.id === o.party).name, hours: this.offers.get(o.party).hours,
+      atOnce: o.limitBelow !== null && (!this.doorNeeded || answered(o.limitBelow)) }));
   }
 
   // What the code says about each contractor's offer, for the agent and the board.
@@ -726,7 +837,7 @@ export class Repair {
       const why = facts.filter((f) => f.offer === o.offerId).map((f) => f.text);
       if (this.past(o)) why.unshift(`It was valid until ${o.validUntil}.`);
       if (o.usd > this.ownerLimit) why.push(`$${o.usd} is over the owner's limit of $${this.ownerLimit}.`);
-      return { partner: p.name, offer: { offerId: o.offerId, priceUsd: o.usd, windows: o.windows, validUntil: o.validUntil,
+      return { partner: p.name, offer: { offerId: o.offerId, priceUsd: o.usd, windows: o.windows, hours: o.hours, validUntil: o.validUntil,
         licence: `${o.credential.number}: ${licenceWords(o.credential)}` },
       verdict: usable.length ? `usable at ${usable.join(", ")}` : `not usable: ${why.join(" ") || `no window fits the deadline${this.doorNeeded ? ` and the ${DOOR_DAYS} days the tenant's page answers for` : ""}.`}` };
     });
@@ -769,6 +880,7 @@ export class Repair {
     const v = this.violation;
     const step = this.step;
     const next = step && step !== "done" ? this.requests(step) : null;
+    const { signed, ...booking } = this.booking ?? {}; // the signed text is for the receipt check, not for the assistant
     return {
       todayNewYork: today,
       today: withWeekday(today),
@@ -782,10 +894,11 @@ export class Repair {
       ...this.offerVerdicts(),
       tenantWindows: this.doorNeeded ? this.doorWindows : null,
       tenantAnswers: this.answers,
+      tenantMaxHours: this.doorMaxHours,
       outcome: this.outcome?.agreed === false ? this.outcome.text : null,
       visit: this.visit(),
       receiptSha256: this.receipt?.sha256 ?? null,
-      booking: this.booking,
+      booking: this.booking && booking,
       partnerPages: this.partners.map((p) => ({ name: p.name, page: p.page })),
     };
   }

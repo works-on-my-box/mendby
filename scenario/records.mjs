@@ -1,5 +1,6 @@
 // What the page shows of a city record, in a browser: the owner's report, an order to vacate, the
-// city's words about a status, the numbers of a building and what a missed date can cost. On the
+// city's words about a status, the numbers of a building, what a missed date can cost and the
+// examples of the day. On the
 // small invented copy of site/test/records.js, with the city's date of the owner's report and
 // without it, looked at on the day it is written for. No model and no other site is asked.
 //
@@ -29,7 +30,8 @@ const write = async (dir, files) => {
 };
 await write(path.join(OUT, "small-copy"), smallCopy());
 await buildSite({ out: path.join(OUT, "site"), copy: path.join(OUT, "small-copy"), runtime: path.join(ROOT, "runtime") });
-// The earlier copy, taken with ?copy= as any copy on this computer.
+// The earlier copies, taken with ?copy= as any copy on this computer.
+await write(path.join(OUT, "site/public/copy-second"), smallCopy({ visits: false }));
 await write(path.join(OUT, "site/public/copy-earlier"), smallCopy({ fields: false }));
 
 const site = await startSite(path.join(OUT, "site"), { host: "127.0.0.1", port: 18080 });
@@ -49,8 +51,8 @@ async function open({ address = "1 Sample St, Bronx", query = "", width = 1366 }
   page.on("console", (line) => { if (/Content.Security.Policy|Trusted ?(HTML|Type)|violates the following/i.test(line.text())) wrong.push(line.text()); });
   page.on("request", (r) => { if (/^https?:/.test(r.url()) && new URL(r.url()).origin !== site.origin) foreign.push(r.url()); });
   await page.clock.setFixedTime(new Date(`${TODAY}T17:00:00Z`));
-  await page.goto(`${site.origin}/?q=${encodeURIComponent(address)}${query}`);
-  await page.waitForSelector("[data-violation]");
+  await page.goto(`${site.origin}/?q=${encodeURIComponent(address ?? "")}${query}`);
+  await page.waitForSelector(address === null ? "body[data-ready]" : "[data-violation]");
   return { page, wrong, foreign, close: () => context.close() };
 }
 // A card of the list as a visitor reads it, its folded part apart.
@@ -144,6 +146,23 @@ const cases = {
     assert.match(sign.city[1], /^NOV SENT OUT ?What the city means by this status: /);
     await close();
   },
+  "a private house, which the city writes in the apartment field: said in words in the list and on the board": async () => {
+    const { page, close } = await open({ address: "12 Sample Ave, Brooklyn" });
+    assert.equal((await card(page, 3004)).title, "Plaster and paint · Private house");
+    await page.click('[data-plan="3004"]');
+    assert.equal(await page.locator("#board .bv-title").textContent(), "Plaster and paint · Private house");
+    assert.equal(await page.locator('[data-row="tenant"] h3').textContent(), "Tenant's door · Private house");
+    assert.equal(await page.locator('[data-party="tenant-door"] .party-stands').textContent(), "stands in for the private house");
+    assert.doesNotMatch(await page.locator("body").innerText(), /\bPVT\b/);
+    await shot(page, "private-house-1366");
+    await close();
+  },
+  "the order of the list: visits to plan first, the nearest deadline at the top, then the overdue ones, the latest first": async () => {
+    const { page, close } = await open();
+    assert.deepEqual(await page.locator("[data-violation]").evaluateAll((all) => all.map((li) => li.dataset.violation)),
+      ["1006", "1016", "1005", "1002", "1012", "1014", "1004", "1009", "1015", "1011", "1003", "1018", "1010", "1017", "1007", "1008", "1013", "1001"]);
+    await close();
+  },
   "the numbers of the building, and a button for each visit counted": async () => {
     const { page, close, wrong, foreign } = await open();
     assert.deepEqual(await page.locator(".counts li").allInnerTexts().then((all) => all.map((t) => t.replace(/\s+/g, " "))),
@@ -152,6 +171,60 @@ const cases = {
     assert.equal(await page.locator("button[data-plan]").count(), 6);
     await shot(page, "list-1366");
     assert.deepEqual([wrong, foreign], [[], []]);
+    await close();
+  },
+  "the first screen: what the page is for, who types the address, and on the empty board who answers and when anything is sent": async () => {
+    for (const width of [1366, 390]) {
+      const { page, close } = await open({ address: null, width });
+      assert.equal(await page.locator("h1").innerText(), "Agree a repair visit before the city's deadline.");
+      assert.equal(await page.locator('label[for="q"]').innerText(), "Owner or tenant of a New York City rental: type the address.");
+      assert.ok(await page.locator(".board-empty").getByText("Each side answers from its own site, through its own AI assistant. Nothing is sent to them until you allow it.", { exact: true }).isVisible());
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+      await shot(page, `first-${width}`);
+      await close();
+    }
+  },
+  "three examples, three ways to a visit: each opens its building with its violation marked and in sight, and gives a board of its own; on a copy that names none, too": async () => {
+    for (const [copy, width] of [["", 1366], ["copy-second/", 1366], ["copy-earlier/", 390]]) {
+      const { page, close, wrong, foreign } = await open({ address: null, query: copy && `&copy=${copy}`, width });
+      const buttons = page.locator("#examples button");
+      await buttons.nth(2).waitFor();
+      assert.deepEqual(await buttons.allTextContents(), ["12 Sample Ave, Brooklyn · a door, due Jan 14", "40-12 Sample Rd, Queens · public hall, no tenant's door", "7 E 109th St, Manhattan · overdue 12 days"]);
+      assert.equal(await page.locator(".assistant-start").textContent(), "Ask about an address, for example “Which violations are open at 12 Sample Ave, Brooklyn?”");
+      await shot(page, `examples-${width}${copy && "-old-copy"}`);
+      for (const [i, [building, violation, address, sub, due, door]] of [
+        ["900003", "3002", "12 Sample Ave, Brooklyn", "Three yeses needed: your limit, a licensed contractor, the tenant's door.", "correct by Jan 14, 2027 · 21 days left", "Waiting"],
+        ["900004", "4001", "40-12 Sample Rd, Queens", "Two yeses needed: your limit and a licensed contractor.", "correct by Jan 6, 2027 · 13 days left", "Not needed"],
+        ["900005", "5002", "7 E 109th St, Manhattan", "Three yeses needed: your limit, a licensed contractor, the tenant's door.", "overdue 12 days · was due Dec 12", "Waiting"]].entries()) {
+        await buttons.nth(i).click();
+        await page.waitForSelector(`[data-building="${building}"]`);
+        assert.equal(await page.inputValue("#q"), address);
+        const marked = page.locator("[data-violation][data-selected]");
+        assert.deepEqual(await marked.evaluateAll((all) => all.map((li) => li.dataset.violation)), [violation]);
+        assert.ok(await marked.evaluate((li) => { const { top, bottom } = li.getBoundingClientRect(); return top >= -1 && bottom <= innerHeight + 1; }), `${violation} is in sight`);
+        await shot(page, `example-${i + 1}-${width}${copy && "-old-copy"}`);
+        await marked.locator("button[data-plan]").click();
+        assert.deepEqual([await page.locator("#board-sub").textContent(), await page.locator("#board .bv-line .due").textContent(), await page.locator('#board [data-party="tenant-door"] .party-status').textContent()], [sub, due, door]);
+      }
+      if (width === 390) assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+      assert.deepEqual([wrong, foreign], [[], []]);
+      await close();
+    }
+  },
+  "an example whose building has left the copy since the page was opened: the page says so, as for any address": async () => {
+    const { page, close, wrong } = await open({ address: null });
+    await page.locator("#examples button").nth(2).waitFor();
+    const without = (name, change) => page.route(`**/copy/${name}`, async (route) => {
+      const file = smallCopy()[name];
+      change(file);
+      await route.fulfill({ json: file });
+    });
+    await without("buildings.json", (file) => { file.rows = file.rows.filter(([id]) => id !== 900003); });
+    await without("violations/3-11201.json", (file) => { delete file.buildings["900003"]; });
+    await page.locator("#examples button").first().click();
+    await page.waitForSelector('[data-not-found="none"]');
+    assert.match(await page.locator("#answer").innerText(), /^No building at this address has open violations[\s\S]+Try one of these: 12 Sample Ave, Brooklyn/);
+    assert.deepEqual(wrong, []);
     await close();
   },
   "the board: what a missed date can cost, folded under the violation, by its class": async () => {
