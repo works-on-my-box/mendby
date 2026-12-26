@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { NycCopy } from "../public/js/nyc-copy.js";
-import { OPEN_VIOLATIONS_SCHEMA, openViolations } from "../public/js/open-violations.js";
+import { OPEN_VIOLATIONS_DESCRIPTION, OPEN_VIOLATIONS_SCHEMA, openViolations } from "../public/js/open-violations.js";
 import { smallCopy, TODAY } from "./records.js";
 
 const read = (name) => JSON.parse(readFileSync(new URL(`../../data/${name}`, import.meta.url), "utf8"));
@@ -101,6 +101,20 @@ test("next to the reason for no visit, what else the city's record says: the cit
   for (const v of r.violations) assert.ok(!v.record?.includes(v.visit), v.id);
   assert.equal(r.violations.find((v) => v.id === "1006").record, undefined);
   assert.equal(r.violations.find((v) => v.id === "1001").record, undefined);
+});
+
+test("the last day to report a correction to the city is told of every violation that has one, the ordinary ones too", async () => {
+  const told = Object.fromEntries((await ask({})).violations.map((v) => [v.id, v.reportBy]));
+  // 1004 and 1006 are open with days left, 1005 is past its date, 1007 is reported.
+  assert.deepEqual([told[1004], told[1006], told[1005], told[1007]], ["2027-01-20", "2027-01-28", "2026-12-31", "2026-12-10"]);
+  assert.ok(Object.values(told).every((day) => /^\d{4}-\d\d-\d\d$/.test(day)));
+  assert.match(OPEN_VIOLATIONS_DESCRIPTION, /the last day for the owner to report the correction to the city \(reportBy\)/);
+  // A record of the copy without that day says nothing of it.
+  const copy = await open();
+  await copy.find(ADDRESS);
+  const file = copy.files.get("2-10451"), at = file.violation_fields.indexOf("originalcertifybydate");
+  file.buildings[900001].violations.find((row) => row[0] === "1006")[at] = "";
+  assert.equal("reportBy" in (await openViolations(copy, { address: ADDRESS })).violations.find((v) => v.id === "1006"), false);
 });
 
 test("where a violation of no apartment is, and the name of its work, as the page heads them", async () => {

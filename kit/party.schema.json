@@ -43,6 +43,7 @@
       "properties": {
         "kind": { "const": "offer" },
         "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "work": { "type": "string", "minLength": 1, "maxLength": 64, "description": "What the price is for, by the provider's own name for it. The solver does not read it." },
         "usd": { "$ref": "#/$defs/usd" },
         "windows": { "type": "array", "items": { "$ref": "#/$defs/window" } },
         "hours": { "type": "integer", "minimum": 1, "description": "How many hours one slot takes. Absent: the offer does not say." },

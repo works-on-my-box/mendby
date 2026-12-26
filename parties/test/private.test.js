@@ -4,7 +4,7 @@
 // that takes only the keys from there (keysDir), for recording the example run.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -55,6 +55,7 @@ before(async () => {
 
 after(async () => {
   for (const site of Object.values(sites)) await site.close();
+  if (temp) await rm(temp, { recursive: true, force: true });
 });
 
 const post = async (id, name, body) => (await fetch(`${sites[id].origin}/api/${name}`,
@@ -250,9 +251,9 @@ test("the build stops when a party has no terms or key of its own, or has a valu
   await assert.rejects(variant("copied", (dir) => put(dir, "larkspur", "terms.json", example)), /larkspur: terms\.json has values of the example/);
   await assert.rejects(variant("one-price", async (dir) => {
     const terms = await read(dir, "larkspur", "terms.json");
-    terms.trades.carpentry.floor = example.trades.carpentry.floor;
+    terms.trades.cabinets.floor = example.trades.cabinets.floor;
     await put(dir, "larkspur", "terms.json", terms);
-  }), /values of the example, which anyone can read: carpentry floor 183\.17$/);
+  }), /values of the example, which anyone can read: cabinets floor 183\.17$/);
   await assert.rejects(variant("no-days-off", async (dir) => {
     const { away, ...door } = await read(dir, "tenant-door", "door.json");
     await put(dir, "tenant-door", "door.json", door);
@@ -270,10 +271,16 @@ test("the build stops when a party has no terms or key of its own, or has a valu
   for (const [name, own, reason] of [["trade-hours", { hours: 0 }, "hours must be a whole number from 1 to 99"], ["trade-days", { finishDays: 1.5 }, "finishDays must be a whole number from 0 to 99"]]) {
     await assert.rejects(variant(name, async (dir) => {
       const terms = await read(dir, "larkspur", "terms.json");
-      Object.assign(terms.trades.carpentry, own);
+      Object.assign(terms.trades.cabinets, own);
       await put(dir, "larkspur", "terms.json", terms);
-    }), { message: `larkspur: terms.json: carpentry: ${reason}` });
+    }), { message: `larkspur: terms.json: cabinets: ${reason}` });
   }
+  // Prices under the names of the version before: the message says which names the profile has.
+  await assert.rejects(variant("old-names", async (dir) => {
+    const terms = await read(dir, "larkspur", "terms.json");
+    const { plaster_paint: a, doors_locks: b, cabinets: c } = terms.trades;
+    await put(dir, "larkspur", "terms.json", { ...terms, trades: { plaster_paint: a, doors_floors: b, carpentry: c } });
+  }), { message: "larkspur: private terms price carpentry,doors_floors,plaster_paint, the profile lists plaster_paint,doors_locks,floors_tiles,windows,cabinets,detectors,roof_leaks" });
 
   // The signing key: missing, an example's (this party's, another party's, or only named as an
   // earlier one), two halves of different keys, or not a key.

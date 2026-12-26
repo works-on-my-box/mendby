@@ -130,7 +130,8 @@ test("in words: when, how much later its work is finished and how much less it c
 // A board on this day with the offers of the three sample contractors as their sites give them, and the
 // sample tenant's own door.
 const today = "2026-12-25";
-const board = async (apartment, { trade = ["DOOR", "doors_floors"], limit = 400, licenses = register, own = terms } = {}) => {
+const DOORS = { larkspur: "doors_locks", tamarack: "doors", thriftwell: "door_repair" };
+const board = async (apartment, { job = ["DOOR IN THE KITCHEN", DOORS], limit = 400, licenses = register, own = terms } = {}) => {
   const r = new Repair({ partners, keys: async (p) => published[p.id], today: () => today, sources: [], ownerLimit: limit,
     licence: async (number) => {
       const l = licenses.find((x) => x.license_nbr === number);
@@ -138,9 +139,9 @@ const board = async (apartment, { trade = ["DOOR", "doors_floors"], limit = 400,
     } });
   const correctBy = addDays(today, 30);
   r.start({ id: "300001", label: "100 SAMPLE STREET, Brooklyn 11201", address: { boroid: "3" }, officialUrl: "https://hpdonline.nyc.gov/hpdonline/building/300001" },
-    { id: "17000001", class: "B", apartment, status: "NOV SENT OUT", text: `REPAIR THE ${trade[0]}`, correctBy, work: { type: "general_repair", label: "General repair" }, plan: { offered: true } });
+    { id: "17000001", class: "B", apartment, status: "NOV SENT OUT", text: `REPAIR THE ${job[0]}`, correctBy, work: { type: "general_repair", label: "General repair" }, plan: { offered: true } });
   for (const id of CONTRACTORS) {
-    const offer = await makeOffer({ trade: trade[1], borough: "BROOKLYN", correctBy }, party[id], own[id], today, key[id]);
+    const offer = await makeOffer({ trade: job[1][id], borough: "BROOKLYN", correctBy, order: r.order }, party[id], own[id], today, key[id]);
     assert.equal((await r.takeAnswer(id, offer.line, { returned: [offer] })).ok, true, id);
   }
   return r;

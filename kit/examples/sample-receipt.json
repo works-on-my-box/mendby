@@ -8,7 +8,7 @@
         "spareDays": 9
       }
     ],
-    "offer": "LK-4Y889KRDGW7E",
+    "offer": "LK-4Y809KRXRVB9",
     "party": "larkspur",
     "usd": 310,
     "window": "2026-12-09T09:00"
@@ -20,8 +20,8 @@
       "role": "contractor",
       "sample": true,
       "signed": {
-        "sig": "zhiWOAK1ZQt46hp5j2Y4emJIqA1u19ZzNmVuLHoBmGdl5cngweOsi_esbl95eUKQUBGYVfhuWLJbSavtGMXFBQ",
-        "statement": "{\"format\":\"accord-signed/1\",\"party\":\"larkspur\",\"sample\":true,\"day\":\"2026-12-07\",\"validUntil\":\"2026-12-09\",\"terms\":[{\"kind\":\"offer\",\"id\":\"LK-4Y889KRDGW7E\",\"usd\":310,\"windows\":[\"2026-12-09T09:00\",\"2026-12-09T13:00\",\"2026-12-10T09:00\"],\"hours\":4,\"finishDays\":0}],\"licence\":\"SAMPLE-HIC-1001\",\"about\":{\"work\":\"plaster_paint\",\"borough\":\"BROOKLYN\",\"correctBy\":\"2026-12-18\"}}"
+        "sig": "sTvK7gyAfvTFsXu6Tf6kFcLX1AHvD7DoULgc3Y-sYboioMFbPlDqPOZu7-QhLYhuKSfDxkbDCspkNAtEk05RBQ",
+        "statement": "{\"format\":\"accord-signed/1\",\"party\":\"larkspur\",\"sample\":true,\"day\":\"2026-12-07\",\"validUntil\":\"2026-12-09\",\"terms\":[{\"kind\":\"offer\",\"id\":\"LK-4Y809KRXRVB9\",\"work\":\"plaster_paint\",\"usd\":310,\"windows\":[\"2026-12-09T09:00\",\"2026-12-09T13:00\",\"2026-12-10T09:00\"],\"hours\":4,\"finishDays\":0}],\"licence\":\"SAMPLE-HIC-1001\",\"about\":{\"borough\":\"BROOKLYN\",\"correctBy\":\"2026-12-18\",\"order\":\"REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR AT CEILING IN THE KITCHEN\"}}"
       },
       "terms": [
         {
@@ -32,14 +32,15 @@
           },
           "finishDays": 0,
           "hours": 4,
-          "id": "LK-4Y889KRDGW7E",
+          "id": "LK-4Y809KRXRVB9",
           "kind": "offer",
           "usd": 310,
           "windows": [
             "2026-12-09T09:00",
             "2026-12-09T13:00",
             "2026-12-10T09:00"
-          ]
+          ],
+          "work": "plaster_paint"
         }
       ]
     },
@@ -92,8 +93,8 @@
       "role": "contractor",
       "sample": true,
       "signed": {
-        "sig": "ZUp1E6hKJuySSwusNlm0SJ4nKvJnLtjuCwM3n2cSUlC3K7HugixP3EciUX7VM4XKyrspqBpYGsrQR1yZ75q4AQ",
-        "statement": "{\"format\":\"accord-signed/1\",\"party\":\"thriftwell\",\"sample\":true,\"day\":\"2026-12-07\",\"validUntil\":\"2026-12-09\",\"terms\":[{\"kind\":\"offer\",\"id\":\"TW-4Y889KRBAT6R\",\"usd\":225,\"windows\":[\"2026-12-08T09:00\",\"2026-12-08T13:00\",\"2026-12-09T09:00\"],\"hours\":2,\"finishDays\":0}],\"licence\":\"SAMPLE-HIC-2002\",\"about\":{\"work\":\"plaster_paint\",\"borough\":\"BROOKLYN\",\"correctBy\":\"2026-12-18\"}}"
+        "sig": "lpKm8_Z_qlk1_iJdXeWRl753mrRmbk7mhbB_5NebCDgKGHNbA1nc9yIbHTcbf57T1vPUAV-7LbmY_ER1GdypAg",
+        "statement": "{\"format\":\"accord-signed/1\",\"party\":\"thriftwell\",\"sample\":true,\"day\":\"2026-12-07\",\"validUntil\":\"2026-12-09\",\"terms\":[{\"kind\":\"offer\",\"id\":\"TW-4Y809KRH75M3\",\"work\":\"paint_and_patch\",\"usd\":225,\"windows\":[\"2026-12-08T09:00\",\"2026-12-08T13:00\",\"2026-12-09T09:00\"],\"hours\":2,\"finishDays\":0}],\"licence\":\"SAMPLE-HIC-2002\",\"about\":{\"borough\":\"BROOKLYN\",\"correctBy\":\"2026-12-18\",\"order\":\"REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR AT CEILING IN THE KITCHEN\"}}"
       },
       "terms": [
         {
@@ -104,14 +105,15 @@
           },
           "finishDays": 0,
           "hours": 2,
-          "id": "TW-4Y889KRBAT6R",
+          "id": "TW-4Y809KRH75M3",
           "kind": "offer",
           "usd": 225,
           "windows": [
             "2026-12-08T09:00",
             "2026-12-08T13:00",
             "2026-12-09T09:00"
-          ]
+          ],
+          "work": "paint_and_patch"
         }
       ]
     }
@@ -126,7 +128,7 @@
   "subject": {
     "borough": "BROOKLYN",
     "correctBy": "2026-12-18",
-    "sample": true,
-    "work": "plaster_paint"
+    "order": "REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR AT CEILING IN THE KITCHEN",
+    "sample": true
   }
 }

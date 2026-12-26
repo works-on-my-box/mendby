@@ -115,7 +115,8 @@ HEADERS = """# Response headers, in the format of Cloudflare Pages: any site may
   Access-Control-Allow-Origin: *
 """
 SERIES_HEAD = "ny_date\trun_utc\tdataset_modified\trows\tbuildings\tresult\tminutes\n"
-TMP = tempfile.mkdtemp(prefix="nyc-build-")
+ANSWERS = tempfile.TemporaryDirectory(prefix="nyc-build-")      # removed when the script ends, by an error too
+TMP = ANSWERS.name
 t_start = time.time()
 ny_now = dt.datetime.now(ZoneInfo("America/New_York"))
 ny_date = ny_now.date().isoformat()

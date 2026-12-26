@@ -18,6 +18,7 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const run = promisify(execFile);
 const OURS = ["larkspur", "tamarack", "thriftwell", "tenant-door"]; // the sites of the repository
 const IDS = [...OURS, "fernhill"];
+const PAINT = { larkspur: "plaster_paint", tamarack: "walls_ceilings", thriftwell: "paint_and_patch", fernhill: "painting" }; // one job on four price lists
 const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const today = todayIn();
 const correctBy = addDays(today, 20);
@@ -51,9 +52,9 @@ async function clone(name) {
 async function addFernhill(dir, over = {}) {
   await shell(dir, blocks("shell")[0]);
   const site = path.join(dir, "parties/sites/fernhill");
-  const [party, license] = blocks("json").map((text) => JSON.parse(text));
+  const [party, trades, license] = blocks("json").map((text) => JSON.parse(text));
   await writeFile(path.join(site, "party.json"), JSON.stringify({ ...party, ...over }));
-  await json(path.join(site, "private/terms.json"), (terms) => { Object.assign(terms.calendar, { leadDays: 1, closed: [], hours: Object.fromEntries(WEEK.map((d) => [d, ["13:00"]])) }); });
+  await json(path.join(site, "private/terms.json"), (terms) => { terms.trades = trades; Object.assign(terms.calendar, { leadDays: 1, closed: [], hours: Object.fromEntries(WEEK.map((d) => [d, ["13:00"]])) }); });
   await json(path.join(dir, "parties/sample-register.json"), (register) => { register.licenses.push(license); });
   await json(path.join(dir, "parties/sites/tenant-door/private/door.json"), (door) => Object.assign(door, { away: [], hours: Object.fromEntries(WEEK.map((d) => [d, ["13:00"]])) }));
   return site;
@@ -79,15 +80,18 @@ async function agree(dir, folders) {
       { id: "17000001", class: "B", apartment: "11E", status: "NOV SENT OUT", text: "PAINT THE PLASTERED SURFACES", correctBy, work: { type: "general_repair", label: "General repair" }, plan: { offered: true } });
     assert.deepEqual(board.requests(1).requests.map((q) => q.tool).sort(), ["fernhill_repairs", "larkspur_repairs", "tamarack_repairs", "thriftwell_repairs"]);
     for (const { id } of board.contractors) {
-      const offer = await post(id, "offer", { trade: "plaster_paint", borough: "BROOKLYN", correctBy });
-      assert.equal((await board.takeAnswer(id, offer.line, { returned: [offer] })).ok, true, id);
+      const offer = await post(id, "offer", { trade: PAINT[id], borough: "BROOKLYN", correctBy, order: board.order });
+      assert.equal((await board.takeAnswer(id, offer.line, { step: 1, returned: [offer] })).ok, true, id);
     }
     const windows = board.askedWindows;
     const door = await post("tenant-door", "answer", { windows, offered: board.offeredTimes(windows) });
     assert.equal(door.ok, true, door.reason);
     assert.equal((await board.takeAnswer("tenant-door", door.line, { returned: [door] })).agreed, true);
-    const { decision } = board.receipt.receipt;
+    const { decision, subject, parties } = board.receipt.receipt;
     assert.deepEqual([decision.party, decision.window], ["fernhill", `${addDays(today, 1)}T13:00`]);
+    // Four sites signed for the one order, each with the work by its own name.
+    assert.deepEqual([subject.order, subject.work], [board.order, undefined]);
+    assert.deepEqual(Object.fromEntries(parties.filter((p) => p.role === "contractor").map((p) => [p.id, p.terms[0].work])), PAINT);
     const visit = { offerId: decision.offer, window: decision.window, receiptSha256: board.receipt.sha256, contactName: "Dana",
       place: { address: "100 SAMPLE STREET", apartment: "11E", violation: "17000001" } };
     assert.match((await post("fernhill", "book", visit)).reason, /only with the tenant's signed yes/);
@@ -212,7 +216,15 @@ test("slips that a browser would show only as a contractor that never answers st
   await stops(/boroughs are BROOKLYN/, { profile: { boroughs: ["Brooklyn"] } });
   await stops(/letters, digits and hyphens only/, { profile: { licence: { label: "License", number: "HIC 2107973" } } });
   await stops(/have the same key/, { profile: { knownKeys: (await json(path.join(dir, "parties/sites/larkspur/party.json"))).knownKeys } });
-  for (const offerAction of [{ name: "book_visit" }, { name: "Price job" }, { trade: "borough" }, { correctBy: "due`" }, { price: "usd" }]) await stops(/offerAction has name, trade, borough and correctBy/, { profile: { offerAction } });
+  // A price list whose lines the assistant could not tell apart, or whose word for a refusal is one of its lines.
+  const { doors, ...twoNotes } = party.tradeNotes;
+  for (const tradeNotes of [undefined, twoNotes, { ...party.tradeNotes, roofs: "roofs" }, { ...party.tradeNotes, doors: " " }, { ...party.tradeNotes, doors: 5 }, { ...party.tradeNotes, doors: "x".repeat(201) }]) {
+    await stops(/tradeNotes says for every one of the trades, and for nothing else, what belongs to it, in up to 200 characters/, { profile: { tradeNotes } });
+  }
+  await stops(/names may not contain quotes/, { profile: { tradeNotes: { ...party.tradeNotes, doors: "doors & locks" } } });
+  for (const decline of ["doors", "No quote", 5]) await stops(/decline is a word of the same kind that is none of the trades/, { profile: { decline } });
+  for (const trades of [["painting", "Doors"], ["painting", "doors", "doors"]]) await stops(/trades are lower case words joined by _, each once/, { profile: { trades } });
+  for (const offerAction of [{ name: "book_visit" }, { name: "Price job" }, { trade: "borough" }, { trade: "order" }, { correctBy: "due`" }, { price: "usd" }]) await stops(/offerAction has name, trade, borough and correctBy/, { profile: { offerAction } });
   // Names of its own, one or all: the others stay the usual ones.
   await writeFile(path.join(site, "party.json"), JSON.stringify({ ...party, offerAction: { name: "estimate", correctBy: "deadline" } }));
   await writeFile(path.join(site, "private/terms.json"), JSON.stringify(terms));

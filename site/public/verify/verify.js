@@ -6,8 +6,9 @@
 // with it, are checked with the keys that the partner sites publish now, which this page reads from
 // each of them; the kit's sample receipt, known by its hash, with the example keys that come with it. The place
 // of the violation and the licenses, which nobody signs, are looked up again in this site's copies (records.js).
-// The check's own lines (the whole hash, the version of the check, the offer and the time as the
-// receipt writes them), the receipt itself and the form to check another one are under Details.
+// Under Details, folded unless the page is opened with no receipt: in full what fits, the check's own lines (the
+// whole hash, the version of the check, the offer and the time as the receipt writes them), the receipt itself and
+// the form to check another one. What speaks against a receipt is never only there (linesOf in words.js).
 import { checkReceipt, readSample } from "./check.js";
 import { wholeBuilding } from "../js/nyc-copy.js";
 import { bookedStatement } from "../js/offer-line.js";
@@ -36,11 +37,23 @@ function partnerKeys() {
 }
 
 const item = (text) => Object.assign(document.createElement("li"), { textContent: text });
-function show({ verdict, tone, lines }, tech) {
+// Under the verdict the word that begins one of the four lines of every receipt stands out.
+function labelled(text) {
+  const [label] = /^(?:For|Visit|Contractor|Signed|Second visit):(?= )/.exec(text) ?? [];
+  if (!label) return item(text);
+  const li = item("");
+  li.append(Object.assign(document.createElement("b"), { textContent: label }), text.slice(label.length));
+  return li;
+}
+const NOTHING = { verdict: "", tone: "", lines: [], more: [] };
+function show({ verdict, tone, lines, more }, tech) {
   $("verdict").textContent = verdict;
   $("verdict").className = tone;
-  $("lines").replaceChildren(...lines.map(item));
+  $("lines").replaceChildren(...lines.map(labelled));
+  $("more").replaceChildren(...more.map(item));
   $("tech").replaceChildren(...tech.map(item));
+  $("in-full").hidden = !more.length;
+  $("as-checked").hidden = !tech.length;
 }
 
 let runs = 0;
@@ -55,7 +68,7 @@ async function run(linkHash = null) {
   const text = $("text").value;
   const hash = linkHash ?? $("hash").value;
   const booked = $("booking").value.trim();
-  show({ verdict: "", tone: "", lines: [] }, []);
+  show(NOTHING, []);
   let words;
   let tech = [];
   try {
@@ -64,10 +77,11 @@ async function run(linkHash = null) {
     words = checkWords(result, text, { fromLink, records });
     tech = result.lines.filter((line) => !PRIVATE.test(line));
   } catch (error) {
-    words = { verdict: "The receipt does not check out.", tone: "no", lines: [`The check stopped: ${error.message}`] };
+    words = { ...NOTHING, verdict: "The receipt does not check out.", tone: "no", lines: [`The check stopped: ${error.message}`] };
   }
   if (mine !== runs) return;
   show(words, tech);
+  $("verdict").scrollIntoView({ block: "nearest" }); // Check stands at the end of Details, far below it
   lastHash = linkHash;
   $("price").textContent = isDearer() ? "Put the price back and check again" : "Change the price by $1 and check again";
   $("try").hidden = words.tone === "no" && !isDearer();
@@ -114,7 +128,7 @@ $("check").addEventListener("click", () => run());
 for (const id of ["text", "hash", "booking"]) {
   $(id).addEventListener("input", () => {
     runs += 1;
-    show({ verdict: "", tone: "", lines: [] }, []);
+    show(NOTHING, []);
     $("try").hidden = true;
   });
 }

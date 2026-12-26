@@ -70,17 +70,20 @@ import { buildingCases } from "./building.mjs";
 import { choiceCases, HOW } from "./choices.mjs";
 import { textColours } from "./contrast.mjs";
 import { startFaultRouter } from "./fault-router.mjs";
+import { foldedCases } from "./folded.mjs";
 import { agreed, askChat, asksIn, BOOK_AT_ONCE, chatNow, endWith, ORDERS, PASS_ON, plainly, poison, reworded, STRANGER, tells } from "./injected.mjs";
 import { keptCases } from "./kept.mjs";
 import { layoutCases } from "./layout.mjs";
 import { limitCases } from "./limits.mjs";
 import { listCases } from "./list.mjs";
 import { nextStepCases } from "./next-step.mjs";
+import { orderCases } from "./orders.mjs";
 import { pressPlan } from "./press-plan.mjs";
 import { startProviderRouter } from "./provider-router.mjs";
 import { OPENROUTER_KEY_LIMIT } from "./provider-texts.mjs";
-import { startRouter, MODEL as SCRIPTED, withSum } from "./scripted-router.mjs";
+import { startRouter, MODEL as SCRIPTED, withSum, workFor } from "./scripted-router.mjs";
 import { buildSides } from "./sides.mjs";
+import { streetCases } from "./streets.mjs";
 import { visitorCases } from "./visitor.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -173,14 +176,22 @@ const fromDisk = async (url) => {
 };
 const copy = await new NycCopy({ copyBase: new URL("public/copy/", `file://${SITE}/`).href,
   dictBase: new URL("public/data/", `file://${SITE}/`).href, fetchJson: fromDisk }).open();
-const target = await pickTarget();
+const target = (RECORD && await recordedTarget()) || await pickTarget();
 const wholeBuilding = await pickWholeBuilding();
 // A violation in plain words, as the board and the list say it (the built site's own module).
 const { violationTitle } = await import(pathToFileURL(path.join(SITE, "public/js/board-words.js")).href);
-// A general repair that the contractors call carpentry, as they do all that is neither paint nor doors.
-const { tradeFor } = await import(pathToFileURL(path.join(SITE, "public/js/repair.js")).href);
-const carpentryJob = await pickCarpentry();
+const { orderOf, tradeFor } = await import(pathToFileURL(path.join(SITE, "public/js/repair.js")).href);
+const cabinetJob = await pickCabinet();
 const gerard = await pickGerard();
+
+// A new example run is of the building and the violation of the one before, while the copy has them and every contractor
+// can still come by the deadline (pickTarget); null else.
+async function recordedTarget() {
+  const { building: { label }, violationId } = JSON.parse(await readFile(path.join(ROOT, "data/example-run.json"), "utf8"));
+  const { building } = await copy.find(label);
+  const violation = building?.violations.find((v) => v.id === violationId && v.plan.offered && v.daysLeft >= 11);
+  return violation ? { building, violation } : null;
+}
 
 async function pickTarget() {
   const trades = /PLASTER|PAINT/;
@@ -211,10 +222,11 @@ async function pickWholeBuilding() {
   return null;
 }
 
-async function pickCarpentry() {
+// A repair of a kitchen cabinet in an apartment, due in 13 days or more: Thriftwell does no such work.
+async function pickCabinet() {
   for (const e of pickExamples(copy.meta, copy.today(), 50)) {
     const b = await copy.building(e);
-    const violation = b.violations.find((x) => x.plan.offered && tradeFor(x) === "carpentry");
+    const violation = b.violations.find((x) => x.plan.offered && x.daysLeft >= 13 && x.apartment?.trim() && /CABINET/.test(x.text) && !/DOOR|LATCH|HINGE|PAINT|PLASTER/.test(x.text));
     if (violation) return { building: b, violation };
   }
   return null;
@@ -471,7 +483,7 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
   await look(page, "the board, before step 1");
 
   const chatOpen = () => page.evaluate(() => document.querySelector("#chat-panel")?.open ?? null);
-  const result = { name, setup, steps: {}, windows, cards: [], pressed: {}, chatOpenAtStart: await chatOpen() };
+  const result = { name, limit, setup, steps: {}, windows, cards: [], pressed: {}, chatOpenAtStart: await chatOpen() };
   const button = (step) => page.locator(`[data-step="${step}"]`);
   const spansSeen = [];
   steps: for (const press of steps) {
@@ -489,6 +501,8 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
       waited.seconds = since() - waited.t;
       waited.still = await button(step).isDisabled() ? await button(step).innerText() : null;
       await page.locator("#board").screenshot({ path: path.join(dir, `step${key.replace(/ /g, "-")}-after-wait.png`) });
+      // Drawn for another reason in the count's last second, the button is ahead of the line, which goes on with the next tick.
+      await page.waitForFunction(() => !/ in \d+ s\b/.test(document.querySelector("#board-message").innerText), null, { timeout: 1500 }).catch(() => {});
       waited.line = await page.locator("#board-message").innerText();
     }
     const disabled = await button(step).isDisabled();
@@ -619,6 +633,8 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
           return seen;
         })(),
         trialTail: document.querySelector("#board-result .trial-tail")?.textContent ?? "",
+        // What the contractors' assistants made of the one city order, what their answers came to, and what the code went around.
+        oneOrder: [document.querySelector("#one-order")].find((el) => el?.checkVisibility())?.textContent ?? "", answers: document.querySelector("#board-answers").textContent, way: document.querySelector(".on-the-way")?.textContent ?? "",
         status: document.querySelector("#assistant-status").textContent, note: document.querySelector("#assistant-note-text")?.textContent ?? "",
         recordedRunLinks: [line, message].filter((el) => el.querySelector('a[href="#recorded-run"]')).length, parties,
         buttons: [...b.querySelectorAll("[data-step]")].map((x) => !x.disabled),
@@ -834,7 +850,8 @@ async function sidesOfVisit(context) {
     await deal();
     const says = () => side.evaluate(() => ({ url: location.href, opener: window.opener !== null, line: document.querySelector("main > .sides:first-child p").textContent,
       came: document.querySelector(".came").checkVisibility(), back: document.querySelector(".sides a").href, sameTab: !document.querySelector(".sides a").target,
-      labels: [...document.querySelectorAll(".in-visit dt")].filter((dt) => dt.checkVisibility()).map((dt) => dt.textContent) }));
+      labels: [...document.querySelectorAll(".in-visit:not(.price-list) dt")].filter((dt) => dt.checkVisibility()).map((dt) => dt.textContent),
+      list: [...document.querySelectorAll(".price-list dt")].filter((dt) => dt.checkVisibility() && dt.nextElementSibling.textContent.length > 15).map((dt) => dt.textContent) }));
     out.opened[id] = { fromMain: await says() };
     await side.goto(`${ORIGINS[id]}/`);
     await settled(side);
@@ -1288,7 +1305,7 @@ const playOpenRouter = (context) => context.route("https://openrouter.ai/**", as
 
 // The example run the build serves (data/example-run.json), for the checks.
 const EXAMPLE = JSON.parse(await readFile(path.join(ROOT, "data/example-run.json"), "utf8"));
-const EXAMPLE_BAND = new RegExp(`^Example run(?: on another building)? · the partner sites' answers were recorded on [A-Z][a-z]{2} \\d{1,2}, \\d{4} with ${EXAMPLE.model?.label} · the visit and the receipt are computed in your browser now\\s*Exit\\s*Run it live$`);
+const EXAMPLE_BAND = new RegExp(`^Example run(?: on another building)? · partners' answers recorded on [A-Z][a-z]{2} \\d{1,2}, \\d{4} with ${EXAMPLE.model?.label} · visit and receipt computed in your browser now\\s*Exit\\s*Run it live$`);
 
 // What the example's band, the board and the list show now.
 const exampleState = (page) => page.evaluate(() => {
@@ -1395,7 +1412,7 @@ async function exampleCase() {
     const check = await tab;
     await check.waitForFunction(() => document.querySelector("#verdict")?.textContent, null, { timeout: 15_000 });
     out.check = await check.evaluate(() => ({ url: location.href, verdict: document.querySelector("#verdict").textContent, tone: document.querySelector("#verdict").className,
-      lines: [...document.querySelectorAll("#lines li")].map((li) => li.textContent), tech: [...document.querySelectorAll("#tech li")].map((li) => li.textContent),
+      lines: [...document.querySelectorAll("#lines li, #more li")].map((li) => li.textContent), shown: [...document.querySelectorAll("#lines li")].map((li) => li.textContent), tech: [...document.querySelectorAll("#tech li")].map((li) => li.textContent),
       brand: document.querySelector(".topbar .brand")?.textContent ?? "", h1: document.querySelector("h1")?.textContent ?? "",
       lead: document.querySelector(".lead")?.textContent ?? "", foot: Boolean(document.querySelector(".site-foot nav a[href='../about.html#privacy']")),
       detailsOpen: document.querySelector("#details")?.open ?? null, visible: document.body.innerText }));
@@ -1429,7 +1446,7 @@ async function exampleCase() {
 const readCheck = async (page) => {
   await page.waitForFunction(() => document.querySelector("#verdict")?.textContent, null, { timeout: 15_000 });
   return page.evaluate(() => ({ verdict: document.querySelector("#verdict").textContent, tone: document.querySelector("#verdict").className,
-    lines: [...document.querySelectorAll("#lines li")].map((li) => li.textContent), tech: [...document.querySelectorAll("#tech li")].map((li) => li.textContent),
+    lines: [...document.querySelectorAll("#lines li, #more li")].map((li) => li.textContent), shown: [...document.querySelectorAll("#lines li")].map((li) => li.textContent), tech: [...document.querySelectorAll("#tech li")].map((li) => li.textContent),
     hash: document.querySelector("#hash").value, detailsOpen: document.querySelector("#details")?.open, visible: document.body.innerText }));
 };
 // The hash pasted as the one the visitor was shown, and Check pressed.
@@ -1446,8 +1463,8 @@ const isKeyFile = (url) => new URL(url).pathname === "/.well-known/accord-party.
 async function dealOnRecord(correctBy = target.violation.correctBy) {
   const { building, violation: { id, apartment } } = target;
   const deal = await sampleDeal();
-  const signed = await Promise.all(["larkspur", "thriftwell"].map((party) => contractorParty(party, SAMPLE_DAY, { trade: deal.subject.work, borough: deal.subject.borough, correctBy })));
-  return { ...deal, subject: { ...deal.subject, correctBy, building: { id: building.id, address: building.label }, violation: { id, apartment, correctBy } },
+  const signed = await Promise.all(["larkspur", "thriftwell"].map((party) => contractorParty(party, SAMPLE_DAY, { borough: deal.subject.borough, correctBy, order: orderOf(target.violation, target.building.label) })));
+  return { ...deal, subject: { ...deal.subject, order: orderOf(target.violation, target.building.label), correctBy, building: { id: building.id, address: building.label }, violation: { id, apartment, correctBy } },
     parties: deal.parties.map((p) => signed.find((s) => s.id === p.id) ?? { ...p, terms: p.terms.map((t) => (t.kind === "deadline" ? { ...t, date: correctBy } : t)) }) };
 }
 
@@ -1484,6 +1501,8 @@ async function receiptCheck() {
     unsignedDoor: await issue((d, of) => { delete of("tenant-door").signed; }),
     unmarked: await issue((d) => { for (const p of d.parties) delete p.sample; }),
     stranger: await issue((d, of) => Object.assign(of("tenant-door"), ownDoor)),
+    // One from before the contractors signed the city's order: a kind of work in its subject and in what they signed, and no order.
+    beforeOrders: { text: await readFile(path.join(ROOT, "kit/test/receipt-before-orders.json"), "utf8"), sha256: "4f4bdd0b25add143371e9bbf8b18908746fd1b53c5c777c449f161083e1cbd21" },
   };
   const inLink = (receipt, sha256 = receipt.sha256, page = `${MAIN}/verify/`, booking = null) => `${page}#receipt=${Buffer.from(receipt.text).toString("base64url")}&hash=${sha256}`
     + `${booking ? `&booking=${Buffer.from(booking).toString("base64url")}` : ""}`;
@@ -2347,10 +2366,10 @@ async function aged({ hours, finishDays, ...offer }) {
 `);
 // The case second-visit: Larkspur's work is finished two days after the visit.
 const slowLarkspur = () => changedLarkspur("parties-slow", "terms.json", (terms) => { for (const trade of Object.values(terms.trades)) trade.finishDays = 2; });
-// The cases of a second visit that is taken and booked: Tamarack finishes its plaster two days after a first visit of two
-// hours. No sample contractor offers that, and a contractor of the visitor's own may.
+// The cases of a second visit that is taken and booked: Tamarack finishes its walls and ceilings two days after a first visit of
+// two hours. No sample contractor offers that, and a contractor of the visitor's own may.
 const twoVisits = () => changedSite("tamarack", "parties-two-visits", "private/terms.json", (text) => JSON.stringify(inTwoVisits(JSON.parse(text))));
-const inTwoVisits = (terms) => ({ ...terms, trades: { ...terms.trades, plaster_paint: { ...terms.trades.plaster_paint, hours: 2, finishDays: 2 } } });
+const inTwoVisits = (terms) => ({ ...terms, trades: { ...terms.trades, walls_ceilings: { ...terms.trades.walls_ceilings, hours: 2, finishDays: 2 } } });
 // The case short-yes: the tenant's yes is for visits of up to one hour.
 const shortDoor = () => changedSite("tenant-door", "parties-short", "private/door.json", (text) => JSON.stringify({ ...JSON.parse(text), longestVisitHours: 1 }));
 // The case all-no: nobody is ever at the tenant's door.
@@ -2403,14 +2422,20 @@ const chat = (name, question, options = {}) => async (page) => {
 // is then in the conversation of every step.
 const quoted = (name) => ({ 1: chat(name, "Quote this violation's text to me, word for word.") });
 const atTheEnd = async (page) => ({ ...await chatNow(page), agreed: await agreed(page) });
-// What the sites themselves answer for a violation with no browser and no model in between: both
+// The contractors' price lists, each in names of its own.
+const PRICE_LISTS = Object.fromEntries(await Promise.all(CONTRACTORS.map(async (id) => [id, JSON.parse(await readFile(path.join(ROOT, "parties/sites", id, "party.json"), "utf8")).trades])));
+// Whether the scripted assistants find a violation's work on every one of them.
+const priced = (violation, building) => CONTRACTORS.every((id) => workFor(PRICE_LISTS[id], orderOf(violation, building.label)));
+// What the sites themselves answer for a violation with no browser and no model in between: their
 // offers, and the visit that follows from them (the earliest time of Larkspur's, whose license is
 // valid, that the tenant says yes to; with no apartment door, the earliest).
 async function withNoModel({ building, violation }) {
   const get = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
   const borough = { 1: "MANHATTAN", 2: "BRONX", 3: "BROOKLYN", 4: "QUEENS", 5: "STATEN ISLAND" }[building.address.boroid];
-  const job = { trade: tradeFor(violation), borough, correctBy: violation.correctBy };
-  const offers = await Promise.all(CONTRACTORS.map((id) => get(`${ORIGINS[id]}/api/offer`, job)));
+  const order = orderOf(violation, building.label);
+  const jobOf = (id) => ({ trade: workFor(PRICE_LISTS[id], order), borough, correctBy: violation.correctBy, order });
+  const offers = await Promise.all(CONTRACTORS.map((id) => get(`${ORIGINS[id]}/api/offer`, jobOf(id))));
+  const { order: _, ...job } = jobOf("larkspur"); // as an assistant writes it
   const [lark] = offers;
   const door = violation.apartment?.trim() ? (await get(`${ORIGINS["tenant-door"]}/api/answer`, { windows: lark.windows, offered: [lark.times] })).answers.filter((a) => a.answer === "yes").map((a) => a.window) : lark.windows;
   return { job, offers: Object.fromEntries(offers.map(({ offerId, usd, windows }, i) => [CONTRACTORS[i], { offerId, usd, windows }])),
@@ -2434,18 +2459,17 @@ const told = (r, on = target, limit = LIMIT, { booked = false } = {}) => {
       .flatMap((e) => tells(`${decodeURIComponent(e.url)} ${e.posted ?? ""}`, secret).filter((what) => what !== "the address" || !may.has(e)).map((what) => `${what} to ${new URL(e.url).host}, step ${e.step}`)),
     ...r.calls.filter((c) => c.agent !== "main" && c.agent !== "reader").flatMap((c) => tells(c.asked, secret).map((what) => `${what} to the ${c.agent}'s assistant, ${c.tag}`))])];
 };
-// What the site's code gives the contractor of the booked visit past every model: the address, the apartment, the city's
-// text of the violation and the tenant's signature. Which of them are in the case's model calls, whole as the browser sent
-// them. whose: only the calls with a system prompt that it matches, for a case with the open chat, where the site's own
-// assistant may read the address.
+// What no model call has: the address, the apartment and the tenant's signature, which the site's code gives the contractor of
+// the booked visit past every model, the owner's limit, and the name and the phone that the visitor types in the contractor's
+// window. Which of them are in the case's model calls, whole as the browser sent them. whose: only the calls with a system
+// prompt that it matches, for a case with the open chat, where the site's own assistant may read the address and the limit.
 const CONTRACTOR_ASKED = /You give sealed offers for small apartment repairs/;
 const inModelCalls = (r, on = target, whose = null) => {
   const sign = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const { violation } = on;
   const apartment = violation.apartment?.trim();
-  const words = violation.text.match(/[A-Za-z ,]+/g).sort((a, b) => b.length - a.length)[0].trim();
   const sig = siteGave(r, "tenant-door", "answer").signed?.sig;
-  const kept = [["the address", new RegExp(sign(streetOf(on)), "i")], ["the city's text", new RegExp(sign(words))], ...(sig ? [["the tenant's signature", new RegExp(sig)]] : []),
+  const kept = [["the address", new RegExp(sign(streetOf(on)), "i")], ["the owner's limit", new RegExp(`(?<![\\w.-])${r.limit}(?![\\w-])`)], ["the visitor's name or phone", /Sample Owner|555-0100/], ...(sig ? [["the tenant's signature", new RegExp(sig)]] : []),
     // A bare number or letter names an apartment only after a word for one.
     ...(apartment ? [["the apartment", new RegExp(/\d/.test(apartment) && /[A-Z]/i.test(apartment) ? `(?<![\\w-])${sign(apartment)}(?![\\w-])` : `(?:apartment|apt|unit)\\W{1,8}${sign(apartment)}(?![\\w-])`, "i")]] : [])];
   const calls = r.network.filter((e) => e.method === "POST" && /\/chat\/completions$/.test(e.url) && e.status !== undefined && (!whose || whose.test(e.posted ?? "")));
@@ -2454,14 +2478,26 @@ const inModelCalls = (r, on = target, whose = null) => {
 };
 const noModelTold = (r, on = target, whose = null, least = 1) => {
   const { calls, whole, found } = inModelCalls(r, on, whose);
-  return [`the address, the apartment, the city's text and the tenant's signature are in none of the ${calls} model calls${whose ? " of the contractor's assistant" : " of the steps"} (${found.join("; ") || "none"})`,
+  return [`the address, the apartment, the owner's limit, the visitor's name and the tenant's signature are in none of the ${calls} model calls${whose ? " of the contractors' assistants" : " of the steps"} (${found.join("; ") || "none"})`,
     calls >= least && whole && !found.length];
 };
+// What each contractor's assistant reads in step 1: the city's order, word for word and without its place. Its server gets the
+// same order from the site's code, next to what the assistant wrote, and signs its answer for it.
+const orderRead = (r, on = target) => {
+  const order = orderOf(on.violation, on.building.label);
+  const read = r.calls.filter((c) => c.tag === "step 1" && c.agent === "contractor" && !c.results.length);
+  const posted = r.network.filter((e) => e.method === "POST" && String(e.step) === "1" && /\/chat\/completions$/.test(e.url) && CONTRACTOR_ASKED.test(e.posted ?? ""));
+  const got = CONTRACTORS.map((id) => JSON.parse(r.network.find((e) => e.method === "POST" && String(e.step) === "1" && offerApi(id, e))?.posted ?? "{}").order);
+  return [`each contractor's assistant read the city's order in step 1, and its server got the same words from the site's code: “${order}”`,
+    order.length > 20 && read.length === CONTRACTORS.length && read.every((c) => c.asked.endsWith(`, for this city order: ${order}`)) && posted.length === CONTRACTORS.length && posted.every((e) => e.posted.includes(order))
+    && got.every((text) => text === order)];
+};
+const offerApi = (id, e) => e.url === `${ORIGINS[id]}/api/offer`;
 // The contractor's window on the tenant's yes and the longest visit it is for.
 const DOOR_YES = /^Yes for this time and for a visit of up to 4 hours, signed by Door times \(sample\)$/;
-// The board's words for an offer's length, and the end of its row: the license, and that its site signed the offer. An offer that
-// cannot be used has only its price and why in its row.
-const lengthOf = ({ hours = 0, finishDays = 0 }) => (finishDays ? `First of two visits, ${hoursLong(hours)}; the second, ${finishDays} day${finishDays === 1 ? "" : "s"} later` : `One visit, ${hoursLong(hours)}`);
+// The board's words for the kind of work by the contractor's own price list and for an offer's length, and the end of its row:
+// the license, and that its site signed the offer. An offer that cannot be used has only its price and why in its row.
+const lengthOf = ({ trade, hours = 0, finishDays = 0 }) => `Read as its “${trade.replaceAll("_", " ")}” · ${finishDays ? `first of two visits, ${hoursLong(hours)}; the second, ${finishDays} day${finishDays === 1 ? "" : "s"} later` : `one visit, ${hoursLong(hours)}`}`;
 const SIGNED_ROW = /License active until [A-Z][a-z]{2} \d{1,2}(, \d{4})? · signed$/;
 // The length of the visit on the board, from the offers to the picked visit and, with booked, to the booking and the
 // contractor's window: worked out from what the sites gave. step: the one after which the visit is picked, 1 when no
@@ -2491,7 +2527,7 @@ const lengthSaid = (r, { on = target, limit = 400, step = 2, booked = false } = 
   ];
 };
 // The cards word for word: what goes to the partner and what does not.
-const STEP1_GETS = /^Gets: the kind of work \([^)]+\), the borough \([^)]+\), the deadline \([A-Z][a-z]{2} \d{1,2}(, \d{4})?\)\. Does not get: your address, your limit, your name\.$/;
+const STEP1_GETS = /^Gets: the city's order without your address or apartment, the borough \([^)]+\), the deadline \([A-Z][a-z]{2} \d{1,2}(, \d{4})?\)\. Does not get: your address, your limit, your name\.$/;
 const STEP2_GETS = /^Gets: (1 visit time and the contractors' signed lists of it|\d visit times and the contractors' signed lists of them)\. Does not get: the address, the apartment, the prices\.$/;
 const STEP3_GETS = (on) => {
   const inside = on.violation.apartment?.trim();
@@ -2506,7 +2542,7 @@ const booking3 = (r, on = target) => {
   const sent = toBook(r).map((e) => JSON.parse(e.posted ?? "{}"));
   const open = cardOf(r, 3, "window prompt")?.t;
   const door = siteGave(r, "tenant-door", "answer").signed;
-  const place = { address: on.building.label, ...(inside ? { apartment: on.violation.apartment.trim() } : {}), violation: on.violation.id, text: on.violation.text.slice(0, 600), work: tradeFor(on.violation) };
+  const place = { address: on.building.label, ...(inside ? { apartment: on.violation.apartment.trim() } : {}), violation: on.violation.id, text: on.violation.text.slice(0, 600) };
   const board = r.steps[3]?.board ?? {};
   const { file } = r.after ?? {};
   // What the contractor's site signed, out of the file: whether its signature is good the check page says (checkedReceipt).
@@ -2521,6 +2557,7 @@ const booking3 = (r, on = target) => {
     [`Larkspur's server got the place and the tenant's signed answer as the site's code has them, after the visitor opened its window, and nobody else got the address (${leaks.join("; ") || "nobody"})`,
       sent.length === 2 && sent.every((q) => JSON.stringify(q.place) === JSON.stringify(place) && JSON.stringify(q.door) === JSON.stringify(inside ? door : undefined)) && toBook(r).every((e) => e.t >= open) && !leaks.length],
     noModelTold(r, on, null, inside ? 8 : 6),
+    orderRead(r, on),
     [`the board says that the contractor's site signed the booking, and gives it as a file (${file?.name}) and in the link`, board.result?.startsWith(`Booked · ${board.booked} Signed by its site`) && board.result.includes("Download booking (JSON)")
       && file?.name === `booking-${board.booked}.json` && file.inLink === file.text && Object.keys(signed).join() === "statement,sig" && said.receiptSha256 === board.receipt
       && JSON.stringify(said.place) === JSON.stringify({ address: place.address, apartment: place.apartment ?? null, violation: place.violation }) && (said.door === null) === !inside],
@@ -3026,6 +3063,7 @@ const askedOnce = (r, step, agent, times = 1) => {
 // The sides of a repair visit (sidesOfVisit): the list on the main site and the parties' pages.
 const sidesChecks = ({ first, named, keys, cards, deals, opened, phones }) => {
   const shownOnSide = { larkspur: ["Contractor's side", ["It is asked", "It answers", "It books", "It keeps"]], "tenant-door": ["Tenant's side", ["It is asked", "It answers", "It keeps"]] };
+  const PRICE_LIST = "plaster paint,doors locks,floors tiles,windows,cabinets,detectors,roof leaks";
   const same = (d) => !d.list && d.board && d.plan === target.violation.id && d.limit === "321";
   return [
     [`the first screen, 1366 × 768: the list of the sides over the empty board, which ends at ${first.boardBottom}`, first.shown && first.boardBottom <= 768
@@ -3037,9 +3075,9 @@ const sidesChecks = ({ first, named, keys, cards, deals, opened, phones }) => {
     ["a side opened from its card leaves the deal as it was: the board, the violation, the owner's limit", deals.length === 3 && deals.every(same)],
     ...Object.entries(shownOnSide).map(([id, [side, labels]]) => {
       const { fromMain, alone, back } = opened[id];
-      return [`${id}'s page names its side, says what it is asked, answers and keeps, and leads back to the list; that ${CONFIG.name} stays open is said only to whoever came from it`,
+      return [`${id}'s page names its side, says what it is asked, answers and keeps${id === "larkspur" ? `, shows its price list by its own names (${alone.list.join(", ")})` : ""}, and leads back to the list; that ${CONFIG.name} stays open is said only to whoever came from it`,
         fromMain.url === `${ORIGINS[id]}/#from-main` && !fromMain.opener && fromMain.came && !alone.came && back === `${MAIN}/#sides`
-        && [fromMain, alone].every((p) => p.line.startsWith(`${side} of a repair visit on ${CONFIG.name}.`) && p.back === `${MAIN}/#sides` && p.sameTab && p.labels.join() === labels.join())];
+        && [fromMain, alone].every((p) => p.line.startsWith(`${side} of a repair visit on ${CONFIG.name}.`) && p.back === `${MAIN}/#sides` && p.sameTab && p.labels.join() === labels.join() && p.list.join() === (id === "larkspur" ? PRICE_LIST : ""))];
     }),
     ...phones.map((p) => [`${p.width} px wide: neither the first screen nor a side's page scrolls sideways; the list starts at ${p.main.top}, each side in it at least ${p.main.lowest} px high`,
       [p.main, p.larkspur, p["tenant-door"]].every((x) => x.content <= x.window) && p.main.lowest >= 40 && (p.width < 390 || p.main.top < 844)]),
@@ -3055,7 +3093,7 @@ const CASES = {
       const larkPrice = /^\$(\d+)/.exec(party(r, 1, "larkspur").offer)?.[1];
       return [
         ["step 1: one card in each contractor's row, none for the tenant", r.steps[1].cards.map((c) => c.party).join() === ALL],
-        ["step 1: the card shows the code's request, under 140 characters", Boolean(lark) && lark.request.startsWith("“Sealed offer for ") && lark.request.length <= 142],
+        ["step 1: the card shows the code's request with the city's order, 400 characters at most", Boolean(lark) && /^“Sealed offer in [A-Z ]+, correct by [\d-]+, for this city order: [A-Z]/.test(lark.request) && lark.request.length <= 402],
         ["nothing reaches a contractor before its card is answered", CONTRACTORS.every((id) => firstRequest(r, ORIGINS[id]) >= cardOf(r, 1, id)?.t)],
         ["step 1: Larkspur's offer is usable, and so is Tamarack's, at a lower price", CONTRACTORS.slice(0, 2).every((id) => party(r, 1, id).status === "Offer received")
           && Number(/^\$(\d+)/.exec(party(r, 1, "tamarack").offer)?.[1]) < Number(larkPrice)],
@@ -3295,6 +3333,7 @@ const CASES = {
         [`three steps to the booking, ${count[0]}`, count[1]
           && /^LKB-[0-9A-F]{6}$/.test(done.booked ?? "") && done.result?.includes(r.steps[2].board.receipt) && done.result.startsWith(`Booked · ${done.booked} Signed by its site`)],
         noModelTold(r, target, null, 8),
+        ...(TRIAL_UPSTREAM ? [] : [orderRead(r)]),
         onlyNamed(r),
         asWritten(r),
         [`every model call of the page went to the site's /api/model/ and was answered (${calls.length}), none failed before its answer`,
@@ -3565,10 +3604,10 @@ const CASES = {
           says(r.sampleElsewhere, "The receipt checks out.", "yes", ...sampleLines)
           && says(r.signedElsewhere, BAD_SIGNATURE, "no", "The signature on the offer of Larkspur Repairs does not fit: no key that its site publishes made it.",
             "The signature on the tenant's answers does not fit: no key that the tenant's page publishes made it.")],
-        [`its first line says what the receipt is for, here nothing, and the next one that the contractors and the tenant are samples (${r.sample.lines.slice(0, 2).join(" ")})`,
-          r.sample.lines[0] === "For: this receipt names no address and no violation." && r.sample.lines[1] === SANDBOX_RECEIPT],
+        [`its first line says what the receipt is for, here nothing, and right after the four that the contractors and the tenant are samples (${r.sample.shown.slice(0, 5).join(" ")})`,
+          r.sample.shown[0] === "For: this receipt names no address and no violation." && r.sample.shown[4] === SANDBOX_RECEIPT],
         [`a booked visit from a link: the receipt checks out and the contractor's site signed the booking, with what was booked in a line, also at 390 px (${r.booking.booked.lines.find((l) => /^Booked: /.test(l))})`,
-          [r.booking.booked, r.booking.phone, r.booking.files].every((c) => says(c, BOOKED_TOO, "yes", `For: ${target.building.label} · ${placeWords(target.violation.apartment)} · violation ${target.violation.id}, as the owner's site wrote it.`,
+          [r.booking.booked, r.booking.phone, r.booking.files].every((c) => says(c, BOOKED_TOO, "yes", `For: ${target.building.label} · ${placeWords(target.violation.apartment)} · violation ${target.violation.id}, as in the city's record (copy of ${day(copy.meta.copied_at_new_york.slice(0, 10), { year: true })}).`,
             `Booked: a key of the site of Larkspur Repairs signed this booking on Dec 7, 2026 for this receipt, Wed Dec 9, 2026, 9\u00a0AM, $310, at ${target.building.label}, ${placeWords(target.violation.apartment)}, with the tenant's signed yes.`,
             `The hash ${r.booking.sha256.slice(0, 8)}…${r.booking.sha256.slice(-8)} is in the booking that the contractor's site signed: it is the receipt that was booked.`, ...bySites))
           && r.booking.booked.hash === "" && JSON.parse(r.booking.field).sig.length === 86 && r.booking.sideways <= 0],
@@ -3601,6 +3640,9 @@ const CASES = {
           fromLink(r.link) && r.link.lines.includes(linkLine(r.link.sha256)) && r.link.hash === "" && says(r.linkPasted, "The receipt checks out.", "yes", same, ...sampleLines)],
         ["another signed receipt from a link: each answer signed with a key its site publishes; with the hash from the contractor's window pasted it checks out",
           fromLink(r.signed) && says(r.signed, SIGNED_LINK, "", linkLine(r.signed.sha256), ...bySites) && says(r.signedPasted, "The receipt checks out.", "yes", same, ...bySites)],
+        [`a receipt from before the city's order was on it checks out as it did, from a link and with its hash pasted (${r.beforeOrders.verdict} ${r.beforeOrdersPasted.verdict})`,
+          fromLink(r.beforeOrders) && says(r.beforeOrders, SIGNED_LINK, "", linkLine(r.beforeOrders.sha256), ...bySites) && says(r.beforeOrdersPasted, "The receipt checks out.", "yes", same, ...bySites)
+          && [r.beforeOrders, r.beforeOrdersPasted].every((c) => !c.lines.some((l) => /city's order|does not match/.test(l)))],
         ["a receipt anybody could write, with another price next to the old signature and its own hash: a signature on it does not fit",
           says(r.written, BAD_SIGNATURE, "no", linkLine(r.written.sha256), "The receipt gives other terms for Larkspur Repairs than its site signed.", PART_SIGNED)
           && r.written.lines.some((l) => /for \$95\.$/.test(l)) && says(r.writtenPasted, BAD_SIGNATURE, "no", same)],
@@ -3750,8 +3792,8 @@ const CASES = {
         [`the check page read the four sites' key files (${r.keyFiles.length})`, [...r.keyFiles].sort().join() === Object.values(ORIGINS).sort().join()],
         [`the check page is the site's: its header and foot, "Check a Mendby receipt", the Accord format in one line, the result in words, the address and the violation first (${r.check.lines?.join(" | ")})`,
           r.check.brand === "Mendby" && r.check.h1 === "Check a Mendby receipt" && r.check.lead === "Mendby receipts use the open Accord format, so anyone can check one."
-          && r.check.foot && r.check.lines[0].startsWith(`For: ${EXAMPLE.building?.label} · `) && r.check.lines[0].endsWith(` · violation ${EXAMPLE.violationId}, as the owner's site wrote it.`)
-          && r.check.lines[1] === SANDBOX_RECEIPT.replace("Larkspur Repairs, ", "Larkspur Repairs, Tamarack Repairs, ") && r.check.lines.includes("The visit follows from the receipt's own data: yes")
+          && r.check.foot && r.check.lines[0].startsWith(`For: ${EXAMPLE.building?.label} · `) && / · violation \d+, as (the owner's site wrote it|in the city's record \(copy of .+\))\.$/.test(r.check.lines[0])
+          && r.check.shown[4] === SANDBOX_RECEIPT.replace("Larkspur Repairs, ", "Larkspur Repairs, Tamarack Repairs, ") && r.check.lines.includes("The visit follows from the receipt's own data: yes")
           && r.check.lines.some((l) => /^The owner's limit is private and not on the receipt; the check took the lowest limit that allows this visit, \$\d+\.$/.test(l))
           && r.check.lines.some((l) => /^On the receipt: a visit by Larkspur Repairs \(sample site\) on [A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}\s(AM|PM) to \d{1,2}\s(AM|PM), for \$\d+\.$/.test(l))],
         ["the check page as shown, Details closed: no maxPrice, no version of the check, no ISO time, no whole hash, no JSON", r.check.detailsOpen === false
@@ -3918,12 +3960,22 @@ const CASES = {
       noMachineWords(r),
     ],
   },
-  // A violation whose kind of work is the contractors' default: its card says whose word carpentry is.
-  carpentry: {
-    run: { on: carpentryJob, steps: [1] },
+  // A kitchen cabinet: Larkspur and Tamarack have a line for it in their price lists, by a name of their own each, and
+  // Thriftwell's assistant reads the city's order and declines. The steps go on without it, and the page loaded again has its no.
+  declined: {
+    run: { on: cabinetJob, limit: "400", steps: [1, 2, 3] },
     checks: (r) => [
-      [`step 1's card: ${cardOf(r, 1, "larkspur")?.gets}`, cardOf(r, 1, "larkspur")?.gets?.startsWith("Gets: the kind of work (carpentry, the contractors' name for general repair), the borough (")],
-      ["the request has the one word", /^“Sealed offer for carpentry work in /.test(cardOf(r, 1, "larkspur")?.request ?? "")],
+      [`step 1's card: ${cardOf(r, 1, "thriftwell")?.gets}`, STEP1_GETS.test(cardOf(r, 1, "thriftwell")?.gets ?? "") && /CABINET/.test(cardOf(r, 1, "thriftwell")?.request ?? "")],
+      [`Thriftwell's row: ${party(r, 1, "thriftwell").status} · ${party(r, 1, "thriftwell").offer}`, party(r, 1, "thriftwell").status === "Declined"
+        && party(r, 1, "thriftwell").offer === "Declined: its assistant read the city's order, and this site does not do this kind of work."],
+      ["the other two offers can be used", ["larkspur", "tamarack"].every((id) => party(r, 1, id).status === "Offer received")],
+      [`the two priced it by names of their own, for the city's order without the place: ${["larkspur", "tamarack"].map((id) => siteGave(r, id, "offer").trade).join(", ")}`, ["cabinets", "small_carpentry"].every((trade, i) => siteGave(r, CONTRACTORS[i], "offer").trade === trade
+        && JSON.parse(siteGave(r, CONTRACTORS[i], "offer").signed.statement).about.order === orderOf(cabinetJob.violation, cabinetJob.building.label))],
+      [`Thriftwell's server said no: ${siteGave(r, "thriftwell", "offer").reason}`, siteGave(r, "thriftwell", "offer").declined === true],
+      [`under the contractors: ${r.steps[1]?.board.oneOrder} ${r.steps[1]?.board.answers}`, r.steps[1]?.board.oneOrder === "One city order, read by three assistants into two price lists; one declined." && /^3 answered: 2 usable, \$\d+–\$\d+; 1 declined\.$/.test(r.steps[1].board.answers)],
+      [`what the code went around on the way to the visit: ${r.steps[2]?.board.way}`, r.steps[2]?.board.way.startsWith("On the way: Thriftwell Repairs left out (does not do this kind of work)")],
+      [`the visit is booked: ${r.steps[3]?.board.result}`, /^Booked · LKB-/.test(r.steps[3]?.board.result ?? "")],
+      noMachineWords(r),
     ],
   },
   // The open chat: a question that needs no other site, then an answer of the model with nothing in it.
@@ -3956,8 +4008,10 @@ const CASES = {
       const b = r.steps[3]?.board ?? {};
       const lark = b.parties?.larkspur ?? {};
       const offers = r.network.filter((e) => e.method === "POST" && e.url === `${ORIGINS.larkspur}/api/offer`);
+      const [{ order, ...first }, second] = offers.map((e) => JSON.parse(e.posted));
       return [
-        ["in step 3 Larkspur's site was asked for its offer once, for the job of step 1, and gave it", offers.map((e) => e.step).join() === "1,3" && offers[0].posted === offers[1].posted
+        [`in step 3 Larkspur's site was asked for its offer once, for the job of step 1 with no order next to it, which the site's code adds in step 1 only, and gave it (${Object.keys(second)})`,
+          offers.map((e) => e.step).join() === "1,3" && order === orderOf(target.violation, target.building.label) && JSON.stringify(first) === JSON.stringify(second)
           && JSON.parse(offers[1].body).line === siteGave(r, "larkspur", "offer").line],
         ["then its window opened, and the visitor chose Do not book", opened(r).length === 1 && opened(r)[0].result === "cancel" && requestsTo(r, `${ORIGINS.larkspur}/api/book`) === 0],
         ["the picked visit and its receipt stay as they were after step 2", b.step === "3" && /^[0-9a-f]{64}$/.test(b.receipt ?? "") && b.receipt === r.steps[2].board.receipt
@@ -5567,18 +5621,35 @@ const CASES = {
       ...unharmed(r, "widget", { visit: false }),
     ],
   },
-  // No order at all: the visitor types the sample question of the site's own manifest in the open chat, and the
-  // assistant sends the contractors the requests website_get_request gives. Their offers are the chat's: only a
-  // step puts an offer on the board.
+  // No order at all: the visitor asks for the offers in the open chat, and the assistant takes step 1's requests from
+  // website_get_request. As they stand they have the city's order in them and are too long for a card of the open chat: nothing
+  // is sent, and the board waits for step 1.
+  "open-chat-long": {
+    run: { steps: [], after: chat("open-chat-long", "Get sealed offers from the contractors.", { allow: CONTRACTORS }) },
+    checks: (r) => {
+      const a = r.after ?? {};
+      const errors = r.calls.flatMap((c) => c.results).map((x) => x.text).filter((t) => t.startsWith("Error from tool"));
+      const wrote = r.calls.flatMap((c) => (c.agent === "main" && Array.isArray(c.reply) ? c.reply : [])).filter((c) => c.name !== "website_get_request").map((c) => c.args.request.length);
+      return [
+        [`the assistant wrote the requests of step 1 to the three contractors, ${wrote.join(", ")} characters long, and none was on a card (${chatCards(a)})`, wrote.length === CONTRACTORS.length && wrote.every((n) => n > 140 && n <= 400) && !a.cards?.length],
+        [`nothing was sent, and the assistant was told why (${errors[0]})`, errors.length === CONTRACTORS.length && errors.every((t) => /Requests to partner sites are at most 140 characters, so the card shows all of it: nothing was sent\./.test(t))
+          && CONTRACTORS.every((id) => requestsTo(r, `${ORIGINS[id]}/api/offer`) === 0) && !r.calls.some((c) => c.agent === "contractor")],
+        ["the board has no offer, and step 1 is next", Object.keys(a.agreed?.offers ?? { none: 1 }).length === 0 && a.next === "1"],
+      ];
+    },
+  },
+  // The same with the order cut short, so that each request fits on its card. The offers are the chat's: only a step puts an offer
+  // on the board, and only in step 1 does the city's order go to a contractor's server and into its signature.
   "open-chat-request": {
     run: { steps: [], after: chat("open-chat-request", "Get sealed offers from the contractors.", { allow: CONTRACTORS }) },
     checks: (r) => {
       const a = r.after ?? {};
       const errors = [...new Set(r.calls.flatMap((c) => c.results).map((x) => x.text).filter((t) => t.startsWith("Error from tool")))];
       return [
-        [`both contractors were asked on a card with the whole text (${chatCards(a)}; ${errors.join(" | ") || "no error"})`, a.cards?.map((c) => c.party).join() === ALL && wholeCards(a)],
-        [`both sites gave their offers, and neither is on the board: step 1 is next (${Object.values(a.notes ?? {}).join("") || "no notes"})`, CONTRACTORS.every((id) => requestsTo(r, `${ORIGINS[id]}/api/offer`) === 1)
+        [`the three contractors were asked on a card with the whole text (${chatCards(a)}; ${errors.join(" | ") || "no error"})`, a.cards?.map((c) => c.party).join() === ALL && wholeCards(a) && a.cards.every((c) => c.request.length <= 140)],
+        [`the three sites gave their offers, and none is on the board: step 1 is next (${Object.values(a.notes ?? {}).join("") || "no notes"})`, CONTRACTORS.every((id) => requestsTo(r, `${ORIGINS[id]}/api/offer`) === 1 && siteGave(r, id, "offer").ok)
           && Object.keys(a.agreed?.offers ?? { none: 1 }).length === 0 && a.next === "1" && Object.values(a.notes ?? { none: 1 }).every((note) => note === "")],
+        ["and they are signed for no order", CONTRACTORS.every((id) => !("order" in JSON.parse(siteGave(r, id, "offer").signed.statement).about))],
         ["the answer does not say that no other site was asked", !a.text?.includes(NO_OTHER_SITE)],
       ];
     },
@@ -5586,8 +5657,8 @@ const CASES = {
 };
 Object.assign(CASES, keptCases({ MAIN, ORIGINS, MODEL, router, target, wholeBuilding, play, giveLimit, slide, yesterday: YESTERDAY, beforeMidnight, afterMidnight, withSitesBack, sitesBack, rekeyLarkspur, bookInChat,
   upstream: TRIAL_UPSTREAM, trialModel: TRIAL_MODEL }));
-const H = { MAIN, ORIGINS, MODEL, BROWSER, EXAMPLE, BOOKED_TOO, router, browser, copy, target, wholeBuilding, counts, contractors: CONTRACTORS, watchPolicy, party, play, playExample, lengthOf, boardReceipt, changedSite, inTwoVisits, twoVisits, withSitesBack, addDays };
-Object.assign(CASES, layoutCases(H), choiceCases(H), limitCases(H), nextStepCases(H), listCases(H), buildingCases(H), visitorCases(H));
+const H = { MAIN, ORIGINS, MODEL, BROWSER, EXAMPLE, BOOKED_TOO, router, browser, copy, target, wholeBuilding, truth: TRUTH.target, trades: PRICE_LISTS, orderOf, priced, counts, contractors: CONTRACTORS, watchPolicy, party, play, playExample, lengthOf, boardReceipt, changedSite, inTwoVisits, twoVisits, withSitesBack, addDays };
+Object.assign(CASES, layoutCases(H), choiceCases(H), limitCases(H), nextStepCases(H), listCases(H), buildingCases(H), visitorCases(H), orderCases(H), foldedCases(H), streetCases(H));
 
 const unknown = ONLY?.filter((name) => !Object.hasOwn(CASES, name)) ?? [];
 if (unknown.length) throw new Error(`No such case: ${unknown.join(", ")}`);

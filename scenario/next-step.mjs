@@ -29,8 +29,10 @@ const ended = async (page) => {
   await idle(page);
   return look(page);
 };
-// Presses a step in the moment it can be pressed, as somebody does whose finger is on it already. Resolves to whether a message ran then.
-const atOnce = (page, n) => page.evaluate((step) => new Promise((done) => {
+// Presses a step in the moment it can be pressed, as somebody does whose finger is on it already. Resolves to whether a message ran then;
+// a step that can never be pressed ends the case, and not only this line of it.
+const atOnce = (page, n) => page.evaluate((step) => new Promise((done, fail) => {
+  setTimeout(() => fail(new Error(`step ${step} could not be pressed in 40 seconds`)), 40_000);
   const button = document.querySelector(`#board [data-step="${step}"]`);
   const press = () => {
     if (button.disabled) return false;

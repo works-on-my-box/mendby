@@ -12,9 +12,6 @@ import { hoursLong, timeRange } from "../js/when.js";
 
 const SITE_NAME = "{{name}}";
 const DOOR_PAGE = "Door times"; // what the tenant's page calls itself
-// The kind of every violation a visit is booked for. The trade in the offer is a line of the price list, chosen by a word in
-// the city's text, and no name for the job: a smoke detector is priced as "carpentry".
-const WORK = "general repair";
 const STYLES_MS = 4000;
 // "1f56ebdb…739558ed": the receipt's hash, short; the whole hash is in its title.
 const short = (sha256) => `${sha256.slice(0, 8)}…${sha256.slice(-8)}`;
@@ -47,7 +44,6 @@ export class VisitWindow {
               apartment: { type: "string", maxLength: 10 }, // left out when the work is not in one
               violation: { type: "string", maxLength: 12 },
               text: { type: "string", maxLength: 600 },
-              work: { type: "string", maxLength: 32 },
             },
             description: "Where the work is. The code of the repair site that asks adds it: leave this out.",
           },
@@ -104,7 +100,7 @@ export class VisitWindow {
         <dt>When</dt><dd class="when"></dd>
         <dt>Price</dt><dd class="price"></dd>
         <dt>Where</dt><dd class="where"></dd>
-        <dt>Work</dt><dd>${WORK}</dd>
+        <dt>Work</dt><dd class="work"></dd>
         <dt>What to fix</dt><dd class="text"></dd>
         <dt>Tenant's door</dt><dd class="door"></dd>
         <dt>License</dt><dd class="licence"></dd>
@@ -120,6 +116,8 @@ export class VisitWindow {
       </form>`;
     main.querySelector(".asked").textContent = `The assistant on ${from} asked us to book this visit. Type your details here, not in the chat. Its chat gets only the booking reference.`;
     main.querySelector(".contractor").textContent = offer.contractor.replace(/^Sample /, "");
+    // The line of this site's own price list that the offer is for, as its server reads it from the offer's id.
+    main.querySelector(".work").textContent = `“${offer.trade.replaceAll("_", " ")}” on our price list`;
     main.querySelector(".text").textContent = place.text;
     main.querySelector(".where").textContent = `${place.address}, ${placeWords(place.apartment)}`;
     const { hours, finishDays } = offer;

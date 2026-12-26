@@ -61,7 +61,7 @@ function open({ apartment = "11E", now = () => today, due = correctBy, id = "170
   const answer = async (id, value, { step, others = [] } = {}) => {
     const returned = [...others, value];
     const r = await page.takeAnswer(id, "", { step, returned });
-    if (r.ok) KeptBoard.answer(page, partners.find((p) => p.id === id), r.booking, returned);
+    if (r.ok || r.declined) KeptBoard.answer(page, partners.find((p) => p.id === id), r.booking, returned);
     return r;
   };
   // A new limit or a choice of the owner's. before: as on the board of the version before, which took them after a booking,
@@ -83,7 +83,7 @@ function open({ apartment = "11E", now = () => today, due = correctBy, id = "170
 async function offer(id, usd, at, { on = today, by = key[id], finishDays = 0, due = correctBy } = {}) {
   const o = { offerId: `${party[id].offerPrefix}-${createHash("sha256").update(`${usd}${at}${on}`).digest("hex").slice(0, 12).toUpperCase()}`, trade: "plaster_paint", borough: "BROOKLYN", correctBy: due, usd,
     windows: at.map((d) => `${addDays(today, d)}T${d % 2 ? "09" : "13"}:00`), licence: party[id].licence.number, validUntil: addDays(on, 2), hours: 2, finishDays };
-  return { ok: true, note: "not a field the page takes", line: await formatOfferLine(o), signed: await signStatement(offerStatement(party[id], o, on), by), times: await signStatement(timesStatement(party[id], o, on), by) };
+  return { ok: true, note: "not a field the page takes", line: await formatOfferLine(o), signed: await signStatement(offerStatement(party[id], { ...o, order: violation().text }, on), by), times: await signStatement(timesStatement(party[id], o, on), by) };
 }
 // The tenant's answer to the times the page asks about now: yes for the ones that open.
 async function door(page, open_, { on = today } = {}) {
@@ -549,6 +549,60 @@ test("the booked boards in a storage that is full, blocked or changed by hand: w
   stored.set(BOOKED, text);
   storage.blocked = true;
   assert.deepEqual([bookedVisits(), readBooked()], [[], null]);
+});
+
+test("a contractor's no to the kind of work comes back with the board, and goes when an offer of its own comes; it changes nothing but its row", async () => {
+  const no = { ok: false, declined: true, reason: "We do not do this kind of work.", note: "not a field the page takes" };
+  const b = open();
+  const same = async (what) => assert.deepEqual(state((await again(b.page, b.copy)).repair), state(b.page), what);
+  await b.limit(400);
+  assert.equal((await b.answer("thriftwell", no, { step: 1 })).declined, true);
+  assert.deepEqual(kept().log.at(-1), { from: "thriftwell", step: 1, gave: { ok: false, declined: true, reason: no.reason } });
+  await same("the no alone");
+  await b.answer("larkspur", await offer("larkspur", 310, [1, 2, 3]), { step: 1 });
+  await b.answer("tenant-door", await door(b.page, () => true), { step: 2 });
+  await same("a visit picked");
+  assert.deepEqual((await again(b.page, b.copy)).repair.problems("thriftwell"), [{ kind: "declined", reason: no.reason }]);
+  // Another reason in the storage is another row, and the same visit.
+  const text = stored.get(ITEM);
+  stored.set(ITEM, text.replace(no.reason, "We are closed."));
+  const other = (await again(b.page, b.copy)).repair;
+  assert.deepEqual([other.problems("thriftwell")[0].reason, other.receipt], ["We are closed.", b.page.receipt]);
+  stored.set(ITEM, text);
+  await b.answer("thriftwell", await offer("thriftwell", 235, [4, 5]), { step: 1 });
+  await same("its offer after all");
+  assert.deepEqual([b.page.offers.size, b.page.problems("thriftwell")], [2, []]);
+  // A no after its offer is no answer of the board's.
+  const { length } = kept().log;
+  await b.answer("thriftwell", no, { step: 1 });
+  assert.equal(kept().log.length, length);
+});
+
+test("a board that a tab kept before the contractors signed the city's order: none, and nothing throws; its booking stays in the list", async () => {
+  const before = async (log) => Promise.all(log.map(async (entry) => {
+    if (entry.step !== 1) return entry;
+    const { terms: [{ work, ...term }], about: { order, ...about }, ...rest } = JSON.parse(entry.gave.signed.statement);
+    return { ...entry, gave: { ...entry.gave, signed: await signStatement({ ...rest, terms: [term], about: { work, ...about } }, key[entry.from]) } };
+  }));
+  for (const apartment of ["11E", ""]) {
+    stored = new Map();
+    let day = today;
+    const b = open({ apartment, now: () => day });
+    await b.limit(400);
+    await b.answer("larkspur", await offer("larkspur", 310, [1, 2, 3]), { step: 1 });
+    if (apartment) await b.answer("tenant-door", await door(b.page, () => true), { step: 2 });
+    await b.answer("larkspur", await booking(b.page), { step: 3 });
+    assert.ok(b.page.booking);
+    const old = { ...kept(), log: await before(kept().log), receipt: "0".repeat(64) };
+    stored.set(BOOKED, JSON.stringify([old]));
+    // While the steps went on, and once it was booked: on the day itself and on a later one.
+    for (const item of [{ ...old, log: old.log.slice(0, 2), receipt: null }, { ...old, log: old.log.slice(0, -1) }, old]) {
+      stored.set(ITEM, JSON.stringify(item));
+      for (day of [today, addDays(today, 1)]) assert.equal(await KeptBoard.workedOutAgain(item, b.page, b.copy), null);
+    }
+    assert.deepEqual(bookedVisits().map((v) => v.reference), [b.page.booking.reference]);
+    assert.equal(KeptBoard.hasAnswers(KeptBoard.read(building.label, "17000001")), true, "so the board says that it could not be checked");
+  }
 });
 
 test("a storage that takes nothing: no part of a board is kept as if it were the whole, and nothing throws", async () => {

@@ -7,7 +7,17 @@
   "colour": "#2f4a3a",
   "offerPrefix": "LK",
   "licence": { "label": "Home improvement contractor license", "number": "SAMPLE-HIC-1001" },
-  "trades": ["carpentry", "plaster_paint", "doors_floors"],
+  "trades": ["plaster_paint", "doors_locks", "floors_tiles", "windows", "cabinets", "detectors", "roof_leaks"],
+  "tradeNotes": {
+    "plaster_paint": "walls and ceilings of plaster or drywall, and painting of any surface",
+    "doors_locks": "doors of every kind, with their frames, saddles, hinges, closers and locks",
+    "floors_tiles": "floors and floor coverings, and tiles on a floor or a wall",
+    "windows": "window sashes, panes, frames and sills, and window guards",
+    "cabinets": "cabinets, counters and shelves in a kitchen or a bathroom",
+    "detectors": "devices that detect smoke or carbon monoxide",
+    "roof_leaks": "repairing a roof that leaks, also when the water comes through a ceiling below it; no new roof"
+  },
+  "decline": "none_of_these",
   "boroughs": ["BROOKLYN", "QUEENS", "MANHATTAN", "BRONX", "STATEN ISLAND"],
   "visitHours": 2,
   "knownKeys": ["MCIRIR_sWRhamUMFQAAc_oPdeUj6ZrLKL22wfS7Vh2E"]

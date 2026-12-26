@@ -243,8 +243,10 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 .windows .answer-no { color: var(--muted); }
 .windows .picked { background: var(--yes-bg); font-weight: 700; }
 .licence, .signed, .verdict, .detail { flex-basis: 100%; font-size: 12.5px; color: var(--muted); }
-/* Under the contractors: the sentence they were all sent and what each one's assistant ran for it. */
-#systems { margin-top: 8px; font-size: 13px; }
+/* Under the contractors: what their assistants made of the city's order and, folded, the request they were all sent and what
+   each one's assistant ran for it. */
+#one-order { margin: 10px 0 0; font-size: 14px; line-height: 1.4; }
+#systems { margin-top: 4px; font-size: 13px; }
 #systems summary { cursor: pointer; color: var(--accent); font-weight: 600; }
 #systems p { margin: 6px 0 0; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
 .ran > span { display: inline-block; max-width: 100%; }
@@ -263,13 +265,39 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
   body[data-plan="on"] .row { display: grid; grid-template-columns: 124px minmax(0, 1fr); column-gap: 16px; padding: 12px 0; }
   body[data-plan="on"] .row > * { grid-column: 2; }
   body[data-plan="on"] .row > h3 { grid-column: 1; grid-row: 1; margin: 10px 0 0; }
-  body[data-plan="on"] :is(.steps, #step-3-note, #board-answers) { margin-left: 140px; }
+  body[data-plan="on"] :is(.steps, #board-answers) { margin-left: 140px; }
   body[data-plan="on"] .party-offer :is(.detail, .licence, .signed) { flex-basis: auto; }
   body[data-plan="on"] .party-offer { gap: 2px 12px; margin-top: 4px; }
 }
 @media (min-width: 1200px) {
   body[data-plan="on"] .limit { display: flex; align-items: center; gap: 10px; width: auto; }
 }
+
+/* With a visit picked (Board.foldBoard) the contractors and the tenant are a line each: a button, which opens what is
+   under it. What the line says already is not there again. */
+.party-line {
+  display: block; position: relative; width: 100%; min-height: 40px; padding: 6px 36px 6px 12px;
+  border: 0; border-radius: 8px; background: none; color: inherit; font-size: 14.5px; line-height: 1.4; text-align: left;
+}
+.party-line:hover { background: #f6f7f9; }
+.party-line .party-tag { margin-left: 2px; white-space: nowrap; }
+.party-line::after {
+  content: ""; position: absolute; right: 15px; top: 50%; width: 8px; height: 8px; margin-top: -7px;
+  border: solid var(--accent); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.party-line[aria-expanded="true"]::after { margin-top: -2px; transform: rotate(225deg); }
+/* On a phone these words are the second line, whole. */
+.party-words { display: inline-block; }
+.party[data-state="yes"] .party-words { font-weight: 700; color: var(--yes); }
+.party[data-state="no"] .party-words { color: var(--no); }
+#board[data-folded] .party { margin-top: 6px; padding: 0; }
+#board[data-folded] .party-body { padding: 0 12px 10px; }
+#board[data-folded] :is([data-row="contractors"] .party-name, .party-status, .price) { display: none; }
+#board[data-folded] :is([data-row="contractors"], [data-row="tenant"]) { display: block; padding: 0; border-bottom: 0; }
+#board[data-folded] :is([data-row="contractors"], [data-row="tenant"]) > h3 { display: none; }
+#board[data-folded] [data-row="contractors"] { margin-top: 14px; }
+#board[data-folded] .steps { margin-left: 0; }
+@media (max-width: 1023px), (pointer: coarse) { .party-line { min-height: 44px; } }
 
 /* The consent card, in the row of the partner being asked */
 .consent { margin-top: 10px; padding: 12px; border: 2px solid var(--accent); border-radius: 8px; background: var(--surface); }
@@ -328,9 +356,6 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 /* A step this violation does not need (step 2 for the whole building): greyed out, never marked done. */
 #board .steps .step[data-skip]:disabled { background: var(--wait-bg); border-color: var(--wait-bg); color: #565e6c; }
 #board .steps .step[data-skip]:disabled::before { content: none; }
-/* While step 3 can be pressed: what its price is of. */
-#step-3-note { margin: 8px 0 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
-#step-3-note:empty { display: none; }
 /* What the contractors' answers came to, right under the buttons. */
 #board-answers { margin: 0; padding-top: 10px; font-size: 14px; font-weight: 600; }
 #board-answers:empty { display: none; }
@@ -372,6 +397,8 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 }
 .choice:hover:enabled { background: var(--accent-weak); }
 .choice:disabled { border-color: #8b94a3; color: #565e6c; }
+/* Copy this job: the building's list on the page is another building's by now. */
+#board:not([data-listed]) .choice[data-job] { display: none; }
 #board-result .sandbox-tail { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 #board-result .why { margin-top: 6px; font-size: 13.5px; }
 #board-result .why p { margin: 4px 0 0; }
@@ -520,4 +547,5 @@ body[data-example] #assistant-status::before { background: #9aa2ae; }
   .due { margin-left: 0; flex-basis: 100%; }
   #board, .board-empty { padding: 16px; }
   .steps .step { padding: 6px 10px; }
+  #board[data-folded] .steps { grid-template-columns: 1fr; }
 }

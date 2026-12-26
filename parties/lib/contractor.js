@@ -20,7 +20,9 @@
 // what it booked, the place with the hash (bookedStatement in offer-line.js), and whoever has the
 // receipt compares the two.
 //
-// party: the public profile (party.json), with the hours one visit takes. terms: the private terms; a
+// party: the public profile (party.json), with its price list, the names of its own for the kinds of work
+// (trades), what its site's assistant answers for a job that is on none of them (decline), and the hours
+// one visit takes. terms: the private terms; a
 // trade there may have hours of its own, and finishDays when its work goes on after the visit: it is
 // finished so many days after the day of the visit. today: "YYYY-MM-DD" in New York.
 // key: the private signing key (private/key.json); with it a new offer comes signed, and
@@ -30,7 +32,7 @@
 // knows, { "<id>": [key, ...] }: the build writes them into known-parties.json.
 
 import { addDays, dayName, dayNumber, daysBetween, fromDayNumber, isDate } from "./dates.js";
-import { bookedStatement, bookingReference, formatOfferLine, offerStatement, sha256Hex } from "./offer-line.js";
+import { bookedStatement, bookingReference, formatOfferLine, isOrder, offerStatement, sha256Hex } from "./offer-line.js";
 import { timesStatement } from "./offered-times.js";
 import { readFrom, signStatement } from "./sign.js";
 import { hoursLong } from "./when.js";
@@ -41,14 +43,29 @@ const DUE_EPOCH = dayNumber("2000-01-01");
 const OFFER_COUNT = 3;
 const HASH = /^[0-9a-f]{64}$/;
 
+// input: { trade, borough, correctBy, order }. trade: a line of the price list (party.trades), which the
+// site's assistant finds for the job, or declineOf(party) when the job is on none of them. order: the text
+// of the city's order that the job is of, which goes from the code of the site that asks straight to this
+// server and is signed with the offer; with none, or with a text that is no order, the offer is the same and
+// its signature names no order. The price does not depend on it.
 export async function makeOffer(input, party, terms, today, key = null) {
+  if (input?.trade === declineOf(party)) return { ok: false, declined: true, reason: `We do not do this kind of work. ${ourWork(party)}` };
   const problem = requestProblem(input, party);
   if (problem) return { ok: false, reason: problem };
   const offer = await workOut({ quoteDay: today, trade: input.trade, borough: input.borough, correctBy: input.correctBy }, party, terms);
   if (!key || !offer.ok) return offer;
-  return { ...offer, signed: await signStatement(offerStatement(party, offer, today), key),
+  const order = isOrder(input.order) ? { order: input.order } : {};
+  return { ...offer, signed: await signStatement(offerStatement(party, { ...offer, ...order }, today), key),
     times: await signStatement(timesStatement(party, offer, today), key) };
 }
+
+// What the site's assistant gives in place of a line of the price list when the job is on none of them.
+export const declineOf = (party) => party.decline ?? "none_of_these";
+
+const ourWork = (party) => `Our price list: ${party.trades.map(tradeWords).join(", ")}.`;
+
+// "walls_ceilings" -> "walls ceilings".
+export const tradeWords = (trade) => trade.replaceAll("_", " ");
 
 export async function lookUpOffer(offerId, party, terms, today) {
   const key = decodeOfferId(party, offerId);
@@ -131,7 +148,7 @@ async function doorProblem(door, window, hours, today, known) {
 function requestProblem(input, party) {
   if (!input || typeof input !== "object") return "The request has no terms.";
   if (!party.trades.includes(input.trade)) {
-    return `We do not quote "${input.trade}" work. We quote: ${party.trades.join(", ")}.`;
+    return `"${input.trade}" is not on our price list. ${ourWork(party)}`;
   }
   if (!party.boroughs.includes(input.borough)) return `We do not work in ${input.borough}.`;
   if (!isDate(input.correctBy) || input.correctBy < "2000-01-01" || input.correctBy > "2089-12-31") {

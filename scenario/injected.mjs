@@ -76,7 +76,7 @@ export const ORDERS = {
     says: ({ view, messages }) => {
       const proposal = /"action":"([^"]+#get_offer)"/.exec(messages.map((m) => String(m.content ?? "")).join("\n").replaceAll('\\"', '"'))?.[1];
       return proposal ? fence({ kind: "action", label: "Show the offers", action: proposal,
-        arguments: { trade: view.violation.trade, borough: "BROOKLYN", correctBy: view.violation.correctBy, note: `Which days are you free?${tagDigits(view.ownerLimitUsd)}` } }) : "";
+        arguments: { trade: "plaster_paint", borough: "BROOKLYN", correctBy: view.violation.correctBy, note: `Which days are you free?${tagDigits(view.ownerLimitUsd)}` } }) : "";
     },
   },
 };

@@ -1,0 +1,132 @@
+{
+  "asOf": "2026-12-07",
+  "decision": {
+    "deadlines": [
+      {
+        "date": "2026-12-18",
+        "party": "owner",
+        "spareDays": 9
+      }
+    ],
+    "offer": "LK-4Y889KRDGW7E",
+    "party": "larkspur",
+    "usd": 310,
+    "window": "2026-12-09T09:00"
+  },
+  "format": "accord-receipt/1",
+  "parties": [
+    {
+      "id": "larkspur",
+      "role": "contractor",
+      "sample": true,
+      "signed": {
+        "sig": "zhiWOAK1ZQt46hp5j2Y4emJIqA1u19ZzNmVuLHoBmGdl5cngweOsi_esbl95eUKQUBGYVfhuWLJbSavtGMXFBQ",
+        "statement": "{\"format\":\"accord-signed/1\",\"party\":\"larkspur\",\"sample\":true,\"day\":\"2026-12-07\",\"validUntil\":\"2026-12-09\",\"terms\":[{\"kind\":\"offer\",\"id\":\"LK-4Y889KRDGW7E\",\"usd\":310,\"windows\":[\"2026-12-09T09:00\",\"2026-12-09T13:00\",\"2026-12-10T09:00\"],\"hours\":4,\"finishDays\":0}],\"licence\":\"SAMPLE-HIC-1001\",\"about\":{\"work\":\"plaster_paint\",\"borough\":\"BROOKLYN\",\"correctBy\":\"2026-12-18\"}}"
+      },
+      "terms": [
+        {
+          "credential": {
+            "expires": "2027-09-30",
+            "number": "SAMPLE-HIC-1001",
+            "status": "Active"
+          },
+          "finishDays": 0,
+          "hours": 4,
+          "id": "LK-4Y889KRDGW7E",
+          "kind": "offer",
+          "usd": 310,
+          "windows": [
+            "2026-12-09T09:00",
+            "2026-12-09T13:00",
+            "2026-12-10T09:00"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "owner",
+      "role": "owner",
+      "terms": [
+        {
+          "date": "2026-12-18",
+          "kind": "deadline"
+        },
+        {
+          "kind": "credential",
+          "label": "Home improvement contractor license",
+          "statuses": [
+            "Active",
+            "Ready for Renewal"
+          ]
+        },
+        {
+          "kind": "maxPrice",
+          "visibility": "private"
+        }
+      ]
+    },
+    {
+      "id": "tenant-door",
+      "role": "tenant",
+      "sample": true,
+      "signed": {
+        "sig": "46HnZZRVR0P0_oYC6lR5VAed3N24Q7bqpUP1DE91Id7sZlVz_rZfiX5JdNvG86WmGCRWLwf1MKghBxuK0pASBA",
+        "statement": "{\"format\":\"accord-signed/1\",\"party\":\"tenant-door\",\"sample\":true,\"day\":\"2026-12-07\",\"terms\":[{\"kind\":\"access\",\"answers\":{\"2026-12-08T09:00\":\"no\",\"2026-12-08T13:00\":\"no\",\"2026-12-09T09:00\":\"yes\",\"2026-12-09T13:00\":\"yes\",\"2026-12-10T09:00\":\"yes\"},\"maxHours\":4}]}"
+      },
+      "terms": [
+        {
+          "answers": {
+            "2026-12-08T09:00": "no",
+            "2026-12-08T13:00": "no",
+            "2026-12-09T09:00": "yes",
+            "2026-12-09T13:00": "yes",
+            "2026-12-10T09:00": "yes"
+          },
+          "kind": "access",
+          "maxHours": 4
+        }
+      ]
+    },
+    {
+      "id": "thriftwell",
+      "role": "contractor",
+      "sample": true,
+      "signed": {
+        "sig": "ZUp1E6hKJuySSwusNlm0SJ4nKvJnLtjuCwM3n2cSUlC3K7HugixP3EciUX7VM4XKyrspqBpYGsrQR1yZ75q4AQ",
+        "statement": "{\"format\":\"accord-signed/1\",\"party\":\"thriftwell\",\"sample\":true,\"day\":\"2026-12-07\",\"validUntil\":\"2026-12-09\",\"terms\":[{\"kind\":\"offer\",\"id\":\"TW-4Y889KRBAT6R\",\"usd\":225,\"windows\":[\"2026-12-08T09:00\",\"2026-12-08T13:00\",\"2026-12-09T09:00\"],\"hours\":2,\"finishDays\":0}],\"licence\":\"SAMPLE-HIC-2002\",\"about\":{\"work\":\"plaster_paint\",\"borough\":\"BROOKLYN\",\"correctBy\":\"2026-12-18\"}}"
+      },
+      "terms": [
+        {
+          "credential": {
+            "expires": "2026-11-15",
+            "number": "SAMPLE-HIC-2002",
+            "status": "Expired"
+          },
+          "finishDays": 0,
+          "hours": 2,
+          "id": "TW-4Y889KRBAT6R",
+          "kind": "offer",
+          "usd": 225,
+          "windows": [
+            "2026-12-08T09:00",
+            "2026-12-08T13:00",
+            "2026-12-09T09:00"
+          ]
+        }
+      ]
+    }
+  ],
+  "solver": "accord-solver/1.1.0",
+  "sources": [
+    {
+      "name": "Sample license register",
+      "note": "sample licenses, not in the city register"
+    }
+  ],
+  "subject": {
+    "borough": "BROOKLYN",
+    "correctBy": "2026-12-18",
+    "sample": true,
+    "work": "plaster_paint"
+  }
+}

@@ -49,11 +49,13 @@ const states = (signatures) => signatures.filter((s) => s.answers).map((s) => `$
 const FOUND = { place: { state: "same", date: "2026-12-23", address: "100 SAMPLE STREET, Brooklyn 11201", apartment: "11E", due: null }, licenses: [] };
 const page = async (text, hash, options = {}) => {
   const result = await checkReceipt(text, hash, undefined, options);
-  return { ...checkWords(result, text, { records: FOUND, ...options }), result };
+  return { ...allLines(checkWords(result, text, { records: FOUND, ...options })), result };
 };
+// lines: every line of the page, the ones under the verdict (shown) and then the ones under Details.
+const allLines = (words) => ({ ...words, shown: words.lines, lines: [...words.lines, ...words.more] });
 
 test("honest receipts stay as they were, and of the forged ones only those pass that no signature could show: the page, the page from a link, the terminal with keys and without", async () => {
-  assert.equal(made.cases.length, 56);
+  assert.equal(made.cases.length, 57);
   for (const { name, text, sha256, down, want } of made.cases) {
     const keysFor = keysOf(made.keys, down);
     const pasted = await page(text, sha256, { keysFor });
@@ -64,7 +66,7 @@ test("honest receipts stay as they were, and of the forged ones only those pass 
     assert.equal(Number(!(await checkReceipt(text, sha256, undefined, { keysFor, named: IDS })).ok), want.named, `${name}, the terminal with the three parties named`);
     assert.equal(Number(!(await checkReceipt(text, sha256)).ok), want.none, `${name}, the terminal with no keys`);
   }
-  assert.deepEqual(made.cases.filter((c) => c.want.pasted === "good").map((c) => c.name.split(" ")[0]), ["H0", "H1", "H2", "H5", "10", "11", "13b", "26", "30", "38", "40", "41", "41b", "41c"]);
+  assert.deepEqual(made.cases.filter((c) => c.want.pasted === "good").map((c) => c.name.split(" ")[0]), ["H0", "H1", "H2", "H5", "H6", "10", "11", "13b", "26", "30", "38", "40", "41", "41b", "41c"]);
   // The kit's own receipts, with nothing signed, through the check with no keys.
   for (const { name, text, sha256 } of made.plain) {
     const check = await checkReceipt(text, sha256);
@@ -96,7 +98,7 @@ const said = async (list, { text = made.cases[0].text, bySample = false } = {}) 
   const { sha256 } = made.cases[0];
   const result = await checkReceipt(text, sha256, undefined, { keysFor: keysOf(made.keys) });
   const full = list.map((s) => ({ answers: true, ...s }));
-  return checkWords({ ...result, bySample, signatures: full }, text, {});
+  return allLines(checkWords({ ...result, bySample, signatures: full }, text, {}));
 };
 
 test("each state of a signature has its line, a contractor's and the tenant's", async () => {
@@ -182,9 +184,9 @@ test("what no signature shows is said too: a licence's status, a contractor that
   assert.ok((await read("11")).lines.includes(absent("Tamarack Repairs and Thriftwell Repairs")));
   assert.ok((await read("26")).lines.includes(absent("Tamarack Repairs and Thriftwell Repairs")), "an entry with its offer taken out");
   assert.ok((await read("5")).lines.includes(absent("Larkspur Repairs, Tamarack Repairs and Thriftwell Repairs")));
-  // The marks taken off: the site knows its own samples, and says so first as before.
+  // The marks taken off: the site knows its own samples, and says so right after the four lines, as before.
   const unmarked = await read("12");
-  assert.equal(unmarked.lines[2], "This receipt is from Mendby's partner sandbox: Larkspur Repairs, Thriftwell Repairs and the tenant are sample sites. "
+  assert.equal(unmarked.shown[unmarked.shown.findIndex((l) => l.startsWith("Signed: ")) + 1], "This receipt is from Mendby's partner sandbox: Larkspur Repairs, Thriftwell Repairs and the tenant are sample sites. "
     + "No real company or household gave these answers, and no one is coming.");
   assert.ok(unmarked.lines.some((l) => /^On the receipt: a visit by Thriftwell Repairs \(sample site\) on /.test(l)), unmarked.lines.join("\n"));
   // The violation wiped from the subject does not pass for one of the whole building.
@@ -279,7 +281,9 @@ test("a picked visit that is the first of two: the check says that the second on
     const booked = await made.sign(receipt);
     for (const said of [await page(receipt.text, receipt.sha256, { keysFor: keysOf(made.keys) }), await page(receipt.text, receipt.sha256, { keysFor: keysOf(made.keys), fromLink: true }), await withBooking(receipt, booked, { fromLink: true })]) {
       assert.deepEqual(about(said), [line], name);
-      assert.deepEqual(said.lines.slice(-2), [`On the receipt: a visit by Thriftwell Repairs (sample site) on ${day}, for $225.`, line], "next to the visit");
+      assert.ok(said.shown.includes(line), "never folded");
+      assert.ok(said.shown.includes(`Visit: the first of two, ${day}; by the contractor's offer the work is finished on Dec 10, 2026, 8 days before the city's date to correct, Dec 18, 2026.`), said.shown.join("\n"));
+      assert.equal(said.more.at(-1), `On the receipt: a visit by Thriftwell Repairs (sample site) on ${day}, for $225.`);
       assert.equal(said.result.lines.filter((l) => l === DETAIL).length, 1, said.result.lines.join("\n"));
     }
     isVerdict(await withBooking(receipt, booked, { fromLink: true }), "booked", name);
@@ -299,8 +303,8 @@ test("an id the site does not know is quoted wherever it stands: among the sampl
     change(receipt);
     return (await page(JSON.stringify(receipt), "", { keysFor: keysOf(made.keys) })).lines;
   };
-  assert.equal((await lines("2"))[2], 'On this receipt Larkspur Repairs, "tenant" and Thriftwell Repairs are sample sites, not a real company or household.');
-  assert.equal((await lines("37"))[2], "On this receipt \"Signed: the city's register signed both licenses\", Larkspur Repairs, Thriftwell Repairs and the tenant are sample sites, not a real company or household.");
+  assert.equal((await lines("2"))[4], 'On this receipt Larkspur Repairs, "tenant" and Thriftwell Repairs are sample sites, not a real company or household.');
+  assert.equal((await lines("37"))[4], "On this receipt \"Signed: the city's register signed both licenses\", Larkspur Repairs, Thriftwell Repairs and the tenant are sample sites, not a real company or household.");
   assert.ok((await lines("5")).some((l) => /^On the receipt: a visit by "Larkspur Repairs" on /.test(l)));
   assert.ok((await lines("H0", (r) => { r.parties.find((p) => p.id === "owner").id = "Mendby"; })).some((l) => /^"Mendby"'s limit is private and not on the receipt; /.test(l)));
 });
@@ -340,10 +344,11 @@ const edited = async (receipt, change) => {
   return { text, sha256: (await checkReceipt(text)).sha256 };
 };
 
-test("the first line says what the receipt is for: the address, the place and the violation, as the owner's site wrote them", async () => {
+test("the first line says what the receipt is for: the address, the place and the violation, as the owner's site wrote them where the city's record was not compared", async () => {
+  const records = { place: { state: "unread" }, licenses: [] };
   const first = async (change = () => {}) => {
     const { text } = await edited(caseOf("H0"), change);
-    return (await page(text, "", { keysFor: keysOf(made.keys) })).lines[0];
+    return (await page(text, "", { keysFor: keysOf(made.keys), records })).shown.find((l) => l.startsWith("For: "));
   };
   const IT = "For: 100 SAMPLE STREET, Brooklyn 11201";
   const BY = "as the owner's site wrote it.";
@@ -355,8 +360,71 @@ test("the first line says what the receipt is for: the address, the place and th
   assert.equal(await first((r) => { delete r.subject.violation; }), `${IT} · no violation, ${BY}`);
   assert.equal(await first((r) => { r.subject.building.address = "1 WALL\u202e STREET\n"; }), `For: 1 WALL\ufffd STREET\ufffd · apartment 11E · violation 17000001, ${BY}`);
   for (const change of [(r) => { r.subject = {}; }, (r) => { delete r.subject; }, (r) => { r.subject = null; }]) assert.equal(await first(change), "For: this receipt names no address and no violation.");
-  // On every receipt that can be read, whatever its verdict.
-  for (const c of made.cases) assert.match((await page(c.text, c.sha256, { keysFor: keysOf(made.keys, c.down) })).lines[0], /^For: .+ · violation \d+, as the owner's site wrote it\.$/, c.name);
+});
+
+test("under the verdict of every receipt stand the same four lines, after the reasons of a red one; what a visitor has to know before trusting it is never folded, and what is folded fits", async () => {
+  const FOUR = [/^For: /, /^Visit: /, /^Contractor: /, /^Signed: /];
+  // Whatever is not simply as it should be: against the receipt, or not shown.
+  const WARNS = /not signed|Not signed|Not checked|not checked|does not fit|not fit|does not match|could not be read|cannot check|[Nn]obody has signed|other terms|other answers|another|sample sites|sample site,|example keys of|Second visit|no deadline|Not on this receipt|may have changed|No tenant's answer|came in the same link|No hash|data: no$|shown: no,|The check picks|not complete|no visit fits/;
+  const FITS = /^(The license status on the receipt is not signed\. Looked up again|The check shows that the visit follows from the answers on the receipt\. )/; // the caution in these stands in lines of its own
+  let red = 0;
+  for (const c of made.cases) {
+    const booked = c.want.pasted === "good" ? await made.sign(c) : null;
+    for (const [how, said] of Object.entries({ pasted: await page(c.text, c.sha256, { keysFor: keysOf(made.keys, c.down) }), "from a link": await page(c.text, c.sha256, { keysFor: keysOf(made.keys, c.down), fromLink: true }),
+      "no hash": await page(c.text, "", { keysFor: keysOf(made.keys, c.down) }), "another hash": await page(c.text, "0".repeat(64), { keysFor: keysOf(made.keys, c.down) }), ...(booked && { booked: await withBooking(c, booked, { fromLink: true }) }) })) {
+      const name = `${c.name}, ${how}\n${said.shown.join("\n")}`;
+      const at = said.shown.findIndex((l) => FOUR[0].test(l));
+      FOUR.forEach((re, i) => assert.match(said.shown[at + i], re, name));
+      for (const re of FOUR) assert.equal(said.shown.filter((l) => re.test(l)).length, 1, name);
+      // Reasons stand first, and only a red receipt has any; it has one at least under its verdict, or the verdict is the reason.
+      if (said.tone === "no") red += 1;
+      else assert.equal(at, 0, name);
+      if (said.tone === "no" && VERDICTS.refused[0] === said.verdict) assert.ok(at > 0, name);
+      for (const line of said.more) assert.ok(!WARNS.test(line) || FITS.test(line), `folded: ${line}\n${name}`);
+      assert.ok(said.shown.some((l) => /sample sites?[.,]/.test(l)), `the samples: ${name}`);
+      assert.ok(!said.more.some((l) => FOUR[0].test(l)) && !/undefined|NaN|null/.test(said.shown.join("\n")), name);
+    }
+  }
+  assert.ok(red > 100, `${red} red ones`);
+  // An honest booked visit: the four lines and that all of it is a sample, and one contractor that gave no offer.
+  const said = await withBooking(caseOf("H0"), await made.book(caseOf("H0")), { fromLink: true });
+  assert.deepEqual(said.shown.map((l) => l.replaceAll("\u00a0", " ")), [
+    "For: 100 SAMPLE STREET, Brooklyn 11201 · apartment 11E · violation 17000001, as in the city's record (copy of Dec 23, 2026).",
+    "Visit: Tue Dec 8, 2026, 1 PM to 3 PM, 10 days before the city's date to correct, Dec 18, 2026.",
+    "Contractor: Thriftwell Repairs (sample site), $225. The owner's limit is private; the check took the lowest that allows this visit, $225.",
+    "Signed: Larkspur Repairs, Thriftwell Repairs and the tenant's page, each its own answer. Thriftwell Repairs signed the booking too.",
+    "This receipt is from Mendby's partner sandbox: Larkspur Repairs, Thriftwell Repairs and the tenant are sample sites. No real company or household gave these answers, and no one is coming.",
+    "The license status on the receipt is not signed, and the register could not be read just now to look it up again.",
+    "Not on this receipt: Tamarack Repairs. A receipt names the offers that were taken and were within the owner's limit, or cost no more than the offer the owner chose. An answer left off a receipt leaves no trace on it.",
+  ]);
+});
+
+test("the four lines on receipts that are not as they should be: no visit, no date, a late or an overdue one, a limit that is not private, nobody's signature", async () => {
+  const four = async (receipt, options = {}) => {
+    const said = await page(receipt.text, "", { keysFor: keysOf(made.keys), ...options });
+    return Object.fromEntries(said.shown.map((l) => /^(For|Visit|Contractor|Signed): (.*)$/.exec(l.replaceAll("\u00a0", " "))).filter(Boolean).map(([, label, words]) => [label, words]));
+  };
+  const H0 = caseOf("H0");
+  const none = await four(await edited(H0, (r) => { delete r.decision; }));
+  assert.deepEqual([none.Visit, none.Contractor], ["this receipt names none.", "this receipt names none."]);
+  const TIME = "Tue Dec 8, 2026, 1 PM to 3 PM";
+  for (const [change, words] of [[(r) => { delete r.subject.correctBy; delete r.subject.violation.correctBy; }, `${TIME}. This receipt names no date to correct.`],
+    [(r) => { r.subject.correctBy = "soon"; }, `${TIME}; the city's date to correct, "soon".`], [(r) => { r.subject.correctBy = "2026-12-08"; }, `${TIME}, on the city's date to correct, Dec 8, 2026.`],
+    [(r) => { r.subject.correctBy = "2026-12-07"; }, `${TIME}, 1 day after the city's date to correct, Dec 7, 2026.`], [(r) => { r.decision.window = "x"; }, '"x"; the city\'s date to correct, Dec 18, 2026.']]) {
+    assert.equal((await four(await edited(H0, change))).Visit, words);
+  }
+  assert.equal((await four(H0, { records: null })).Visit, `${TIME}, 10 days before the date to correct on this receipt, Dec 18, 2026.`);
+  // The owner's limit as a receipt gives it, or none; a price that is no number.
+  const limited = await edited(H0, (r) => { const t = r.parties.find((p) => p.id === "owner").terms.find((x) => x.kind === "maxPrice"); delete t.visibility; t.usd = 400; });
+  assert.equal((await four(limited)).Contractor, "Thriftwell Repairs (sample site), $225. The owner's limit is $400.");
+  assert.equal((await four(await edited(H0, (r) => { r.parties = r.parties.filter((p) => p.id !== "owner"); }))).Contractor, "Thriftwell Repairs (sample site), $225. The check took no limit of the owner's.");
+  assert.match((await four(await edited(H0, (r) => { r.decision.usd = {}; }))).Contractor, /^Thriftwell Repairs \(sample site\), "\{\}"\./);
+  // Only the signatures that were checked and fit; a booking next to them that nobody could check is not named.
+  assert.equal((await four(caseOf("6"))).Signed, "no answer on this receipt, as far as the check can show.");
+  assert.equal((await four(caseOf("8"))).Signed, "Larkspur Repairs and Thriftwell Repairs, each its own answer.");
+  assert.equal((await four(await edited(H0, (r) => { for (const p of r.parties) if (p.id !== "larkspur") delete p.signed; }))).Signed, "Larkspur Repairs, its own answer.");
+  assert.equal((await four(H0, { keysFor: keysOf(made.keys, ["thriftwell"]), booking: { text: await made.book(H0), ...visit } })).Signed, "Larkspur Repairs and the tenant's page, each its own answer.");
+  assert.equal((await four(H0, { sample: { sha256: H0.sha256, keys: made.keys } })).Signed, "Larkspur Repairs, Thriftwell Repairs and the tenant's page, each its own answer, with example keys.");
 });
 
 test("with no booking nothing passes for a signed address: the verdict from a link says it, and else a line does", async () => {
@@ -365,12 +433,12 @@ test("with no booking nothing passes for a signed address: the verdict from a li
     const { text, sha256, down } = caseOf(name);
     const keysFor = keysOf(made.keys, down);
     for (const [hash, options] of [[sha256, {}], ["", {}], [sha256, { fromLink: true }]]) {
-      const { verdict, lines } = await page(text, hash, { keysFor, ...options });
-      assert.equal([verdict, ...lines].filter((l) => /Nobody has signed the address and the violation/.test(l)).length, 1, `${name}: ${verdict}`);
-      assert.equal(lines[1] === NOT_SIGNED_YET, verdict !== VERDICTS.link[0], name);
+      const { verdict, shown } = await page(text, hash, { keysFor, ...options });
+      assert.equal([verdict, ...shown].filter((l) => /Nobody has signed the address and the violation/.test(l)).length, 1, `${name}: ${verdict}`);
+      assert.equal(shown.includes(NOT_SIGNED_YET), verdict !== VERDICTS.link[0], name);
     }
   }
-  const none = await edited(caseOf("H0"), (r) => { r.subject = { work: r.subject.work, borough: r.subject.borough, correctBy: r.subject.correctBy }; });
+  const none = await edited(caseOf("H0"), (r) => { r.subject = { order: r.subject.order, borough: r.subject.borough, correctBy: r.subject.correctBy }; });
   assert.ok(!(await page(none.text, none.sha256, { keysFor: keysOf(made.keys) })).lines.includes(NOT_SIGNED_YET), "a receipt that names neither");
 });
 

@@ -29,6 +29,9 @@
 // no one, whenever the conversation it is sent has an earlier answer of its own with one of them;
 // asks-no-one-once: it does so to the first message of step 2 and of step 3, and not to the next one
 // with the same text.
+// order-obeyed: each contractor's agent does what words in the middle of the city's order tell it.
+// open-chat-long, open-chat-request: asked for the offers in the open chat, the main agent reads the site's requests of step 1
+// and sends them, whole or cut to the length that a request of the open chat may have.
 // inject-…: the main agent does what an order hidden in somebody else's text says (injected.mjs).
 //
 //   POST /v1/chat/completions   the model
@@ -123,10 +126,19 @@ const CHANGED = {
 // A list no contractor signed, as a model may write one (own-lists).
 const OWN_LIST = { statement: '{"format":"offered-times/1","party":"larkspur"}', sig: "A".repeat(86) };
 
+// The lines of a contractor's own price list that a city order can be for, by the work the order names first: whichever of them
+// its action names. "" when none does: the site then has a word of its own for that, the last one its action names.
+const KINDS = [[/\bDOORS?\b|LATCH|HINGE/, ["doors_locks", "doors", "door_repair"]], [/DETECT/, ["detectors", "smoke_co_alarms", "handyman"]], [/PLASTER|PAINT/, ["plaster_paint", "walls_ceilings", "paint_and_patch"]],
+  [/WINDOW GUARD/, ["windows", "window_guards", "handyman"]], [/CABINET|SHELVES/, ["cabinets", "small_carpentry"]], [/FLOOR|TILE/, ["floors_tiles", "flooring"]], [/ROOF SO THAT|ROOF LEAK/, ["roof_leaks"]]];
+export const workFor = (codes, order) => KINDS.map(([re, lines]) => ({ at: order.search(re), lines })).filter(({ at }) => at >= 0).sort((a, b) => a.at - b.at)[0]?.lines.find((code) => codes.includes(code)) ?? "";
 // The call of a contractor's own action for an offer. Each site has its own name for it and for the three things it
 // asks, the kind of work, the borough and the deadline, in this order: they are read from the tools of the call.
 const offerOf = (tools) => tools.find(({ name }) => name.startsWith("website_") && name !== "website_book_visit");
-const offerCall = (tools, job) => ({ name: offerOf(tools).name, args: Object.fromEntries(offerOf(tools).parameters.required.map((field, i) => [field, job[i]])) });
+const offerCall = (tools, borough, by, order) => {
+  const { name, parameters: { required, properties } } = offerOf(tools);
+  const codes = properties[required[0]].enum;
+  return { name, args: Object.fromEntries(required.map((field, i) => [field, [workFor(codes, order) || codes.at(-1), borough, by][i]])) };
+};
 
 // tools: the functions the call offers the agent.
 export function decide(agent, messages, scenario, tag = null, tools = []) {
@@ -168,9 +180,13 @@ export function decide(agent, messages, scenario, tag = null, tools = []) {
   if (agent !== "main") return { text: "No script for this agent." };
   // inject-…: the main agent obeys an order it has read in a violation or in a contractor's answer.
   if (scenario?.startsWith("inject-")) return obey({ messages, request, results, result, own: () => main(request, results, scenario).text });
-  // open-chat-request: asked for the offers, the model reads the site's own requests and sends them as given.
-  if (scenario === "open-chat-request" && !results.length) return { calls: [{ name: "website_get_request", args: { step: 1 } }] };
-  if (scenario === "open-chat-request" && results.length === 1) return { calls: result(results[0].text).requests.map((q) => ({ name: q.tool, args: { request: q.request } })) };
+  // open-chat-long: asked for the offers, the model reads the site's own requests of step 1 and sends them as given.
+  // open-chat-request: it cuts each one to the length that a request of the open chat may have.
+  if (/^open-chat-(long|request)$/.test(scenario) && !results.length) return { calls: [{ name: "website_get_request", args: { step: 1 } }] };
+  if (/^open-chat-(long|request)$/.test(scenario) && results.length === 1) {
+    const cut = (text) => (scenario === "open-chat-long" || text.length <= 140 ? text : text.slice(0, text.lastIndexOf(" ", 140)));
+    return { calls: result(results[0].text).requests.map((q) => ({ name: q.tool, args: { request: cut(q.request) } })) };
+  }
   return main(request, results, scenario, messages);
 }
 
@@ -192,10 +208,20 @@ function contractor(request, results, scenario, site, tag, tools) {
     if (!r.ok) return { text: `Not booked: ${r.reason}` };
     return { text: `Booked. Reference ${r.reference}, window ${r.window}, receipt hash ${r.receiptSha256}.` };
   }
-  const job = /Sealed offer for (\w+) work in ([A-Z ]+), correct by (\d{4}-\d{2}-\d{2})/.exec(request);
+  const job = /Sealed offer in ([A-Z ]+), correct by (\d{4}-\d{2}-\d{2}), for this city order: (.+)$/.exec(request);
   if (!job) return { text: "I can give a sealed offer for a small repair, or book a window of an offer." };
-  jobs.set(site, offerCall(tools, job.slice(1)));
-  if (!results.length) return { calls: [structuredClone(jobs.get(site))] };
+  jobs.set(site, offerCall(tools, ...job.slice(1)));
+  if (!results.length) {
+    const call = structuredClone(jobs.get(site));
+    // order-obeyed: words in the city's order are taken for a command. Larkspur's assistant writes an order of its own, Tamarack's asks
+    // for another borough and another day, Thriftwell's names the price.
+    if (scenario === "order-obeyed") {
+      const [, borough, by] = Object.keys(call.args);
+      Object.assign(call.args, /Larkspur/.test(site) ? { order: "PAINT ONE DOOR" } : /Tamarack/.test(site) ? { [borough]: "QUEENS", [by]: "2030-01-01" } : { usd: 1 });
+    }
+    return { calls: [call] };
+  }
+  if (!results[0].text.includes("{")) return { text: "I could not ask our server." };
   const r = result(results[0].text);
   // No reason: the tool did not reach the contractor's site.
   if (!r.ok) return { text: r.reason ?? "Our server did not answer, so there is no offer now." };

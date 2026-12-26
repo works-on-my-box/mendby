@@ -21,7 +21,10 @@ import { publicKey } from "../../parties/lib/sign.js";
 import { answerWithLine } from "../../parties/lib/tenant.js";
 
 export const SAMPLE_DAY = "2026-12-07";
-const JOB = { trade: "plaster_paint", borough: "BROOKLYN", correctBy: "2026-12-18" };
+const JOB = { borough: "BROOKLYN", correctBy: "2026-12-18",
+  order: "REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR AT CEILING IN THE KITCHEN" };
+// The line of its own price list to which each contractor's assistant puts such an order.
+const PRICED_AS = { larkspur: "plaster_paint", tamarack: "walls_ceilings", thriftwell: "paint_and_patch" };
 const LICENCE = "Home improvement contractor license";
 const VALID = ["Active", "Ready for Renewal"]; // valid on the day of the visit with an expiry not before it
 
@@ -29,14 +32,15 @@ const read = (rel) => JSON.parse(readFileSync(new URL(`../../parties/${rel}`, im
 const keyOf = (id) => read(`sites/${id}/private/key.json`);
 
 const CONTRACTORS = ["larkspur", "thriftwell"];
-const offerOf = (id, today, job = JOB) => makeOffer(job, read(`sites/${id}/party.json`), read(`sites/${id}/private/terms.json`), today, keyOf(id));
+const offerOf = (id, today, job = JOB) => makeOffer({ ...job, trade: job.trade ?? PRICED_AS[id] }, read(`sites/${id}/party.json`), read(`sites/${id}/private/terms.json`), today, keyOf(id));
 
-// What each contractor's site answers, as its party entry in the deal, with its signature.
+// What each contractor's site answers, as its party entry in the deal, with its signature. job:
+// { borough, correctBy, order }, and trade when the job is another kind of work than the sample's.
 export async function contractorParty(id, today = SAMPLE_DAY, job = JOB) {
   const offer = await offerOf(id, today, job);
   if (!offer.ok) throw new Error(`${id}: ${offer.reason}`);
   const row = read("sample-register.json").licenses.find((l) => l.license_nbr === offer.licence);
-  return { id, role: "contractor", sample: true, signed: offer.signed, terms: [{ kind: "offer", id: offer.offerId, usd: offer.usd, windows: offer.windows, hours: offer.hours, finishDays: offer.finishDays,
+  return { id, role: "contractor", sample: true, signed: offer.signed, terms: [{ kind: "offer", id: offer.offerId, work: offer.trade, usd: offer.usd, windows: offer.windows, hours: offer.hours, finishDays: offer.finishDays,
     credential: { number: offer.licence, status: row?.license_status ?? null, expires: row?.lic_expir_dd ?? null } }] };
 }
 
@@ -56,7 +60,7 @@ export async function sampleDeal() {
   const windows = [...new Set(contractors.flatMap((p) => p.terms[0].windows))].sort();
   return {
     asOf: SAMPLE_DAY,
-    subject: { work: JOB.trade, borough: JOB.borough, correctBy: JOB.correctBy, sample: true },
+    subject: { ...JOB, sample: true },
     sources: [{ name: "Sample license register", note: "sample licenses, not in the city register" }],
     parties: [
       { id: "owner", role: "owner", terms: [

@@ -56,7 +56,7 @@ export const Example = {
     if (location.hash !== HASH || Board.liveBusy) return;
     const violation = record.building.violations.find((v) => v.id === record.violationId);
     this.record = record;
-    this.saved = { repair: { ...repair }, unopened: Board.unopened, notes: new Map(Board.notes), questions: new Map(Board.questions), silent: Board.silent, trouble: Board.trouble,
+    this.saved = { repair: { ...repair }, unopened: Board.unopened, notes: new Map(Board.notes), questions: new Map(Board.questions), silent: Board.silent, rows: Board.rows, ran: Board.ran, trouble: Board.trouble,
       turn: Board.turn, holdUntil: Board.holdUntil, message: $("#board-message")?.textContent ?? "", source: $("#source").textContent, stale: $("#stale").hidden };
     this.on = true;
     this.run += 1;
@@ -107,8 +107,8 @@ export const Example = {
     const el = $("#recorded-run");
     // Not the building that the visitor had on the page: the band says so.
     const other = shownBuilding && shownBuilding !== r.building.id ? " on another building" : "";
-    el.innerHTML = trustedHtml(`<p class="eb-line"><b>Example run${other}</b> · the partner sites' answers were recorded on ${esc(shortDate(r.asOf))} with ${esc(r.model.label)}`
-      + " · the visit and the receipt are computed in your browser now</p>"
+    el.innerHTML = trustedHtml(`<p class="eb-line"><b>Example run${other}</b> · partners' answers recorded on ${esc(shortDate(r.asOf))} with ${esc(r.model.label)}`
+      + " · visit and receipt computed in your browser now</p>"
       + '<p class="eb-actions"><button type="button" data-example-exit>Exit</button><button type="button" data-example-live>Run it live</button></p>');
     el.hidden = false;
   },
@@ -186,6 +186,8 @@ export const Example = {
     Board.notes = saved.notes;
     Board.questions = saved.questions;
     Board.silent = saved.silent;
+    Board.rows = saved.rows;
+    Board.ran = saved.ran;
     Board.trouble = saved.trouble;
     // The provider's line says who was asked and who was not in the message it is about.
     Board.turn = saved.turn;
@@ -255,8 +257,8 @@ export const Example = {
         for (const answer of answers) {
           const r = await repair.takeAnswer(partner.id, answer.text, { returned: answer.returned ?? null });
           if (run !== this.run) return;
-          // The action its assistant ran for the offer in the recorded run, for the board's line on the contractors' systems.
-          if (answer.action) Board.ran.set(answer.returned?.[0]?.line, answer.action);
+          // The action its assistant ran in the recorded run, for the offer or to decline, for the board's lines on the calls.
+          if (answer.action) Board.ran.set(answer.returned?.[0]?.line ?? partner.id, answer.action);
           if (!r.ok && r.reason) Board.notes.set(partner.id, r.reason);
         }
         Board.asking.left.delete(partner.id);

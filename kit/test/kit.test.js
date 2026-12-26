@@ -54,13 +54,31 @@ async function dockDeal() {
 
 test("the party schema accepts what the two sample contractors' sites and the tenant's page answer", async () => {
   const today = todayIn();
-  const job = { trade: "carpentry", borough: "QUEENS", correctBy: addDays(today, 25) };
-  const live = [await contractorParty("larkspur", today, job), await contractorParty("thriftwell", today, job)];
+  const job = { borough: "QUEENS", correctBy: addDays(today, 25), order: "REFIT CLOSET DOOR" };
+  const live = [await contractorParty("larkspur", today, { ...job, trade: "doors_locks" }), await contractorParty("thriftwell", today, { ...job, trade: "door_repair" })];
   const deal = await sampleDeal();
   const parties = [...deal.parties, ...live, await tenantParty(live[0].terms[0].windows, today)];
   assert.deepEqual(parties.filter((p) => p.role === "contractor").map((p) => p.id), ["larkspur", "thriftwell", "larkspur", "thriftwell"]);
   for (const party of parties) assert.deepEqual(validate(partySchema, party), [], party.id);
   assert.deepEqual(parties.filter((p) => !p.signed).map((p) => p.id), ["owner"], "each of their answers comes signed");
+});
+
+test("the two contractors sign for the same order of the city, each with the work by its own name", async () => {
+  const deal = await sampleDeal();
+  const said = Object.fromEntries(deal.parties.filter((p) => p.role === "contractor").map((p) => [p.id, JSON.parse(p.signed.statement)]));
+  assert.deepEqual([said.larkspur.terms[0].work, said.thriftwell.terms[0].work], ["plaster_paint", "paint_and_patch"]);
+  const { sample, ...job } = deal.subject;
+  assert.deepEqual([said.larkspur.about, said.thriftwell.about], [job, job]);
+  assert.deepEqual(Object.keys(job), ["borough", "correctBy", "order"], "the receipt's subject has the order and no kind of work");
+});
+
+test("a receipt from before the orders, with the kind of work in its subject, checks out as it did", async () => {
+  const text = await readFile(path.join(KIT, "test", "receipt-before-orders.json"), "utf8");
+  const receipt = JSON.parse(text);
+  assert.deepEqual([receipt.subject.work, receipt.subject.order, receipt.parties[0].terms[0].work], ["plaster_paint", undefined, undefined]);
+  const { code, stdout } = await node("kit/check.mjs", "kit/test/receipt-before-orders.json", "4f4bdd0b25add143371e9bbf8b18908746fd1b53c5c777c449f161083e1cbd21", "--keys", "kit/examples/sample-keys.json");
+  assert.equal(code, 0, stdout);
+  assert.match(stdout, /^The receipt checks out\.\n/);
 });
 
 test("a party may say it is a demonstration: sample is true or false, nothing else", async () => {
@@ -538,7 +556,7 @@ test("a receipt the check cannot read does not check out, and nothing throws", a
   const { asOf, ...noDay } = JSON.parse(text);
   delete noDay.decision.window;
   const { lines } = await checkReceipt(JSON.stringify(noDay));
-  assert.ok(lines.some((l) => /holds to 2026-12-09, and the receipt is of ""\.$/.test(l)) && lines.includes('On the receipt: larkspur, offer LK-4Y889KRDGW7E, "", $310.'), lines.join("\n"));
+  assert.ok(lines.some((l) => /holds to 2026-12-09, and the receipt is of ""\.$/.test(l)) && lines.includes('On the receipt: larkspur, offer LK-4Y809KRXRVB9, "", $310.'), lines.join("\n"));
 });
 
 test("the terminal check: keys from a file or from the sites named, exit 1 for a missing signature, a silent site, a party that is not there", async () => {
@@ -663,7 +681,7 @@ test("the terminal check of a booking: exit 0 when the contractor's site signed 
   };
   const NOBODY = "Nobody signed the address and the violation on this receipt: 100 SAMPLE STREET, Brooklyn 11201, apartment 2E, violation 17000001. A booking signed by the contractor's site covers them.";
   await check(0, VERDICTS.good, NOBODY, file, sha256, ...KEYS);
-  const SIGNS = "Booked: larkspur signed on 2026-12-07 the booking of offer LK-4Y889KRDGW7E for this receipt, 2026-12-09T09:00, $310, at 100 SAMPLE STREET, Brooklyn 11201, apartment 2E, violation 17000001, on the signed answer of tenant-door, dated 2026-12-07.";
+  const SIGNS = "Booked: larkspur signed on 2026-12-07 the booking of offer LK-4Y809KRXRVB9 for this receipt, 2026-12-09T09:00, $310, at 100 SAMPLE STREET, Brooklyn 11201, apartment 2E, violation 17000001, on the signed answer of tenant-door, dated 2026-12-07.";
   const BOOKED = "The receipt checks out, and the contractor's site signed the booking for it.";
   const signed = await check(0, BOOKED, SIGNS, file, sha256, ...KEYS, "--booking", good);
   assert.ok(!signed.stdout.includes("Nobody signed the address"));

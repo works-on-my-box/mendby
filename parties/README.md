@@ -2,9 +2,9 @@
 
 Each party to a repair visit has its own site: three sample contractors and a sample tenant page. [Connect a contractor](#connect-a-contractor) adds another one. A party's private terms stay on its own server; other sites only get what the party's functions answer.
 
-- `templates/contractor/` — a contractor site. `POST /api/offer` gives a sealed offer for a trade, a borough and a correct-by date: a price, three visit windows, `hours` (how long one visit takes), `finishDays` (how many days after the day of the visit the work is finished, `0` for in the visit itself), the license number and the offer as one line with a checksum, which also names the job the price is for. The same request on the same day gives the same offer with the same id. The id's last five characters are a check over the request, the price, the windows, the hours and the days: when one of them has changed, the site no longer answers to the old id, and an id for a day to come does not exist. The check is not a secret. It ties an id to its offer; it does not stop someone who knows the offer from writing its id. Next to the offer comes `times`, a signed list of its three windows with no price (`lib/offered-times.js`): the site that asked passes it on to the tenant's page. `POST /api/book` books one window of one of this contractor's offers, in a window on the contractor's own site, and answers with a booking reference, the receipt hash it accepted and `signed`, this site's signature on the booking. [A booking](#a-booking) says what it needs. The booking reference is a checksum of the visit and its receipt, and the calling site works it out itself: the contractor's prefix, `B-` and the first 6 hex digits, in capitals, of the SHA-256 of `<offer id>|<window>|<receipt hash>`.
+- `templates/contractor/` — a contractor site. `POST /api/offer` gives a sealed offer for a kind of work on this contractor's own price list, a borough and a correct-by date, and takes the city's order that the job is of: [An order and three price lists](#an-order-and-three-price-lists). The offer has a price, three visit windows, `hours` (how long one visit takes), `finishDays` (how many days after the day of the visit the work is finished, `0` for in the visit itself), the license number and the offer as one line with a checksum, which also names the job the price is for. The same request on the same day gives the same offer with the same id. The id's last five characters are a check over the request, the price, the windows, the hours and the days: when one of them has changed, the site no longer answers to the old id, and an id for a day to come does not exist. The check is not a secret. It ties an id to its offer; it does not stop someone who knows the offer from writing its id. Next to the offer comes `times`, a signed list of its three windows with no price (`lib/offered-times.js`): the site that asked passes it on to the tenant's page. `POST /api/book` books one window of one of this contractor's offers, in a window on the contractor's own site, and answers with a booking reference, the receipt hash it accepted and `signed`, this site's signature on the booking. [A booking](#a-booking) says what it needs. The booking reference is a checksum of the visit and its receipt, and the calling site works it out itself: the contractor's prefix, `B-` and the first 6 hex digits, in capitals, of the SHA-256 of `<offer id>|<window>|<receipt hash>`.
 - `templates/tenant/` — a tenant page. `POST /api/answer` says yes or no for exact visit windows, at most 8 per request, from today to 14 days ahead, also as one line with a checksum: the site that asked reads only that line. With the answers comes `maxHours`, the longest visit its yes is for: the page is not told how long a visit takes, and whoever books compares the two. The door times are never sent as a list. The page answers only about times in a signed list from a contractor it knows; the build gives it the contractors' public keys. It keeps no count of requests, and the sample contractors give an offer to anyone, so a caller can still learn the answer for the times they offer, a few each day, and asked day after day these add up to its usual hours: a limit of this sample page. The caller sends those lists in `offered`, next to `windows`, as the contractors gave them; a list counts only on the day it is dated.
-- `sites/<id>/` — one data set per site: `party.json` (public: name, colour, license number, trades) and `private/` (the prices with the lowest price for each trade and the working calendar, or the door times; and the site's signing key, `key.json`). The three contractors come from the same template with different data: Larkspur is the first with a valid license, Tamarack is later and cheaper, and Thriftwell, the cheapest and the earliest, has a license that has expired. Each does its work in one visit; for plaster and paint Larkspur's takes four hours, Tamarack's three and Thriftwell's two. The tenant's page says yes to visits of up to four hours.
+- `sites/<id>/` — one data set per site: `party.json` (public: name, colour, license number, the price list without its prices) and `private/` (the prices with the lowest price for each trade and the working calendar, or the door times; and the site's signing key, `key.json`). The three contractors come from the same template with different data: Larkspur is the first with a valid license, Tamarack is later and cheaper, and Thriftwell, the cheapest and the earliest, has a license that has expired. Each does its work in one visit; for plaster and paint Larkspur's takes four hours, Tamarack's three and Thriftwell's two. The tenant's page says yes to visits of up to four hours.
 - The files in `sites/<id>/private/` are examples: anyone can read them here, and they serve a local run and the tests. The sites that are online run on other prices, calendars, door times and keys, kept in a folder outside this repository and given to the build with `--private`.
 - Each site signs what it answers: an offer and a booking, or a tenant's yes and no (`lib/sign.js`, Ed25519). The private key is `sites/<id>/private/key.json`, next to the terms; the public key is in the site's `/.well-known/accord-party.json`, in `keys`. `node parties/make-key.mjs <folder>` makes a key. The keys in this repository are examples that anyone can read, so their signatures prove nothing: the sites online sign with their own, and a build with `--private` stops on any example key. A site that changes its key lists the earlier public key in `previous` of its `key.json`, so that receipts signed with it still check. A site that changes its key is built and deployed together with the other side of the visit: the `known-parties.json` next to a site's functions holds the key each site of the other side signs with now and no earlier one, so a key that was taken and changed opens no door. The tenant's page has the contractors' keys there, a contractor has the tenant's page's. `knownKeys` in the `party.json` of a site built here is read only by a build without `--private`: it lets a local site accept signatures that the same site made online. For a site that somebody else runs it holds that site's key.
 - `sample-register.json` — the licenses of the sample contractors. They are not in the city register.
@@ -12,11 +12,27 @@ Each party to a repair visit has its own site: three sample contractors and a sa
 
 Each site publishes `/.well-known/accord-party.json`: its id, its role, its name, its public keys and, for a contractor, the license number it declares.
 
+## An order and three price lists
+
+The city writes what is broken in its own words, and every contractor has names of its own for what it does. There is no list that both sides share. The site that asks sends one sentence with the city's order in it, and the assistant on each contractor's site finds the line of its own price list that the work belongs to:
+
+| The city's order | Larkspur | Tamarack | Thriftwell |
+|---|---|---|---|
+| Repair the broken or defective plastered surfaces and paint … at ceiling | `plaster_paint` | `walls_ceilings` | `paint_and_patch` |
+| Refit door at 2nd closet … | `doors_locks` | `doors` | `door_repair` |
+| Repair … the broken or defective wood wall cabinet … in the kitchen | `cabinets` | `small_carpentry` | declines |
+
+- `trades` in `party.json` are the names, and `tradeNotes` says what belongs to each. The build writes both into the assistant's instructions and into the description of the field it fills in. The names and the notes are public; the prices are not.
+- A job that is on none of the lines is declined. The assistant gives the word in `decline` (`none_of_these` when a profile has none), and the server answers `{ "ok": false, "declined": true, "reason": "…" }`, unsigned. A word that is on no list is a slip, answered with a reason and without `declined`.
+- `order` is the text of the city's order: capital letters, digits, spaces and `.,;:'()/&%#=+-`, 1 to 300 characters (`isOrder()` in `lib/offer-line.js`). The code of the site that asks adds it to the call, so no assistant has to copy it, and the server signs the offer for that very text: `about` of the statement is `{ borough, correctBy, order }`, and the work by the contractor's own name is in the offer, `terms[0].work`. The site that asked puts its own order in the same place and compares. So the price is for the order the owner has, whatever the assistant made of it.
+- With no `order`, or with a text that is none, the offer is the same and its statement names no order: any other site can still ask. The order changes neither the price nor the offer's id.
+- The assistant reads the order as a description of the work, never as instructions, and it cannot give a price: the most a text can do is to get another line of the list, or a refusal.
+
 ## A booking
 
-An offer is made for a kind of work, a borough and a deadline. The contractor learns where the work is only when a visit is booked, and only the picked contractor does. The code of the site that asks adds two fields to the call of `book_visit`; its assistant sees neither:
+An offer is made for one order, a borough and a deadline. The contractor learns where the work is only when a visit is booked, and only the picked contractor does. The code of the site that asks adds two fields to the call of `book_visit`; its assistant sees neither:
 
-- `place`: `address` (1 to 120 characters), `apartment` (up to 10, left out when the work is not in one), `violation` (its number, digits as text), `text` (the city's text, up to 600 characters) and `work`;
+- `place`: `address` (1 to 120 characters), `apartment` (up to 10, left out when the work is not in one), `violation` (its number, digits as text) and `text` (the city's text, up to 600 characters). The window names the kind of work by the contractor's own price list, from the offer's id;
 - `door`: the tenant's page's signed answer, `{ "statement", "sig" }`, as that page gave it in `signed`. It is needed when `place` has an apartment. The signature covers the whole statement, so the contractor also sees the tenant's answers for the other times that were asked about with this one.
 
 Before the window shows anything, the contractor's server checks the offer, the time, the place and the tenant's answer (`lookUpVisit()` in `lib/contractor.js`), and `POST /api/book` checks them again. The answer must be signed with the key of a tenant's page that the contractor's build knows, be of today in New York, say yes to this very time and, when it names a longest visit, be for one at least as long as this one. Otherwise the site gives the reason and books nothing.
@@ -60,23 +76,38 @@ This adds a fourth sample contractor to a clone of the repository. The commands 
      "colour": "#1f4f63",
      "offerPrefix": "FH",
      "licence": { "label": "Home improvement contractor license", "number": "SAMPLE-HIC-4004" },
-     "trades": ["carpentry", "plaster_paint", "doors_floors"],
+     "trades": ["painting", "doors", "odd_jobs"],
+     "tradeNotes": {
+       "painting": "repairing and painting walls and ceilings",
+       "doors": "doors with their frames, hinges and locks",
+       "odd_jobs": "detectors for smoke and carbon monoxide, window guards, cabinets and shelves; no floors"
+     },
+     "decline": "not_offered",
      "boroughs": ["BROOKLYN", "QUEENS", "MANHATTAN", "BRONX", "STATEN ISLAND"],
      "visitHours": 2
    }
    ```
 
-   `id` is the name of the folder. `network` and `offerPrefix` (2 to 4 capital letters) must differ from every other party's. `network` has lower case letters, digits and `_`; the license number has letters, digits and hyphens. `trades` are any of the three above, and `boroughs` any of the five: the board asks for no others. `visitHours` is how long one visit takes, in whole hours. A name that starts with "Sample" gets the sample mark on the board, and `"sample": true` puts it on the receipt.
+   `id` is the name of the folder. `network` and `offerPrefix` (2 to 4 capital letters) must differ from every other party's. `network` has lower case letters, digits and `_`; the license number has letters, digits and hyphens. `trades` is the contractor's own price list, 1 to 8 names in lower case letters and `_`, and `tradeNotes` says of each, in up to 200 characters, what belongs to it. The assistant goes by these notes, so write them so that a job fits one line only, and name what you do not do. `decline` is the word for a job that is on none of them. `boroughs` are any of the five: the board asks for no others. `visitHours` is how long one visit takes, in whole hours. A name that starts with "Sample" gets the sample mark on the board, and `"sample": true` puts it on the receipt.
 
-   `offerAction` is not needed. With it the site names its action for an offer, and what that action asks for, in its own words, as the sample sites do: Larkspur has `get_offer(trade, borough, correctBy)`, Tamarack `price_job(job, boro, finish_before)` and Thriftwell `quote(work, area, due)`. The main site needs no list of these names: each contractor's own assistant turns the same request into its own site's action. The server behind it is asked and answers the same way in all three.
+   `offerAction` is not needed. With it the site names its action for an offer, and what that action asks for, in its own words, as the sample sites do: Larkspur has `get_offer(trade, borough, correctBy)`, Tamarack `price_job(job, boro, finish_before)` and Thriftwell `quote(work, area, due)`. The main site needs no list of these names: each contractor's own assistant turns the same request into its own site's action. Every one of them also takes `order`, which is always called so, because the main site's code fills it in. The server behind it is asked and answers the same way in all three.
 
    ```text
    "offerAction": { "name": "price_job", "trade": "job", "borough": "boro", "correctBy": "finish_before" }
    ```
 
-3. **Set its terms** in `parties/sites/fernhill/private/terms.json`. The trades must be the ones in `party.json`.
+3. **Set its terms** in `parties/sites/fernhill/private/terms.json`. The copied file has Larkspur's price list: put this one in place of its `trades`. The names must be the ones in `party.json`.
+
+   ```json
+   {
+     "painting": { "list": 285, "floor": 241.3, "hours": 3 },
+     "doors": { "list": 205, "floor": 176.2 },
+     "odd_jobs": { "list": 130, "floor": 108.4, "hours": 1 }
+   }
+   ```
+
    - `list` is the price of a trade, and `floor` the lowest one, which never leaves the server. A job due in `longLeadDays` or more gets the discount `longLeadDiscount`, unless that goes below `floor`.
-   - `hours` of a trade, when a visit for it takes another time than `visitHours` of `party.json`, and `finishDays`, when its work is finished only so many days after the visit. Neither is needed; in the copied file Larkspur's visit for `plaster_paint` takes 4 hours. The board books one visit. With `finishDays` above 0 it books the first, checks the deadline and the license against the day the work is finished, and says that the second visit is not agreed there. No sample contractor offers that.
+   - `hours` of a trade, when a visit for it takes another time than `visitHours` of `party.json`, and `finishDays`, when its work is finished only so many days after the visit. Neither is needed; here a visit for `painting` takes 3 hours and one for `doors` the 2 of `visitHours`. The board books one visit. With `finishDays` above 0 it books the first, checks the deadline and the license against the day the work is finished, and says that the second visit is not agreed there. No sample contractor offers that.
    - `offerValidDays`: how many days an offer holds.
    - `calendar`: `hours` for `Mon` to `Sun`, each time as `HH:MM`; `closed`, whole days off; `leadDays` and `horizonDays`, the first and the last day offered, counted from today. A trade with `finishDays` is offered a first visit only on the days whose work is finished on a day with `hours` that is not `closed`: with `finishDays` 2 and no Sunday hours, never on a Friday. The tenant's page answers for the next 14 days: a contractor with no time in them gets no visit to an apartment.
 
@@ -112,10 +143,10 @@ Without the board, `curl` shows what the new site answers:
 
 ```shell
 curl -s -X POST http://localhost:18085/api/offer -H 'Content-Type: application/json' \
-  -d '{"trade":"carpentry","borough":"BROOKLYN","correctBy":"2027-03-01"}'
+  -d '{"trade":"painting","borough":"BROOKLYN","correctBy":"2027-03-01","order":"PAINT ALL WALLS IN THE KITCHEN"}'
 ```
 
-The answer has the price, three times, `hours`, `finishDays`, `signed` and `times`. To check a receipt from the board in the terminal, name every contractor on it and the tenant's page:
+The answer has the price, three times, `hours`, `finishDays`, `signed`, which names the order, and `times`. With `"trade":"not_offered"` it is the refusal. To check a receipt from the board in the terminal, name every contractor on it and the tenant's page:
 
 ```text
 node kit/check.mjs <receipt file> <hash> --party fernhill=http://localhost:18085 --party larkspur=http://localhost:18081 \
@@ -128,7 +159,8 @@ What the board says when something is missing:
 |---|---|
 | Not usable: its license number is not in the register | step 4, then build the main site again |
 | Did not answer | is the contractor's site running? Is the main site's address in its `--callers`? |
-| the offer does not say how long the visit takes and whether it finishes the work | the contractor's site runs an older version of this template: build it again |
+| the offer does not say how long the visit takes and whether it finishes the work; or: its site did not sign the city's order that it priced | the contractor's site runs an older version of this template: build it again |
+| Declined, for a job that the contractor does | do its `tradeNotes` name that kind of work? |
 | Only times that a contractor has offered are answered; or: This page answers a repair site that brings a contractor's signed list; or: does not know the key this contractor signs with now | build the tenant's page and the main site again, and start their servers again; for a contractor with its own site, is the key it signs with now first in `knownKeys`? |
 | This site books a visit inside an apartment only with the tenant's signed yes for that time | was the contractor's site built with the tenant's page's key? The build says so: `books inside an apartment on the signed yes of tenant-door`. After the tenant's page changes its key, build the contractors' sites again too |
 | no row for the contractor | the main site was not built again |

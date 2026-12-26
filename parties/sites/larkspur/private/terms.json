@@ -1,9 +1,13 @@
 {
   "note": "Example private terms of Sample Larkspur Repairs, for a local run and the tests; the site online runs on others. Read only by its server functions; never served.",
   "trades": {
-    "carpentry": { "list": 240, "floor": 183.17 },
     "plaster_paint": { "list": 310, "floor": 271.43, "hours": 4 },
-    "doors_floors": { "list": 220, "floor": 197.61 }
+    "doors_locks": { "list": 220, "floor": 197.61 },
+    "floors_tiles": { "list": 290, "floor": 251.87, "hours": 3 },
+    "windows": { "list": 260, "floor": 214.39 },
+    "cabinets": { "list": 240, "floor": 183.17 },
+    "detectors": { "list": 140, "floor": 121.53, "hours": 1 },
+    "roof_leaks": { "list": 395, "floor": 342.61, "hours": 4 }
   },
   "longLeadDays": 14,
   "longLeadDiscount": 0.15,

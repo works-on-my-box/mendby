@@ -20,7 +20,7 @@ const thriftwell = { party: await load("thriftwell/party.json"), terms: await lo
 const tamarack = { party: await load("tamarack/party.json"), terms: await load("tamarack/private/terms.json") };
 // A contractor may finish its work on a second visit, and no sample does. Here Tamarack does, two days after a plaster visit.
 const twoVisits = { party: tamarack.party, terms: structuredClone(tamarack.terms) };
-Object.assign(twoVisits.terms.trades.plaster_paint, { hours: 2, finishDays: 2 });
+Object.assign(twoVisits.terms.trades.walls_ceilings, { hours: 2, finishDays: 2 });
 const tenant = { party: await load("tenant-door/party.json"), door: await load("tenant-door/private/door.json") };
 const register = JSON.parse(await readFile(new URL("../sample-register.json", import.meta.url), "utf8"));
 
@@ -28,6 +28,21 @@ const MONDAY = "2026-12-07";
 const HASH = "a".repeat(64);
 const ask = (c, input, today = MONDAY) => makeOffer(input, c.party, c.terms, today);
 const job = { trade: "plaster_paint", borough: "BROOKLYN", correctBy: "2026-12-18" };
+const ORDER = "REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR AT CEILING IN THE KITCHEN";
+// The same work on the price list of each contractor, by its own name; null for one that does not do it.
+const WORKS = {
+  plaster: { larkspur: "plaster_paint", tamarack: "walls_ceilings", thriftwell: "paint_and_patch" },
+  door: { larkspur: "doors_locks", tamarack: "doors", thriftwell: "door_repair" },
+  floor: { larkspur: "floors_tiles", tamarack: "flooring", thriftwell: null },
+  "window guards": { larkspur: "windows", tamarack: "window_guards", thriftwell: "handyman" },
+  cabinet: { larkspur: "cabinets", tamarack: "small_carpentry", thriftwell: null },
+  detector: { larkspur: "detectors", tamarack: "smoke_co_alarms", thriftwell: "handyman" },
+  "roof leak": { larkspur: "roof_leaks", tamarack: null, thriftwell: null },
+};
+const BOTH = Object.keys(WORKS).filter((work) => WORKS[work].tamarack); // what Larkspur and Tamarack both do
+// The offers for one work, of these contractors that do it.
+const askAll = (contractors, work, input, today = MONDAY) => Promise.all(contractors.filter((c) => WORKS[work][c.party.id])
+  .map((c) => ask(c, { ...input, trade: WORKS[work][c.party.id] }, today)));
 // A place that is not in an apartment: a booking for it asks for no door (booking.test.js has the doors).
 const hall = { address: "100 Sample Street, Brooklyn 11201", violation: "17000001" };
 // The contractors the tenant's page knows, each with a key made here, and a list of offered times as
@@ -44,7 +59,7 @@ test("the same terms on the same day give the same offer with the same id", asyn
   const again = await ask(larkspur, { ...job });
   assert.equal(first.ok, true);
   assert.deepEqual(again, first);
-  const other = await ask(larkspur, { ...job, trade: "carpentry" });
+  const other = await ask(larkspur, { ...job, trade: "cabinets" });
   assert.notEqual(other.offerId, first.offerId);
   const nextDay = await ask(larkspur, job, addDays(MONDAY, 1));
   assert.notEqual(nextDay.offerId, first.offerId);
@@ -65,7 +80,7 @@ const BASE32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const lookUp = (c, id, today = MONDAY, terms = c.terms) => lookUpOffer(id, c.party, terms, today);
 
 test("the offer id carries the request, and its last five characters check the request, the price, the windows, the hours of a visit and the day the work is finished", async () => {
-  const request = { trade: "doors_floors", borough: "STATEN ISLAND", correctBy: "2019-03-04" };
+  const request = { trade: "doors_locks", borough: "STATEN ISLAND", correctBy: "2019-03-04" };
   const offer = await ask(larkspur, request);
   const id = offer.offerId;
   assert.match(id, /^LK-[0-9A-HJKMNP-TV-Z]{12}$/);
@@ -105,20 +120,20 @@ test("an offer id stops working when the contractor's price or its free times ch
   }
   // A change of another trade's price leaves this offer as it was.
   const other = structuredClone(larkspur.terms);
-  other.trades.carpentry.list += 140;
+  other.trades.cabinets.list += 140;
   assert.deepEqual(await lookUp(larkspur, offer.offerId, MONDAY, other), offer);
   assert.equal((await book(visit, larkspur.party, other, MONDAY)).ok, true);
 });
 
 test("how long a visit takes and when its work is finished: from the profile, or from the terms of the trade; when either changes the offer has another id and the old one books nothing", async () => {
-  // Carpentry has no hours of its own in Larkspur's terms: a visit takes the ones of the profile.
-  const work = { ...job, trade: "carpentry" };
+  // Cabinets have no hours of their own in Larkspur's terms: a visit takes the ones of the profile.
+  const work = { ...job, trade: "cabinets" };
   const offer = await ask(larkspur, work);
   assert.deepEqual([offer.hours, offer.finishDays, "visitHours" in offer], [2, 0, false]);
   const visit = { offerId: offer.offerId, window: offer.windows[2], receiptSha256: HASH, place: hall, contactName: "Dana" };
   const withTrade = (own) => {
     const terms = structuredClone(larkspur.terms);
-    Object.assign(terms.trades.carpentry, own);
+    Object.assign(terms.trades.cabinets, own);
     return terms;
   };
   for (const own of [{ hours: 4 }, { finishDays: 2 }, { hours: 4, finishDays: 2 }]) {
@@ -133,7 +148,7 @@ test("how long a visit takes and when its work is finished: from the profile, or
     assert.deepEqual(await book(visit, larkspur.party, terms, MONDAY), NOT_NOW);
     assert.equal((await book({ ...visit, offerId: other.offerId, window: windows[2] }, larkspur.party, terms, MONDAY)).ok, true);
     // Another trade of the same contractor is not touched.
-    assert.equal((await makeOffer({ ...job, trade: "doors_floors" }, larkspur.party, terms, MONDAY)).hours, 2);
+    assert.equal((await makeOffer({ ...job, trade: "doors_locks" }, larkspur.party, terms, MONDAY)).hours, 2);
   }
   const slower = { ...larkspur.party, visitHours: 3 };
   assert.deepEqual([(await makeOffer(work, slower, larkspur.terms, MONDAY)).hours, (await makeOffer(job, slower, larkspur.terms, MONDAY)).hours], [3, 4]);
@@ -151,25 +166,75 @@ test("an offer id of a day to come does not exist, whoever worked it out", async
 test("prices: list price, a discount for work booked well ahead, never below the lowest price", async () => {
   const soon = { ...job, correctBy: addDays(MONDAY, 13) };
   const later = { ...job, correctBy: addDays(MONDAY, 14) };
-  assert.equal((await ask(larkspur, { ...soon, trade: "carpentry" })).usd, 240);
-  assert.equal((await ask(larkspur, { ...later, trade: "carpentry" })).usd, 204);
+  assert.equal((await ask(larkspur, { ...soon, trade: "cabinets" })).usd, 240);
+  assert.equal((await ask(larkspur, { ...later, trade: "cabinets" })).usd, 204);
   // 15% off 310 would go below this contractor's lowest price: no discount at all.
   assert.equal((await ask(larkspur, { ...later, trade: "plaster_paint" })).usd, 310);
 });
 
-test("Thriftwell is cheaper than Larkspur for every trade, booked soon or well ahead", async () => {
-  for (const trade of larkspur.party.trades) {
+test("Thriftwell is cheaper than Larkspur for every work both do, booked soon or well ahead", async () => {
+  for (const work of Object.keys(WORKS).filter((w) => WORKS[w].thriftwell)) {
     for (const correctBy of [addDays(MONDAY, 3), addDays(MONDAY, 11), addDays(MONDAY, 30)]) {
-      const a = await ask(larkspur, { ...job, trade, correctBy });
-      const b = await ask(thriftwell, { ...job, trade, correctBy });
-      assert.ok(b.usd < a.usd, `${trade} by ${correctBy}: ${b.usd} < ${a.usd}`);
+      const [a, b] = await askAll([larkspur, thriftwell], work, { ...job, correctBy });
+      assert.ok(b.usd < a.usd, `${work} by ${correctBy}: ${b.usd} < ${a.usd}`);
     }
   }
 });
 
+test("each contractor names its kinds of work itself, no two alike, and says what belongs to each and what it answers when none does", () => {
+  const all = [larkspur, tamarack, thriftwell].map((c) => c.party);
+  const names = all.flatMap((p) => [...p.trades, p.decline]);
+  assert.equal(new Set(names).size, names.length, names.join(" "));
+  for (const p of all) {
+    assert.deepEqual(Object.keys(p.tradeNotes), p.trades, p.id);
+    assert.ok(p.trades.length <= 8, "three bits of an offer's id");
+  }
+  // Every kind of work is on somebody's list of the table these tests go by.
+  assert.deepEqual(new Set(Object.values(WORKS).flatMap((w) => Object.values(w)).filter(Boolean)), new Set(all.flatMap((p) => p.trades)));
+});
+
+test("a job that is on none of its lines: the contractor declines it, with no price and no signature; a word it does not know is a slip, not a refusal", async () => {
+  const key = await newKey();
+  for (const [{ party, terms }, other] of [[larkspur, tamarack], [tamarack, thriftwell], [thriftwell, larkspur]]) {
+    const said = await makeOffer({ ...job, trade: party.decline, order: ORDER }, party, terms, MONDAY, key);
+    assert.deepEqual(said, { ok: false, declined: true, reason: `We do not do this kind of work. Our price list: ${party.trades.join(", ").replaceAll("_", " ")}.` });
+    for (const trade of ["carpentry", other.party.decline, undefined]) {
+      const slip = await makeOffer({ ...job, trade, order: ORDER }, party, terms, MONDAY, key);
+      assert.deepEqual([slip.ok, slip.declined], [false, undefined], `${party.id}: ${trade}`);
+      assert.match(slip.reason, / is not on our price list\. Our price list: /);
+    }
+  }
+  // A contractor whose profile gives no word of its own has the usual one.
+  const { decline, ...plain } = tamarack.party;
+  assert.equal((await makeOffer({ ...job, trade: "none_of_these" }, plain, tamarack.terms, MONDAY)).declined, true);
+  assert.equal((await makeOffer({ ...job, trade: decline }, plain, tamarack.terms, MONDAY)).declined, undefined);
+});
+
+test("the offer is signed for the very order that came with the request, and the order changes nothing else in it", async () => {
+  const key = await newKey();
+  const offerFor = (order) => makeOffer({ ...job, order }, larkspur.party, larkspur.terms, MONDAY, key);
+  const about = async (order) => JSON.parse((await offerFor(order)).signed.statement).about;
+  const { signed, ...bare } = await offerFor(undefined);
+  assert.deepEqual(JSON.parse(signed.statement).about, { borough: "BROOKLYN", correctBy: "2026-12-18" }, "none came: none is signed");
+  const longest = "REPAIR ".repeat(50).slice(0, 300);
+  for (const order of [ORDER, "A", longest, "PAINT 2 COATS (RED), 50% & 3+1=4; #7-A: ''X''", "DOOR/FRAME ."]) {
+    const { signed: s, ...rest } = await offerFor(order);
+    assert.deepEqual(rest, bare, "the same offer, and the order is only in the signature");
+    assert.deepEqual(await about(order), { borough: "BROOKLYN", correctBy: "2026-12-18", order });
+    // The site that asked writes the same with its own order, and another with any other.
+    const read = (await readOfferLine(rest.line)).offer;
+    assert.deepEqual(offerStatement(larkspur.party, { ...read, order }, MONDAY), JSON.parse(s.statement));
+    assert.notDeepEqual(offerStatement(larkspur.party, { ...read, order: `${order}X` }, MONDAY), JSON.parse(s.statement));
+  }
+  // What is no order is not signed, and the offer comes all the same: another site may send anything.
+  for (const order of ["", "   ", `${longest}X`, "Repair the plaster", "REPAIR <B>", "REPAIR\nPAINT", "REPAIR “A”", "§ 27-2005", 5, null, ["REPAIR"], { a: 1 }]) {
+    const { signed: s, ...rest } = await offerFor(order);
+    assert.deepEqual([rest, "order" in JSON.parse(s.statement).about], [bare, false], JSON.stringify(order));
+  }
+});
+
 test("Thriftwell offers earlier windows; its licence is expired in the sample register", async () => {
-  const a = await ask(larkspur, job);
-  const b = await ask(thriftwell, job);
+  const [a, b] = await askAll([larkspur, thriftwell], "plaster", job);
   assert.ok(b.windows[0] < a.windows[0]);
   const entry = (number) => register.licenses.find((l) => l.license_nbr === number);
   assert.equal(entry(thriftwell.party.licence.number).license_status, "Expired");
@@ -186,31 +251,32 @@ test("Tamarack is cheaper than Larkspur and dearer than Thriftwell, its license 
   assert.deepEqual([license.license_status, license.lic_expir_dd], ["Active", "2027-06-30"]);
   let days = 0;
   for (let today = "2026-12-25"; today <= "2027-04-30"; today = addDays(today, 1)) {
-    for (const trade of larkspur.party.trades) for (const due of [-3, 9, 10, 13, 14, 30]) {
-      const [a, b, c] = await Promise.all([larkspur, tamarack, thriftwell].map((x) => ask(x, { ...job, trade, correctBy: addDays(today, due) }, today)));
-      assert.ok(c.usd < b.usd && b.usd < a.usd, `${trade}, ${today}, due in ${due} days: ${c.usd} < ${b.usd} < ${a.usd}`);
+    for (const work of BOTH) for (const due of [-3, 9, 10, 13, 14, 30]) {
+      const [a, b, c = { usd: 0 }] = await askAll([larkspur, tamarack, thriftwell], work, { ...job, correctBy: addDays(today, due) }, today);
+      assert.ok(c.usd < b.usd && b.usd < a.usd, `${work}, ${today}, due in ${due} days: ${c.usd} < ${b.usd} < ${a.usd}`);
     }
-    for (const trade of larkspur.party.trades) {
-      const [a, b] = [await ask(larkspur, { ...job, trade }, today), await ask(tamarack, { ...job, trade }, today)];
-      assert.ok(a.windows[0] < b.windows[0], `${trade}, ${today}`);
+    for (const work of BOTH) {
+      const [a, b] = await askAll([larkspur, tamarack], work, job, today);
+      assert.ok(a.windows[0] < b.windows[0], `${work}, ${today}`);
       const [first, next] = [await opens(a.windows, today), await opens(b.windows, today)];
-      assert.ok(next, `${trade}, ${today}: ${b.windows}`);
+      assert.ok(next, `${work}, ${today}: ${b.windows}`);
       if (!first) continue; // no door at any of Larkspur's times: Tamarack's is the visit
-      assert.ok(first.slice(0, 10) < next.slice(0, 10), `${trade}, ${today}: ${first}, ${next}`);
+      assert.ok(first.slice(0, 10) < next.slice(0, 10), `${work}, ${today}: ${first}, ${next}`);
       days += 1;
     }
   }
-  assert.ok(days > 360, `${days} days and trades with a choice of two`);
+  assert.ok(days > 720, `${days} days and works with a choice of two`);
 });
 
 test("the sample contractors do the same work in visits of different lengths, each in one visit, and the tenant's page says yes to the longest", async () => {
   // [hours, finishDays] of Larkspur, Tamarack and Thriftwell.
-  const visits = { carpentry: [[2, 0], [2, 0], [2, 0]], plaster_paint: [[4, 0], [3, 0], [2, 0]], doors_floors: [[2, 0], [1, 0], [1, 0]] };
-  for (const trade of larkspur.party.trades) {
-    const offers = await Promise.all([larkspur, tamarack, thriftwell].map((c) => ask(c, { ...job, trade })));
-    assert.deepEqual(offers.map((o) => [o.hours, o.finishDays]), visits[trade], trade);
+  const visits = { plaster: [[4, 0], [3, 0], [2, 0]], door: [[2, 0], [1, 0], [1, 0]], floor: [[3, 0], [3, 0]],
+    "window guards": [[2, 0], [1, 0], [1, 0]], cabinet: [[2, 0], [2, 0]], detector: [[1, 0], [1, 0], [1, 0]], "roof leak": [[4, 0]] };
+  for (const work of Object.keys(WORKS)) {
+    const offers = await askAll([larkspur, tamarack, thriftwell], work, job);
+    assert.deepEqual(offers.map((o) => [o.hours, o.finishDays]), visits[work], work);
     const { maxHours } = await answer(["2026-12-09T09:00"]);
-    assert.ok(offers.every((o) => o.hours <= maxHours), `${trade}: up to ${maxHours} hours`);
+    assert.ok(offers.every((o) => o.hours <= maxHours), `${work}: up to ${maxHours} hours`);
   }
 });
 
@@ -222,7 +288,7 @@ test("a plaster repair due in thirteen days or more has Larkspur's visit wheneve
   let both = 0;
   for (const [cheap, days] of [[tamarack, 0], [twoVisits, 2]]) for (let today = "2026-12-25"; today <= "2027-04-30"; today = addDays(today, 1)) for (const due of [13, 14, 30]) {
     const correctBy = addDays(today, due);
-    const offers = await Promise.all([larkspur, cheap, thriftwell].map((c) => ask(c, { ...job, correctBy }, today)));
+    const offers = await askAll([larkspur, cheap, thriftwell], "plaster", { ...job, correctBy }, today);
     const windows = [...new Set(offers.flatMap((o) => o.windows))].sort().filter((w) => w.slice(0, 10) <= addDays(today, 14));
     // The longest list there can be has nine times: a page asks about at most eight at once.
     const said = [await answer(windows.slice(0, 5), { today }), ...windows.length > 5 ? [await answer(windows.slice(5), { today })] : []];
@@ -257,8 +323,8 @@ const holidaysOf = (year) => {
 test("whatever the day of the year, the work of an offered visit is finished on a day its contractor works: never a Sunday, a day off or, for Tamarack, a holiday", async () => {
   const holidays = new Set([2026, 2027, 2028].flatMap(holidaysOf));
   assert.deepEqual(["2027-01-18", "2027-05-31", "2027-06-18", "2027-07-05", "2027-11-25", "2027-12-24", "2027-12-31"].filter((day) => !holidays.has(day)), []);
-  for (let today = "2026-12-25"; today <= "2027-12-31"; today = addDays(today, 1)) for (const trade of tamarack.party.trades) {
-    for (const c of [tamarack, twoVisits, larkspur, thriftwell]) {
+  for (let today = "2026-12-25"; today <= "2027-12-31"; today = addDays(today, 1)) for (const c of [tamarack, twoVisits, larkspur, thriftwell]) {
+    for (const trade of c.party.trades) {
       const offer = await ask(c, { ...job, trade, correctBy: addDays(today, 30) }, today);
       assert.equal(offer.windows?.length, 3, `${today}: ${JSON.stringify(offer)}`);
       for (const window of offer.windows) {
@@ -281,17 +347,17 @@ test("a contractor offers a first visit only when it works on the day the work i
     return (await makeOffer({ ...job, trade }, tamarack.party, its, MONDAY)).windows?.map((w) => w.slice(0, 10));
   };
   // From Tuesday 8 December. Friday 11: Sunday. Monday 14: Wednesday 16 is a day off.
-  assert.deepEqual(await windows("plaster_paint", { finishDays: 2 }), ["2026-12-09", "2026-12-12", "2026-12-19"]);
-  assert.deepEqual(await windows("plaster_paint", { finishDays: 0 }), ["2026-12-09", "2026-12-11", "2026-12-12"]);
-  assert.deepEqual(await windows("carpentry", {}), ["2026-12-09", "2026-12-11", "2026-12-12"]);
+  assert.deepEqual(await windows("walls_ceilings", { finishDays: 2 }), ["2026-12-09", "2026-12-12", "2026-12-19"]);
+  assert.deepEqual(await windows("walls_ceilings", { finishDays: 0 }), ["2026-12-09", "2026-12-11", "2026-12-12"]);
+  assert.deepEqual(await windows("small_carpentry", {}), ["2026-12-09", "2026-12-11", "2026-12-12"]);
   // A week with no such day: no offer, and the reason.
   terms.calendar.hours = { Thu: ["09:00"] };
-  assert.deepEqual(await makeOffer(job, tamarack.party, terms, MONDAY), { ok: false, reason: "No free visit window in the next 30 days." });
+  assert.deepEqual(await makeOffer({ ...job, trade: "walls_ceilings" }, tamarack.party, terms, MONDAY), { ok: false, reason: "No free visit window in the next 30 days." });
 });
 
 test("requests a contractor does not take are refused with the reason", async () => {
-  assert.match((await ask(larkspur, { ...job, trade: "plumbing" })).reason, /do not quote "plumbing"/);
-  assert.match((await ask(thriftwell, { ...job, borough: "NASSAU" })).reason, /do not work in NASSAU/);
+  assert.match((await ask(larkspur, { ...job, trade: "plumbing" })).reason, /^"plumbing" is not on our price list\. Our price list: plaster paint, doors locks, floors tiles, windows, cabinets, detectors, roof leaks\.$/);
+  assert.match((await ask(thriftwell, { ...job, trade: "handyman", borough: "NASSAU" })).reason, /do not work in NASSAU/);
   assert.match((await ask(larkspur, { ...job, correctBy: "18.12.2026" })).reason, /YYYY-MM-DD/);
   assert.equal((await ask(larkspur, null)).ok, false);
 });
@@ -353,7 +419,7 @@ test("booking: the offer's own id and window are booked; anything else is refuse
   assert.match(booked.reference, /^LKB-[0-9A-F]{6}$/);
   assert.deepEqual(await book(good, larkspur.party, larkspur.terms, MONDAY), booked);
 
-  const theirs = await ask(thriftwell, job);
+  const theirs = await ask(thriftwell, { ...job, trade: "paint_and_patch" });
   const refused = async (input, today = MONDAY) => (await book({ ...good, ...input }, larkspur.party, larkspur.terms, today)).reason;
   assert.equal(await refused({ offerId: theirs.offerId, window: theirs.windows[0] }), "There is no offer with that id.");
   assert.equal(await refused({ offerId: "LK-0000000000000" }), "There is no offer with that id.");
@@ -369,7 +435,7 @@ test("a booking made with the contractor's key comes signed, and the site that a
   const tenants = { "tenant-door": [publicKey(doorKey)] };
   const { signed: yes } = await answer(["2026-12-09T09:00", "2026-12-09T13:00"], { key: doorKey });
   const offer = await ask(larkspur, job);
-  const place = { ...hall, apartment: "11E", text: "REPAIR THE PLASTER", work: "plaster_paint" };
+  const place = { ...hall, apartment: "11E", text: "REPAIR THE PLASTER" };
   const visit = { offerId: offer.offerId, window: "2026-12-09T13:00", receiptSha256: HASH, place, door: yes, contactName: "Dana" };
   const bare = await book(visit, larkspur.party, larkspur.terms, MONDAY, tenants);
   assert.equal(bare.ok, true, bare.reason);
@@ -415,8 +481,9 @@ test("the answer line: the tenant's server writes it, a changed line is refused"
   for (const maxHours of [undefined, 100, 1.5]) await assert.rejects(line("yes", maxHours), TypeError);
 });
 
-test("an offer made with the contractor's key comes signed: its terms, its day, its licence number and the job", async () => {
+test("an offer made with the contractor's key comes signed: its terms, its day, its licence number, the work by its own name, and the job with the city's order", async () => {
   const key = await newKey();
+  const job = { trade: "plaster_paint", borough: "BROOKLYN", correctBy: "2026-12-18", order: ORDER };
   const bare = await ask(larkspur, job);
   assert.equal(bare.signed, undefined, "without a key nothing is signed");
   const { signed, times, ...offer } = await makeOffer(job, larkspur.party, larkspur.terms, MONDAY, key);
@@ -424,10 +491,10 @@ test("an offer made with the contractor's key comes signed: its terms, its day, 
   assert.deepEqual(Object.keys(signed).sort(), ["sig", "statement"]);
   const statement = await readSigned(signed, [publicKey(key)]);
   assert.deepEqual(statement, { format: "accord-signed/1", party: "larkspur", sample: true, day: MONDAY, validUntil: "2026-12-09",
-    terms: [{ kind: "offer", id: bare.offerId, usd: 310, windows: ["2026-12-09T09:00", "2026-12-09T13:00", "2026-12-10T09:00"], hours: 4, finishDays: 0 }],
-    licence: "SAMPLE-HIC-1001", about: { work: "plaster_paint", borough: "BROOKLYN", correctBy: "2026-12-18" } });
-  // The site that asked builds the same statement from the offer's line, with the server's own function.
-  assert.deepEqual(statement, offerStatement(larkspur.party, (await readOfferLine(offer.line)).offer, MONDAY));
+    terms: [{ kind: "offer", id: bare.offerId, work: "plaster_paint", usd: 310, windows: ["2026-12-09T09:00", "2026-12-09T13:00", "2026-12-10T09:00"], hours: 4, finishDays: 0 }],
+    licence: "SAMPLE-HIC-1001", about: { borough: "BROOKLYN", correctBy: "2026-12-18", order: ORDER } });
+  // The site that asked builds the same statement from the offer's line and its own order, with the server's own function.
+  assert.deepEqual(statement, offerStatement(larkspur.party, { ...(await readOfferLine(offer.line)).offer, order: ORDER }, MONDAY));
   assert.deepEqual((await makeOffer(job, larkspur.party, larkspur.terms, MONDAY, key)).signed, signed, "the same offer, the same signature");
   assert.equal(await readSigned(signed, [publicKey(await newKey())]), null, "another key did not make it");
   // A site that is not a sample says nothing about samples, and a refusal is not signed.
@@ -494,7 +561,7 @@ const NOT_TODAY = "This page answers only for offers made today. Ask the contrac
 const notOffered = (window) => `Only times that a contractor has offered are answered; ${window} is not one of them.`;
 
 test("the tenant's page answers only for times in a list that a contractor it knows signed today", async () => {
-  const offers = await Promise.all([larkspur, thriftwell].map((c) => makeOffer(job, c.party, c.terms, MONDAY, keys[c.party.id])));
+  const offers = await Promise.all([larkspur, thriftwell].map((c) => makeOffer({ ...job, trade: WORKS.plaster[c.party.id] }, c.party, c.terms, MONDAY, keys[c.party.id])));
   const offered = offers.map((o) => o.times);
   const both = [...new Set(offers.flatMap((o) => o.windows))].sort();
   assert.deepEqual((await answer(both, { offered })).answers.map((a) => a.window), both);

@@ -2,8 +2,10 @@
 // by hand, and what the board has then (site/public/js/kept-board.js). What the tab keeps is also changed by
 // hand here, to see that nothing of it comes onto the board unless the partners' signatures still fit it.
 import { createHash } from "node:crypto";
-import { newKey, publicKey } from "../parties/lib/sign.js";
+import { readFile } from "node:fs/promises";
+import { newKey, publicKey, signStatement } from "../parties/lib/sign.js";
 import { pressPlan } from "./press-plan.mjs";
+import { withSum } from "./scripted-router.mjs";
 
 const ITEM = "mendby.board/2";
 const BOOKED = "mendby.booked/1";
@@ -201,6 +203,40 @@ export function keptCases(h) {
     await put(JSON.stringify(k));
     out.place = await loaded(page);
     await put(text);
+    out.again = await loaded(page);
+    return out;
+  };
+
+  // ---- a tab from before the contractors signed the city's order ----
+
+  // The boards the tab keeps, as the site kept them then: the contractors' offers in one trade for all three, each signed by its own
+  // site for a kind of work, with no order.
+  const asBefore = async (board) => {
+    const log = await Promise.all(board.log.map(async (entry) => {
+      if (entry.step !== 1) return entry;
+      const key = JSON.parse(await readFile(new URL(`../parties/sites/${entry.from}/private/key.json`, import.meta.url), "utf8"));
+      const { terms: [{ work, ...term }], about: { borough, correctBy }, ...said } = JSON.parse(entry.gave.signed.statement);
+      const line = withSum(entry.gave.line.replace(/; sum=.*$/, "").replace(/trade=[a-z_]+/, "trade=plaster_paint"));
+      return { ...entry, gave: { ...entry.gave, line, signed: await signStatement({ ...said, terms: [term], about: { work: "plaster_paint", borough, correctBy } }, key) } };
+    }));
+    return { ...board, log };
+  };
+  const beforeOrders = async (page) => {
+    const out = { before: await look(page) };
+    const board = JSON.parse(await kept(page));
+    const open = { ...board, log: board.log.filter((entry) => entry.step !== 3) };
+    const put = (now, booked) => page.evaluate(([item, list, a, b]) => {
+      sessionStorage.setItem(item, a);
+      if (b) sessionStorage.setItem(list, `[${b}]`);
+      else sessionStorage.removeItem(list);
+    }, [ITEM, BOOKED, JSON.stringify(now), booked && JSON.stringify(booked)]);
+    await put(open);
+    out.unbooked = await loaded(page);
+    await put(await asBefore(open));
+    out.open = await loaded(page);
+    await put(await asBefore(board), await asBefore(board));
+    out.booked = await loaded(page);
+    await put(board, board);
     out.again = await loaded(page);
     return out;
   };
@@ -514,6 +550,15 @@ export function keptCases(h) {
           && (["the list of answers taken out", "half of the text", "nothing but null"].includes(what) ? clean(s) && s.message === GONE : unopened(s))]),
         [`the address and the city's text, changed by hand, do not come onto the board (${a.place.address})`, same(a.before, a.place) && !a.place.city.includes("BY HAND")],
         [`with what the tab had kept, the board is back (${a.again.booked})`, REFERENCE.test(a.again.booked) && same(a.before, a.again) && a.again.message === BACK],
+      ],
+    },
+    "kept-before-orders": {
+      run: { after: beforeOrders },
+      checks: ({ after: a }) => [
+        [`the board kept as it is now, before its booking, comes back (${a.unbooked.message})`, a.unbooked.message === BACK && a.unbooked.next === "3" && HASH.test(a.unbooked.receipt)],
+        [`the same one as a tab kept it before the orders: the board begins anew, and says so (${a.open.message})`, clean(a.open) && a.open.message === GONE && a.open.calls === 0],
+        [`with a booked visit: it stays booked in the list, with nothing on the board and no step to press (${a.booked.message})`, unopened(a.booked) && a.booked.calls === 0],
+        [`and with what the tab has now it is all there again (${a.again.booked})`, REFERENCE.test(a.again.booked) && same(a.before, a.again) && a.again.message === BACK],
       ],
     },
     "kept-key-file": {

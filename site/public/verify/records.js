@@ -2,7 +2,7 @@
 // nobody signs: at which address, where in the building and to be corrected by when the violation is, and each contractor's license. Read
 // again for the receipt check page (verify.js), which says it in words (words.js).
 //
-//   place     { state, date, address, apartment, due }: where the city has the violation, the building's address as the copy
+//   place     { state, date, address, apartment, due, order }: where the city has the violation, the building's address as the copy
 //             writes it and the city's apartment field: "same", as on the receipt; "elsewhere": at another address than
 //             the receipt's, or in another borough than its contractors were told; "other": in another place of that
 //             building. "gone": the copy, made on date, does not have the violation in the building the receipt names, by
@@ -11,7 +11,8 @@
 //             building or no violation. due: { now, said } when the receipt has another date to correct than the city's,
 //             with moved: true when it is the one the city had before the present one, and renewed, a day, when the city
 //             sent a new notice of the violation after the day of the receipt: it has its own date then, and the copy
-//             does not have the one before; else null.
+//             does not have the one before; else null. order: { now, said } when the order that the contractors signed is
+//             not the one in the city's text of the violation; null when it is, and on a receipt from before they signed it.
 //   licenses  [{ party, number, state, now, said }], one for each contractor of this site with an offer on the receipt:
 //             "same"; "refuted": the register has the license expired before the day of the receipt, which says
 //             that it is valid; "changed": anything else, as a license may be renewed, expire or be suspended after
@@ -19,6 +20,7 @@
 //             null when the register does not have the number.
 import { BORO_NAMES, VALID_LICENSE_STATUSES, normStreet, numberFits, parseAddress, streetKey, wholeBuilding } from "../js/nyc-copy.js";
 import { fetchJson, openCopy } from "../js/open-violations.js";
+import { orderOf } from "../js/repair.js";
 import { COPY_BASE, PARTNERS } from "../js/site-config.js";
 
 const ROOT = new URL("../", import.meta.url);
@@ -83,7 +85,7 @@ function dueOf({ violation, correctBy }, asOf, { correctBy: now, correctByWas: w
   return said === undefined ? { now, said: was, moved: true } : { now, said, ...(issued > asOf ? { renewed: issued } : {}) };
 }
 
-async function placeNow({ building, violation, borough, correctBy }, asOf) {
+async function placeNow({ building, violation, borough, correctBy, order }, asOf) {
   try {
     const copy = await cityCopy();
     const date = copy.meta.copied_at_new_york.slice(0, 10);
@@ -98,7 +100,8 @@ async function placeNow({ building, violation, borough, correctBy }, asOf) {
       // An address that names a borough is held against the receipt's other one without the city's record (words.js).
       const elsewhere = (address && !sameHouse(address, house.address)) || (borough != null && !boroughIn(address) && borough !== BORO_NAMES[house.address.boroid].toUpperCase());
       const state = elsewhere ? "elsewhere" : samePlace(found.apartment, violation.apartment) ? "same" : "other";
-      return { state, date, address: house.label, apartment: found.apartment, due: dueOf({ violation, correctBy }, asOf, found) };
+      const given = orderOf(found, house.label);
+      return { state, date, address: house.label, apartment: found.apartment, due: dueOf({ violation, correctBy }, asOf, found), order: order === undefined || order === given ? null : { now: given, said: order } };
     }
     return { state: "gone", date };
   } catch {

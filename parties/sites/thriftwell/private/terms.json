@@ -1,9 +1,9 @@
 {
   "note": "Example private terms of Sample Thriftwell Repairs, for a local run and the tests; the site online runs on others. Read only by its server functions; never served.",
   "trades": {
-    "carpentry": { "list": 190, "floor": 151.37 },
-    "plaster_paint": { "list": 250, "floor": 212.89 },
-    "doors_floors": { "list": 175, "floor": 148.53, "hours": 1 }
+    "paint_and_patch": { "list": 250, "floor": 212.89 },
+    "door_repair": { "list": 175, "floor": 148.53, "hours": 1 },
+    "handyman": { "list": 95, "floor": 81.29, "hours": 1 }
   },
   "longLeadDays": 10,
   "longLeadDiscount": 0.1,

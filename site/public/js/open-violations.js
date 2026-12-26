@@ -6,7 +6,7 @@ import { inApartment, namesFloor, NO_STREET, NycCopy, placeLabel, wholeBuilding 
 
 export const MAX_ROWS = 25;
 
-export const OPEN_VIOLATIONS_DESCRIPTION = "Read the open housing code violations at one New York City address, or of one apartment there, from the site's dated copy of NYC Open Data: for each, its class, apartment, text, correct-by date and days left or overdue, the status as the city writes it, the kind of work, whether a repair visit can be planned, and what else the city's record says of the owner's report or the city's own check. At most 25, the nearest deadlines first, with the totals. Also says when the address is outside the city, not found or not an address, and where a tenant can turn. Changes nothing.";
+export const OPEN_VIOLATIONS_DESCRIPTION = "Read the open housing code violations at one New York City address, or of one apartment there, from the site's dated copy of NYC Open Data: for each, its class, apartment, text, correct-by date and days left or overdue, the last day for the owner to report the correction to the city (reportBy), the status as the city writes it, the kind of work, whether a repair visit can be planned, and what else the city's record says of the owner's report or the city's own check. At most 25, the nearest deadlines first, with the totals. Also says when the address is outside the city, not found or not an address, and where a tenant can turn. Changes nothing.";
 
 export const OPEN_VIOLATIONS_SCHEMA = {
   type: "object",
@@ -73,7 +73,7 @@ export async function openViolations(copy, { address, apartment: asked = "" }) {
       const record = copy.words(v, b).lines.map((line) => line.text).filter((text) => text !== v.plan.reason && !text.startsWith("Not fixed?")).join(" ");
       return {
         id: v.id, class: `${v.class} (${v.classWord})`, apartment: wholeBuilding(v.apartment) ? placeLabel(v) || "building" : v.apartment, text: v.text,
-        correctBy: v.correctBy, when: v.when, status: v.status, work: v.work.title ?? v.work.label,
+        correctBy: v.correctBy, when: v.when, ...(v.certifyBy ? { reportBy: v.certifyBy } : {}), status: v.status, work: v.work.title ?? v.work.label,
         visit: v.plan.offered ? "can be planned" : v.plan.reason,
         ...(record ? { record } : {}),
       };

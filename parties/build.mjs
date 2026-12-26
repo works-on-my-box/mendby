@@ -43,11 +43,13 @@ import { chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { madeBy } from "../accord/signed.js";
+import { declineOf, tradeWords } from "./lib/contractor.js";
 import { isDate } from "./lib/dates.js";
+import { MAX_ORDER } from "./lib/offer-line.js";
 import { MAX_LISTS } from "./lib/offered-times.js";
 import { MAX_STATEMENT, publicKey, signStatement } from "./lib/sign.js";
 import { HORIZON_DAYS, MAX_WINDOWS } from "./lib/tenant.js";
-import { offerAction } from "./templates/contractor/network.mjs";
+import { offerAction, priceList } from "./templates/contractor/network.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_CALLERS = ["http://127.0.0.1:18080"];
@@ -228,7 +230,7 @@ function partyFile(party, keys) {
   const base = { format: "accord-party/1", id: party.id, role: party.role, name: party.name, ...(party.sample ? { sample: true } : {}), network: party.network, keys };
   if (party.role === "contractor") {
     return { ...base, licence: { ...party.licence, register: party.sample ? "sample register, not the city register" : "DCWP register of home improvement contractors" },
-      trades: party.trades, boroughs: party.boroughs };
+      trades: party.trades, tradeNotes: party.tradeNotes, boroughs: party.boroughs };
   }
   return base;
 }
@@ -253,9 +255,11 @@ function fill(party, callers, product) {
       offerAction: name, offerTrade: trade, offerBorough: borough, offerCorrectBy: correctBy,
       licenceLabel: party.licence.label,
       licenceNumber: party.licence.number,
-      tradesJson: JSON.stringify(party.trades),
+      tradesJson: JSON.stringify([...party.trades, declineOf(party)]),
+      tradeHelpJson: JSON.stringify(`The kind of work, by this site's own price list. ${priceList(party).map((line) => `${line}.`).join(" ")}`),
+      maxOrder: String(MAX_ORDER),
       boroughsJson: JSON.stringify(party.boroughs),
-      tradeList: sentenceCase(listWords(party.trades.map((t) => t.replace("_", " and ")))),
+      priceListHtml: party.trades.map((t) => `<dt>${tradeWords(t)}</dt><dd>${party.tradeNotes[t]}</dd>`).join(""),
       boroughList: listWords(party.boroughs.map(boroughName)),
     });
   } else {
@@ -285,25 +289,34 @@ function checkParty(id, party) {
     if (!isOrigin(party.site)) fail("site must be the address of the party's site, such as https://repairs.example, with no path and no slash at the end");
     if (!party.knownKeys?.length) fail("with site, knownKeys needs the public key the party signs with");
   }
-  const texts = [party.name, party.licence?.label, party.licence?.number, ...(party.trades ?? []), ...(party.boroughs ?? [])];
+  const texts = [party.name, party.licence?.label, party.licence?.number, ...(party.trades ?? []), ...Object.values(party.tradeNotes ?? {}), ...(party.boroughs ?? [])];
   if (texts.some((t) => t != null && UNSAFE.test(t))) fail("names may not contain quotes, < > & \\ ` or $");
   if (party.role === "contractor") {
     if (!/^[A-Z]{2,4}$/.test(party.offerPrefix ?? "")) fail("offerPrefix must be 2 to 4 capital letters");
     if (!party.licence?.number || !party.licence?.label) fail("licence needs a label and a number");
     if (!/^[A-Za-z0-9-]{1,32}$/.test(party.licence.number)) fail("the licence number may have letters, digits and hyphens only");
     if (!Array.isArray(party.trades) || party.trades.length < 1 || party.trades.length > 8) fail("1 to 8 trades");
-    if (party.trades.some((t) => !/^[a-z_]{1,32}$/.test(t))) fail("trades are lower case words joined by _");
+    if (party.trades.some((t) => !isCode(t)) || new Set(party.trades).size < party.trades.length) fail("trades are lower case words joined by _, each once");
+    // The notes tell the site's assistant which line of the price list a job belongs to: a line with none is a guess.
+    const { tradeNotes: notes } = party;
+    if (!notes || typeof notes !== "object" || Object.keys(notes).sort().join() !== [...party.trades].sort().join() || Object.values(notes).some((n) => typeof n !== "string" || !n.trim() || n.length > 200)) {
+      fail("tradeNotes says for every one of the trades, and for nothing else, what belongs to it, in up to 200 characters");
+    }
+    if (!isCode(declineOf(party)) || party.trades.includes(declineOf(party))) fail("decline is a word of the same kind that is none of the trades");
     if (!Array.isArray(party.boroughs) || party.boroughs.length < 1 || party.boroughs.length > 8) fail("1 to 8 boroughs");
     if (party.boroughs.some((b) => !BOROUGHS.includes(b))) fail(`boroughs are ${BOROUGHS.join(", ")}`);
     if (!fitsLine(party.visitHours, 1)) fail("visitHours must be a whole number from 1 to 99");
     // The names go into the site's code and its assistant's rules as they are.
     const { name, trade, borough, correctBy, ...others } = offerAction(party);
     const asks = [trade, borough, correctBy];
-    if (!/^[a-z][a-z0-9_]{1,40}$/.test(name) || name === "book_visit" || Object.keys(others).length || new Set(asks).size < 3 || !asks.every((field) => /^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(field))) {
-      fail("offerAction has name, trade, borough and correctBy: a name in lower case letters, digits and _, not book_visit, and three different field names in letters, digits and _");
+    if (!/^[a-z][a-z0-9_]{1,40}$/.test(name) || name === "book_visit" || Object.keys(others).length || new Set([...asks, "order"]).size < 4 || !asks.every((field) => /^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(field))) {
+      fail("offerAction has name, trade, borough and correctBy: a name in lower case letters, digits and _, not book_visit, and three different field names in letters, digits and _, none of them order");
     }
   }
 }
+
+// A name of a kind of work as an offer line carries it, and the word for a job of none of them.
+const isCode = (text) => typeof text === "string" && /^[a-z_]{1,32}$/.test(text);
 
 // A number of hours or days as an offer line and an answer line carry it: one or two digits.
 const fitsLine = (value, least) => Number.isInteger(value) && value >= least && value <= 99;
@@ -326,10 +339,6 @@ export function isOrigin(text) {
 function listWords(words) {
   if (words.length < 3) return words.join(" and ");
   return `${words.slice(0, -1).join(", ")}, and ${words.at(-1)}`;
-}
-
-function sentenceCase(text) {
-  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function boroughName(b) {

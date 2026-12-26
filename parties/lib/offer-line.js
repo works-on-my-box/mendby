@@ -3,8 +3,9 @@
 //
 //   offer=LK-0A1B2C3D4E5F; trade=plaster_paint; borough=BROOKLYN; by=2026-12-18; usd=310; windows=2026-12-03T09:00,2026-12-03T13:00,2026-12-04T09:00; licence=SAMPLE-HIC-1001; valid=2026-12-03; hours=2; finish=0; sum=3f9a1c2b
 //
-// trade, borough and by (the correct-by date) are the job the price was worked out for: whoever
-// asked compares them with its own request. hours: how long one visit takes; finish: how many days
+// trade is the contractor's own name for the work, a line of its price list. borough and by (the
+// correct-by date) are of the job the price was worked out for: whoever asked compares them with its
+// own request. hours: how long one visit takes; finish: how many days
 // after the day of the visit the work is finished, 0 for in the visit itself. Whoever receives the
 // line computes the checksum again and refuses a line in which an id, a price or a time was changed
 // on the way. The checksum is not a signature: anyone can compute it. It catches a line that was
@@ -55,15 +56,24 @@ export async function sha256Hex(text) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-// What a contractor signs for an offer (accord/signed.js): its terms as a deal takes them, the
-// day it made the offer, its last day, the licence number it declares and the job, in the fields
-// a receipt's subject names it with. The site that asked builds the same from the offer's line.
+// The city's order that a job is of, as the code of the site that asks sends it next to the request: capital
+// letters, digits and the marks of the city's texts, 1 to 300 characters. A text with anything else in it is
+// not taken for an order.
+export const MAX_ORDER = 300;
+const ORDER = new RegExp(`^[A-Z0-9 .,;:'()/&%#=+-]{1,${MAX_ORDER}}$`);
+export const isOrder = (text) => typeof text === "string" && ORDER.test(text) && text.trim() !== "";
+
+// What a contractor signs for an offer (accord/signed.js): its terms as a deal takes them, with the
+// work by its own name, the day it made the offer, its last day, the licence number it declares and the
+// job, in the fields a receipt's subject names it with. The site that asked builds the same from the
+// offer's line and its own order. offer.order: left out when none came with the request, and then the
+// statement names none.
 // party: { id, sample? }.
 export function offerStatement(party, offer, day) {
   return { format: "accord-signed/1", party: party.id, ...(party.sample ? { sample: true } : {}), day, validUntil: offer.validUntil,
-    terms: [{ kind: "offer", id: offer.offerId, usd: offer.usd, windows: offer.windows, hours: offer.hours, finishDays: offer.finishDays }],
+    terms: [{ kind: "offer", id: offer.offerId, work: offer.trade, usd: offer.usd, windows: offer.windows, hours: offer.hours, finishDays: offer.finishDays }],
     licence: offer.licence,
-    about: { work: offer.trade, borough: offer.borough, correctBy: offer.correctBy } };
+    about: { borough: offer.borough, correctBy: offer.correctBy, ...(offer.order === undefined ? {} : { order: offer.order }) } };
 }
 
 // What a contractor signs for a booking (sign.js): the visit and its price, the receipt it was booked

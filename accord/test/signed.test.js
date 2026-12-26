@@ -10,7 +10,8 @@ import { answerWithLine } from "../../parties/lib/tenant.js";
 import { canCheckSignatures, checkSignatures, holdsOn, issueReceipt, madeBy, readSigned, readStatement, verifyReceipt } from "../index.js";
 
 const DAY = "2026-12-07";
-const JOB = { trade: "plaster_paint", borough: "BROOKLYN", correctBy: "2026-12-18" };
+const JOB = { borough: "BROOKLYN", correctBy: "2026-12-18", order: "REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AT CEILING IN THE KITCHEN" };
+const TRADE = { larkspur: "plaster_paint", thriftwell: "paint_and_patch" }; // the same job by each contractor's own name
 const LICENCES = { larkspur: { number: "SAMPLE-HIC-1001", status: "Active", expires: "2027-09-30" }, thriftwell: { number: "SAMPLE-HIC-2002", status: "Expired", expires: "2026-11-15" } };
 const read = (rel) => JSON.parse(readFileSync(new URL(`../../parties/sites/${rel}`, import.meta.url), "utf8"));
 const party = Object.fromEntries(["larkspur", "thriftwell", "tenant-door"].map((id) => [id, read(`${id}/party.json`)]));
@@ -18,7 +19,7 @@ const party = Object.fromEntries(["larkspur", "thriftwell", "tenant-door"].map((
 const key = {};
 let stranger, deal, receipt;
 const keysFor = async (id) => (key[id] ? [publicKey(key[id])] : null);
-const offerFor = (id, job = JOB) => makeOffer(job, party[id], read(`${id}/private/terms.json`), DAY, key[id]);
+const offerFor = (id, job = JOB) => makeOffer({ ...job, trade: TRADE[id] }, party[id], read(`${id}/private/terms.json`), DAY, key[id]);
 
 before(async () => {
   for (const id of Object.keys(party)) key[id] = await newKey();
@@ -30,11 +31,11 @@ before(async () => {
   const answer = await answerWithLine({ windows, offered: Object.values(offers).map((o) => o.times) }, party["tenant-door"], door, known, DAY, key["tenant-door"]);
   deal = {
     asOf: DAY,
-    subject: { violation: { id: "SAMPLE-V-1", correctBy: JOB.correctBy }, work: JOB.trade, borough: JOB.borough, correctBy: JOB.correctBy },
+    subject: { violation: { id: "SAMPLE-V-1", correctBy: JOB.correctBy }, ...JOB },
     parties: [
       { id: "owner", role: "owner", terms: [{ kind: "maxPrice", usd: 400, visibility: "private" }, { kind: "deadline", date: JOB.correctBy }] },
       ...Object.entries(offers).map(([id, o]) => ({ id, role: "contractor", sample: true, signed: o.signed,
-        terms: [{ kind: "offer", id: o.offerId, usd: o.usd, windows: o.windows, hours: o.hours, finishDays: o.finishDays, credential: LICENCES[id] }] })),
+        terms: [{ kind: "offer", id: o.offerId, work: o.trade, usd: o.usd, windows: o.windows, hours: o.hours, finishDays: o.finishDays, credential: LICENCES[id] }] })),
       { id: "tenant-door", role: "tenant", sample: true, signed: answer.signed,
         terms: [{ kind: "access", answers: Object.fromEntries(answer.answers.map((a) => [a.window, a.answer])), maxHours: answer.maxHours }] },
     ],
@@ -117,9 +118,10 @@ test("the licence: its status is the coordinator's, its number the party's", asy
 
 test("the sample mark, the job, the day and the party are the ones of the statement", async () => {
   for (const id of ["larkspur", "tenant-door"]) await bad("sample", id, changed((r) => { delete of(r, id).sample; }), `${id} without its mark`);
-  await bad("about", "larkspur", changed((r) => { r.subject.work = "carpentry"; }), "other work");
+  for (const id of ["larkspur", "thriftwell"]) await bad("about", id, changed((r) => { r.subject.order = "REPAIR THE BROKEN OR DEFECTIVE WOOD FLOOR"; }), `another order than ${id} priced`);
+  await bad("terms", "larkspur", changed((r) => { of(r, "larkspur").terms[0].work = "paint_and_patch"; }), "work by another name than its own");
   await bad("about", "larkspur", changed((r) => { r.subject.borough = "QUEENS"; }), "another borough");
-  for (const field of ["work", "borough", "correctBy"]) await bad("about", "larkspur", changed((r) => { delete r.subject[field]; }), `no ${field} in the subject`);
+  for (const field of ["order", "borough", "correctBy"]) await bad("about", "larkspur", changed((r) => { delete r.subject[field]; }), `no ${field} in the subject`);
   await bad("about", "larkspur", changed((r) => { delete r.subject; }), "no subject");
   assert.equal(await says(changed((r) => { delete r.subject; }), "tenant-door"), "signed", "the tenant signs nothing about the job");
   // An offer holds to its last day, an answer on its own day only.

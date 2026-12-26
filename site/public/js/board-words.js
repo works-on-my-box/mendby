@@ -8,11 +8,8 @@ import { plain } from "./plain.js";
 import { DOOR_DAYS, tradeFor } from "./repair.js";
 import { day, hoursLong, time } from "./when.js";
 
-const TRADE_WORDS = { plaster_paint: "plaster and paint", doors_floors: "doors and floors", carpentry: "carpentry" };
-// The trades a violation's text names; carpentry is the contractors' default for the rest of
-// general repair, not something the text says.
+// The kinds of work that a violation's text names, for its heading; the rest of general repair is called so.
 const TRADE_TITLES = { plaster_paint: "Plaster and paint", doors_floors: "Doors and floors" };
-const tradeWords = (trade) => TRADE_WORDS[trade] ?? String(trade).replace(/_/g, " ");
 const titleCase = (s) => String(s).toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
 const boroughWords = (borough) => (borough === "BRONX" ? "the Bronx" : titleCase(borough));
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -61,9 +58,8 @@ export function consentWords(repair, step, partnerId, requestText) {
   if (!request || request !== String(requestText ?? "")) return null;
   const name = shownName(repair.partners.find((p) => p.id === partnerId).name);
   if (step === 1) {
-    const work = `${tradeWords(repair.trade)}${repair.trade === "carpentry" ? ", the contractors' name for general repair" : ""}`;
     return { title: `Ask ${name} for a sealed offer?`,
-      gets: [`Gets: the kind of work (${work}), the borough (${titleCase(repair.borough)}), the deadline (${day(repair.violation.correctBy, { today: repair.today() })}).`,
+      gets: [`Gets: the city's order without your address or apartment, the borough (${titleCase(repair.borough)}), the deadline (${day(repair.violation.correctBy, { today: repair.today() })}).`,
         "Does not get: your address, your limit, your name."] };
   }
   if (step === 2) {
@@ -132,19 +128,31 @@ export function linkKept(href, { site, pages }) {
     || (/\/\d+$/.test(href) && href === officialBuildingUrl(href.split("/").at(-1)));
 }
 
+// The line of the contractor's own price list that its assistant read the city's order as, by its code there
+// ("walls_ceilings"), as the offer names it and its site signed it.
+const tradeWords = (trade) => `“${String(trade).replaceAll("_", " ")}”`;
+export const readAsWords = ({ trade }) => `Read as its ${tradeWords(trade)}`;
 // How long the work of an offer takes, as its site signed it: one visit, or a first one and the days until a second
 // one that finishes the work.
 export const lengthWords = ({ hours, finishDays }) => (finishDays
-  ? `First of two visits, ${hoursLong(hours)}; the second, ${plural(finishDays, "day")} later` : `One visit, ${hoursLong(hours)}`);
+  ? `first of two visits, ${hoursLong(hours)}; the second, ${plural(finishDays, "day")} later` : `one visit, ${hoursLong(hours)}`);
 
-// Under the step buttons while step 3 can be pressed: what the price is of. That the contractor gets the city's text only
-// then, the card of step 3 says.
-export const BY_KIND = "Prices are for the kind of work, not for this exact job.";
-// Under the contractors, once each of the three has run an action of another name (actions): what the assistants are
-// for. Under it, folded, the sentence they all got (request), and over the actions what these are. site: this site's name.
-export const systemsWords = (actions, site) => (actions.length === 3 && new Set(actions).size === 3 ? `One sentence from ${site}, three different systems` : "");
+// Under the contractors, once they have answered: what their assistants made of the one city order. priced: how many of
+// them found it on their site's price list; declined: how many did not, and have read it all the same. "" with fewer than
+// two of them, which say nothing of different price lists.
+const inWord = (n) => ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"][n] ?? String(n);
+export function oneOrderWords(priced, declined) {
+  const read = priced + declined;
+  if (read < 2) return "";
+  const lists = priced ? ` into ${inWord(priced)} price list${priced === 1 ? "" : "s"}` : "";
+  const no = !declined ? "" : `; ${priced ? inWord(declined) : read === 2 ? "both" : `all ${inWord(read)}`} declined`;
+  return `One city order, read by ${inWord(read)} assistants${lists}${no}.`;
+}
+// Under that line, folded: the request they all got, which has the order in it, and over their actions (calls: how many)
+// what these are. site: this site's name.
+export const callsTitle = (calls) => `The order and the ${inWord(calls)} calls`;
 export const sentWords = (request, site) => `${site} sent each site the same sentence: “${request}”`;
-export const TURNED = "Each site's own assistant turned it into that site's own action:";
+export const turnedWords = (site) => `Each site's own assistant turned it into that site's own action, and ${site}'s code added the order's text to it:`;
 // The action that a contractor's assistant ran for the offer, with the arguments it wrote: somebody else's text, on one line.
 const RAN_MAX = 200;
 export function ranWords({ name, args }) {
@@ -172,7 +180,8 @@ export function offerWhy(problems, { today }) {
   if (first.kind === "no-list") return "Offer refused: it came without the signed list of its times, which the tenant's page asks for.";
   if (first.kind === "browser") return "Offer refused: this browser cannot check signatures. Update the browser, or see the example run.";
   if (first.kind === "expired") return `Offer refused: the offer was valid until ${day(first.valid, { today })}.`;
-  if (first.kind === "trade") return `Offer refused: the offer is for ${tradeWords(first.trade)} work, and this repair needs ${tradeWords(first.needed)}.`;
+  if (first.kind === "order") return "Offer refused: its site did not sign the city's order that it priced.";
+  if (first.kind === "declined") return "Declined: its assistant read the city's order, and this site does not do this kind of work.";
   if (first.kind === "borough") return `Offer refused: the offer is for work in ${boroughWords(first.borough)}, and this building is in ${boroughWords(first.needed)}.`;
   if (first.kind === "by") return `Offer refused: the offer was worked out for a deadline of ${day(first.by, { today })}, and this violation's deadline is ${day(first.needed, { today })}.`;
   const why = problems.map((p) => {
@@ -205,6 +214,10 @@ export const setLimitWords = (usd) => `Set limit to $${usd}`;
 export const takeLateWords = ({ laterDays }) => `Take the earliest visit, ${plural(laterDays, "day")} late`;
 // The tenant's page has said no to every later time too (outcome.shut). Asked again on the same day a contractor gives the same offer.
 const NO_LATER = "The tenant's door is not open at any later offered time either. The contractors offer new times on another day: press step 1 again then.";
+// Every contractor's site has said that it does not do this kind of work: what the owner can still do, and under it the button
+// that the violation has in the building's list (main.js).
+const allDeclinedWords = (contractors) => `${contractors === 2 ? "Both" : `All ${inWord(contractors)}`} contractors declined this kind of work. Press step 1 to ask them again, or send the job to a contractor of your own.`;
+export const COPY_JOB = "Copy this job for your contractor";
 
 // No visit fits: the contractors that did not answer (silent: their names), what would change it, and the
 // refusals no change can fix.
@@ -213,6 +226,7 @@ export function outcomeWords(outcome, repair, silent = []) {
   const offerOf = (offerId) => [...repair.offers.values()].find((o) => o.offerId === offerId);
   const nameOf = (offerId) => shownName(offerOf(offerId)?.name ?? "A contractor");
   const { late, shut } = outcome;
+  const allDeclined = repair.contractors?.every((p) => repair.refusals.get(p.id)?.kind === "declined");
   const over = outcome.over ? overWords(outcome.over, repair) : null;
   // Once the owner has taken the late visit, why none is by the deadline has been said.
   const lines = late ? [lateWords(late, over)] : shut ? [...(repair.late ? [] : [over ?? noneBy(repair.lateReason(), repair.violation.correctBy)]), NO_LATER] : over ? [over] : [];
@@ -233,18 +247,21 @@ export function outcomeWords(outcome, repair, silent = []) {
     }
     if (f.kind === "far") lines.push(`No offered time is within ${DOOR_DAYS} days, as far ahead as the tenant's page answers.`);
     // With no offer on the board there is no offered time to speak of.
-    if (f.kind === "offer") lines.push(repair.offers.size ? "No offered time is today or later." : "There is no offer to pick from: the contractors' rows say why.");
+    if (f.kind === "offer") lines.push(repair.offers.size ? "No offered time is today or later." : allDeclined ? allDeclinedWords(repair.contractors.length)
+      : "There is no offer to pick from: the contractors' rows say why.");
   }
   const missing = silent.length ? `${listed(silent)} did not answer. ` : "";
   return `${missing}${late || shut ? "" : "No visit fits yet. "}${lines.length ? lines.join(" ") : "None of the offered times works."}`;
 }
 
 // The line under the step buttons once contractors have answered: how many did, how many of the offers can be used and
-// at what prices, and how many cannot. usable: the prices of those that can. "" with no answer.
-export function answeredWords(answered, usable) {
+// at what prices, how many cannot, and how many contractors do not do such work (declined). usable: the prices of those that
+// can. "" with no answer.
+export function answeredWords(answered, usable, declined = 0) {
   if (!answered) return "";
   const [low, high] = [Math.min(...usable), Math.max(...usable)];
-  const parts = [usable.length ? `${usable.length} usable, $${low}${high > low ? `–$${high}` : ""}` : "", answered > usable.length ? `${answered - usable.length} not usable` : ""];
+  const unusable = answered - usable.length - declined;
+  const parts = [usable.length ? `${usable.length} usable, $${low}${high > low ? `–$${high}` : ""}` : "", unusable ? `${unusable} not usable` : "", declined ? `${declined} declined` : ""];
   return `${answered} answered: ${parts.filter(Boolean).join("; ")}.`;
 }
 // The same line while the step still waits for some of them.
@@ -341,21 +358,53 @@ export const passedOverWords = ({ contractor, window, usd }) => `You passed over
 // What the code went around on the way to the picked visit, in one line: the contractors it left out, each with why, and the
 // times at which the tenant's door is shut. silent: the ids of the contractors that were asked and did not answer. "" when
 // there was nothing in the way.
-const LEFT_OUT = { price: () => "over your limit", far: () => "no time soon enough for the tenant's page", expired: () => "offer expired",
+const LEFT_OUT = { price: () => "over your limit", declined: () => "does not do this kind of work", far: () => "no time soon enough for the tenant's page", expired: () => "offer expired",
   deadline: (p) => (p.finishDays ? "finished after the deadline" : "no time by the deadline"),
   license: (p, today) => (p.reason === "not-found" ? "license not in the register" : p.reason === "expires" ? `license expires ${day(p.expires, { today })}`
     : `license ${p.status.toLowerCase()}${p.status === "Expired" && p.expires ? ` ${day(p.expires, { today })}` : ""}`) };
+const leftOut = (problems, today) => problems.map((x) => LEFT_OUT[x.kind]?.(x, today) ?? "offer refused").join(", ");
 export function onTheWayWords(repair, silent = new Set()) {
   const today = repair.today();
   const out = repair.contractors.flatMap((p) => {
     const problems = repair.problems(p.id);
-    const why = problems.length ? problems.map((x) => LEFT_OUT[x.kind]?.(x, today) ?? "offer refused").join(", ") : silent.has(p.id) && !repair.offers.has(p.id) ? "no answer" : "";
+    const why = problems.length ? leftOut(problems, today) : silent.has(p.id) && !repair.offers.has(p.id) ? "no answer" : "";
     return why ? [`${shownName(p.name)} left out (${why})`] : [];
   });
   const answers = Object.values(repair.answers ?? {});
   const shut = answers.filter((a) => a === "no").length;
   if (shut) out.push(`the tenant's door shut at ${shut} of ${answers.length} times`);
   return out.length ? `On the way: ${out.join("; ")}.` : "";
+}
+
+// A partner's row once a visit is picked, folded to a line, after the partner's name: the kind of work by the contractor's own
+// price list, its price and what became of its offer, or why there is none to use; to how many of the times the tenant's page
+// said yes. visit: Repair.visit();
+// fits: the ids of the contractors whose offers fit too; over: the one that the owner has passed over; silent, questions:
+// as Board keeps them.
+export function foldedWords(repair, id, { visit = null, fits = [], over = null, silent = new Set(), questions = new Map() }) {
+  if (id === repair.tenant.id) {
+    const answers = Object.values(repair.answers ?? {});
+    if (!repair.doorNeeded) return "not needed";
+    if (answers.length) return `yes to ${answers.filter((a) => a === "yes").length} of ${plural(answers.length, "time")}`;
+    return repair.rejected.has(id) ? "answer refused" : repair.doorWindows.length ? "not asked" : "no time to ask about";
+  }
+  const offer = repair.offers.get(id);
+  const problems = repair.problems(id);
+  // Declined by the contractor's site, or by the visitor on its card.
+  if (!offer) {
+    if (problems.length) return problems[0].kind === "declined" ? "declined" : "offer refused";
+    return repair.asked.get(id) === "declined" ? "declined" : questions.has(id) ? "asked a question" : silent.has(id) ? "no answer" : "not asked";
+  }
+  const picked = visit?.offerId === offer.offerId;
+  const kind = `${tradeWords(offer.trade)} · `;
+  // A booked offer stays booked when the day it was good for is over.
+  if (problems.length && !(picked && repair.booking)) return `${kind}${problems.every((p) => p.kind === "price") ? `$${offer.usd} · over your limit` : `not usable: ${leftOut(problems, repair.today())}`}`;
+  const times = repair.usableWindows(id);
+  const said = (answer) => (window) => repair.answers?.[window] === answer;
+  const what = picked ? `${repair.booking ? "booked" : "picked"}${visit.late ? `, ${plural(visit.late.laterDays, "day")} late` : ""}`
+    : fits.includes(id) ? "also fits" : over === id ? "passed over" : times.every(said("no")) ? "tenant's door shut at its times"
+      : times.some(said("yes")) ? "visit longer than the tenant's yes" : "tenant not asked about its times";
+  return `${kind}$${offer.usd} · ${what}`;
 }
 
 // Under a booked visit, after the line on the owner's report to the city (Repair.reportLine): how to make it.

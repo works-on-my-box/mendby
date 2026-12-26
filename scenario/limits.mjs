@@ -18,7 +18,7 @@ const look = async (page) => {
     const text = (selector) => document.querySelector(selector)?.innerText ?? "";
     const board = document.querySelector("#board");
     const limit = document.querySelector("#owner-limit");
-    return { owner: text("#owner-status"), result: text("#board-result"), message: text("#board-message"), way: text(".on-the-way"), report: text(".report"), reportLink: document.querySelector(".report a")?.href ?? "",
+    return { owner: text("#owner-status"), result: text("#board-result"), message: text("#board-message"), way: document.querySelector(".on-the-way")?.textContent, report: text(".report"), reportLink: document.querySelector(".report a")?.href ?? "",
       buttons: [...document.querySelectorAll("#board-result .choice")].map((x) => x.textContent), limit: limit.value, locked: limit.readOnly, why: text("#owner-limit-why"), next: board.dataset.next, booked: board.dataset.booked ?? "", receipt: board.dataset.receipt ?? "",
       steps: [...board.querySelectorAll("[data-step]")].map((x) => !x.disabled), focus: document.activeElement.dataset?.step ?? document.activeElement.id, words: (board.innerText.match(/\S+/g) ?? []).length,
       rows: Object.fromEntries([...board.querySelectorAll("[data-party]")].map((el) => [el.dataset.party, el.innerText])), certifyBy: repair.violation?.certifyBy ?? null, answers: Object.values(repair.answers ?? {}), sideways: document.documentElement.scrollWidth - innerWidth };
@@ -30,7 +30,7 @@ const look = async (page) => {
 const cardWords = (page) => page.locator(CARD).first().evaluate((el) => ({ title: el.querySelector(".consent-title").textContent, gets: [...el.querySelectorAll(".consent-gets")].map((p) => p.textContent), buttons: [...el.querySelectorAll("button")].map((b) => b.textContent) }));
 
 export function limitCases(h) {
-  const { ORIGINS, BROWSER, copy, target, wholeBuilding, contractors, changedSite, withSitesBack } = h;
+  const { ORIGINS, BROWSER, copy, target, wholeBuilding, contractors, priced, changedSite, withSitesBack } = h;
   const { made, reload, step } = byHand(h);
   const phone = { width: 390, height: 844, device: { hasTouch: true, ...(BROWSER === "firefox" ? {} : { isMobile: true }) } };
   const press = async (page, n, options) => { await step(page, n, options); return look(page); };
@@ -78,7 +78,7 @@ export function limitCases(h) {
     const [first, second, third] = [cards[1][0], cards[2][0], cards[3][0]];
     return [
       [`one card for all three (${cards[1].map((c) => c.party)}): ${first.buttons.join(", ")}`, cards[1].length === 1 && first.buttons.join() === "Allow,Allow all 3,Decline" && contractors.every((id) => /\$\d+/.test(one.rows[id]))],
-      [`what it says: ${first.gets.join(" | ")}`, first.gets.length === 2 && /^Gets: the kind of work \(.+\), the borough \(.+\), the deadline \(.+\)\.$/.test(first.gets[0]) && first.gets[1] === "Does not get: your address, your limit, your name."],
+      [`what it says: ${first.gets.join(" | ")}`, first.gets.length === 2 && /^Gets: the city's order without your address or apartment, the borough \(.+\), the deadline \(.+\)\.$/.test(first.gets[0]) && first.gets[1] === "Does not get: your address, your limit, your name."],
       [`step 2 asks all the same: ${second?.gets.join(" | ")}`, cards[2].length === 1 && second.buttons.join() === "Allow,Decline" && /^Gets: \d+ visit times? and the contractors' signed lists of (them|it)\.$/.test(second.gets[0]) && second.gets[1] === "Does not get: the address, the apartment, the prices."],
       [`and so does step 3, with the address named: ${third?.gets.join(" | ")}`, cards[3].length === 1 && third.buttons.join() === "Allow,Decline"
         && third.gets.join("|") === `Gets: your address, apartment ${target.violation.apartment.trim()}, the city's number and text of the violation, the visit time, the tenant's signed answers.|Does not get: your limit, the other offers.|You confirm and type your contact details in its own window.`],
@@ -127,9 +127,9 @@ export function limitCases(h) {
   const overdue = made(async (open) => {
     await otherTimes();
     const today = copy.today();
-    const is = (v) => v.plan.offered && v.work.type === "general_repair" && v.apartment?.trim() && !/PVT|HOUSE/i.test(v.apartment) && v.overdue && v.certifyBy && v.certifyBy <= today;
-    const building = await inCopy(copy, "overdue general repair in an apartment, past the last day to report it", (row) => ["1", "3", "4"].includes(copy.boroOf(row)), (b) => b.violations.some(is));
-    const { page } = await open({ building, violation: building.violations.find(is) }, { limit: 100 });
+    const is = (b) => (v) => v.plan.offered && v.work.type === "general_repair" && v.apartment?.trim() && !/PVT|HOUSE/i.test(v.apartment) && v.overdue && v.certifyBy && v.certifyBy <= today && priced(v, b);
+    const building = await inCopy(copy, "overdue general repair in an apartment, past the last day to report it", (row) => ["1", "3", "4"].includes(copy.boroOf(row)), (b) => b.violations.some(is(b)));
+    const { page } = await open({ building, violation: building.violations.find(is(building)) }, { limit: 100 });
     await step(page, 1);
     const prices = await page.evaluate(async () => { const { repair } = await import("/js/page.js"); return Object.fromEntries([...repair.offers].map(([id, { usd }]) => [id, usd])); });
     await choose(page, `Set limit to $${prices.tamarack}`);
@@ -265,7 +265,7 @@ export function limitCases(h) {
       const two = await press(page, 2);
       const booked = await press(page, 3);
       return [
-        [`after step 1 the board has ${one.words} words, 230 at most, after step 2 ${two.words}, 350 at most`, one.words <= 230 && two.words <= 350 && two.words > one.words],
+        [`after step 1 the board has ${one.words} words, 230 at most, after step 2 ${two.words}, 200 at most`, one.words <= 230 && two.words <= 200],
         [`Allow all 3 there too, and the booking locks the limit (${booked.booked}): ${booked.why}`, Boolean(booked.booked) && booked.locked && booked.why === STAYS],
         [`no sideways scroll (${[one, two, booked].map((s) => s.sideways)})`, [one, two, booked].every((s) => s.sideways <= 0)],
       ];

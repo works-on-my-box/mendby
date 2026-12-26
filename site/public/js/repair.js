@@ -13,9 +13,9 @@
 // itself changes nothing (ownOffer, ownAnswer). They count only in a step, whose request the code
 // wrote: nothing a partner says in the open chat comes here. The line's checksum shows that it was not
 // changed on the way, but it is not a signature, and anyone can compute one. The signature must be
-// made with a key the partner's site publishes, on exactly the terms the line gives, and hold
-// today (checkSigned). It goes onto the receipt, where anyone can check it again
-// (accord/signed.js). The contractor of the picked visit, and no other, gets the address and the tenant's
+// made with a key the partner's site publishes, on exactly the terms the line gives, a contractor's for
+// exactly the city's order that this code sent with the request (offerArgs), and hold today (checkSigned).
+// It goes onto the receipt, where anyone can check it again (accord/signed.js). The contractor of the picked visit, and no other, gets the address and the tenant's
 // signed answer, from this code (bookingArgs). A booking is read from what the contractor's window
 // returned, not from its assistant's words, and must be for the picked visit, its price and its receipt;
 // its reference is one the code works out itself, and its site must have signed exactly this booking.
@@ -24,12 +24,13 @@
 
 import { KINDS, canCheckSignatures, canonicalJson, daysBetween, holdsOn, issueReceipt, madeBy, readSigned, readStatement, sha256Hex, solve } from "../accord/index.js";
 import { answerStatement, readAnswerLine } from "./answer-line.js";
-import { bookedStatement, bookingReference, offerStatement, readOfferLine } from "./offer-line.js";
-import { VALID_LICENSE_STATUSES, shortDate, wholeBuilding } from "./nyc-copy.js";
+import { MAX_ORDER, bookedStatement, bookingReference, isOrder, offerStatement, readOfferLine } from "./offer-line.js";
+import { VALID_LICENSE_STATUSES, namesAddress, shortDate, wholeBuilding } from "./nyc-copy.js";
 import { plain } from "./plain.js";
 import { checkBooking } from "../verify/check.js";
 
-export const MAX_REQUEST = 140;            // the longest request to a partner's site
+export const MAX_REQUEST = 140;            // the longest request to a partner's site, but for step 1's
+export const MAX_ORDER_REQUEST = 400;      // step 1's, which has the city's order in it
 const MAX_ASKED = 6;                       // the most visit times one step 2 asks about: more do not fit in a request
 export const DOOR_DAYS = 14;               // how far ahead the tenant's page answers (HORIZON_DAYS in parties/lib/tenant.js)
 export const LICENCE_LABEL = "Home improvement contractor license";
@@ -48,10 +49,11 @@ const WINDOW_IN_TEXT = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/g;
 // are quoted as one line; no character in them can turn it around (kit/plain.js), and no quotation
 // mark in them ends the quotation.
 const QUOTE_MAX = 160;
-const quote = (words) => {
+const oneLine = (words) => {
   const line = plain(words.replace(/\s+/g, " ").replace(/[“”„‟]/g, '"'));
-  return `“${line.slice(0, QUOTE_MAX)}${line.length > QUOTE_MAX ? "…" : ""}”`;
+  return `${line.slice(0, QUOTE_MAX)}${line.length > QUOTE_MAX ? "…" : ""}`;
 };
+const quote = (words) => `“${oneLine(words)}”`;
 // Why the tenant's answer was refused, as the board shows it.
 const ANSWER_REFUSED = {
   noLine: "Answer refused: the tenant's page answered without its answer line, so the site cannot check it. Press step 2 again to ask it.",
@@ -71,6 +73,7 @@ const ANSWER_REFUSED = {
 const OFFER_NOT_SIGNED = {
   unsigned: (name, offerId) => `${name}'s site did not sign offer ${offerId}.`,
   signature: (name, offerId) => `The signature on offer ${offerId} does not fit the key on ${name}'s site.`,
+  order: (name, offerId) => `${name}'s site did not sign the city's order that it priced in offer ${offerId}.`,
   "no-key": (name) => `The signing key of ${name}'s site could not be read.`,
   day: (name, offerId) => `Offer ${offerId} was signed for a later day than today on this computer.`,
   browser: () => "This browser cannot check signatures.",
@@ -93,8 +96,46 @@ const gave = (returned, line) => !returned || returned.some((v) => v?.line === l
 // The booking the contractor's window returned, if it did: its reference and the price it is for.
 const bookingIn = (returned) => returned?.find((v) => v?.ok === true && typeof v.reference === "string" && typeof v.usd === "number");
 
-// The sample contractors quote general repair by trade; the trade comes from the
-// violation's text, first rule that matches.
+// The city's order as the contractors get it in step 1 and sign it: what is to be done, in the city's own words, and not
+// where. Each contractor's assistant finds the work in its own price list. The city's text starts with the law and ends
+// with the place, "… LOCATED AT APT 3H, 3rd STORY, 2nd APARTMENT FROM NORTH AT EAST"; some older ones have the place
+// before the work, or none of these words. So the order starts at the first of the verbs that these texts order with,
+// and ends before the first words that say where: an apartment, a story or a floor with a number, a house, a street, a
+// section of the building, an elevator's number at the city, a tenant by name. Which room and which wall are in it.
+const ORDER_VERB = /\b(?:REPAIR|REPLACE|REFIT|INSTALL|PAINT|PROVIDE|REMOVE|ABATE|SCRAPE|RESTORE|SECURE|MAKE|FURNISH|ARRANGE|PLASTER|FIX|ADJUST|CLEAN|SEAL|RESET|WHITEWASH|SAFEGUARD|CLOSE|PAVE|FIRE RETARD|MAINTAIN)\b/;
+const ORDER_WHERE = new RegExp([
+  "LOCATED AT",
+  "(?:APARTMENT|APT|UNIT)S?(?:\\d|\\b[ .]*(?:NO\\b)?[ .(#']*(?:[A-Z]{0,2}\\d|[A-Z]\\b))",
+  "(?:\\d+ ?(?:ST|ND|RD|TH)?|FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH)[ .-]*(?:STOR(?:Y|IES|EY)|(?:STYS?|FLR?|FLOORS?(?! (?:TILES?|BOARDS?)))\\b)",
+  "\\d+(?:-\\d+)?(?:[A-Z]|ST|ND|RD|TH)? (?:(?!FROM|TO|AT|ON|IN|THE)[A-Z0-9]+ ){0,3}(?:STREET|AVENUE|AVE|ROAD|PLACE|BOULEVARD|BLVD|DRIVE|PARKWAY)\\b",
+  "AKA\\b",
+  "SECTION '", "(?:SECTION|BUILDING|BLDG)[ (']*(?:(?:AT|S) )?[A-Z]?\\d{3}",
+  "(?:\\d[A-Z]\\d|[A-Z]\\d\\d)\\d\\d",
+  "(?:MRS?|MS)\\b",
+].map((words) => `\\b(?:${words})`).join("|"));
+// What is left open at the end once the place is cut off: "… AT DOOR LEADING TO".
+const LEFT_OPEN = /(?:[ ,;:(#./=&-]|\b(?:AT|TO|BY|IN|OF|ON|FOR|FROM|BETWEEN|THE|AND|NEAR|WITH|LEADING|MARKED|LABELL?ED|NYC|ID))+$/;
+
+// address: the building's, as this site writes it. The few texts that have no such verb, or name the violation's apartment
+// or its house all the same, give no more than that it is a repair.
+export function orderOf(violation, address = "") {
+  const text = String(violation.text ?? "").toUpperCase().replace(/[^A-Z0-9]/g, (mark) => (isOrder(mark) ? mark : " ")).replace(/ +/g, " ").replace(/ (?=[,.;])/g, "");
+  const from = text.search(ORDER_VERB);
+  let order = from < 0 ? "" : text.slice(from).split(ORDER_WHERE)[0];
+  if (order.length > MAX_ORDER) order = order.slice(0, order.lastIndexOf(" ", MAX_ORDER));
+  order = order.replace(LEFT_OPEN, "");
+  if (order.includes(" ") && !namesAddress(order, address) && !namesApartment(order, violation.apartment)) return order;
+  return `GENERAL REPAIR IN ${wholeBuilding(violation.apartment) ? "A COMMON PART OF THE BUILDING" : "AN APARTMENT"}`;
+}
+// "4D" by itself, and in other spellings. An apartment that is only a number or a letter, and one that the city calls "1ST",
+// are in the text for other things; after a word for an apartment they are cut off with it.
+function namesApartment(order, apartment) {
+  const name = String(apartment ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return /\d/.test(name) && /[A-Z]/.test(name) && !/^\d+(?:ST|ND|RD|TH)$/.test(name) && new RegExp(`\\b${[...name].join("[ -]?")}\\b`).test(order);
+}
+
+// The kind of work by which the page heads a violation (violationTitle in board-words.js), by the first rule that matches
+// the city's text; the contractors do not get it.
 const TRADE_RULES = [
   ["plaster_paint", /PLASTER|PAINT/],
   ["doors_floors", /\bDOORS?\b|FLOOR|SADDLE|THRESHOLD|\bTILES?\b/],
@@ -265,7 +306,8 @@ export class Repair {
     }
   }
 
-  get trade() { return this.violation ? tradeFor(this.violation) : null; }
+  // What the contractors are asked to price (orderOf); null for work that no contractor here does.
+  get order() { return this.violation?.work?.type === "general_repair" ? orderOf(this.violation, this.building.label) : null; }
   get borough() { return this.building ? BORO_WORDS[this.building.address.boroid] : null; }
   // The violation's apartment as the city writes it; "" for a violation of the whole building.
   get apartment() { return this.violation ? String(this.violation.apartment ?? "").trim() : ""; }
@@ -297,19 +339,19 @@ export class Repair {
   partnerByTool(tool) { return this.partners.find((p) => p.tool === tool) ?? null; }
   partnerByHost(host) { return this.partners.find((p) => new URL(p.url).host === host) ?? null; }
 
-  // The exact requests for a step: one per partner to ask, each at most MAX_REQUEST long.
+  // The exact requests for a step: one per partner to ask, each at most MAX_REQUEST long, in step 1 MAX_ORDER_REQUEST.
   requests(step) {
     this.newDay();
     step ??= this.step;
     if (!this.violation) return { ok: false, reason: "Choose a violation first: press Plan the repair next to it." };
     if (!this.violation.plan?.offered) return { ok: false, reason: this.violation.plan?.reason ?? "No visit can be planned for this violation." };
-    if (!this.trade) return { ok: false, reason: `The sample contractors here do general repair only; this is ${this.violation.work.label.toLowerCase()} work.` };
+    if (!this.order) return { ok: false, reason: `The sample contractors here do general repair only; this is ${this.violation.work.label.toLowerCase()} work.` };
     let list;
     if (step === 1) {
       if (this.ownerLimit === null) return { ok: false, reason: LIMIT_FIRST };
-      const job = `Sealed offer for ${this.trade} work in ${this.borough}, correct by ${this.violation.correctBy}.`;
-      // Retrying the step asks only the contractors with no answer yet (an offer line, or a
-      // line the code refused); with every answer in, or none, it asks them all. So it does with an
+      const job = `Sealed offer in ${this.borough}, correct by ${this.violation.correctBy}, for this city order: ${this.order}`;
+      // Retrying the step asks only the contractors with no answer yet (an offer line, a
+      // line the code refused, or a no); with every answer in, or none, it asks them all. So it does with an
       // offer of an earlier day on the board: the tenant's page answers only for offers of today.
       const missing = [...this.offers.values()].some((o) => this.earlier(o)) ? [] : this.contractors.filter((p) => !this.offers.has(p.id) && !this.rejected.has(p.id));
       const asked = missing.length && missing.length < this.contractors.length ? missing : this.contractors;
@@ -338,7 +380,8 @@ export class Repair {
     } else {
       return { ok: false, reason: "The steps are 1, 2 and 3." };
     }
-    for (const r of list) if (r.request.length > MAX_REQUEST) throw new Error(`Request longer than ${MAX_REQUEST}: ${r.request}`);
+    const most = step === 1 ? MAX_ORDER_REQUEST : MAX_REQUEST;
+    for (const r of list) if (r.request.length > most) throw new Error(`Request longer than ${most}: ${r.request}`);
     return { ok: true, step, requests: list };
   }
 
@@ -398,6 +441,8 @@ export class Repair {
         const own = await this.ownOffer(partner, returned);
         if (own) return this.acceptOffers([own.line], partner.id, [own], plan);
         if (OFFER_START.test(said)) return this.acceptOffers([said], partner.id, returned, plan);
+        const no = returned?.findLast((v) => v?.ok === false && v.declined === true);
+        if (no) return this.takeNo(partner, no, plan);
       }
       const reference = REFERENCE_IN_TEXT.exec(said)?.[0];
       if (reference && returned) return { ok: false, reason: NOT_CONFIRMED };
@@ -414,8 +459,22 @@ export class Repair {
     return this.answering;
   }
 
+  // A contractor's site does not do this kind of work: its assistant read the city's order and chose none of its trades, and
+  // its own page returned that, with its reason. The deal is as it was, and an offer that the site signed before stands.
+  takeNo(partner, { reason }, plan) {
+    if (plan !== this.plans) return { ok: false };
+    const why = oneLine(String(reason ?? ""));
+    const words = `${partner.name}'s site does not do this kind of work${why ? `: “${why}”` : "."}`;
+    if (!this.offers.has(partner.id)) {
+      this.rejected.set(partner.id, words);
+      this.refusals.set(partner.id, { kind: "declined", reason: why });
+      if (!this.offers.size) this.checkOffers(); // the solver says that there is nothing to pick from
+    }
+    return { ok: false, declined: true, results: [{ ok: false, partner: partner.name, reason: words }], ...this.offerVerdicts() };
+  }
+
   // The offer a contractor's own page returned in the message: the latest line that is this
-  // contractor's and for this work, borough and deadline; with none such, the latest line, which
+  // contractor's and for this borough and deadline; with none such, the latest line, which
   // acceptOffers then refuses with its reason. A page asked twice may have returned an offer for
   // another job next to the right one.
   async ownOffer(partner, returned) {
@@ -427,7 +486,7 @@ export class Repair {
       if (read.line !== v.line) continue;
       last = v;
       const o = read.offer;
-      if (read.ok && o.offerId.startsWith(`${partner.offerPrefix}-`) && o.trade === this.trade && o.borough === this.borough && o.correctBy === this.violation.correctBy) job = v;
+      if (read.ok && o.offerId.startsWith(`${partner.offerPrefix}-`) && o.borough === this.borough && o.correctBy === this.violation.correctBy) job = v;
     }
     return job ?? last;
   }
@@ -455,9 +514,10 @@ export class Repair {
 
   // Step 1: the offer lines as the contractors' sites wrote them. Each line's checksum, its
   // contractor, whether that contractor's site returned and signed it, its last day, its licence and
-  // the job it was worked out for (trade, borough, deadline) are checked here; a line that differs is
-  // refused. An offer may say that the work is finished only some days after the visit, on a second one:
-  // the tenant is asked about the first, and that one is booked; the deadline and the licence are
+  // the job it was worked out for (borough, deadline, the city's order) are checked here; a line that differs is
+  // refused. The line does not have the order: the statement that the site signed has it. The line's trade is the
+  // contractor's own name for the work, as its assistant read the order. An offer may say that the work is
+  // finished only some days after the visit, on a second one: the tenant is asked about the first, and that one is booked; the deadline and the licence are
   // compared with the day the work is finished. from: the contractor whose site answered; without it a
   // line counts as its own contractor's. returned, plan: as in takeAnswer.
   async acceptOffers(lines, from = null, returned = null, plan = this.plans) {
@@ -508,7 +568,7 @@ export class Repair {
         refuse(partner, `Offer ${offer.offerId} was valid until ${offer.validUntil}.`, { kind: "expired", valid: offer.validUntil });
         continue;
       }
-      const mark = await this.checkSigned(partner, returned, read.line, (day) => offerStatement(partner, offer, day));
+      const mark = await this.checkSigned(partner, returned, read.line, (day) => offerStatement(partner, { ...offer, order: this.order }, day));
       if (plan !== this.plans) return { ok: false };
       if (mark.kind) {
         refuse(partner, OFFER_NOT_SIGNED[mark.kind](partner.name, offer.offerId), mark);
@@ -516,10 +576,6 @@ export class Repair {
       }
       if (offer.licence !== partner.licence.number) {
         refuse(partner, `The licence on offer ${offer.offerId} is ${offer.licence}; ${partner.name}'s site declares ${partner.licence.number}.`, { kind: "other-license" });
-        continue;
-      }
-      if (offer.trade !== this.trade) {
-        refuse(partner, `Offer ${offer.offerId} is for ${offer.trade} work; this violation needs ${this.trade}.`, { kind: "trade", trade: offer.trade, needed: this.trade });
         continue;
       }
       if (offer.borough !== this.borough) {
@@ -699,8 +755,8 @@ export class Repair {
   // server builds it. { signed, times } when a key the partner's site publishes signed exactly that
   // statement and it holds today; times is the contractor's list of offered times out of the same
   // value, as it came, or null. Else { kind }: "unsigned", "signature" (another key, or another
-  // statement than the line's), "no-key" (its key file could not be read), "day" or "browser" (no
-  // Ed25519 here). The keys are read once the partner has answered, never before: until the
+  // statement than the line's), "order" (a contractor's, for another city order or for none), "no-key" (its
+  // key file could not be read), "day" or "browser" (no Ed25519 here). The keys are read once the partner has answered, never before: until the
   // visitor allows it, no partner site is asked for anything. With no returned values (the tests
   // of other checks, an example run recorded before the sites signed) nothing is known of a
   // signature: null. signaturesUnchecked: the example run plays in a browser with no Ed25519 too.
@@ -723,7 +779,10 @@ export class Repair {
       }
     } else if (this.signaturesUnchecked) statement = readStatement(signed);
     else return { kind: "browser" };
-    if (!statement || canonicalJson(statement) !== canonicalJson(statementOf(statement.day))) return { kind: "signature" };
+    if (!statement) return { kind: "signature" };
+    const own = statementOf(statement.day);
+    // A contractor's site that did sign, and a price for another order or for none, says so apart.
+    if (canonicalJson(statement) !== canonicalJson(own)) return { kind: own.about && own.about.order !== statement.about?.order ? "order" : "signature" };
     if (!holdsOn(statement, this.today())) return { kind: "day", day: statement.day };
     return { signed: { statement: signed.statement, sig: signed.sig }, ...await this.checkTimes(partner, times, statement, keys) };
   }
@@ -887,11 +946,19 @@ export class Repair {
   // the receipt has it, and the tenant's signed answer are the code's own, or not there when the visit is
   // not in an apartment; whatever the call had in their place is left out.
   bookingArgs({ place, door, ...visit }) {
-    const { building, violation, work } = this.receipt.receipt.subject;
+    const { building, violation } = this.receipt.receipt.subject;
     const inside = !wholeBuilding(violation.apartment);
     return { ...visit,
-      place: { address: building.address, ...(inside ? { apartment: violation.apartment } : {}), violation: violation.id, text: violation.text.slice(0, MAX_TEXT), work },
+      place: { address: building.address, ...(inside ? { apartment: violation.apartment } : {}), violation: violation.id, text: violation.text.slice(0, MAX_TEXT) },
       ...(inside && this.doorSigned ? { door: this.doorSigned } : {}) };
+  }
+
+  // The arguments of a contractor's own action that reads, as the page's code sends them. In step 1 the city's order goes
+  // with them as this code has it, for the contractor's server to sign with its price: its assistant's model chooses the
+  // kind of work, and the text is never its own. Whatever the call had in its place is left out, there and in the open
+  // chat. takesOrder: the action has a field for it; one that has none would refuse the call, and is asked without.
+  offerArgs({ order, ...args }, { step, takesOrder }) {
+    return step === 1 && takesOrder && this.order ? { ...args, order: this.order } : args;
   }
 
   // Whether a contractor's window is asked to open for exactly the visit the code picked: its
@@ -922,7 +989,7 @@ export class Repair {
     const parties = [{ id: "owner", role: "owner", terms: this.ownerTerms({ limit }) }];
     for (const o of this.offers.values()) {
       if (withinLimit && o.usd > limit) continue;
-      parties.push({ id: o.partner, role: "contractor", ...mark(o.partner), ...(o.signed ? { signed: o.signed } : {}), terms: [{ kind: "offer", id: o.offerId, usd: o.usd, windows: o.windows, hours: o.hours, finishDays: o.finishDays,
+      parties.push({ id: o.partner, role: "contractor", ...mark(o.partner), ...(o.signed ? { signed: o.signed } : {}), terms: [{ kind: "offer", id: o.offerId, work: o.trade, usd: o.usd, windows: o.windows, hours: o.hours, finishDays: o.finishDays,
         credential: { number: o.credential.number, status: o.credential.status, expires: o.credential.expires ?? null } }] });
     }
     if (answers) parties.push({ id: this.tenant.id, role: "tenant", ...mark(this.tenant.id), ...(this.doorSigned ? { signed: this.doorSigned } : {}),
@@ -933,7 +1000,7 @@ export class Repair {
         building: { id: this.building.id, address: this.building.label, officialPage: this.building.officialUrl },
         violation: { id: v.id, class: v.class, apartment: v.apartment ?? null, text: v.text, correctBy: v.correctBy,
           certifyBy: v.certifyBy ?? null, status: v.status },
-        work: this.trade,
+        order: this.order,
         // With signed answers the receipt names the job as the contractors were told it, so that
         // what each of them signed can be compared with it.
         ...(parties.some((p) => p.signed) ? { borough: this.borough, correctBy: v.correctBy } : {}),
@@ -1096,7 +1163,7 @@ export class Repair {
       today: withWeekday(today),
       building: this.building ? { id: this.building.id, address: this.building.label, officialPage: this.building.officialUrl } : null,
       violation: v ? { id: v.id, class: `${v.class} (${v.classWord})`, apartment: v.apartment ?? null, text: v.text,
-        correctBy: v.correctBy, when: v.when, status: v.status, work: v.work.label, trade: this.trade, certifyBy: v.certifyBy ?? null } : null,
+        correctBy: v.correctBy, when: v.when, status: v.status, work: v.work.label, certifyBy: v.certifyBy ?? null } : null,
       ownerLimitUsd: this.ownerLimit,
       step,
       nextRequests: next?.ok ? next.requests : null,

@@ -19,7 +19,8 @@ const HASH = "0123456789abcdef".repeat(4);
 const NO_DOOR = "This site books a visit inside an apartment only with the tenant's signed yes for that time. None came with this request.";
 const OTHER_DAY = "The tenant's answer is of another day. Ask the tenant's page again.";
 const NO_PLACE = "The booking needs the address and the violation.";
-const place = { address: "691 Gerard Avenue, Bronx 10451", apartment: "2E", violation: "19371271", text: "REPAIR THE BROKEN PLASTERED SURFACES", work: "plaster_paint" };
+const place = { address: "691 Gerard Avenue, Bronx 10451", apartment: "2E", violation: "19371271", text: "REPAIR THE BROKEN PLASTERED SURFACES" };
+const PLASTER = { larkspur: "plaster_paint", tamarack: "walls_ceilings", thriftwell: "paint_and_patch" };
 const sites = {};
 const offers = {};
 
@@ -27,7 +28,7 @@ before(async () => {
   for (const built of await buildParties({ out: fileURLToPath(new URL("../../dist/test-booking/", import.meta.url)) })) {
     sites[built.id] = { ...built, ...(await startSite(built.dir)) };
   }
-  for (const id of CONTRACTORS) offers[id] = await post(id, "offer", { trade: "plaster_paint", borough: "BRONX", correctBy: addDays(todayIn(), 20) });
+  for (const id of CONTRACTORS) offers[id] = await post(id, "offer", { trade: PLASTER[id], borough: "BRONX", correctBy: addDays(todayIn(), 20), order: place.text });
 });
 
 after(async () => {
@@ -137,13 +138,14 @@ test("the booking window gets the offer of a visit that can be booked, unsigned,
   const { contactName, phone, ...visit } = booking("larkspur", { door: given });
   const { signed, times, ...offer } = offers.larkspur;
   assert.deepEqual(await post("larkspur", "offer-lookup", visit), offer);
+  assert.equal(offer.trade, "plaster_paint", "the window names the work by the offer's id, not by what the asking site says");
   assert.deepEqual(await post("larkspur", "book", visit), { ok: false, reason: "A contact name of 1 to 60 characters is needed." });
 });
 
 test("the longest booking there can be fits in a request the server reads", async () => {
   const answers = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [i ? `2026-12-1${i}T09:00` : offers.larkspur.windows[1], "yes"]));
   const longest = booking("larkspur", { door: await door("larkspur", { answers }), contactName: "x".repeat(60), phone: "5".repeat(20),
-    place: { address: "\"".repeat(120), apartment: "x".repeat(10), violation: "1".repeat(12), text: "\"\n".repeat(300), work: "x".repeat(32) } });
+    place: { address: "\"".repeat(120), apartment: "x".repeat(10), violation: "1".repeat(12), text: "\"\n".repeat(300) } });
   assert.ok(JSON.stringify(longest).length < 4096, `${JSON.stringify(longest).length} characters`);
   assert.equal((await post("larkspur", "book", longest)).ok, true);
 });

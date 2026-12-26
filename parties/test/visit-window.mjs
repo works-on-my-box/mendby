@@ -38,7 +38,7 @@ await buildParties({ out, callers: [ASKS], runtime: path.join(ROOT, "runtime") }
 {
   const file = path.join(out, "tamarack/private/terms.json");
   const terms = JSON.parse(await readFile(file, "utf8"));
-  Object.assign(terms.trades.plaster_paint, { hours: 2, finishDays: 2 });
+  Object.assign(terms.trades.walls_ceilings, { hours: 2, finishDays: 2 });
   await writeFile(file, JSON.stringify(terms));
 }
 const asks = await startSite(path.join(out, "thriftwell"), { host: "127.0.0.1", port: 18080 });
@@ -143,7 +143,7 @@ try {
   const doorKey = JSON.parse(await readFile(path.join(out, "tenant-door/private/key.json"), "utf8"));
   const doorTo = ({ windows: [no, yes] }) => signStatement({ format: "accord-signed/1", party: "tenant-door", sample: true, day: todayIn(), terms: [{ kind: "access", answers: { [no]: "no", [yes]: "yes" }, maxHours: 4 }] }, doorKey);
   const door = await doorTo(offer);
-  const apartment = { address: "691 Gerard Avenue, Bronx 10451", apartment: "2E", violation: "19371271", text, work: "plaster_paint" };
+  const apartment = { address: "691 Gerard Avenue, Bronx 10451", apartment: "2E", violation: "19371271", text };
   const { apartment: _, ...hall } = { ...apartment, text: `${"SEE THE RULE AT HTTPS://WWW.NYC.GOV/".padEnd(140, "X")} `.padEnd(600, "REPAIR THE STAIR. ") };
   const visit = { offerId: offer.offerId, window, receiptSha256: HASH };
   const { keys } = await (await fetch(`${larkspur.origin}/.well-known/accord-party.json`)).json();
@@ -167,7 +167,7 @@ try {
     check(`${kind}: the window is laid out for the phone's own width, nothing in it is wider, no text is smaller than 16px`, readable(seen), seen);
     check(`${kind}: it opens at its top, where the visit is`, seen.top === 0, seen.top);
     const rows = { Contractor: "Larkspur Repairs", When: `${time(window, { year: true })} to ${window.endsWith("T09:00") ? "1\u00a0PM" : "5\u00a0PM"}. This one visit finishes the work.`, Price: "$310", Where: where,
-      Work: "general repair", "What to fix": place.text, "Tenant's door": whose, License: "SAMPLE-HIC-1001 (sample)", Receipt: "01234567…89abcdef" };
+      Work: "“plaster paint” on our price list", "What to fix": place.text, "Tenant's door": whose, License: "SAMPLE-HIC-1001 (sample)", Receipt: "01234567…89abcdef" };
     check(`${kind}: it shows the visit, the place, what to fix and the tenant's door`, JSON.stringify(seen.rows) === JSON.stringify(rows), seen.rows);
     check(`${kind}: it says that nothing typed here and no address is stored`, seen.notes.join() === "Sample site: no real contractor gets this booking, and your details and the address are not stored.", seen.notes);
     check(`${kind}: a tap on Book this visit books it`, /^LKB-[0-9A-F]{6}$/.test(booked.result?.reference ?? ""), booked);
@@ -180,18 +180,20 @@ try {
 
   // The first of two visits, Tamarack's for plaster: the window books this one and says that it does not book the second.
   {
-    const first = await post(tamarack, "offer", { trade: "plaster_paint", borough: "BRONX", correctBy: addDays(todayIn(), 20) });
+    const order = "PAINT WITH LIGHT COLORED PAINT TO THE SATISFACTION OF THIS DEPARTMENT THE CEILING AND WALLS IN THE BATHROOM";
+    const first = await post(tamarack, "offer", { trade: "walls_ceilings", borough: "BRONX", correctBy: addDays(todayIn(), 20), order });
     const at = first.windows[1];
     const visitOne = { offerId: first.offerId, window: at, receiptSha256: HASH, place: apartment, door: await doorTo(first) };
-    let when;
+    let when, work;
     const booked = await ask("book_visit", visitOne, { to: tamarack, inWindow: async (popup) => {
-      when = (await look(popup)).rows.When;
+      ({ When: when, Work: work } = (await look(popup)).rows);
       if (SHOTS) await popup.screenshot({ path: path.join(SHOTS, `window-two-visits-${BROWSER}.png`), fullPage: true });
       await popup.fill("input[name=contactName]", "Sample Owner");
       await popup.locator("button[type=submit]").tap({ timeout: 10_000 });
     } });
     check("the first of two visits: the window says how long it takes, when the second is and that it is not booked here",
       when === `${timeRange(at, 2, { year: true })}. First of two visits: the second, 2 days later, is not booked here.`, when);
+    check("each contractor's window names the work as its own price list does", work === "“walls ceilings” on our price list", work);
 
     // On a computer: a violation's own text, the longest text there can be, and the longest words on the time; then a
     // server that refuses the booking, whose reason is by the button.
@@ -223,8 +225,14 @@ try {
     }
     check("the first of two visits: a tap on Book this visit books it", /^TMB-[0-9A-F]{6}$/.test(booked.result?.reference ?? "") && booked.result.window === at, booked);
     // This contractor's action for an offer has names of its own; the answer is its server's.
-    const own = await ask("price_job", { job: "plaster_paint", boro: "BRONX", finish_before: addDays(todayIn(), 20) }, { to: tamarack });
-    check("a contractor with names of its own is asked by them, and answers what its server gives", own.shared.join() === "price_job,book_visit" && own.result?.line === first.line, own);
+    const plaster = { job: "walls_ceilings", boro: "BRONX", finish_before: addDays(todayIn(), 20) };
+    const own = await ask("price_job", { ...plaster, order }, { to: tamarack });
+    check("a contractor with names of its own is asked by them, and answers what its server gives, signed for the city's order", own.shared.join() === "price_job,book_visit" && own.result?.line === first.line
+      && own.result.signed.statement === first.signed.statement && JSON.parse(own.result.signed.statement).about.order === order, own);
+    const none = await ask("price_job", { ...plaster, job: "not_our_work", order }, { to: tamarack });
+    check("a job on none of its lines: it declines, in its own word for that", none.result?.ok === false && none.result.declined === true && /^We do not do this kind of work\./.test(none.result.reason), none);
+    const old = await ask("book_visit", { ...visitOne, place: { ...apartment, work: "plaster_paint" } }, { to: tamarack });
+    check("the kind of work is not taken from the site that asks", old.result === "Unexpected arguments.place.work." && !old.shown, old);
   }
 
   // A slow network: the styles come two seconds after all the rest, or not at all.

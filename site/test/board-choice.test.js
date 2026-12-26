@@ -19,12 +19,14 @@ before(async () => {
 const shown = (text) => text.replaceAll("\u00a0", " ");
 const today = "2026-12-25";
 
-test("an offer's row: one visit and its hours, or a first visit and the days until a second one finishes the work", () => {
-  const { lengthWords } = words;
-  assert.equal(lengthWords({ hours: 4, finishDays: 0 }), "One visit, 4 hours");
-  assert.equal(lengthWords({ hours: 1, finishDays: 0 }), "One visit, 1 hour");
-  assert.equal(lengthWords({ hours: 2, finishDays: 2 }), "First of two visits, 2 hours; the second, 2 days later");
-  assert.equal(lengthWords({ hours: 2, finishDays: 1 }), "First of two visits, 2 hours; the second, 1 day later");
+test("an offer's row: the line of the contractor's own price list that its assistant read the city's order as; one visit and its hours, or a first visit and the days until a second one finishes the work", () => {
+  const { lengthWords, readAsWords } = words;
+  assert.equal(`${readAsWords({ trade: "walls_ceilings" })} · ${lengthWords({ hours: 3, finishDays: 0 })}`, "Read as its “walls ceilings” · one visit, 3 hours");
+  assert.equal(readAsWords({ trade: "smoke_co_alarms" }), "Read as its “smoke co alarms”");
+  assert.equal(readAsWords({ trade: "handyman" }), "Read as its “handyman”");
+  assert.equal(lengthWords({ hours: 1, finishDays: 0 }), "one visit, 1 hour");
+  assert.equal(lengthWords({ hours: 2, finishDays: 2 }), "first of two visits, 2 hours; the second, 2 days later");
+  assert.equal(lengthWords({ hours: 2, finishDays: 1 }), "first of two visits, 2 hours; the second, 1 day later");
 });
 
 test("an offer's license in a line, without its number: until when it is good, and that the contractor's site signed the offer", () => {
@@ -157,6 +159,44 @@ test("on the way to the visit: the contractors left out, each with why, and the 
   assert.equal(says({}, { "2026-12-26T09:00": "yes" }), "");
 });
 
+test("a folded row in a line: the kind of work by the contractor's price list, the price and what became of the offer, or why there is none to use; and to how many times the tenant's page said yes", () => {
+  const contractors = ["larkspur", "tamarack", "thriftwell"].map((id) => ({ id }));
+  const offers = new Map([["larkspur", { offerId: "L1", trade: "plaster_paint", usd: 290 }], ["tamarack", { offerId: "T1", trade: "walls_ceilings", usd: 219 }], ["thriftwell", { offerId: "W1", trade: "paint_and_patch", usd: 235 }]]);
+  const expired = { kind: "license", status: "Expired", expires: "2026-11-15" };
+  const six = Object.fromEntries(["no", "yes", "no", "no", "yes", "no"].map((a, i) => [`2026-12-${26 + i}T09:00`, a]));
+  const says = (id, { problems = {}, times = {}, rejected = [], asked = {}, booking = null, late = null, ...more } = {}, state = {}) => words.foldedWords({ today: () => today, contractors, tenant: { id: "tenant-door" }, offers, doorNeeded: true, doorWindows: Object.keys(six), answers: six, booking,
+    problems: (p) => problems[p] ?? [], usableWindows: (p) => times[p] ?? ["2026-12-27T09:00"], rejected: new Map(rejected.map((p) => [p, "why"])), asked: new Map(Object.entries(asked)), ...more }, id,
+  { visit: { offerId: "L1", late }, fits: ["tamarack"], ...state });
+  assert.equal(says("larkspur"), "“plaster paint” · $290 · picked");
+  assert.equal(says("tamarack"), "“walls ceilings” · $219 · also fits");
+  assert.equal(says("thriftwell", { problems: { thriftwell: [expired] } }), "“paint and patch” · not usable: license expired Nov 15");
+  assert.equal(says("tenant-door"), "yes to 2 of 6 times");
+  // The picked visit misses the deadline, the owner has passed an offer over, the visit is booked, on the next day too.
+  assert.equal(says("larkspur", { late: { laterDays: 3 } }), "“plaster paint” · $290 · picked, 3 days late");
+  assert.equal(says("larkspur", { late: { laterDays: 1 }, booking: { reference: "LKB-1" }, problems: { larkspur: [{ kind: "expired" }] } }), "“plaster paint” · $290 · booked, 1 day late");
+  assert.equal(says("tamarack", {}, { fits: [], over: "tamarack" }), "“walls ceilings” · $219 · passed over");
+  // Offers that can be used, and the tenant's page leaves them no time.
+  assert.equal(says("tamarack", { times: { tamarack: ["2026-12-26T09:00", "2026-12-28T09:00"] } }, { fits: [] }), "“walls ceilings” · $219 · tenant's door shut at its times");
+  assert.equal(says("tamarack", { times: { tamarack: ["2026-12-26T09:00", "2027-01-02T09:00"] } }, { fits: [] }), "“walls ceilings” · $219 · tenant not asked about its times");
+  assert.equal(says("tamarack", {}, { fits: [] }), "“walls ceilings” · $219 · visit longer than the tenant's yes");
+  // With no visit left within the limit.
+  assert.equal(says("larkspur", { problems: { larkspur: [{ kind: "price", usd: 290, limit: 200 }] } }, { visit: null, fits: [] }), "“plaster paint” · $290 · over your limit");
+  assert.equal(says("larkspur", { problems: { larkspur: [expired, { kind: "price", usd: 290, limit: 200 }] } }, { visit: null, fits: [] }), "“plaster paint” · not usable: license expired Nov 15, over your limit");
+  // No offer on the board.
+  const none = (more, state) => says("tamarack", { offers: new Map(), ...more }, state);
+  assert.equal(none({ problems: { tamarack: [{ kind: "signature" }] } }), "offer refused");
+  assert.equal(none({ problems: { tamarack: [{ kind: "declined", reason: "Not our work." }] } }), "declined");
+  assert.equal(none({ asked: { tamarack: "declined" } }), "declined");
+  assert.equal(none({}, { questions: new Map([["tamarack", "“Which floor?”"]]) }), "asked a question");
+  assert.equal(none({}, { silent: new Set(["tamarack"]) }), "no answer");
+  assert.equal(none({}), "not asked");
+  assert.equal(says("tenant-door", { doorNeeded: false, answers: null }), "not needed");
+  assert.equal(says("tenant-door", { answers: { "2026-12-26T09:00": "yes" } }), "yes to 1 of 1 time");
+  assert.equal(says("tenant-door", { answers: null, rejected: ["tenant-door"] }), "answer refused");
+  assert.equal(says("tenant-door", { answers: null }), "not asked");
+  assert.equal(says("tenant-door", { answers: null, doorWindows: [] }), "no time to ask about", "no offer within the limit has any");
+});
+
 test("an offer that is not usable for the day its work would be finished on says that, and not that its times are late", () => {
   const says = (problem) => words.offerWhy([problem], { today });
   assert.equal(says({ kind: "deadline", date: "2026-12-30", finishDays: 2 }), "Not usable: the work would be finished after the deadline (Dec 30).");
@@ -201,8 +241,22 @@ test("Why this one: the code's pick and the owner's, before the deadline and aft
   assert.ok(why(late, { sooner: true }).startsWith("No visit within your limit was possible by the deadline. Of the visits that fit your limit, a valid license and the tenant's yes, this one finishes the work first. "));
 });
 
-test("what a contractor's assistant ran, or asked; and three systems only when each of the three ran another action", () => {
-  const { ranWords, askedWords, sentWords, systemsWords } = words;
+test("under the contractors: how many assistants read the one city order, how many price lists have a line for it, and how many declined; nothing of one alone", () => {
+  const { oneOrderWords, callsTitle } = words;
+  assert.equal(oneOrderWords(3, 0), "One city order, read by three assistants into three price lists.");
+  assert.equal(oneOrderWords(2, 0), "One city order, read by two assistants into two price lists.");
+  // A contractor that has no line for it has read the order all the same.
+  assert.equal(oneOrderWords(2, 1), "One city order, read by three assistants into two price lists; one declined.");
+  assert.equal(oneOrderWords(1, 2), "One city order, read by three assistants into one price list; two declined.");
+  assert.equal(oneOrderWords(0, 3), "One city order, read by three assistants; all three declined.");
+  assert.equal(oneOrderWords(0, 2), "One city order, read by two assistants; both declined.");
+  for (const [priced, declined] of [[0, 0], [1, 0], [0, 1]]) assert.equal(oneOrderWords(priced, declined), "", `${priced}, ${declined}`);
+  assert.equal(oneOrderWords(10, 0), "One city order, read by 10 assistants into 10 price lists.");
+  assert.deepEqual([callsTitle(3), callsTitle(2)], ["The order and the three calls", "The order and the two calls"]);
+});
+
+test("what a contractor's assistant ran, or asked, and the request that all of them got", () => {
+  const { ranWords, askedWords, sentWords, turnedWords } = words;
   assert.equal(ranWords({ name: "price_job", args: { job: "plaster_paint", boro: "BROOKLYN", finish_before: "2027-01-27" } }),
     'price_job(job: "plaster_paint", boro: "BROOKLYN", finish_before: "2027-01-27")');
   // Its model wrote the arguments: they stay on one line, and end.
@@ -210,10 +264,9 @@ test("what a contractor's assistant ran, or asked; and three systems only when e
   assert.ok(odd.length < 220 && odd.endsWith("…)") && !/[\u202e\n]/.test(odd), odd);
   assert.equal(ranWords({ name: "quote", args: undefined }), "quote()");
   assert.equal(askedWords("“how many square feet of plaster is it?”"), "Its assistant asked instead of offering: “how many square feet of plaster is it?”. This board takes offers only.");
-  assert.equal(systemsWords(["get_offer", "price_job", "quote"], "Mendby"), "One sentence from Mendby, three different systems");
-  assert.equal(sentWords("Sealed offer for plaster_paint work in BROOKLYN, correct by 2027-01-27.", "Mendby"),
-    "Mendby sent each site the same sentence: “Sealed offer for plaster_paint work in BROOKLYN, correct by 2027-01-27.”");
-  for (const names of [[], ["get_offer", "price_job"], ["get_offer", "get_offer", "quote"], ["a", "b", "c", "d"]]) assert.equal(systemsWords(names, "Mendby"), "", names.join());
+  assert.equal(sentWords("Sealed offer in BROOKLYN, correct by 2027-01-27, for this city order: REPAIR THE CEILING", "Mendby"),
+    "Mendby sent each site the same sentence: “Sealed offer in BROOKLYN, correct by 2027-01-27, for this city order: REPAIR THE CEILING”");
+  assert.equal(turnedWords("Mendby"), "Each site's own assistant turned it into that site's own action, and Mendby's code added the order's text to it:");
 });
 
 test("the example run has a booking of one contractor: with another one's visit picked the board says whose, and the limit that leads back", () => {

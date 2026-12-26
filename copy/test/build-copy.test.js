@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -78,18 +78,29 @@ before(async () => {
   portal = await startPortal({ rows, licenses, modified: MODIFIED });
   temp = await mkdtemp(path.join(os.tmpdir(), "build-copy-"));
 });
-after(() => portal?.close());
+after(async () => {
+  await portal?.close();
+  if (temp) await rm(temp, { recursive: true, force: true });
+});
+
+// The script with a folder of its own for its temporary files, which it leaves empty however it ends.
+async function python(name, args, env = {}) {
+  const TMPDIR = path.join(temp, `${name}.tmp`);
+  await mkdir(TMPDIR);
+  const ended = await new Promise((resolve) => {
+    execFile("python3", ["-I", SCRIPT, ...args], { env: { ...process.env, ...env, TMPDIR } }, (error, stdout, stderr) => resolve({ code: error?.code ?? 0, stdout, stderr }));
+  });
+  assert.deepEqual(await readdir(TMPDIR), [], `${name}: temporary files left`);
+  return ended;
+}
 
 // One run of the script in its own folders: what it printed, its exit code, the files it left.
 async function run(name, { always = null, answers = [], unknown = [], meta = null, from = null } = {}) {
   Object.assign(portal, { always, answers, unknown, meta, requests: [] });
   const dir = path.join(temp, name);
   const [site, output] = [path.join(dir, "site"), path.join(temp, `${name}.output`)];
-  const args = ["-I", SCRIPT, path.join(dir, "log"), site, ...(from ? ["--from-copy", from] : ["--full-copy", path.join(site, "full-copy.json.gz"),
-    "--previous", `${portal.origin}/meta.json`, "--portal", `${portal.origin}/`, "--pause", "0.01"])];
-  const { code, stdout, stderr } = await new Promise((resolve) => {
-    execFile("python3", args, { env: { ...process.env, GITHUB_OUTPUT: output } }, (error, out, err) => resolve({ code: error?.code ?? 0, stdout: out, stderr: err }));
-  });
+  const { code, stdout, stderr } = await python(name, [path.join(dir, "log"), site, ...(from ? ["--from-copy", from] : ["--full-copy", path.join(site, "full-copy.json.gz"),
+    "--previous", `${portal.origin}/meta.json`, "--portal", `${portal.origin}/`, "--pause", "0.01"])], { GITHUB_OUTPUT: output });
   assert.equal(stderr, "");
   return { code, stdout, site, built: /^built=(.*)$/m.exec(await readFile(output, "utf8"))?.[1],
     asked: portal.requests.filter((r) => r.path !== "/meta.json") };
@@ -221,6 +232,12 @@ test("a full copy saved before the later fields is rebuilt without them", { skip
   assert.equal(r.code, 0, r.stdout);
   assert.equal(portal.requests.length, 0);
   assert.deepEqual((await metaOf(r)).fields_missing, ["certifieddate", "ordernumber"]);
+});
+
+test("a run that breaks off with an error leaves no temporary files either", { skip }, async () => {
+  const { code, stderr } = await python("broken", [path.join(temp, "broken", "log"), path.join(temp, "broken", "site"), "--from-copy", path.join(temp, "no-such-file.json.gz")]);
+  assert.equal(code, 1);
+  assert.match(stderr, /FileNotFoundError/);
 });
 
 test("a copy online with an earlier layout is built again, although the dataset is the same", { skip }, async () => {

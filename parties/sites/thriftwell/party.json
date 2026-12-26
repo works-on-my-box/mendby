@@ -7,7 +7,13 @@
   "colour": "#8a4b14",
   "offerPrefix": "TW",
   "licence": { "label": "Home improvement contractor license", "number": "SAMPLE-HIC-2002" },
-  "trades": ["carpentry", "plaster_paint", "doors_floors"],
+  "trades": ["paint_and_patch", "door_repair", "handyman"],
+  "tradeNotes": {
+    "paint_and_patch": "patching walls and ceilings, and painting of any surface",
+    "door_repair": "a door with its frame, hinges, closer or lock",
+    "handyman": "smoke and carbon monoxide detectors, window guards, and small hardware such as hooks and stoppers; no cabinets, no floors and no repair of a window itself"
+  },
+  "decline": "no_quote",
   "boroughs": ["BROOKLYN", "QUEENS", "MANHATTAN", "BRONX", "STATEN ISLAND"],
   "visitHours": 2,
   "offerAction": { "name": "quote", "trade": "work", "borough": "area", "correctBy": "due" },

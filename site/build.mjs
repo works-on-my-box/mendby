@@ -217,7 +217,7 @@ function trialTexts(name, trial) {
   // What a model call has in it. The steps' messages are the code's (repair.stepMessage); in the open chat
   // the assistant may read an address (open_violations) and the board (get_case), and the runtime sends
   // the conversation so far with every later message.
-  const sees = "      <li>In the three steps the AI provider sees the kind of work, the borough, the deadline, the visit times, the offer number, the receipt code and the sites' answers. "
+  const sees = "      <li>In the three steps the AI provider sees the city's order, the borough, the deadline, the visit times, the offer number, the receipt code and the sites' answers. "
     + "The steps do not send it the address, the apartment or your limit. In the open chat it also sees what you type and what the assistant reads for you: "
     + `the address of the building on the page, up to ${MAX_ROWS} violations, and the repair on the board with your limit. `
     + "What was said in the open chat goes along with your later messages, the steps' too, until you press New chat. The provider handles all of it under its own terms.</li>";

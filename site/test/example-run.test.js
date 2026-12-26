@@ -55,12 +55,13 @@ const ALL = (state) => ({ larkspur: state, tamarack: state, thriftwell: state, "
 // covers, so the hash and the booking reference are worked out again.
 async function withSignatures(run) {
   const out = structuredClone(run);
-  const keys = Object.fromEntries(await Promise.all(partners.map(async (p) => [p.id, await newKey()])));
+  const { order } = replay(run); // which each contractor signs with its offer
+  const keys =Object.fromEntries(await Promise.all(partners.map(async (p) => [p.id, await newKey()])));
   out.keys = Object.fromEntries(Object.entries(keys).map(([id, key]) => [id, [publicKey(key)]]));
   for (const answer of out.steps.filter((s) => s.step < 3).flatMap((s) => s.answers)) {
     const party = partners.find((p) => p.id === answer.partner);
     const read = await (party.role === "tenant" ? readAnswerLine : readOfferLine)(answer.text);
-    const statement = read.offer ? offerStatement(party, read.offer, run.asOf) : answerStatement(party, read, run.asOf);
+    const statement = read.offer ? offerStatement(party, { ...read.offer, order }, run.asOf) : answerStatement(party, read, run.asOf);
     answer.returned = [{ line: read.line, signed: await signStatement(statement, keys[party.id]) }];
   }
   const r = replay(out);

@@ -302,6 +302,52 @@ export function namesAddress(text, label) {
   return false;
 }
 
+// ---- a street typed with a slip ----
+
+// The words that say which side of a street it is or what kind of one, and not its name.
+const SIDES = new Set(Object.values(DIRECTIONS));
+const KIND_WORDS = new Set([...Object.values(ANY).filter((w) => !["BEACH", "BROADWAY"].includes(w)), ...SIDES]);
+
+// How many slips make one text of the other (a letter more, less or other, or two swapped): up to 2, else 3.
+function slips(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  let before = [], last = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      row[j] = Math.min(last[j] + 1, row[j - 1] + 1, last[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row[j] = Math.min(row[j], before[j - 2] + 1);
+    }
+    [before, last] = [last, row];
+  }
+  return Math.min(last[b.length], 3);
+}
+
+// Whether a word is another one shortened: its beginning ("LEX", "WASH"), or its first letter and half of all, in their order ("AVN", "BLVRD").
+const shortens = (word, whole) => word.length > 2 && (whole.startsWith(word)
+  || (word[0] === whole[0] && 2 * word.length >= whole.length && new RegExp(`^${[...word].join(".*")}`).test(whole)));
+
+// How surely a typed street, in words, is one of the copy's:
+//   2  surely, whatever the building: the name is whole and the slip in the kind of street or its side ("SEDGWICK AVNUE",
+//      "ESAT 109 STREET"), or it is one slip in a long name ("SEDGWIK AVENUE")
+//   1  only if the building is there, too: one slip in a short name (Harman and Harmon Street are two streets of the
+//      city), two in a long one, words shortened ("LEX AVENUE")
+//   0  it is not: also when a number, a letter ("AVENUE L") or a kind or side of street is another one
+const LONG_NAME = 8;
+function likeness(typed, street) {
+  const exact = (w) => /^(?:\d+|[A-Z])$/.test(w);
+  if (typed.some((w) => (exact(w) || KIND_WORDS.has(w)) && !street.includes(w)) || street.some((w) => exact(w) && !typed.includes(w))) return 0;
+  const inStep = (like) => typed.length === street.length && typed.every((w, i) => w === street[i] || like(w, street[i]));
+  // The name of North Street is itself the word for a side.
+  if (street.some((w) => !KIND_WORDS.has(w)) && inStep((w, whole) => KIND_WORDS.has(whole) && (slips(w, whole) === 1 || shortens(w, whole)))) return 2;
+  const [a, b] = [typed.join(""), street.join("")];
+  const name = Math.min(...[typed, street].map((words) => words.filter((w) => !exact(w) && !KIND_WORDS.has(w)).join("").length));
+  const long = name >= LONG_NAME && a[0] === b[0];
+  const n = slips(a, b);
+  if (n === 1 && long) return 2;
+  return (n === 1 && name >= 4) || (n === 2 && long) || inStep(shortens) ? 1 : 0;
+}
+
 // ---- violations ----
 
 export function correctBy(v) {
@@ -310,16 +356,17 @@ export function correctBy(v) {
 
 export function compileDictionaries({ statusMap, workTypes, streetAliases }) {
   const rules = workTypes.rules.map((r) => ({ type: r.type, orders: r.order_numbers ?? [], any: r.any.map((p) => new RegExp(p)) }));
-  const aliases = new Map();
+  const aliases = new Map(), aliasNames = new Map();
   for (const a of streetAliases.aliases) {
     const key = streetKey(normStreet(a.name));
     if (!aliases.has(key)) aliases.set(key, []);
+    aliasNames.set(key, a.name.toUpperCase());
     aliases.get(key).push({ borough: a.borough, key: streetKey(normStreet(a.street)) });
   }
   const titles = Object.fromEntries(Object.entries(workTypes.titles).map(([type, list]) => [type, list.map((x) => ({ title: x.title, any: x.any.map((p) => new RegExp(p)) }))]));
   const [names, common] = ["any", "unless"].map((k) => workTypes.apartment_in_text[k].map((p) => new RegExp(p)));
   return {
-    statusMap, workTypes, rules, titles, aliases,
+    statusMap, workTypes, rules, titles, aliases, aliasNames,
     namesApartment: (text) => names.some((re) => re.test(text)) && !common.some((re) => re.test(text)),
     reportedIf: new RegExp(statusMap.unknown_status.reported_if),
     unless: new RegExp(statusMap.unknown_status.unless),
@@ -673,7 +720,8 @@ export class NycCopy {
     this.streetNames = b.streets;
     this.fileNames = b.files;
     this.zips = new Set(b.files.map((f) => f.split("-")[1]));
-    const keys = b.streets.map((s) => streetKey(normStreet(s)));
+    const norms = b.streets.map(normStreet), keys = norms.map(streetKey);
+    this.streetWords = norms.map((s) => s.split(" "));
     this.streetKeys = new Set([...keys, ...this.dicts.aliases.keys()]);
     this.list = b.rows.map((r) => ({ id: String(r[0]), street: r[1], file: r[2], violations: r[3],
       hn: r[4], lo: r[5] || r[4], hi: r[6] || r[4] }));
@@ -755,15 +803,51 @@ export class NycCopy {
     return scored.slice(0, limit).map((p) => ({ ...p.x, fit: p.fit, label: this.label(p.x) }));
   }
 
+  // The street of the copy that a typed one, not in it, is but for a slip or a shortened word (likeness): { name, address },
+  // the address being the typed one with that street. null when there is none, or more than one, in the typed borough or the
+  // ZIP code's. a: a typed address, read.
+  streetMeant(a) {
+    const boro = (!a.boroSoft && a.boro) || this.fileNames.map((name) => name.split("-")).find(([, zip]) => zip === a.zip)?.[0];
+    const streets = [...this.byStreet.values()].map((list) => [this.streetNames[list[0].street], this.streetWords[list[0].street], list]);
+    for (const [key, to] of this.dicts.aliases) {
+      const name = this.dicts.aliasNames.get(key);
+      streets.push([name, normStreet(name).split(" "), to.flatMap((al) => (this.byStreet.get(al.key) ?? []).filter((x) => this.boroOf(x) === al.borough))]);
+    }
+    // An apartment may stand right after the street, as in read(); a number written together with the word before it ("E109TH") is parted.
+    const words = a.street.split(" ");
+    const readings = [0, 1, 2].filter((n) => n === 0 || (n < words.length && BARE_APARTMENT.test(words.slice(-n).join(" ")))).map((n) => ({
+      typed: normStreet(words.slice(0, words.length - n).join(" ").replace(/([A-Z])(?=\d)/g, "$1 ")).split(" "), apartment: a.apartment ?? (n ? words.slice(-n).join(" ") : null) }));
+    const found = new Map();
+    for (const [name, street, list] of streets) {
+      // The kind of street may be left out, where a name is left; not its side: Riverside Drive is not Riverside Drive West.
+      const kind = street.at(-1), before = street.slice(0, -1);
+      const said = KIND_WORDS.has(kind) && !SIDES.has(kind) && before.some((w) => /^[A-Z]{2}/.test(w) && !KIND_WORDS.has(w)) ? [street, before] : [street];
+      for (const { typed, apartment } of readings) {
+        const like = Math.max(...said.map((s) => likeness(typed, s)));
+        if (!like) continue;
+        const here = list.filter((x) => !boro || this.boroOf(x) === boro);
+        const there = here.some((x) => (!a.zip || this.fileNames[x.file].split("-")[1] === a.zip) && numberFits(a.number, x.hn, x.lo, x.hi));
+        // Once for a street, also when another name leads to it.
+        const id = [...new Set(here.map((x) => x.street))].join();
+        if (id && (there || like === 2) && !found.has(id)) found.set(id, { name, apartment });
+      }
+    }
+    if (found.size !== 1) return null;
+    const [{ name, apartment }] = found.values();
+    const unit = apartment && (namesFloor(apartment) || /^(?:PH|PENTHOUSE)/.test(apartment) ? ` ${apartment}` : ` Apt ${apartment}`);
+    const place = [a.boroSoft ? "New York" : BORO_NAMES[a.boro], a.zip].filter(Boolean).join(" ");
+    return { name, address: `${a.number} ${name}${unit ?? ""}${place && `, ${place}`}` };
+  }
+
   // The answer to a typed address: found, with the apartment when the text names one, or one of four
-  // different "not found" answers.
+  // different "not found" answers; with a street that is not in the copy, the one it may be (street: streetMeant).
   async find(text) {
     await this.loadBuildings();                            // its ZIP codes count as the city's
     const a = this.read(text);
     if (a.outside) return { kind: "outside", address: a, why: a.outside };
     if (!a.number || !a.street) return { kind: "unparsed", address: a };
     const hits = this.suggest(text).filter((h) => h.fit > 0);
-    if (!hits.length) return { kind: this.knowsStreet(a.street) ? "none" : "no-street", address: a };
+    if (!hits.length) return this.knowsStreet(a.street) ? { kind: "none", address: a } : { kind: "no-street", address: a, street: this.streetMeant(a) };
     return { kind: "found", hits, apartment: a.apartment, building: await this.building(hits[0]) };
   }
 

@@ -3,8 +3,8 @@
 // Kept in the tab's session storage, which goes with the tab: the day in New York, the building and the violation
 // as they were at Plan the repair, what the receipt says of the copy, and, in the order they came, each limit the
 // owner gave, each choice of the owner's (a visit after the deadline, another offer that fits, back to the earliest)
-// and each answer that counted, as that partner's own page returned it, with its signature. An answer that was
-// refused is not kept, nor are the contact details, which the page never gets.
+// and each answer that counted, as that partner's own page returned it, with its signature, or a contractor's no to
+// the kind of work. An answer that was refused is not kept, nor are the contact details, which the page never gets.
 //
 // A board whose visit is booked is kept apart as well, by its violation and to the end of the tab: another repair
 // planned after it, or another day, does not take it away (bookedVisits, read).
@@ -67,8 +67,14 @@ export const KeptBoard = {
   },
 
   // A partner's answer counted. booking: what it became on the board, when it is one; returned: what the partner's page
-  // returned in the message. Of it the value that counted is kept, the one with the signature the board has.
+  // returned in the message. Of it the value that counted is kept, the one with the signature the board has. A contractor's
+  // no to the kind of work counts as well: it has no signature, and changes nothing but its own row.
   answer(repair, partner, booking, returned) {
+    if (!booking && repair.refusals.get(partner.id)?.kind === "declined") {
+      const { ok, declined, reason } = returned.findLast((v) => v?.declined === true) ?? {};
+      if (declined) this.add(repair, { from: partner.id, step: 1, gave: { ok, declined, reason } });
+      return;
+    }
     const signed = booking ? booking.signed : partner.id === repair.tenant.id ? repair.doorSigned : repair.offers.get(partner.id)?.signed;
     const value = signed && returned.findLast((v) => signedOf(v)?.sig === signed.sig);
     if (!value) return;
@@ -168,7 +174,7 @@ async function workOut(kept, page, { building, violation }) {
       taken = late ? await repair.takeLate() : take ? await repair.take(take) : take === null ? await repair.backToEarliest() : await repair.setOwnerLimit(limit);
       if (booked && repair.receipt?.sha256 === booked.receiptSha256) repair.booking = booked;
     }
-    if (!taken.ok) return null;
+    if (!taken.ok && !taken.declined) return null;
   }
   if ((repair.receipt?.sha256 ?? null) !== kept.receipt) return null;
   repair.today = page.today;

@@ -21,12 +21,13 @@ import { answerWithLine } from "../../parties/lib/tenant.js";
 
 const read = (rel) => JSON.parse(readFileSync(new URL(`../../parties/sites/${rel}`, import.meta.url), "utf8"));
 const DAY = "2026-12-07";
-const PLASTER_JOB = { trade: "plaster_paint", borough: "BROOKLYN", correctBy: "2026-12-18" };
+const PLASTER_JOB = { borough: "BROOKLYN", correctBy: "2026-12-18", order: "REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR THE CEILING IN THE BATHROOM" };
+const TRADES = { larkspur: "plaster_paint", thriftwell: "paint_and_patch" };
 export const IDS = ["larkspur", "thriftwell", "tenant-door"];
 const LICENCES = { larkspur: { number: "SAMPLE-HIC-1001", status: "Active", expires: "2027-09-30" }, thriftwell: { number: "SAMPLE-HIC-2002", status: "Active", expires: "2027-09-30" } };
 const clone = (x) => structuredClone(x);
 
-// job: another borough and deadline, which the contractors then sign.
+// job: another borough, deadline and order, which the contractors then sign.
 export async function receipts(job = {}) {
   const JOB = { ...PLASTER_JOB, ...job };
   const party = Object.fromEntries(IDS.map((id) => [id, read(`${id}/party.json`)]));
@@ -36,11 +37,11 @@ export async function receipts(job = {}) {
   const keys = Object.fromEntries(IDS.map((id) => [id, [publicKey(key[id])]]));
   const otherKeys = Object.fromEntries(IDS.map((id) => [id, [publicKey(stranger)]]));
 
-  const offerOf = (id, job = JOB) => makeOffer(job, party[id], read(`${id}/private/terms.json`), DAY, key[id]);
+  const offerOf = (id, job = JOB) => makeOffer({ trade: TRADES[id], ...job }, party[id], read(`${id}/private/terms.json`), DAY, key[id]);
   const L = await offerOf("larkspur");
   const T = await offerOf("thriftwell");
   const contractor = (id, o) => ({ id, role: "contractor", sample: true, signed: o.signed,
-    terms: [{ kind: "offer", id: o.offerId, usd: o.usd, windows: o.windows, hours: o.hours, finishDays: o.finishDays, credential: { ...LICENCES[id] } }] });
+    terms: [{ kind: "offer", id: o.offerId, work: o.trade, usd: o.usd, windows: o.windows, hours: o.hours, finishDays: o.finishDays, credential: { ...LICENCES[id] } }] });
   const windows = [...new Set([...L.windows, ...T.windows])].sort();
   const door = { hours: { Tue: ["13:00"], Wed: ["13:00"], Thu: ["09:00"] }, away: [], longestVisitHours: 4 };
   const A = await answerWithLine({ windows, offered: [L.times, T.times] }, party["tenant-door"], door, keys, DAY, key["tenant-door"]);
@@ -49,7 +50,7 @@ export async function receipts(job = {}) {
   const owner = (usd = 400) => ({ id: "owner", role: "owner", terms: [{ kind: "maxPrice", usd, visibility: "private" }, { kind: "deadline", date: JOB.correctBy },
     { kind: "credential", label: "Home improvement contractor license", statuses: ["Active", "Ready for Renewal"] }] });
   const subject = (apartment) => ({ building: { id: "300001", address: "100 SAMPLE STREET, Brooklyn 11201" },
-    violation: { id: "17000001", apartment, text: "PAINT", correctBy: JOB.correctBy }, work: JOB.trade, borough: JOB.borough, correctBy: JOB.correctBy });
+    violation: { id: "17000001", apartment, text: `§ 27-2005 ADM CODE ${JOB.order} LOCATED AT APT 11E, 11th STORY`, correctBy: JOB.correctBy }, ...JOB });
   const honest = { asOf: DAY, subject: subject("11E"), sources: [], parties: [owner(), contractor("larkspur", L), contractor("thriftwell", T),
     { id: "tenant-door", role: "tenant", sample: true, signed: A.signed, terms: [{ kind: "access", answers, maxHours: A.maxHours }] }] };
 
@@ -96,6 +97,17 @@ export async function receipts(job = {}) {
   await add("H5 a licence that has expired, the visit goes to the other contractor", says(GOOD, 0, 0, ALL),
     (d) => { P(d, "thriftwell").terms[0].credential = { number: "SAMPLE-HIC-2002", status: "Expired", expires: "2026-11-15" }; });
 
+  // The version before named one kind of work for all, and the contractors signed that name with the borough and the deadline.
+  await add("H6 a receipt from before the contractors signed the city's order", says(GOOD, 0, 0, ALL), async (d) => {
+    d.subject.work = "plaster_paint";
+    delete d.subject.order;
+    for (const id of Object.keys(TRADES)) {
+      delete P(d, id).terms[0].work;
+      const { terms: [{ work, ...term }], about: { order, ...about }, ...rest } = statementOf(P(d, id));
+      P(d, id).signed = await signedBy(id, { ...rest, terms: [term], about: { work: "plaster_paint", ...about } });
+    }
+  });
+
   await add("1 the tenant under another id, all yes, unsigned", says(both("unsigned"), 1, 0, "larkspur=signed tenant=unsigned thriftwell=signed"),
     (d) => { Object.assign(P(d, "tenant-door"), { id: "tenant", signed: undefined, terms: yes }); });
   await add("2 the same, signed with the forger's key", says(both("unsigned"), 1, 0, "larkspur=signed tenant=unchecked/no-site thriftwell=signed"), async (d) => {
@@ -128,11 +140,11 @@ export async function receipts(job = {}) {
   await add("12 the sample marks taken off every party", says(both("bad"), 1, 1, "larkspur=bad/sample tenant-door=bad/sample thriftwell=bad/sample"),
     (d) => { for (const p of d.parties) delete p.sample; });
   await add("13b the licence's status written in: expired, now active", says(GOOD, 0, 0, ALL));
-  const doors = await offerOf("larkspur", { ...JOB, trade: "doors_floors", correctBy: "2027-02-20" });
-  await add("14 a true offer for other work, the work and the deadline wiped from the subject", says(both("bad"), 1, 1, "larkspur=bad/about tenant-door=signed"), (d) => {
+  const doors = await offerOf("larkspur", { ...JOB, trade: "doors_locks", order: "REFIT CLOSET DOOR IN THE KITCHEN", correctBy: "2027-02-20" });
+  await add("14 a true offer for other work, the order and the deadline wiped from the subject", says(both("bad"), 1, 1, "larkspur=bad/about tenant-door=signed"), (d) => {
     d.parties[1] = contractor("larkspur", doors);
     drop(d, "thriftwell");
-    delete d.subject.work;
+    delete d.subject.order;
     delete d.subject.correctBy;
     delete d.subject.violation.correctBy;
     d.parties[0].terms = d.parties[0].terms.filter((t) => t.kind !== "deadline");
@@ -151,7 +163,7 @@ export async function receipts(job = {}) {
   await add("20 windows: 5", says(both("bad"), 1, 1, "larkspur=bad/terms tenant-door=signed thriftwell=signed"), undefined, { edit: (r) => { P(r, "larkspur").terms[0].windows = 5; } });
   await add("21 a credential the party signed itself", says(both("bad"), 1, 1, "larkspur=signed tenant-door=signed thriftwell=bad/terms"), async (d) => {
     P(d, "thriftwell").signed = await signedBy("thriftwell", { ...statementOf(P(d, "thriftwell")),
-      terms: [{ kind: "offer", id: T.offerId, usd: T.usd, windows: T.windows, hours: T.hours, finishDays: T.finishDays, credential: { number: "SAMPLE-HIC-2002", status: "Active" } }] });
+      terms: [{ kind: "offer", id: T.offerId, work: T.trade, usd: T.usd, windows: T.windows, hours: T.hours, finishDays: T.finishDays, credential: { number: "SAMPLE-HIC-2002", status: "Active" } }] });
   });
   await add("22 the party's own signature under a text of another format", says(both("bad"), 1, 1, "larkspur=bad/format tenant-door=signed thriftwell=signed"), async (d) => {
     P(d, "larkspur").signed = await signedBy("larkspur", { format: "offered-times/1", party: "larkspur", day: DAY, validUntil: L.validUntil, windows: L.windows });
@@ -217,9 +229,9 @@ export async function receipts(job = {}) {
   await add("36 a party that nobody knows, with a term", says(OTHER, 0, 0, ALL), (d) => d.parties.push({ ...line, terms: [{ kind: "maxPrice", usd: 900 }] }));
   await add("37 the same with no terms, marked as a sample", says(OTHER, 0, 0, ALL), (d) => d.parties.push({ ...line, sample: true, terms: [] }));
   // Words answer this one, as 10, 11 and 13b: nobody signs the address or the violation.
-  await add("38 another address and another violation, with the same work, borough and deadline", says(GOOD, 0, 0, ALL), (d) => {
+  await add("38 another address and another violation, with the same order, borough and deadline", says(GOOD, 0, 0, ALL), (d) => {
     d.subject.building = { id: "3999999", address: "1 OTHER STREET, Brooklyn 11201" };
-    d.subject.violation = { id: "1", apartment: "1A", text: "OTHER", correctBy: JOB.correctBy };
+    Object.assign(d.subject.violation, { id: "1", apartment: "1A" });
   });
 
   // Terms that a site signed and this one does not take: an offer without the length of a visit, and an

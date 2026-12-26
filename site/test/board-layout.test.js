@@ -17,8 +17,8 @@ before(async () => {
 
 test("the board from its top: the limit and step 1 in one form, the contractors, the tenant, steps 2 and 3, what they came to, then, folded, what the run is made of", () => {
   const board = /<section id="board"[^]*?<\/section>/.exec(index)[0];
-  const parts = ['id="board-violation"', 'id="recorded-run"', 'id="owner-limit"', 'data-step="1"', 'id="contractor-cards"', 'id="systems"', 'id="tenant-card"', 'data-step="2"', 'data-step="3"',
-    'id="step-3-note"', 'id="board-answers"', 'id="board-activity"', 'id="board-message"', 'id="board-result"', '<details id="about-run"><summary>', "<b>Partner sandbox:</b>", 'class="board-how"', 'class="steps-note"', 'id="key-panel"', 'id="board-calls"', "</details>\n  </section>"];
+  const parts = ['id="board-violation"', 'id="recorded-run"', 'id="owner-limit"', 'data-step="1"', 'id="contractor-cards"', 'id="one-order"', 'id="systems"', 'id="tenant-card"', 'data-step="2"', 'data-step="3"',
+    'id="board-answers"', 'id="board-activity"', 'id="board-message"', 'id="board-result"', '<details id="about-run"><summary>', "<b>Partner sandbox:</b>", 'class="board-how"', 'class="steps-note"', 'id="key-panel"', 'id="board-calls"', "</details>\n  </section>"];
   const at = parts.map((part) => board.lastIndexOf(part));
   assert.ok(at.every((place) => place > 0), parts.filter((part, i) => at[i] < 0).join());
   assert.deepEqual(at, [...at].sort((a, b) => a - b));
@@ -59,8 +59,11 @@ test("the link over the violation: the whole list and how long it is, or the way
   assert.equal(listLink(137, true), "Back to the repair visit →");
 });
 
-test("the line under the steps: how many answered, how many can be used and at what prices, how many cannot; while the step waits, for how many more", () => {
+test("the line under the steps: how many answered, how many can be used and at what prices, how many cannot, how many declined; while the step waits, for how many more", () => {
   assert.equal(answeredWords(3, [290, 219]), "3 answered: 2 usable, $219–$290; 1 not usable.");
+  assert.equal(answeredWords(3, [290, 219], 1), "3 answered: 2 usable, $219–$290; 1 declined.");
+  assert.equal(answeredWords(3, [290], 1), "3 answered: 1 usable, $290; 1 not usable; 1 declined.");
+  assert.equal(answeredWords(3, [], 3), "3 answered: 3 declined.");
   assert.equal(answeredWords(3, [290, 219, 235]), "3 answered: 3 usable, $219–$290.");
   assert.equal(answeredWords(2, [219]), "2 answered: 1 usable, $219; 1 not usable.");
   assert.equal(answeredWords(2, [219, 219]), "2 answered: 2 usable, $219.");

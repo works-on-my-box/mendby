@@ -26,6 +26,21 @@ test("step 1 names every contractor, as a list is read", () => {
   assert.match(rules, /- Step 1, sealed offers: ask larkspur_repairs, tamarack_repairs and thriftwell_repairs, or when the step is retried, /);
 });
 
+// The partner rules of the shared template keep a request under 140 characters; step 1's has the city's order in it.
+test("a step's request goes out whole, however long", () => {
+  assert.match(strings.partner_rules, /shows the first 140 characters of your request, so keep it shorter/);
+  assert.ok(front.instructions.includes("A step message gives each request as “Ask <partner>: <request>”: in your first reply, send every one of them, exactly as given, all at once, and nothing else; call no website tool. "
+    + "A step's request may be longer than other requests: still send it whole."), front.instructions);
+});
+
+test("a question about prices in the open chat asks no contractor and names the board's button, in the words on it", () => {
+  assert.ok(front.instructions.includes("- A message that wants prices or offers but has no “Ask <partner>:” is not a step message, even if it says step 1: call no tool. "
+    + "Reply: press Plan the repair, type a limit, then “1 · Sealed offers” on the board."), front.instructions);
+  assert.match(readFileSync(new URL("../public/js/board.js", import.meta.url), "utf8"), /STEP_TITLES = \{ 1: "1 · Sealed offers"/);
+  // A step's message has those words.
+  assert.match(readFileSync(new URL("../public/js/repair.js", import.meta.url), "utf8"), /r\.requests\.map\(\(q\) => `Ask \$\{q\.tool\}: \$\{q\.request\}`\)/);
+});
+
 // Another site that asks this one runs the same rules with one of the actions, open_violations: a model
 // that reads the names of the others looks for them and says that it has no tool.
 test("the rules name only the action every caller gets; the partner rules, word for word the shared template's, name one more", () => {

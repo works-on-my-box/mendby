@@ -136,7 +136,7 @@ node parties/serve.mjs dist/kit --port 18200
 
 Open `http://127.0.0.1:18200/`. Choose `my-receipt.json` as the receipt file, paste the hash `agree.mjs` printed, and press **Check**: "The receipt checks out." The page recomputes the hash in your browser and runs the solver again. Nothing is sent anywhere.
 
-Then check a receipt somebody else made. **Load the sample receipt** loads `kit/examples/sample-receipt.json` with its hash, `4f4bdd0b25add143371e9bbf8b18908746fd1b53c5c777c449f161083e1cbd21`. It is a repair visit agreed by the sample sites in `parties/` on 2026-12-07. Sample Thriftwell was cheaper and earlier, but its sample license had expired. The tenant said no to Tuesday, so the visit went to Sample Larkspur on Wednesday 09:00 at $310. The owner's limit is private, so the page checks the choice with the lowest limit that allows it, $310. That shows the visit is the earliest among the offers at or under its price. Whether a dearer offer on the receipt was within the real limit, the check cannot know. The sample's parties signed their answers, and the page checks the signatures with the example keys next to it, `kit/examples/sample-keys.json`. Change `310` to `290` in the `decision` part of the text and press **Check** again: the hash no longer matches.
+Then check a receipt somebody else made. **Load the sample receipt** loads `kit/examples/sample-receipt.json` with its hash, `685b32c5a0675675a9752e8c50fca91e15af47271d5a500b95c2c3660e9d6bff`. It is a repair visit agreed by the sample sites in `parties/` on 2026-12-07. Sample Thriftwell was cheaper and earlier, but its sample license had expired. The tenant said no to Tuesday, so the visit went to Sample Larkspur on Wednesday 09:00 at $310. The owner's limit is private, so the page checks the choice with the lowest limit that allows it, $310. That shows the visit is the earliest among the offers at or under its price. Whether a dearer offer on the receipt was within the real limit, the check cannot know. The sample's parties signed their answers, and the page checks the signatures with the example keys next to it, `kit/examples/sample-keys.json`. Change `310` to `290` in the `decision` part of the text and press **Check** again: the hash no longer matches.
 
 In the terminal the same sample checks out too. The file is pretty-printed for reading, so `sha256sum` of it is not the receipt's hash, while `kit/check.mjs` gives it. Without keys the terminal does not check the signatures, and says so; "Signed terms" below gives it the keys:
 
@@ -152,7 +152,7 @@ A party is `{ id, role, terms }`, with `"sample": true` when it is a demonstrati
 
 | kind | Fields | Meaning |
 |---|---|---|
-| `offer` | `id`, `usd`, `windows`, optional `hours`, `finishDays` and `credential` | A provider's price and the slots it can do. A slot is `YYYY-MM-DDTHH:MM`, local time where the work happens. `hours` is how long one slot takes, a whole number from 1. `finishDays` says that the work is finished this many days after the day of the slot, a whole number; `0`, or no such field, means in the slot itself. |
+| `offer` | `id`, `usd`, `windows`, optional `work`, `hours`, `finishDays` and `credential` | A provider's price and the slots it can do. `work` is what the price is for, by the provider's own name for it; the solver does not read it. A slot is `YYYY-MM-DDTHH:MM`, local time where the work happens. `hours` is how long one slot takes, a whole number from 1. `finishDays` says that the work is finished this many days after the day of the slot, a whole number; `0`, or no such field, means in the slot itself. |
 | `maxPrice` | `usd` | The price must not exceed this. **The only kind that may be `"visibility": "private"`.** |
 | `deadline` | `date` | The work must be finished on or before this date. If the date has already passed on the deal's `asOf`, there is no cut-off: the earliest finish wins, and the decision says how many days overdue. |
 | `credential` | `label`, `statuses` | The offer's credential must have one of these statuses, and must not expire before the day the work is finished. |
@@ -193,7 +193,7 @@ A receipt's hash shows that the receipt was not changed. It does not show who ga
 
 - The party signs a statement, JSON text: `{ "format": "accord-signed/1", "party": "<its id>", "day": "YYYY-MM-DD", "validUntil": "YYYY-MM-DD", "terms": [...], "licence": "<number>", "about": {...} }`, with `"sample": true` when the party is a demonstration. `day` is a date the party writes itself. The statement holds from `day` to `validUntil`, or on `day` only when it names no `validUntil`.
 - `terms` are its terms as the deal takes them. An offer is signed without `credential`, which the coordinator finds in a register; `licence` is the number the party declares, and the credential on its offers must carry that number. Do not sign a private term: the statement goes onto the receipt as it is, and `agree.mjs` refuses a signed party that has one.
-- `about` says what the terms are for. Every field of it must be on the receipt's `subject` with the same value. The sample contractors put the kind of work, the borough and the deadline there.
+- `about` says what the terms are for. Every field of it must be on the receipt's `subject` with the same value. The sample contractors put the borough, the deadline and the text of the city's order there, and the kind of work by their own names in the offer itself (`work`). So two contractors who call the same job by different names sign for one order.
 - The signature is Ed25519 over the exact text. The party answers with `"signed": { "statement": "<the text>", "sig": "<base64url>" }` next to its terms. The field goes into the deal and onto the receipt as it is, inside what the hash covers.
 - The party's public keys are in its party file: `"keys": [{ "kty": "OKP", "crv": "Ed25519", "x": "..." }]`. A signature is good when one of them made it. A party that changes its key keeps the old one in the list for as long as its old receipts should still check.
 
@@ -230,7 +230,7 @@ Every party publishes one open file about itself at this path, served with `Acce
 - `licence`: `{ label, number, register }`, a credential the party declares. It is a claim. A city register has no column for a company's website, so this file is how a site says "this license is mine". A reader looks the number up in the register its own rules name, and treats the result as a claim that the party made.
 - `keys`: the public keys the party signs its terms with (see "Signed terms" above). A party that does not sign leaves it out.
 - `sample: true` marks a demonstration party that is not a real business.
-- A role may add its own fields, such as the trades and boroughs of a contractor. Nothing private goes in this file.
+- A role may add its own fields, such as the boroughs of a contractor and its price list: `trades`, its own names for the kinds of work it does, and `tradeNotes`, what belongs to each. Nothing private goes in this file.
 
 The sample contractor site in this repository publishes:
 
@@ -244,7 +244,16 @@ The sample contractor site in this repository publishes:
   "network": "larkspur_repairs",
   "keys": [{ "kty": "OKP", "crv": "Ed25519", "x": "..." }],
   "licence": { "label": "Home improvement contractor license", "number": "SAMPLE-HIC-1001", "register": "sample register, not the city register" },
-  "trades": ["carpentry", "plaster_paint", "doors_floors"],
+  "trades": ["plaster_paint", "doors_locks", "floors_tiles", "windows", "cabinets", "detectors", "roof_leaks"],
+  "tradeNotes": {
+    "plaster_paint": "walls and ceilings of plaster or drywall, and painting of any surface",
+    "doors_locks": "doors of every kind, with their frames, saddles, hinges, closers and locks",
+    "floors_tiles": "floors and floor coverings, and tiles on a floor or a wall",
+    "windows": "window sashes, panes, frames and sills, and window guards",
+    "cabinets": "cabinets, counters and shelves in a kitchen or a bathroom",
+    "detectors": "devices that detect smoke or carbon monoxide",
+    "roof_leaks": "repairing a roof that leaks, also when the water comes through a ceiling below it; no new roof"
+  },
   "boroughs": ["BROOKLYN", "QUEENS", "MANHATTAN", "BRONX", "STATEN ISLAND"]
 }
 ```
@@ -257,7 +266,7 @@ The repair site shares one read with every other agent site: `open_violations`. 
 
 - Shared through the runtime's action bridge with `callerOrigins: ["*"]`: any site may call it, with no sign-in. It runs as plain code in a hidden frame on the repair site's origin and reads the same dated copy the page reads. The calling site needs the agentic-web runtime at commit `f977c39` (2026-12-11) or newer.
 - Input: `{ "address": "19 E 109th St, Manhattan", "apartment": "6C" }`: the address in 3 to 120 characters; the apartment may be left out, and with it only the records of that apartment come.
-- Answer: `today` (New York), `source` (when the city last updated the dataset and when the copy was made), `copyWarning` when the copy is more than three days old, and `found`. When the building is found: `building`, `officialPage` (the city's own page for the building), `counts`, and up to 25 `violations` with the nearest deadlines first. Each has its `id`, `class`, `apartment` (or, when the record names none, the place in the building, such as `Public hall, 3rd story`), `text`, `correctBy`, `when` (days left or overdue, or when the owner reported it corrected in time), `status` exactly as the city writes it, `work` (kind of work, or the name of the work, such as `Smoke and CO detectors`) and `visit` (whether a repair visit can be planned, or why not). When nothing is found, `answer` says which of three cases it is: outside the city, no open violations with a correct-by date in the copy, or not an address yet. A violation has a `record` where the city wrote more than its status. Next to the list, `notListedHere` says in words what the answer leaves out, `planAVisit` is the page to plan a repair on, and `ifThisIsYourHome` says where a tenant can turn.
+- Answer: `today` (New York), `source` (when the city last updated the dataset and when the copy was made), `copyWarning` when the copy is more than three days old, and `found`. When the building is found: `building`, `officialPage` (the city's own page for the building), `counts`, and up to 25 `violations` with the nearest deadlines first. Each has its `id`, `class`, `apartment` (or, when the record names none, the place in the building, such as `Public hall, 3rd story`), `text`, `correctBy`, `when` (days left or overdue, or when the owner reported it corrected in time), `reportBy` (the last day for the owner to report the correction to the city, when the record has one), `status` exactly as the city writes it, `work` (kind of work, or the name of the work, such as `Smoke and CO detectors`) and `visit` (whether a repair visit can be planned, or why not). When nothing is found, `answer` says which of three cases it is: outside the city, no open violations with a correct-by date in the copy, or not an address yet. A violation has a `record` where the city wrote more than its status. Next to the list, `notListedHere` says in words what the answer leaves out, `planAVisit` is the page to plan a repair on, and `ifThisIsYourHome` says where a tenant can turn.
 - Locally the site's network URL is `http://127.0.0.1:18080/mendby` (see `site/README.md`, "Run locally"). `check_partner.mjs http://127.0.0.1:18080/mendby` from the agentic-web repository, with no `--origin`, checks that another site can call it.
 
 ## Another trade in twenty lines

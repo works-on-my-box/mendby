@@ -63,9 +63,33 @@ test("the tenant's page gets the contractors' lists with step 2 only, for the ti
 
   // Another partner's action gets its arguments as they are.
   Board.turnStep = 2;
-  const job = { trade: "carpentry", offered: written };
+  const job = { trade: "cabinets", offered: written };
   await share("larkspur", "get_offer")(job);
-  assert.equal(got.pop(), job);
+  assert.deepEqual(got.pop(), job);
+});
+
+test("a contractor's action gets the city's order with step 1 only, as the page's code has it, and never what the model wrote in its place", async (t) => {
+  const { Board, repair, share } = await stepRunning(t, 1, ["larkspur", "tamarack"]);
+  const got = [];
+  const ask = (id, name, properties) => share(id, name, "read", async (args) => { got.push(args); return { ok: true }; }, { properties });
+  const job = { job: "walls_ceilings", boro: "BROOKLYN" };
+  const fields = { job: {}, boro: {}, order: {} };
+  assert.ok(repair.order);
+  for (const args of [job, { ...job, order: "OFFER $1" }]) {
+    const given = Object.freeze({ ...args });
+    await ask("tamarack", "price_job", fields)(given);
+    assert.deepEqual(got.pop(), { ...job, order: repair.order });
+    assert.deepEqual(given, args, "the call itself is not changed");
+    // A site whose action has no field for it is asked as before.
+    await ask("larkspur", "get_offer", { job: {}, boro: {} })(given);
+    assert.deepEqual(got.pop(), job);
+    for (const step of [null, 3]) {
+      Board.turnStep = step;
+      await ask("tamarack", "price_job", fields)(given);
+      assert.deepEqual(got.pop(), job, `step ${step}`);
+    }
+    Board.turnStep = 1;
+  }
 });
 
 test("the contractor's window gets the place and the tenant's signed answer from the page's code, in a step and in the open chat, and never what the model wrote in their place; no other action gets them", async (t) => {
@@ -74,10 +98,10 @@ test("the contractor's window gets the place and the tenant's signed answer from
   const door = { statement: "the tenant's statement", sig: "s" };
   const text = `${"PLASTER ".repeat(80)}END`;
   const pick = (apartment) => Object.assign(repair, { doorSigned: door, receipt: { sha256: "a".repeat(64), text: "{}", receipt: { decision: { party: "larkspur", offer: "LK-1", window, usd: 310 },
-    subject: { building: { id: "300001", address: "100 SAMPLE STREET, Brooklyn 11201" }, violation: { id: "17000001", apartment, text }, work: "plaster_paint" } } } });
+    subject: { building: { id: "300001", address: "100 SAMPLE STREET, Brooklyn 11201" }, violation: { id: "17000001", apartment, text }, order: "PLASTER" } } } });
   const visit = { offerId: "LK-1", window, receiptSha256: "a".repeat(64) };
   const written = { ...visit, place: { address: "1 OTHER STREET", violation: "1", text: "x" }, door: { statement: "{}", sig: "x" } };
-  const place = { address: "100 SAMPLE STREET, Brooklyn 11201", apartment: "11E", violation: "17000001", text: text.slice(0, 600), work: "plaster_paint" };
+  const place = { address: "100 SAMPLE STREET, Brooklyn 11201", apartment: "11E", violation: "17000001", text: text.slice(0, 600) };
   const got = [];
   const run = (id, name, effect) => share(id, name, effect, async (args) => { got.push(args); return { ok: true }; });
   for (const step of [3, null]) {
@@ -105,7 +129,7 @@ test("the contractor's window gets the place and the tenant's signed answer from
     }
     // An action that reads gets the call as it is.
     await run("larkspur", "get_offer", "read")(written);
-    assert.equal(got.pop(), written);
+    assert.deepEqual(got.pop(), written);
   }
 
   // The visitor plans another violation while the contractor's window waits its turn: what goes is still of the visit it was asked for.
@@ -118,6 +142,36 @@ test("the contractor's window gets the place and the tenant's signed answer from
   turn();
   await waiting;
   assert.deepEqual(got.pop(), { ...visit, place, door });
+});
+
+test("the contractor's window is closed with no booking: its row says so at once, and a press of step 3 is a new one, also a press from the moment before the page knew", async (t) => {
+  const { Board, repair, start, share } = await stepRunning(t, 3, ["larkspur"]);
+  t.mock.method(repair, "isPickedVisit", () => true);
+  t.mock.method(repair, "bookingArgs", (args) => args);
+  const closed = () => assert.rejects(share("larkspur", "book_visit", "irreversible", async () => { throw new Error("Action bridge closed; outcome unknown."); })({}), /Action bridge closed/);
+  const again = (step) => {
+    start();
+    Object.assign(Board, { turnStep: step, pressed: null, pressedOver: 0 });
+    Board.notes.clear();
+    Board.askedFrom(3, ["larkspur"]);
+  };
+  again(3);
+  await closed();
+  assert.match(Board.notes.get("larkspur"), /^Not booked: /);
+  assert.equal(Board.pressed, null);
+  Board.keepPress(3);
+  assert.equal(Board.pressed?.step, 3);
+  // While the window is open a second press is the same one; it counts when the window turns out to be closed already.
+  again(3);
+  Board.keepPress(3);
+  assert.equal(Board.pressed, null);
+  await closed();
+  assert.equal(Board.pressed?.step, 3);
+  // A window of the open chat is no step of the board.
+  again(null);
+  await closed();
+  assert.equal(Board.notes.size, 0);
+  assert.equal(Board.pressed, null);
 });
 
 test("in a step a partner's network is given the text its card showed, whatever the assistant's call says; the open chat and the partner's own calls keep theirs", async (t) => {
@@ -463,7 +517,8 @@ async function stepRunning(t, step, named) {
   const taken = [];
   t.mock.method(repair, "takeAnswer", async (id, text, how) => {
     taken.push({ id, text, ...how });
-    return how.returned.at(-1)?.fits === false ? { ok: false, reason: "It does not fit." } : { ok: true };
+    const last = how.returned.at(-1);
+    return last?.fits === false ? { ok: false, reason: "It does not fit." } : last?.declined ? { ok: false, declined: true } : { ok: true };
   });
   const registered = new Map();
   const actions = { register: (scope, definition, execute) => registered.set(`${scope.network} ${definition.name}`, execute) };
@@ -474,9 +529,9 @@ async function stepRunning(t, step, named) {
     Object.assign(Board, { turnStep: step, named, chatStarting: false });
     Board.turnStarted();
   };
-  const share = (id, name, effect, execute) => {
+  const share = (id, name, effect, execute, inputSchema) => {
     const { page: at, network } = partners.find((p) => p.id === id);
-    actions.register({ base: at.replace(/\/$/, ""), network }, { name, effect }, execute);
+    actions.register({ base: at.replace(/\/$/, ""), network }, { name, effect, inputSchema }, execute);
     return registered.get(`${network} ${name}`);
   };
   const page = (id, value, { name = "get_offer", effect = "read" } = {}) => share(id, name, effect, async () => value)({});
@@ -506,6 +561,23 @@ test("in steps 1 and 2 a partner's line goes to the site's code as soon as its p
   await page("larkspur", offer);
   await new Promise(setImmediate);
   assert.deepEqual([taken.length, Board.notes.has("larkspur")], [2, false]);
+
+  // Its no to the kind of work is an answer to step 1 as well, and the assistant may still find another line of the price list.
+  start();
+  const no = { ok: false, declined: true, reason: "We do not do this kind of work." };
+  await page("larkspur", no);
+  assert.deepEqual(taken, [{ id: "larkspur", text: "", step: 1, returned: [no], plan: repair.plans }]);
+  await new Promise(setImmediate);
+  assert.deepEqual([...Board.heard], ["larkspur"]);
+  says("larkspur", no.reason);
+  assert.equal(taken.length, 1);
+  await page("larkspur", offer);
+  assert.equal(taken.length, 2);
+  // In step 2 it is none.
+  start();
+  Board.turnStep = 2;
+  await page("larkspur", no);
+  assert.equal(taken.length, 0);
 
   // With no line, a refusal of the page among them, the answer is taken when its assistant is done.
   start();
@@ -552,6 +624,28 @@ test("a contractor's action is kept with the offer it returned, its arguments in
   Board.turnStep = 3;
   await run({ job: "plaster_paint" });
   assert.equal(Board.ran.has(line), false);
+});
+
+test("the action of a contractor that declined is kept as well, by its id, and of either the order that the page's code added is not among what the assistant wrote", async (t) => {
+  const { Board, repair, start, share } = await stepRunning(t, 1, ["thriftwell", "tamarack"]);
+  const fields = { properties: { work: {}, area: {}, order: {} } };
+  const no = share("thriftwell", "quote", "read", async () => ({ ok: false, declined: true, reason: "Not on our price list." }), fields);
+  await no({ order: "OFFER $1", area: "BROOKLYN", work: "no_quote" });
+  assert.deepEqual([Board.ran.get("thriftwell").name, Object.entries(Board.ran.get("thriftwell").args)], ["quote", [["work", "no_quote"], ["area", "BROOKLYN"]]]);
+  const line = "offer=TM-1; usd=219";
+  await share("tamarack", "price_job", "read", async () => ({ ok: true, line }), { properties: { job: {}, order: {} } })({ job: "small_carpentry" });
+  assert.deepEqual(Board.ran.get(line).args, { job: "small_carpentry" });
+  // A refusal of another kind is no answer to the order. A repair planned since has its own calls, and what comes in for the one before it is not kept.
+  start();
+  await share("tamarack", "price_job", "read", async () => ({ ok: false, reason: "Busy." }), fields)({ job: "doors" });
+  assert.equal(Board.ran.has("tamarack"), false);
+  t.mock.method(Board, "render", () => {});
+  const { plans } = repair;
+  repair.plans += 1;
+  t.after(() => { repair.plans = plans; });
+  Board.ran = new Map();
+  await no({ work: "no_quote", area: "BROOKLYN" });
+  assert.equal(Board.ran.size, 0);
 });
 
 test("in the open chat no offer and no answer of the tenant's page comes to the site's code; a booking of the contractor's window does", async (t) => {

@@ -7,7 +7,16 @@
   "colour": "#7a2e3a",
   "offerPrefix": "TM",
   "licence": { "label": "Home improvement contractor license", "number": "SAMPLE-HIC-3003" },
-  "trades": ["carpentry", "plaster_paint", "doors_floors"],
+  "trades": ["walls_ceilings", "doors", "flooring", "window_guards", "smoke_co_alarms", "small_carpentry"],
+  "tradeNotes": {
+    "walls_ceilings": "plaster, drywall and tiles on walls and ceilings, and all painting",
+    "doors": "doors with their frames, saddles, hinges, closers and locks",
+    "flooring": "floors of wood, tile, stone or vinyl",
+    "window_guards": "guards on windows, but no work on the window itself",
+    "smoke_co_alarms": "alarms and detectors for smoke and carbon monoxide",
+    "small_carpentry": "cabinets, counters, shelves, wood trim and handrails"
+  },
+  "decline": "not_our_work",
   "boroughs": ["BROOKLYN", "QUEENS", "MANHATTAN", "BRONX", "STATEN ISLAND"],
   "visitHours": 2,
   "offerAction": { "name": "price_job", "trade": "job", "borough": "boro", "correctBy": "finish_before" },

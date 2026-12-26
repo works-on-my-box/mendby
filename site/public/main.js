@@ -196,6 +196,12 @@ function showCost(violation) {
   if (violation) cost.innerHTML = trustedHtml(`<summary>What a missed date can cost</summary><p>${linked(missedDateCost(violation.class))}</p>`);
 }
 
+// The copy, or a file of it, did not come: nothing is known of the address then, and the page says so. Loaded again it reads all
+// of it anew, and opens the address it has (keepAddress).
+const TRY_AGAIN = '<button type="button" class="link" data-reload>Try again</button>';
+const UNREAD = `The city's records did not load: this page could not read its copy of them. ${TRY_AGAIN}`;
+const SLOW_COPY_MS = 15_000;
+
 const NOT_FOUND = {
   outside: (r) => `This address is outside New York City (${esc(r.why)}). The copy covers the five boroughs.`,
   none: () => `No building at this address has open violations with a correct-by date in this copy
@@ -209,8 +215,14 @@ async function answer(text) {
   await Example.exit();
   const t0 = performance.now(), r0 = copy.requests, b0 = copy.bytes;
   $("q").value = text;
-  const r = await copy.find(text);
-  if (r.kind === "found") {
+  // Pressed while the copy is still being opened, Show waits for that.
+  const r = await ready.then(() => copy.find(text)).catch((error) => {
+    console.error("The copy of the city's records was not read", error);
+    return { kind: "unread" };
+  });
+  if (r.kind === "unread") {
+    $("answer").innerHTML = trustedHtml(`<div class="not-found" data-kind="unread"><p data-not-found="unread">${UNREAD}</p><p>${citySearch}</p></div>`);
+  } else if (r.kind === "found") {
     current = r.hits.map((hit) => ({ ...hit, apartment: r.apartment }));
     showBuilding(r.building, { apartment: r.apartment });
     if (r.hits.length > 1) {
@@ -219,6 +231,7 @@ async function answer(text) {
     }
   } else {
     $("answer").innerHTML = trustedHtml(`<div class="not-found" data-kind="${r.kind}"><p data-not-found="${r.kind}">${NOT_FOUND[r.kind](r)}</p>
+      ${r.street ? `<p><button type="button" class="chip" data-street="${esc(r.street.address)}">Did you mean ${esc(r.street.name)}?</button></p>` : ""}
       <p>Try one of these: ${exampleButtons()}</p><p>${citySearch}</p></div>`);
   }
   stats(t0, r0, copy.bytes - b0);
@@ -231,8 +244,8 @@ async function openExample(i) {
   const e = examples[i];
   const t0 = performance.now(), r0 = copy.requests;
   $("q").value = e.address;
-  const b = await copy.building(e);
-  // A new copy may have come online since this page was opened, without this building.
+  const b = await copy.building(e).catch(() => null);
+  // A new copy may have come online since this page was opened, without this building; or its file did not come.
   if (!b) return answer(e.address);
   showBuilding(b);
   keepAddress(e.address);
@@ -258,6 +271,17 @@ function keepAddress(text) {
   url.searchParams.delete("plan");
   history.replaceState(history.state, "", url);
   opened = `${text}|null`;
+}
+
+// Show, or the street offered in place of one typed with a slip (streetMeant in nyc-copy.js).
+async function search(text) {
+  await answer(text);
+  keepAddress(text);
+  // The answer comes into sight when it stands in the lower half of the screen or out of it; with the way back to
+  // the board over it, when a repair is planned.
+  const found = $("plan-bar").hidden ? $("answer") : $("plan-bar");
+  const { top } = found.getBoundingClientRect();
+  if (top < 0 || top > innerHeight / 2) found.scrollIntoView({ block: "start" });
 }
 
 // A violation of the building in the list, planned on the board: by its button, or as the page's address names it.
@@ -292,7 +316,18 @@ document.addEventListener("click", (ev) => {
   if (el.dataset.hit !== undefined) {
     ev.preventDefault();
     const hit = current[Number(el.dataset.hit)];
-    copy.building(hit).then((b) => showBuilding(b, { apartment: hit.apartment }));
+    copy.building(hit).then((b) => showBuilding(b, { apartment: hit.apartment }), () => answer(hit.label));
+  }
+  if (el.matches("[data-reload]")) {
+    // The address typed since, if it is another one: the page's own may name a violation, too, whose board comes back with it.
+    const { value } = $("q");
+    if (value && value !== new URL(location.href).searchParams.get("q")) keepAddress(value);
+    location.reload();
+  }
+  if (el.matches("button[data-street]")) {
+    // The button goes with the answer it stands in, and the keyboard goes on from the address; not on a phone (see "submit").
+    if (!matchMedia("(pointer: coarse)").matches) $("q").focus({ preventScroll: true });
+    search(el.dataset.street);
   }
   if (el.id === "show-all") showAll(el);
   if (el.matches("button[data-send], button[data-job]")) sendRecord(el);
@@ -314,18 +349,11 @@ $("q").addEventListener("input", async () => {
   await copy.loadBuildings();
   $("suggestions").innerHTML = trustedHtml(copy.suggest($("q").value).map((x) => `<option value="${esc(x.label)}">`).join(""));
 });
-$("search").addEventListener("submit", async (ev) => {
+$("search").addEventListener("submit", (ev) => {
   ev.preventDefault();
-  const text = $("q").value;
   // On a phone the keyboard goes away: it would cover the answer.
   if (matchMedia("(pointer: coarse)").matches) $("q").blur();
-  await answer(text);
-  keepAddress(text);
-  // The answer comes into sight when it stands in the lower half of the screen or out of it; with the way back to
-  // the board over it, when a repair is planned.
-  const found = $("plan-bar").hidden ? $("answer") : $("plan-bar");
-  const { top } = found.getBoundingClientRect();
-  if (top < 0 || top > innerHeight / 2) found.scrollIntoView({ block: "start" });
+  search($("q").value);
 });
 $("answer").addEventListener("change", (ev) => { if (ev.target.id === "your-apartment") chooseApartment(ev.target); });
 $("license-form").addEventListener("submit", async (ev) => {
@@ -334,7 +362,15 @@ $("license-form").addEventListener("submit", async (ev) => {
   $("license").textContent = r.text;
 });
 
-await ready;
+const slow = setTimeout(() => { $("source").innerHTML = trustedHtml(`Loading the copy… It takes longer than usual. ${TRY_AGAIN}`); }, SLOW_COPY_MS);
+try {
+  await ready;
+} catch (error) {
+  $("source").innerHTML = trustedHtml(UNREAD);
+  throw error;
+} finally {
+  clearTimeout(slow);
+}
 const source = copy.source();
 if ($("copy-lead")) $("copy-lead").textContent = copyLead(copy.meta, copy.today());
 $("source").textContent = source.text;
@@ -362,6 +398,8 @@ async function fromAddress() {
   opened = `${q}|${plan}`;
   // The example run, opened meanwhile, waits for the list, too (Board.liveBusy).
   await Board.trackLive(answer(q));
+  // What the tab has kept stays kept: the page loaded again brings it back.
+  if (document.body.dataset.answered === "unread") return;
   const kept = plan && KeptBoard.read(shown?.label ?? q, plan);
   const button = [...document.querySelectorAll("button[data-plan]")].find((b) => b.dataset.plan === plan);
   if (button) planRepair(plan);

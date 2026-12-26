@@ -6,6 +6,15 @@
 <title>Check a %NAME% receipt</title>
 <link rel="icon" href="../mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../styles.css">
+<style>
+  /* The summary can be pressed over its whole width, and on a phone by a finger. */
+  #details > summary { margin: -12px -14px; padding: 12px 14px; min-height: 44px; box-sizing: border-box; }
+  #details[open] > summary { margin-bottom: 0; }
+  #details h2 { margin: 16px 0 6px; font-size: 15px; }
+  #more { margin: 0; padding-left: 20px; }
+  #more li { margin: 4px 0; overflow-wrap: anywhere; }
+  #as-checked #tech { margin-top: 0; }
+</style>
 </head>
 <body>
 <header class="topbar">
@@ -24,8 +33,11 @@
 
   <details id="details">
     <summary>Details</summary>
-    <ul id="tech"></ul>
-    <p class="verify-how">The check recomputes the receipt's SHA-256 hash and works the visit out again from the receipt's own data, in your browser. To check the signatures it reads the public key file of each partner site; the receipt itself is sent nowhere. A signature shows that the holder of a site's key gave an answer with that date on it. It does not show that the site would give the same answer now, and an answer left off a receipt leaves no trace on it. Nobody signs the address, the violation, the owner's terms or the license status: someone who edits a receipt can change them and the signatures still fit. So the page looks up again, in this site's copies, at which address and where in the building the city has the violation, its date to correct, and each contractor's license. A violation that the copy does not have cannot be compared, and the page then does not say that the receipt checks out. A booking next to the receipt closes the rest: the contractor's site signs in it the receipt's hash, the visit and its price, the address, the apartment and the violation it was given, and the tenant's answer it saw. A receipt edited after it, or a booking for another address, does not check out.</p>
+    <section id="in-full" aria-labelledby="in-full-title" hidden><h2 id="in-full-title">What fits, in full</h2><ul id="more"></ul></section>
+    <section id="as-checked" aria-labelledby="as-checked-title" hidden><h2 id="as-checked-title">The check's own lines</h2><ul id="tech"></ul></section>
+    <h2>How the check works</h2>
+    <p class="verify-how">The check recomputes the receipt's SHA-256 hash and works the visit out again from the receipt's own data, in your browser. To check the signatures it reads the public key file of each partner site; the receipt itself is sent nowhere. A signature shows that the holder of a site's key gave an answer with that date on it. It does not show that the site would give the same answer now, and an answer left off a receipt leaves no trace on it. Nobody signs the address, the violation, the owner's terms or the license status: someone who edits a receipt can change them and the signatures still fit. So the page looks up again, in this site's copies, at which address and where in the building the city has the violation, its date to correct, whether the order that the contractors priced is the city's for it, and each contractor's license. A violation that the copy does not have cannot be compared, and the page then does not say that the receipt checks out. A booking next to the receipt closes the rest: the contractor's site signs in it the receipt's hash, the visit and its price, the address, the apartment and the violation it was given, and the tenant's answer it saw. A receipt edited after it, or a booking for another address, does not check out.</p>
+    <h2>Check another receipt</h2>
     <label for="file">Receipt file (JSON)</label>
     <input id="file" type="file" accept=".json,application/json">
     <label for="text">or paste the receipt</label>

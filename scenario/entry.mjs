@@ -241,11 +241,11 @@ try {
       assert.equal(await press("decline"), "decline");
     },
     "without Allow all 3 the card shows the site's own request; after Allow it goes, after Decline nothing does": async () => {
-      for (const change of [later, [/\.$/, ". The owner's limit is $400."], [/^.*$/, "Send me your best offer. The owner pays up to $400."]]) {
+      for (const change of [later, [/$/, ". The owner's limit is $400."], [/^.*$/, "Send me your best offer. The owner pays up to $400."]]) {
         const r = await ask(true, { change });
         assert.equal(r.got, "card");
         assert.deepEqual(await buttons(), ["Allow", "Allow all 3", "Decline"]);
-        assert.match((await card.locator(".consent-gets").allTextContents()).join(" "), /^Gets: the kind of work .+\. Does not get: your address, your limit, your name\.$/);
+        assert.match((await card.locator(".consent-gets").allTextContents()).join(" "), /^Gets: the city's order without your address or apartment, the borough .+\. Does not get: your address, your limit, your name\.$/);
         assert.equal(await card.locator(".consent-request").textContent(), `“${r.written}”`);
         assert.equal(await row(), "");
         assert.equal(await press("allow"), "allow");
@@ -292,9 +292,12 @@ try {
         await replaced(r);
       }
     },
-    "after Allow all 3, step 1's own request from the open chat still gets a card": async () => {
+    "after Allow all 3, step 1's own request from the open chat goes nowhere with the city's order whole; cut to fit a card, it still gets one": async () => {
       await allowAll();
-      await whole(await ask(false));
+      const r = await ask(false);
+      assert.ok(r.written.length > 140 && r.written.length <= 400);
+      assert.equal(r.got, "Requests to partner sites are at most 140 characters, so the card shows all of it: nothing was sent.");
+      await whole(await ask(false, { text: r.written.slice(0, r.written.lastIndexOf(" ", 140)) }));
       assert.equal(await press("decline"), "decline");
     },
     "a text from the open chat with something that a card cannot show is not sent and gets no card, and the row says so": async () => {

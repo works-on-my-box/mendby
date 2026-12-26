@@ -1,10 +1,10 @@
 // What the receipt check page says: the result of the Accord kit's check (check.js) in a
-// visitor's words. The verdict; where the work is, by the receipt; which parties are samples;
-// whether it is the receipt you were shown; the owner's limit as the check took it; whether the
-// visit follows from the receipt and who signed the answers it follows from; the booking, when one
-// came with the receipt; what no signature on it shows; and the visit.
+// visitor's words. The verdict; under it four lines, what the receipt is for, the visit, the contractor with its
+// price and the owner's limit, and who signed, with all that speaks against the receipt or is to be known before
+// trusting it; and under Details in full what fits: the hash, the visit, each signature, the booking, the city's
+// record and the licenses.
 import { solve } from "./accord/index.js";
-import { BORO_NAMES, VALID_LICENSE_STATUSES, placeOf, wholeBuilding } from "../js/nyc-copy.js";
+import { BORO_NAMES, VALID_LICENSE_STATUSES, addDays, daysBetween, placeOf, wholeBuilding } from "../js/nyc-copy.js";
 import { plain } from "../js/plain.js";
 import { PARTNERS, SITE_NAME } from "../js/site-config.js";
 import { day, hoursLong, time, timeRange } from "../js/when.js";
@@ -82,11 +82,11 @@ function noLength(terms) {
 
 // result: what checkReceipt gave for the text, with the keys of the partner sites; fromLink: the
 // receipt's hash came in the same link; records: what the city's record and the license registers have now
-// (lookUp in records.js), null when they could not be read. Returns { verdict, tone, lines }; tone: "yes"
-// (green), "no" (red) or "" (neither shown nor refuted).
+// (lookUp in records.js), null when they could not be read. Returns { verdict, tone, lines, more }; tone: "yes"
+// (green), "no" (red) or "" (neither shown nor refuted); lines stand under the verdict, more is folded under Details (linesOf).
 export function checkWords(result, text, { fromLink = false, records = null } = {}) {
   // Not JSON, not a receipt, a hash that is not one: the check's own sentence says it.
-  if (!result.sha256) return { verdict: result.verdict, tone: result.tone, lines: result.lines };
+  if (!result.sha256) return { verdict: result.verdict, tone: result.tone, lines: result.lines, more: [] };
   const receipt = JSON.parse(text);
   const parties = Array.isArray(receipt.parties) ? receipt.parties : [];
   const terms = parties.flatMap((p) => p?.terms ?? []);
@@ -104,7 +104,7 @@ export function checkWords(result, text, { fromLink = false, records = null } = 
   const refuted = receipt.format === "accord-receipt/1" ? [againstItself(receipt), against(receipt, records)].filter(Boolean) : [];
   const red = result.tone === "no" ? null : refuted[0];
   const verdict = red ?? own ?? VERDICTS[result.outcome] ?? result.verdict;
-  return { verdict, tone: red ? "no" : own ? "" : result.tone, lines: linesOf(result, receipt, parties, { fromLink, noTenant, whole, verdict, late: late?.line, refuted, records }) };
+  return { verdict, tone: red ? "no" : own ? "" : result.tone, ...linesOf(result, receipt, parties, { fromLink, noTenant, whole, verdict, late: late?.line, refuted, records }) };
 }
 
 // A visit after the deadline: a line when no visit on the receipt could finish the work by it, else the verdict. The offers
@@ -121,71 +121,111 @@ function lateWords(receipt, parties) {
     : { line: `${start} no visit could finish the work by ${by}; the visit on it is ${first} after that date among the offers on this receipt.` };
 }
 
+// What stands under the verdict (lines) and what is folded (more). Under the verdict: first why a receipt does not check
+// out; then the same four lines on every receipt, what for, when, by whom and who signed; then all that a visitor has to know
+// before trusting it: that sites are samples, that a second visit is not agreed, that something is late, not signed, not
+// compared, changed since or not there. Folded is only what fits, said in full.
 function linesOf(result, receipt, parties, { fromLink, noTenant, whole, verdict, late, refuted, records }) {
   const { booking } = result;
-  const lines = [whatFor(receipt.subject)];
-  if (!booking && lines[0] !== FOR_NOTHING && verdict !== VERDICTS.link) lines.push(NOT_SIGNED_YET);
+  const [reasons, warnings, more] = [[], [], []];
   // The samples: those the receipt marks, and those this site knows as its own samples.
   const samples = parties.filter((p) => p?.sample === true || partnerOf(p?.id)?.sample);
   const offerOf = (d) => parties.flatMap((p) => p?.terms ?? []).find((t) => t?.kind === "offer" && t.id === d.offer);
   const when = (d) => (isTime(d.window) && isHours(offerOf(d)?.hours) ? timeRange(d.window, offerOf(d).hours, { year: true }) : timed(d.window));
-  const visit = (d) => `a visit by ${nameOf(d.party)}${samples.some((p) => p.id === d.party) ? " (sample site)" : ""} on ${when(d)}, for $${d.usd}`;
-  if (samples.length) lines.push(sandbox(parties, samples));
+  const who = (d) => `${nameOf(d.party)}${samples.some((p) => p.id === d.party) ? " (sample site)" : ""}`;
+  const visit = (d) => `a visit by ${who(d)} on ${when(d)}, for $${d.usd}`;
+  if (samples.length) warnings.push(sandbox(parties, samples));
+  if (result.bySample) warnings.push("This sample is signed with the example keys of the source, which anyone can read: its signatures show how the check works, not who signed.");
+
+  const d = receipt.decision?.party && receipt.decision.window ? receipt.decision : null;
+  const finishDays = d && isDays(offerOf(d)?.finishDays) ? offerOf(d).finishDays : 0;
+  // A visit that does not finish the work: what the receipt and the yes on it do not cover. Not on a receipt that does not check out.
+  if (finishDays && result.tone !== "no") {
+    warnings.push(noTenant ? `Second visit: not booked here. ${nameOf(d.party)} agrees its time at the first visit.`
+      : `Second visit: not booked here, and the tenant was not asked about it. ${nameOf(d.party)} agrees its time with the tenant at the first visit.`);
+  }
+  if (late) warnings.push(late);
+
+  const what = whatFor(receipt.subject, records);
+  if (!booking && what !== FOR_NOTHING && verdict !== VERDICTS.link) warnings.push(NOT_SIGNED_YET);
   // A hash that came with the receipt shows nothing by itself, unless the contractor's site signed it.
-  lines.push(result.expected && !fromLink ? `Same as the receipt you were shown: ${result.hashMatches ? "yes" : "no, it was changed or it is another receipt"}`
-    : result.expected && !result.hashMatches ? "The hash in the link is not this receipt's: the receipt was changed, or it is another one."
-      : booking?.state === "signed" ? `The hash ${short(result.sha256)} is in the booking that the contractor's site signed: it is the receipt that was booked.`
-        : result.expected ? `The hash ${short(result.sha256)} came in the same link as the receipt, so it only shows that the two belong together. Compare it with the one in the contractor's window, or paste that one under Details.`
-          : "No hash to compare with: paste the one you were shown under Details.");
+  if (result.expected && !fromLink) (result.hashMatches ? more : reasons).push(`Same as the receipt you were shown: ${result.hashMatches ? "yes" : "no, it was changed or it is another receipt"}`);
+  else if (result.expected && !result.hashMatches) reasons.push("The hash in the link is not this receipt's: the receipt was changed, or it is another one.");
+  else if (booking?.state === "signed") more.push(`The hash ${short(result.sha256)} is in the booking that the contractor's site signed: it is the receipt that was booked.`);
+  else if (result.expected) warnings.push(`The hash ${short(result.sha256)} came in the same link as the receipt, so it only shows that the two belong together. Compare it with the one in the contractor's window, or paste that one under Details.`);
+  else warnings.push("No hash to compare with: paste the one you were shown under Details.");
   for (const a of result.assumed) {
     const whose = a.party === "owner" ? "The owner's limit" : `${nameOf(a.party)}'s limit`;
-    if (a.kind === "maxPrice") lines.push(`${whose} is private and not on the receipt; the check took the lowest limit that allows this visit, $${a.usd}.`);
+    if (a.kind === "maxPrice") more.push(`${whose} is private and not on the receipt; the check took the lowest limit that allows this visit, $${a.usd}.`);
   }
   const known = receipt.format === "accord-receipt/1";
   if (known && result.sameSolver) {
-    lines.push(`The visit follows from the receipt's own data: ${result.choiceFollows ? "yes" : "no"}`);
-    if (result.choiceFollows) lines.push(whatItShows(result));
+    (result.choiceFollows ? more : reasons).push(`The visit follows from the receipt's own data: ${result.choiceFollows ? "yes" : "no"}`);
+    if (result.choiceFollows) more.push(whatItShows(result));
   }
-  if (late) lines.push(late);
-  lines.push(...signatureLines(result, receipt.asOf, parties));
+  for (const { state, line } of signatureLines(result, receipt.asOf, parties)) (state === "signed" ? more : state === "bad" ? reasons : warnings).push(line);
   const booked = booking && bookingLine(booking);
-  if (booked && booked !== verdict) lines.push(booked);
-  lines.push(...refuted.filter((line) => line !== verdict));
-  if (known) lines.push(...notShown(receipt, parties, records));
+  if (booked && booked !== verdict) (booking.state === "signed" ? more : booking.state === "unchecked" ? warnings : reasons).push(booked);
+  reasons.push(...refuted.filter((line) => line !== verdict));
+  if (known) for (const { fits, line } of notShown(receipt, parties, records)) (fits ? more : warnings).push(line);
   if (known && noTenant) {
-    lines.push(whole && !["other", "elsewhere"].includes(records?.place?.state)
+    warnings.push(whole && !["other", "elsewhere"].includes(records?.place?.state)
       ? "No tenant's answer is on this receipt: the violation is for the whole building, so no apartment door was asked about."
       : "No tenant's answer is on this receipt.");
   }
   if (!result.choiceFollows) {
-    lines.push(!known ? "This receipt is in a format the check does not know; see Details."
+    reasons.push(!known ? "This receipt is in a format the check does not know; see Details."
       : !result.sameSolver ? "This receipt was made by another version of the check; see Details."
       : /finds no agreement/.test(result.reason ?? "") ? "On the receipt's own data no visit fits."
         : /picks a different visit/.test(result.reason ?? "") ? "On the receipt's own data the check picks a different visit."
           : "The receipt's data is not complete; see Details.");
   }
-  const d = receipt.decision;
-  if (d?.party && d.window) {
-    lines.push(`On the receipt: ${visit(d)}.`);
-    // A visit that does not finish the work: what the receipt and the yes on it do not cover. Not on a receipt that does not check out.
-    if (isDays(offerOf(d)?.finishDays) && offerOf(d).finishDays > 0 && result.tone !== "no") {
-      lines.push(noTenant ? `Second visit: not booked here. ${nameOf(d.party)} agrees its time at the first visit.`
-        : `Second visit: not booked here, and the tenant was not asked about it. ${nameOf(d.party)} agrees its time with the tenant at the first visit.`);
-    }
-  }
-  if (result.recomputed && !result.choiceFollows) lines.push(`The check picks: ${visit(result.recomputed)}.`);
-  return lines;
+  if (d) more.push(`On the receipt: ${visit(d)}.`);
+  if (result.recomputed && !result.choiceFollows) reasons.push(`The check picks: ${visit(result.recomputed)}.`);
+  const four = [what, d ? `Visit: ${finishDays ? "the first of two, " : ""}${when(d)}${deadlineWords(d, finishDays, receipt.subject, records)}` : "Visit: this receipt names none.",
+    d ? `Contractor: ${who(d)}, ${typeof d.usd === "number" ? `$${d.usd}` : quoted(d.usd)}.${limitWords(result, parties)}` : "Contractor: this receipt names none.", signedWords(result)];
+  return { lines: [...reasons, ...four, ...warnings], more };
 }
 
-// Where the work is, by the receipt's subject. The site that made the receipt wrote it there, and
-// anybody who edits a receipt can write another: the line says whose words these are.
+// After the time of the visit: how many days there are from the end of its work to the date to correct, or from that to it. The date is
+// the city's when the copy of its record has it so, and else the receipt's.
+function deadlineWords({ window }, finishDays, subject, records) {
+  const by = subject?.correctBy ?? subject?.violation?.correctBy;
+  const finished = isTime(window) ? addDays(window.slice(0, 10), finishDays) : null;
+  const work = finishDays && finished ? `; by the contractor's offer the work is finished on ${dated(finished)}` : ""; // on a visit that nobody has agreed
+  if (by == null) return `${work}. This receipt names no date to correct.`;
+  const due = `${records?.place?.state === "same" && !records.place.due ? "the city's date to correct" : "the date to correct on this receipt"}, ${dated(by)}`;
+  if (!finished || !isDay(by)) return `${work}; ${due}.`;
+  const left = daysBetween(finished, by);
+  return `${work}, ${left ? `${Math.abs(left)} day${Math.abs(left) === 1 ? "" : "s"} ${left > 0 ? "before" : "after"}` : "on"} ${due}.`;
+}
+
+// The owner's limit next to the price: it is private, and the check takes the lowest that allows the visit; or as a receipt gives it.
+function limitWords({ assumed }, parties) {
+  const taken = assumed.find((a) => a.party === "owner" && a.kind === "maxPrice");
+  if (taken) return ` The owner's limit is private; the check took the lowest that allows this visit, $${taken.usd}.`;
+  const given = parties.find((p) => p?.id === "owner")?.terms?.find?.((t) => t?.kind === "maxPrice" && typeof t.usd === "number");
+  return given ? ` The owner's limit is $${given.usd}.` : " The check took no limit of the owner's.";
+}
+
+// Whose answers are signed, of those whose signature was checked and fits, and whether the contractor signed the booking too.
+function signedWords({ signatures, bySample, booking }) {
+  const signed = signatures.filter((s) => s.answers && s.state === "signed").map((s) => s.party);
+  const sites = [...new Set(signed.filter((id) => partnerOf(id)?.role !== "tenant").map(nameOf)), ...(signed.some((id) => partnerOf(id)?.role === "tenant") ? ["the tenant's page"] : [])];
+  return `Signed: ${sites.length ? `${list(sites)}, ${sites.length > 1 ? "each its own answer" : "its own answer"}${bySample ? ", with example keys" : ""}` : "no answer on this receipt, as far as the check can show"}.${
+    booking?.state === "signed" ? ` ${nameOf(booking.party)} signed the booking too.` : ""}`;
+}
+
+// Where the work is, by the receipt's subject. The site that made the receipt wrote it there, and anybody who edits a receipt
+// can write another: the line says whose words these are, the city's too when the copy of its record has the violation there.
 const FOR_NOTHING = "For: this receipt names no address and no violation.";
-function whatFor(subject) {
+function whatFor(subject, records) {
   const { building, violation } = subject ?? {};
   const given = (value) => (typeof value === "string" && value.trim() ? plain(value) : value == null || value === "" ? null : quoted(value));
   const [address, id] = [given(building?.address), given(violation?.id)];
   if (!address && !violation) return FOR_NOTHING;
-  return `For: ${[address ?? "no address", ...(violation ? [placed(violation.apartment)] : []), id ? `violation ${id}` : "no violation"].join(" · ")}, as the owner's site wrote it.`;
+  return `For: ${[address ?? "no address", ...(violation ? [placed(violation.apartment)] : []), id ? `violation ${id}` : "no violation"].join(" · ")}, ${records?.place?.state === "same"
+    ? `as in the city's record (copy of ${dated(records.place.date)})` : "as the owner's site wrote it"}.`;
 }
 
 // The booking that came with the receipt, by its state (checkBooking in check.js): what its
@@ -231,7 +271,7 @@ function whatItShows({ signatures, bySample }) {
 // is not named as a partner or as the tenant's page, whatever the receipt calls it. Under a signature
 // that fits stands what it was given for: its terms on the receipt are the signed ones.
 function signatureLines({ signatures, bySample }, asOf, parties) {
-  const lines = bySample ? ["This sample is signed with the example keys of the source, which anyone can read: its signatures show how the check works, not who signed."] : [];
+  const lines = [];
   for (const s of signatures) {
     const words = partnerOf(s.party)?.role === "tenant" ? TENANT : CONTRACTOR;
     const say = s.state === "bad" ? words.bad[s.why] ?? CONTRACTOR.bad[s.why]
@@ -240,9 +280,9 @@ function signatureLines({ signatures, bySample }, asOf, parties) {
           : s.state === "unsigned" ? (s.signs ? words.unsigned : s.why === "unread" ? words.unsignedUnread : words.nobody)
             : words[s.why];
     const terms = parties.filter((p) => p?.id === s.party).flatMap((p) => p.terms);
-    if (say) lines.push(say(nameOf(s.party), s, asOf, terms.find((t) => t?.kind === "offer" || t?.kind === "access")));
+    if (say) lines.push({ state: s.state, line: say(nameOf(s.party), s, asOf, terms.find((t) => t?.kind === "offer" || t?.kind === "access")) });
   }
-  if (signatures.some((s) => s.why === "platform")) lines.push("This browser cannot check signatures. Open this page in a current browser to check them.");
+  if (signatures.some((s) => s.why === "platform")) lines.push({ state: "unchecked", line: "This browser cannot check signatures. Open this page in a current browser to check them." });
   return lines;
 }
 
@@ -302,8 +342,8 @@ function againstItself({ subject }) {
 }
 
 // What the city's record and the license registers have now (records.js), against a receipt that says otherwise in a
-// way that no later change explains: the verdict. A violation keeps its address and its place there, and its date to correct,
-// but for a later one that the city gave (due in records.js); a license that had expired before the day of the receipt was not valid on it.
+// way that no later change explains: the verdict. A violation keeps its address and its place there, its order, and its date to
+// correct, but for a later one that the city gave (due in records.js); a license that had expired before the day of the receipt was not valid on it.
 function against(receipt, records) {
   const { place, licenses } = records ?? {};
   const { violation } = receipt.subject ?? {};
@@ -318,6 +358,9 @@ function against(receipt, records) {
   }
   if (place?.due && !place.due.moved && !place.due.renewed) {
     return `This receipt does not match the city's record: the city's date to correct violation ${plain(String(violation.id))} is ${dated(place.due.now)}, and the receipt says ${dated(place.due.said)}.`;
+  }
+  if (place?.order && !place.due?.renewed) {
+    return `This receipt does not match the city's record: the city's order for violation ${plain(String(violation.id))} is “${plain(place.order.now)}”, and the contractors on the receipt priced another one.`;
   }
   const refuted = licenses?.find((l) => l.state === "refuted");
   return refuted ? `This receipt does not match the license register: the license ${refuted.number} of ${nameOf(refuted.party)} expired on ${dated(refuted.now.expires)}, and the receipt of ${dated(receipt.asOf)} says ${standing(refuted.said)}.` : null;
@@ -337,15 +380,15 @@ function placeLine({ subject }, records) {
   if (state === "same") {
     // The city may write a building another way by now, or the receipt another number of the same one.
     const said = typeof building.address === "string" && building.address.trim();
-    return [`The city's record, by this site's copy of ${dated(date)}, has violation ${id} in the same place: ${plain(address)}, ${placed(violation.apartment)}.${said && said !== address ? ` The receipt writes the address as ${plain(said)}.` : ""}`,
-      ...(due?.moved ? [`The city's record now has ${dated(due.now)} as the date to correct violation ${id}. It was ${dated(due.said)} before, as the receipt says.`] : []),
-      ...(due?.renewed ? [`The city sent a new notice of violation ${id} on ${dated(due.renewed)}, after this receipt. Its date to correct is now ${dated(due.now)}, and the receipt says ${dated(due.said)}.`] : [])];
+    return [{ fits: true, line: `The city's record, by this site's copy of ${dated(date)}, has violation ${id} in the same place: ${plain(address)}, ${placed(violation.apartment)}.${said && said !== address ? ` The receipt writes the address as ${plain(said)}.` : ""}` },
+      ...(due?.moved ? [{ line: `The city's record now has ${dated(due.now)} as the date to correct violation ${id}. It was ${dated(due.said)} before, as the receipt says.` }] : []),
+      ...(due?.renewed ? [{ line: `The city sent a new notice of violation ${id} on ${dated(due.renewed)}, after this receipt. Its date to correct is now ${dated(due.now)}, and the receipt says ${dated(due.said)}.` }] : [])];
   }
   if (state === "gone") {
     const at = (typeof building.address === "string" && plain(building.address).trim().replace(/ \d{5}$/, "")) || "the building on this receipt";
-    return [`This site's copy of ${dated(date)} has no violation ${id} at ${at}: it is closed, more than 30 days past its date, or not of this building.`];
+    return [{ line: `This site's copy of ${dated(date)} has no violation ${id} at ${at}: it is closed, more than 30 days past its date, or not of this building.` }];
   }
-  return state === "unread" ? ["This site's copy of the city's record could not be read just now, so the place of the violation on the receipt was not compared with it."] : [];
+  return state === "unread" ? [{ line: "This site's copy of the city's record could not be read just now, so the place of the violation on the receipt was not compared with it." }] : [];
 }
 
 // "Active", to Sep 30, 2027; as the register or the receipt has it.
@@ -354,11 +397,11 @@ function licenseLines({ asOf }, some, records) {
   if (!some) return [];
   const licenses = records?.licenses ?? [];
   const [same, changed] = ["same", "changed"].map((state) => licenses.filter((l) => l.state === state));
-  const lines = same.length ? [`The license status on the receipt is not signed. Looked up again in this site's copies of the registers, ${same.length === 1 ? "it is" : "they are"} as the receipt says: ${list(same.map((l) => l.number))}.`] : [];
+  const lines = same.length ? [{ fits: true, line: `The license status on the receipt is not signed. Looked up again in this site's copies of the registers, ${same.length === 1 ? "it is" : "they are"} as the receipt says: ${list(same.map((l) => l.number))}.` }] : [];
   for (const l of changed) {
-    lines.push(`The license ${l.number} of ${nameOf(l.party)}: the register now ${l.now.status === null ? "does not have it" : `says ${standing(l.now)}`}, and the receipt of ${dated(asOf)} says ${l.said.status === null ? "that it was not there" : standing(l.said)}. It may have changed since.`);
+    lines.push({ line: `The license ${l.number} of ${nameOf(l.party)}: the register now ${l.now.status === null ? "does not have it" : `says ${standing(l.now)}`}, and the receipt of ${dated(asOf)} says ${l.said.status === null ? "that it was not there" : standing(l.said)}. It may have changed since.` });
   }
-  if (!licenses.length || licenses.some((l) => l.state === "unread")) lines.push("The license status on the receipt is not signed, and the register could not be read just now to look it up again.");
+  if (!licenses.length || licenses.some((l) => l.state === "unread")) lines.push({ line: "The license status on the receipt is not signed, and the register could not be read just now to look it up again." });
   return lines;
 }
 
@@ -366,13 +409,14 @@ function licenseLines({ asOf }, some, records) {
 // receipt found in the city's record and in the register, and an offer that is not there. A contractor of this site whose offer is not on the
 // receipt is named: it may have been over the owner's limit, dearer than the offer the owner took (take
 // in repair.js; the receipt does not tell the two apart), not taken by the board, or left off by hand.
+// Gives [{ line, fits }]; fits: the city's record or the register has it as the receipt says.
 function notShown(receipt, parties, records) {
   const offers = (p) => (Array.isArray(p?.terms) ? p.terms : []).filter((t) => t?.kind === "offer");
   const lines = [...placeLine(receipt, records), ...licenseLines(receipt, parties.some((p) => offers(p).some((t) => t.credential)), records)];
   const absent = PARTNERS.filter((x) => x.role === "contractor" && !parties.some((p) => p?.id === x.id && offers(p).length));
   if (absent.length) {
-    lines.push(`Not on this receipt: ${list(absent.map((p) => nameOf(p.id)))}. A receipt names the offers that were taken and were within the owner's limit, or cost no more than the offer the owner chose. `
-      + "An answer left off a receipt leaves no trace on it.");
+    lines.push({ line: `Not on this receipt: ${list(absent.map((p) => nameOf(p.id)))}. A receipt names the offers that were taken and were within the owner's limit, or cost no more than the offer the owner chose. `
+      + "An answer left off a receipt leaves no trace on it." });
   }
   return lines;
 }
