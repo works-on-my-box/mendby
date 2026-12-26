@@ -43,7 +43,7 @@ test("a tenant is told of 311 and of the section Is this your home?; the apartme
 
 test("the two lines that end a step's message are the ones the board knows", () => {
   const board = readFileSync(new URL("../public/js/board.js", import.meta.url), "utf8");
-  for (const line of ["The answers are in. The board above shows the result.", "One site did not answer. The board shows which."]) {
+  for (const line of ["The answers are in. The board shows the result.", "One site did not answer. The board shows which."]) {
     assert.ok(front.instructions.includes(`"${line}"`), line);
     assert.ok(board.includes(`"${line}"`), line);
   }

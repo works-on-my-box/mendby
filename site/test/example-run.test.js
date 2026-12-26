@@ -139,9 +139,33 @@ test("a lower limit: no agreement, in words, and the same visit again at the rec
   }
 });
 
+test("the limit below every price, then up by what the board says: the recorded answer has the times left, the other offer's visit is picked, and at the recorded limit the visit is booked", async () => {
+  for (const run of [record, signedRecord]) {
+    const r = replay(run);
+    await step(r, 1, run);
+    await step(r, 2, run);
+    const [other] = r.alsoFits();
+    await r.setOwnerLimit(other.usd - 45);
+    assert.match(outcomeWords(r.outcome, r), /^No visit fits yet\. Raise your limit by \$45 and an offer fits\./);
+    for (const limit of [other.usd, r.offers.get("larkspur").usd - 10]) {
+      await r.setOwnerLimit(5);
+      await r.setOwnerLimit(limit);
+      assert.equal(r.step, 2);
+      // As the example gives the recorded answer again once the visitor has allowed asking (Example.applyLimit).
+      for (const a of run.steps.find((s) => s.step === 2).answers) await r.takeAnswer(a.partner, a.text, { returned: a.returned ?? null });
+      assert.deepEqual([r.rejected.size, r.step, r.receipt?.receipt.decision.party, r.receipt?.receipt.decision.window], [0, 3, "tamarack", other.window], `at $${limit}`);
+      assert.deepEqual(await states(r.receipt, run), { tamarack: "signed", thriftwell: "signed", "tenant-door": "signed" });
+    }
+    await r.setOwnerLimit(run.ownerLimitUsd);
+    assert.equal(r.receipt?.sha256, run.window.receiptSha256);
+    await step(r, 3, run);
+    assert.equal(r.booking?.reference, run.window.reference);
+  }
+});
+
 test("the build serves the record and the receipt check page, which takes a receipt from the address's fragment", async () => {
   assert.deepEqual(JSON.parse(await readFile(path.join(OUT, "public/data/example-run.json"), "utf8")), record);
-  assert.deepEqual((await readdir(path.join(OUT, "public/verify"))).sort(), ["accord", "check.js", "index.html", "place.js", "sample-keys.json", "sample-receipt.json", "sample-receipt.sha256", "verify.js", "words.js"]);
+  assert.deepEqual((await readdir(path.join(OUT, "public/verify"))).sort(), ["accord", "check.js", "index.html", "place.js", "records.js", "sample-keys.json", "sample-receipt.json", "sample-receipt.sha256", "verify.js", "words.js"]);
   assert.deepEqual((await readdir(path.join(OUT, "public/verify/accord"))).sort(), (await readdir(path.join(OUT, "public/accord"))).sort());
   const page = await readFile(path.join(OUT, "public/verify/index.html"), "utf8");
   // The page's script is a file of its own (the page's Content-Security-Policy runs no inline script).

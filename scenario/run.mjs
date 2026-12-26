@@ -1,7 +1,7 @@
 // The three steps in a headless browser, on the five sites served locally and a scripted
 // model: one command, green or red.
 //
-//   node scenario/run.mjs [--out dist/scenario] [--copy dist/copy] [--only case,case] [--browser chromium|firefox|webkit]
+//   node scenario/run.mjs [--out dist/scenario] [--copy dist/copy] [--built DIR] [--only case,case] [--browser chromium|firefox|webkit] [--list]
 //
 // On a real model instead of the scripted one (the key stays in this process, see
 // provider-router.mjs; each call is forwarded once):
@@ -26,12 +26,18 @@
 // With --record <file> that case also writes the example run the board plays without a model
 // (data/example-run.json): the building and violation as the page had them, the day, the copy's
 // date, the licenses, the public keys the page read, each card's request and each partner's answer
-// by step, an offer or a tenant's answer with its line and signature, and what the contractor's
+// by step, an offer or a tenant's answer with its line and signature, an offer with the action that the
+// contractor's assistant ran for it as well, and what the contractor's
 // window showed; only when every check of the case passed.
 //
 // With --party-keys DIR the party sites sign with DIR/<id>/key.json instead of the example keys
 // (their terms stay the examples): the keys of the sites online, for a recording whose signatures
 // fit what those sites publish. The build in <out>/parties then holds those private keys.
+//
+// With --built DIR the main site is not built again: DIR/site is the site and DIR/site-model the one with
+// the trial model, each with its copy (site/build.mjs --copy). They are only read, so runs side by side can
+// share them; the party sites, which some cases change, are always built into <out>. --list prints the
+// names of the cases and plays none.
 //
 // It builds the main site (with the copy and the runtime) and the four party sites, serves
 // them on five origins (main 127.0.0.1:18080, contractors localhost:18081, :18082 and :18084, tenant
@@ -44,34 +50,42 @@
 // <out>/report.json and, per case, the chat, the board and the browser's network log. Exits 1
 // when a check fails.
 
-import { cp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { issueReceipt } from "../accord/index.js";
 import { buildVerifyPage } from "../kit/build.mjs";
 import { sampleDeal } from "../kit/examples/sample-deal.mjs";
-import { buildParties } from "../parties/build.mjs";
 import { book } from "../parties/lib/contractor.js";
 import { addDays } from "../parties/lib/dates.js";
 import { newKey, publicKey, signStatement } from "../parties/lib/sign.js";
-import { day, time, timeRange } from "../parties/lib/when.js";
+import { day, hoursLong, time, timeRange } from "../parties/lib/when.js";
 import { startSite } from "../parties/serve.mjs";
 import { buildSite } from "../site/build.mjs";
 import { MAX_TOKENS, MODEL as TRIAL_MODEL, MODEL_LABEL } from "../site/lib/site-model.js";
 import { listOrder, NycCopy, pickExamples } from "../site/public/js/nyc-copy.js";
+import { choiceCases, HOW } from "./choices.mjs";
+import { textColours } from "./contrast.mjs";
 import { startFaultRouter } from "./fault-router.mjs";
 import { agreed, askChat, asksIn, BOOK_AT_ONCE, chatNow, endWith, ORDERS, PASS_ON, plainly, poison, reworded, STRANGER, tells } from "./injected.mjs";
 import { keptCases } from "./kept.mjs";
+import { layoutCases } from "./layout.mjs";
+import { listCases } from "./list.mjs";
+import { pressPlan } from "./press-plan.mjs";
 import { startProviderRouter } from "./provider-router.mjs";
 import { OPENROUTER_KEY_LIMIT } from "./provider-texts.mjs";
 import { startRouter, MODEL as SCRIPTED, withSum } from "./scripted-router.mjs";
+import { buildSides } from "./sides.mjs";
+import { visitorCases } from "./visitor.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const option = (flag, fallback) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : fallback);
 const OUT = path.resolve(option("--out", path.join(ROOT, "dist/scenario")));
 const COPY = path.resolve(option("--copy", process.env.COPY_DIR || path.join(ROOT, "dist/copy")));
+const BUILT = option("--built", null) && path.resolve(option("--built", null));
+const LIST = args.includes("--list");
 const ONLY = option("--only", null)?.split(",");
 const MAIN = "http://127.0.0.1:18080";
 const ORIGINS = { larkspur: "http://localhost:18081", tamarack: "http://localhost:18084", thriftwell: "http://localhost:18082", "tenant-door": "http://[::1]:18083" };
@@ -97,11 +111,15 @@ const BROWSER = option("--browser", "chromium");
 // ---- build and serve ----
 
 await mkdir(OUT, { recursive: true });
-await buildSite({ out: path.join(OUT, "site"), copy: COPY, runtime: path.join(ROOT, "runtime") });
-await buildSite({ out: path.join(OUT, "site-model"), copy: COPY, runtime: path.join(ROOT, "runtime"), siteModel: `${MAIN}/api/model` });
-await buildParties({ out: path.join(OUT, "parties"), callers: [MAIN], runtime: path.join(ROOT, "runtime"), keysDir: PARTY_KEYS });
+const SITE = path.join(BUILT ?? OUT, "site");
+const TRIAL_SITE = path.join(BUILT ?? OUT, "site-model");
+if (!BUILT) {
+  await buildSite({ out: SITE, copy: COPY, runtime: path.join(ROOT, "runtime") });
+  await buildSite({ out: TRIAL_SITE, copy: COPY, runtime: path.join(ROOT, "runtime"), siteModel: `${MAIN}/api/model` });
+}
+const { copySide } = await buildSides({ root: ROOT, out: path.join(OUT, "parties"), built: BUILT, ids: Object.keys(ORIGINS), callers: [MAIN], keysDir: PARTY_KEYS });
 const servers = {
-  main: await startSite(path.join(OUT, "site"), { host: "127.0.0.1", port: 18080 }),
+  main: await startSite(SITE, { host: "127.0.0.1", port: 18080 }),
   larkspur: await startSite(path.join(OUT, "parties/larkspur"), { host: "127.0.0.1", port: 18081 }),
   tamarack: await startSite(path.join(OUT, "parties/tamarack"), { host: "127.0.0.1", port: 18084 }),
   thriftwell: await startSite(path.join(OUT, "parties/thriftwell"), { host: "127.0.0.1", port: 18082 }),
@@ -115,16 +133,19 @@ const faults = await startFaultRouter({ port: 18092 });
 // A case on the build with the trial model: the main site's origin serves that build, with its
 // function's settings, for the case only. upstream: another address of the scripted model (the
 // function keeps its key lookup for a minute per address; a case that needs its own gives one).
+// counts.db: the database that a case gives the functions for their counters (visitor.mjs); without it they count nothing.
+const counts = { db: null };
 async function onTrialSite(play_, upstream = router.url) {
-  const env = TRIAL_UPSTREAM ? { SITE_MODEL_UPSTREAM: TRIAL_UPSTREAM, SITE_MODEL_KEY: process.env[TRIAL_KEY_ENV] }
-    : { SITE_MODEL_UPSTREAM: upstream, SITE_MODEL_KEY: "scripted-model-needs-no-key" };
+  const env = { ...(TRIAL_UPSTREAM ? { SITE_MODEL_UPSTREAM: TRIAL_UPSTREAM, SITE_MODEL_KEY: process.env[TRIAL_KEY_ENV] }
+    : { SITE_MODEL_UPSTREAM: upstream, SITE_MODEL_KEY: "scripted-model-needs-no-key" }), get COUNTS() { return counts.db ?? undefined; } };
   await servers.main.close();
-  servers.main = await startSite(path.join(OUT, "site-model"), { host: "127.0.0.1", port: 18080, env });
+  servers.main = await startSite(TRIAL_SITE, { host: "127.0.0.1", port: 18080, env });
   try {
     return await play_();
   } finally {
+    counts.db = null;
     await servers.main.close();
-    servers.main = await startSite(path.join(OUT, "site"), { host: "127.0.0.1", port: 18080 });
+    servers.main = await startSite(SITE, { host: "127.0.0.1", port: 18080 });
   }
 }
 
@@ -146,14 +167,14 @@ const fromDisk = async (url) => {
   const text = await readFile(fileURLToPath(url), "utf8");
   return { data: JSON.parse(text), bytes: text.length };
 };
-const copy = await new NycCopy({ copyBase: new URL("site/public/copy/", `file://${OUT}/`).href,
-  dictBase: new URL("site/public/data/", `file://${OUT}/`).href, fetchJson: fromDisk }).open();
+const copy = await new NycCopy({ copyBase: new URL("public/copy/", `file://${SITE}/`).href,
+  dictBase: new URL("public/data/", `file://${SITE}/`).href, fetchJson: fromDisk }).open();
 const target = await pickTarget();
 const wholeBuilding = await pickWholeBuilding();
 // A violation in plain words, as the board and the list say it (the built site's own module).
-const { violationTitle } = await import(pathToFileURL(path.join(OUT, "site/public/js/board-words.js")).href);
+const { violationTitle } = await import(pathToFileURL(path.join(SITE, "public/js/board-words.js")).href);
 // A general repair that the contractors call carpentry, as they do all that is neither paint nor doors.
-const { tradeFor } = await import(pathToFileURL(path.join(OUT, "site/public/js/repair.js")).href);
+const { tradeFor } = await import(pathToFileURL(path.join(SITE, "public/js/repair.js")).href);
 const carpentryJob = await pickCarpentry();
 const gerard = await pickGerard();
 
@@ -163,13 +184,14 @@ async function pickTarget() {
   for (const e of pickExamples(copy.meta, copy.today(), 50).filter((x) => /Brooklyn$/.test(x.label))) {
     const b = await copy.building(e);
     for (const v of b.violations) {
-      // Tamarack's first visit that the sample tenant opens the door for is up to 9 days ahead.
-      if (!v.plan.offered || v.work.type !== "general_repair" || v.daysLeft < 10 || !v.apartment?.trim()) continue;
+      // Tamarack's first visit that the sample tenant opens the door for is up to 11 days ahead, and its plaster is
+      // finished two days after it.
+      if (!v.plan.offered || v.work.type !== "general_repair" || v.daysLeft < 13 || !v.apartment?.trim()) continue;
       if (trades.test(v.text)) return { building: b, violation: v };
       fallback ??= { building: b, violation: v };
     }
   }
-  if (!fallback) throw new Error("No Brooklyn example of the copy has a general repair in an apartment due in 10 days or more.");
+  if (!fallback) throw new Error("No Brooklyn example of the copy has a general repair in an apartment due in 13 days or more.");
   return fallback;
 }
 
@@ -215,8 +237,8 @@ async function pickGerard() {
 
 // ---- one case in the browser ----
 
-const browser = await playwright[BROWSER].launch({ headless: true, ...(BROWSER === "chromium" ? { executablePath: process.env.CHROMIUM_PATH } : {}) });
-console.log(`${BROWSER} ${browser.version()}`);
+const browser = LIST ? null : await playwright[BROWSER].launch({ headless: true, ...(BROWSER === "chromium" ? { executablePath: process.env.CHROMIUM_PATH } : {}) });
+if (browser) console.log(`${BROWSER} ${browser.version()}`);
 
 // What the browser says about a page's Content-Security-Policy or Trusted Types, on any page of
 // a case's browser context: the site's own pages must run without one such line.
@@ -258,9 +280,10 @@ async function giveLimit(page, usd = 400) {
 // there afterwards is answered with a plain click. inWindow: fn(page), what the visitor does on the main
 // page while the contractor's window is open, before they book in it; kept in the window's "meanwhile".
 // idleMs: how long, at most, the visitor waits after a step's message for what the page still does with its answers.
+// planned: fn(page), run once the repair is planned, before the limit is given.
 async function play(name, { limit = 400, cards = {}, window = "book", steps = [1, 2, 3], before = null, cardMs = CARD_MS, hold = {}, turnMs = TURN_MS, fault = null, address = null,
   perMinute = null, fail = null, waitCount = false, retries = 0, waitMaxMs = 150_000, on = target, byok = true, after = null, init = null, block = null, between = {},
-  windowMs = 0, skip = [], fast = skip.length > 0, slow = null, presses = {}, inWindow = null, idleMs = 0, routes = null }) {
+  windowMs = 0, skip = [], fast = skip.length > 0, slow = null, presses = {}, inWindow = null, idleMs = 0, routes = null, planned = null }) {
   if (!on) throw new Error("the copy's examples have no violation for this case");
   const dir = path.join(OUT, name);
   await mkdir(dir, { recursive: true });
@@ -422,7 +445,7 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
       });
     });
   }
-  await page.click(`[data-plan="${on.violation.id}"]`);
+  await pressPlan(page, on.violation.id);
   await page.waitForSelector("#board:not([hidden])");
   // WebKit sends no click when the text under the pointer is replaced between mousedown and
   // mouseup, and a change of the limit field redraws the board right then: the page counts
@@ -438,6 +461,7 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
     const line = document.querySelector("#board-activity");
     new MutationObserver(() => { if (!line.hidden) window.runningLines.push(line.textContent); }).observe(line, { childList: true, characterData: true, subtree: true, attributes: true });
   });
+  await planned?.(page);
   if (limit !== null) await giveLimit(page, limit);
   await page.waitForTimeout(200);
   await look(page, "the board, before step 1");
@@ -569,7 +593,7 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
       return { heading: document.querySelector("#board-heading").textContent, sub: sub.hidden ? "" : sub.textContent,
         // What the board says of who decides, of where a step's request goes and of whose door answers these are; and what the
         // list has under the violation in the place of its button.
-        how: document.querySelector("#board .board-how")?.innerText ?? "", stepsNote: document.querySelector(".steps-note")?.innerText ?? "",
+        how: document.querySelector("#board .board-how")?.innerText ?? "", stepsNote: [document.querySelector(".steps-note")].find((el) => el?.checkVisibility())?.textContent ?? "",
         stands: document.querySelector('[data-party="tenant-door"] .party-stands')?.textContent ?? "", whyThis: document.querySelector("#board-result .why p")?.textContent ?? "",
         inList: [...document.querySelectorAll("[data-violation][data-selected] .v-action")].map((el) => el.textContent.trim()).join(" | "),
         title: document.querySelector("#board-violation .bv-title")?.textContent ?? "", cityFolded: city?.open === false, city: city?.textContent ?? "",
@@ -660,8 +684,11 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
   if (recording) {
     result.recording = await page.evaluate(async () => {
       const { repair } = await import("/js/page.js");
+      const { Board } = await import("/js/board.js");
       const { readOfferLine } = await import("/js/offer-line.js");
       const { readAnswerLine } = await import("/js/answer-line.js");
+      // The action a contractor's assistant ran for its offer, { name, args }, as the board has it (Board.ran).
+      const action = async (text) => Board.ran.get((await readOfferLine(text)).line);
       // What the partner's page returned with an offer or a tenant's answer: the line, as it is in
       // the recorded words, and the signature the page's code took with it.
       const returned = async (p, text) => {
@@ -672,7 +699,7 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
       for (const a of window.recorded) {
         const p = repair.partnerByHost(a.origin);
         if (p?.network !== a.network) continue;
-        answers.push({ step: a.step, partner: p.id, text: a.text, ...(a.step === "3" ? {} : { returned: await returned(p, a.text) }) });
+        answers.push({ step: a.step, partner: p.id, text: a.text, ...(a.step === "3" ? {} : { returned: await returned(p, a.text) }), ...(a.step === "1" ? { action: await action(a.text) } : {}) });
       }
       // The keys as the page read them: it keeps them, so no site is asked again.
       const keys = Object.fromEntries(await Promise.all(repair.partners.map(async (p) => [p.id, await repair.lookUpKeys(p)])));
@@ -702,20 +729,27 @@ async function pages() {
   try {
     await page.goto(`${MAIN}/?q=${encodeURIComponent(target.building.label)}`);
     await page.waitForSelector(`[data-building="${target.building.id}"]`, { timeout: 30_000 });
-    await page.click(`[data-plan="${target.violation.id}"]`);
+    await pressPlan(page, target.violation.id);
     await page.waitForSelector("#board:not([hidden])");
-    // From the board's heading, the next Tab is the violation's "As the city wrote it", then what a
-    // missed date can cost, then the band's link.
-    const summary = () => page.evaluate(() => (document.activeElement.matches(".bv-city > summary") ? document.activeElement.textContent : null));
-    await page.focus("#board-heading");
+    // From the link to the whole list, the next Tab is the violation's "As the city wrote it", right over the board; then, on
+    // the board, what a missed date can cost, the limit and step 1; and under the steps the band, which unfolds to its link.
+    const summary = () => page.evaluate(() => (document.activeElement.matches("[data-on-board] .v-city > summary, .bv-city > summary") ? document.activeElement.textContent : null));
+    await page.focus("#plan-list");
     await page.keyboard.press("Tab");
     out.keys.city = await summary();
     await page.keyboard.press("Tab");
     out.keys.cost = await summary();
     await page.keyboard.press("Tab");
+    out.keys.limit = await page.evaluate(() => document.activeElement.id);
+    await page.keyboard.press("Tab");
+    out.keys.step = await page.evaluate(() => document.activeElement.dataset.step ?? null);
+    for (let i = 0; i < 10 && !await page.evaluate(() => document.activeElement.matches(".sandbox-band > summary")); i++) await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
     out.keys.band = await page.evaluate(() => document.activeElement.closest(".sandbox-band") ? document.activeElement.textContent : null);
     out.main = { links: await hrefs(".site-foot a"), text: await page.locator(".site-foot").innerText() };
-    // From the building's head to the part of the about page for whoever lives there.
+    // From the building's head, over its whole list, to the part of the about page for whoever lives there.
+    await page.click("#plan-list");
     await page.click(".building >> text=Is this your home?");
     await page.waitForURL(`${MAIN}/about.html#your-home`);
     out.main.home = await page.evaluate(() => document.querySelector(location.hash).getBoundingClientRect().top);
@@ -769,13 +803,13 @@ async function sidesOfVisit(context) {
   await page.goto(`${MAIN}/?q=${encodeURIComponent(target.building.label)}`);
   await page.waitForSelector(`[data-building="${target.building.id}"]`, { timeout: 30_000 });
   await settled(page);
-  await page.click(`[data-plan="${target.violation.id}"]`);
+  await pressPlan(page, target.violation.id);
   await page.waitForSelector("#board:not([hidden])");
   await page.fill("#owner-limit", "321");
   await page.dispatchEvent("#owner-limit", "change");
   out.cards = await page.$$eval("#board .party-head a", (links) => links.map((a) => ({ party: a.closest("[data-party]").dataset.party, href: a.href, target: a.target, rel: a.rel })));
   const deal = async () => out.deals.push(await page.evaluate(() => ({ list: document.querySelector("#sides").checkVisibility(), board: document.querySelector("#board").checkVisibility(),
-    plan: document.body.dataset.plan, limit: document.querySelector("#owner-limit").value })));
+    plan: document.querySelector("[data-on-board]")?.dataset.violation, limit: document.querySelector("#owner-limit").value })));
   await deal();
   // A contractor's site from the list, the tenant's page from its card on the board.
   for (const [id, link] of [["larkspur", `#sides a[href^="${ORIGINS.larkspur}/"]`], ["tenant-door", '[data-party="tenant-door"] .party-head a']]) {
@@ -859,7 +893,7 @@ async function noModel({ connect = false } = {}) {
     await page.goto(`${MAIN}/?q=${encodeURIComponent(target.building.label)}`);
     await page.waitForSelector(`[data-building="${target.building.id}"]`, { timeout: 30_000 });
     await page.waitForFunction(() => document.body.dataset.key, null, { timeout: 30_000 });
-    await page.click(`[data-plan="${target.violation.id}"]`);
+    await pressPlan(page, target.violation.id);
     await page.waitForSelector("#board:not([hidden])");
     out.address = page.url();
     out.panel = await panelWords(page);
@@ -885,7 +919,7 @@ async function noModel({ connect = false } = {}) {
       const again = await context.newPage();
       await again.goto(out.address);
       await again.waitForSelector("#board:not([hidden])", { timeout: 30_000 });
-      out.reopened = await again.evaluate(() => ({ plan: document.body.dataset.plan, selected: document.querySelector("[data-violation][data-selected]")?.dataset.violation ?? null,
+      out.reopened = await again.evaluate(() => ({ plan: document.querySelector("[data-on-board]")?.dataset.violation, selected: document.querySelector("[data-violation][data-selected]")?.dataset.violation ?? null,
         address: document.querySelector("#board-violation .bv-address")?.textContent ?? "" }));
     }
     out.visible = await page.evaluate(() => document.body.innerText);
@@ -924,7 +958,7 @@ async function deleteSetup() {
     await page.waitForFunction(() => document.body.dataset.key === "needed", null, { timeout: 5000 }).catch(() => {});
     out.deleted = await state();
     await page.waitForSelector(`[data-building="${target.building.id}"]`, { timeout: 30_000 });
-    await page.click(`[data-plan="${target.violation.id}"]`);
+    await pressPlan(page, target.violation.id);
     await page.waitForSelector("#board:not([hidden])");
     await giveLimit(page);
     await page.click('[data-step="1"]');
@@ -1006,7 +1040,8 @@ const KNOWN_KEYS = [["otk_test-0001", "https://api.otari.ai/api/v1", "alibaba/qw
   ["AIza-test-0003", "https://generativelanguage.googleapis.com/v1beta/openai", "models/gemini-3.8-flash"], ["gsk_test-0004", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b"],
   ["sk-or-test-0005", "https://openrouter.ai/api/v1", "qwen/qwen3.8-flash"], ["sk-proj-test-0006", "https://api.openai.com/v1", "gpt-5.5"],
   ["sk-ant-test-0007", "https://api.anthropic.com/v1", "claude-sonnet-4-6"]];
-const KEY_SAVED = "Key saved. It is checked when you press a step.";
+const KEY_NAMES = ["Otari", "Otari EU", "Google AI Studio", "Groq", "OpenRouter", "OpenAI", "Anthropic"];
+const keySaved = (provider) => `Key saved for ${provider}. It is checked when you press a step.`;
 const WHOSE_KEY = "Enter your provider's URL first. This page does not know whose key this is, so the key was not saved and not sent anywhere.";
 const ONLY_THERE = "Your browser sends your key only to the URL you enter here.";
 
@@ -1329,7 +1364,7 @@ async function exampleCase() {
     await page.goto(`${MAIN}/?q=${encodeURIComponent(target.building.label)}`);
     await page.waitForSelector(`[data-building="${target.building.id}"]`, { timeout: 30_000 });
     await page.waitForFunction(() => document.body.dataset.key, null, { timeout: 30_000 });
-    await page.click(`[data-plan="${target.violation.id}"]`);
+    await pressPlan(page, target.violation.id);
     await page.waitForSelector("#board:not([hidden])");
     out.before = await exampleState(page);
     since = Date.now();
@@ -1570,7 +1605,9 @@ async function receiptCheck() {
         await page.keyboard.type(change);
         edited.push({ before: green.tone, after: await shown() });
       }
-      out.sameTab[name] = { first, second, edited };
+      await page.goto("about:blank");
+      await page.goto(at);
+      out.sameTab[name] = { first, second, edited, hints: (await textColours(page)).filter((x) => x.what === "placeholder") };
     });
   }
   await kit.close();
@@ -1640,7 +1677,7 @@ async function seeEveryCall(page) {
     seen.push(await page.evaluate(() => {
       const log = document.querySelector("#ns-log");
       const { top } = log.getBoundingClientRect();
-      return { open: document.querySelector("#chat-panel").open, listed: log.checkVisibility(), focus: document.activeElement.id, inSight: top >= -1 && top <= innerHeight / 2, rows: log.querySelectorAll(".ns-row.k-model_call").length };
+      return { open: document.querySelector("#chat-panel").open, listed: log.checkVisibility(), focus: document.activeElement.id, inSight: top >= -1 && top <= innerHeight / 2, rows: log.querySelectorAll(".ns-row.k-model_call").length, table: log.querySelectorAll("#calls-table tr").length - 1 };
     }));
   }
   return seen;
@@ -1681,7 +1718,7 @@ async function exampleTrial() {
     await page.goto(`${MAIN}/?q=${encodeURIComponent(target.building.label)}`);
     await page.waitForSelector(`[data-building="${target.building.id}"]`, { timeout: 30_000 });
     await page.waitForFunction(() => document.body.dataset.key, null, { timeout: 30_000 });
-    await page.click(`[data-plan="${target.violation.id}"]`);
+    await pressPlan(page, target.violation.id);
     await page.waitForSelector("#board:not([hidden])");
     out.before = await exampleState(page);
     await page.click('#key-panel .kp-small a[href="#recorded-run"]');
@@ -1708,7 +1745,7 @@ async function exampleExit() {
     await page.goto(`${MAIN}/?q=${encodeURIComponent(target.building.label)}`);
     await page.waitForSelector(`[data-building="${target.building.id}"]`, { timeout: 30_000 });
     await page.waitForFunction(() => document.body.dataset.key, null, { timeout: 30_000 });
-    await page.click(`[data-plan="${target.violation.id}"]`);
+    await pressPlan(page, target.violation.id);
     await page.waitForSelector("#board:not([hidden])");
     await page.click('#key-panel a[href="#recorded-run"]');
     await page.waitForSelector("#recorded-run:not([hidden])", { timeout: 10_000 });
@@ -1751,7 +1788,7 @@ async function lateAssistant() {
     const page = await context.newPage();
     page.on("pageerror", (e) => out.errors.push(e.message));
     await page.goto(`${MAIN}/?q=${encodeURIComponent(target.building.label)}`, { waitUntil: "commit" });
-    await page.click(`button[data-plan="${target.violation.id}"]`, { timeout: 30_000 });
+    await pressPlan(page, target.violation.id, { timeout: 30_000 });
     await page.fill("#owner-limit", "437");
     await page.dispatchEvent("#owner-limit", "change");
     const look = () => page.evaluate(async () => ({ booted: Boolean(document.body.dataset.key), sameList: document.querySelector("#answer [data-violation]").dataset.seen === "yes",
@@ -1802,6 +1839,7 @@ async function bookedInList(page) {
   }, [target.violation.id, second]);
   const ref = await page.evaluate(() => document.querySelector("#board").dataset.booked);
   const second = await page.evaluate(() => document.querySelector("#answer button[data-plan]").dataset.plan);
+  await page.click("#plan-list");
   await page.click(`button[data-plan="${second}"]`);
   await page.waitForTimeout(300);
   const other = await list(second);
@@ -2019,7 +2057,7 @@ async function narrowLook(page, name, state, seen) {
         }
         return { page: document.documentElement.scrollWidth, window: innerWidth, wide: [...wide] };
       }) });
-      if (width === PHONES[0] && !open) await page.locator("aside.col-side").screenshot({ path: path.join(OUT, name, `${state.replace(/[^a-z0-9]+/g, "-")}.png`) });
+      if (width === PHONES[0] && !open) await page.locator("#board").screenshot({ path: path.join(OUT, name, `${state.replace(/[^a-z0-9]+/g, "-")}.png`) });
     }
     await page.evaluate(() => { for (const d of window.unfolded) d.open = false; });
   }
@@ -2055,7 +2093,7 @@ async function narrowNoModel() {
     await page.goto(`${MAIN}/?q=${encodeURIComponent(on.building.label)}`);
     await page.waitForSelector(`[data-building="${on.building.id}"]`, { timeout: 30_000 });
     await page.waitForFunction(() => document.body.dataset.key, null, { timeout: 30_000 });
-    await page.click(`[data-plan="${on.violation.id}"]`);
+    await pressPlan(page, on.violation.id);
     await page.waitForSelector("#board:not([hidden])");
     await narrowLook(page, "narrow-no-model", "no model", out.seen);
     await page.click('#key-panel a[href="#recorded-run"]');
@@ -2145,7 +2183,7 @@ async function emptyLimit() {
     await page.goto(`${MAIN}/?q=${encodeURIComponent(target.building.label)}`);
     await page.waitForSelector(`[data-building="${target.building.id}"]`, { timeout: 30_000 });
     await page.waitForFunction(() => document.body.dataset.key === "trial", null, { timeout: 30_000 });
-    await page.click(`[data-plan="${target.violation.id}"]`);
+    await pressPlan(page, target.violation.id);
     await page.waitForSelector("#board:not([hidden])");
     out.planned = await look();
     await page.click('[data-step="1"]');
@@ -2163,6 +2201,7 @@ async function emptyLimit() {
     await ended();
     await page.waitForTimeout(300);
     out.picked = await look();
+    await page.click("#plan-list");
     await page.click(`#answer button[data-plan]:not([data-plan="${target.violation.id}"])`);
     out.next = await look();
     await typeLimit(page, 400);
@@ -2204,7 +2243,7 @@ const failingKeys = (times, only = Object.keys(FAILS)) => async (context) => {
 // A party's site started again from a copy of its build with one file changed.
 async function changedSite(id, copy, file, change) {
   const dir = path.join(OUT, copy, id);
-  await cp(path.join(OUT, "parties", id), dir, { recursive: true });
+  await copySide(id, dir);
   const text = await readFile(path.join(dir, file), "utf8");
   const changed = await change(text);
   if (changed === text) throw new Error(`${id}: ${file} was not changed`);
@@ -2377,16 +2416,19 @@ const noModelTold = (r, on = target, whose = null, least = 1) => {
     calls >= least && whole && !found.length];
 };
 // The contractor's window on the tenant's yes and the longest visit it is for.
-const DOOR_YES = /^Yes for this time and for a visit of up to 3 hours, signed by Door times \(sample\)$/;
+const DOOR_YES = /^Yes for this time and for a visit of up to 4 hours, signed by Door times \(sample\)$/;
+// The board's words for an offer's length.
+const lengthOf = ({ hours = 0, finishDays = 0 }) => (finishDays ? `Its site says: a first visit of ${hoursLong(hours)}; the work is finished ${finishDays} day${finishDays === 1 ? "" : "s"} later, on a second visit.`
+  : `Its site says: one visit of ${hoursLong(hours)} finishes the work.`);
 // The length of the visit on the board, from the offers to the picked visit and, with booked, to the booking and the
 // contractor's window: worked out from what the sites gave. step: the one after which the visit is picked, 1 when no
 // apartment door is asked about; limit: the owner's.
 const lengthSaid = (r, { on = target, limit = 400, step = 2, booked = false } = {}) => {
   const today = copy.today();
-  const { windows = [], usd } = siteGave(r, "larkspur", "offer");
+  const { windows = [], usd, hours = 0 } = siteGave(r, "larkspur", "offer");
   const yeses = step === 1 ? windows : (siteGave(r, "tenant-door", "answer").answers ?? []).filter((a) => a.answer === "yes" && windows.includes(a.window)).map((a) => a.window);
   const window = yeses.sort()[0] ?? "2000-01-01T00:00";
-  const range = timeRange(window, 2, { today });
+  const range = timeRange(window, hours, { today });
   const left = Math.round((Date.parse(on.violation.correctBy) - Date.parse(window.slice(0, 10))) / 86_400_000);
   const board = r.steps[step]?.board ?? {};
   const rows = CONTRACTORS.map((id) => party(r, 1, id).offer ?? "");
@@ -2394,14 +2436,14 @@ const lengthSaid = (r, { on = target, limit = 400, step = 2, booked = false } = 
   const done = r.steps[3]?.board ?? {};
   const when = r.windows.find((w) => w.shownHash)?.view?.When;
   return [
-    [`step 1: each contractor's row says under its price that one visit finishes the work and how long it is (${rows[0].slice(0, 60)})`, rows.every((row) => /^\$\d+One visit of 2 hours finishes the work\./.test(row))],
-    ...(step === 1 ? [] : [[`the tenant's row says the longest visit its yes covers (${door})`, door.includes("Its yes covers a visit of up to 3 hours.")]]),
+    [`step 1: each contractor's row says under its price how long the visit is and whether it finishes the work (${rows[0].slice(0, 60)})`, rows.every((row, i) => row.includes(lengthOf(siteGave(r, CONTRACTORS[i], "offer"))))],
+    ...(step === 1 ? [] : [[`the tenant's row says the longest visit its yes covers (${door})`, door.includes("Its yes covers a visit of up to 4 hours.")]]),
     [`the owner's yes names the day the work is finished (${board.owner})`,
       board.owner === `Yes: $${usd} is within your limit of $${limit}, and the visit finishes the work on ${day(window, { today })}, ${left} day${left === 1 ? "" : "s"} before the deadline.`],
     [`the picked visit is from its start to its end, and Why this one has its length (${board.result?.slice(0, 80)}; ${board.whyThis})`, Boolean(board.result?.startsWith(`Visit picked: Larkspur Repairs, ${range}, $${usd}.`))
-      && board.whyThis.includes(` Larkspur Repairs' site signed that this one visit of 2 hours finishes the work${step === 1 ? "." : ", and the tenant's page signed a yes for this time and for visits of up to 3 hours."} `)],
+      && board.whyThis.includes(` Larkspur Repairs' site signed that this one visit of ${hoursLong(hours)} finishes the work${step === 1 ? "." : ", and the tenant's page signed a yes for this time and for visits of up to 4 hours."} `)],
     ...(booked ? [[`so are the booking (${done.result?.slice(0, 120)}) and the contractor's window (${when})`, Boolean(done.result?.includes(`${range} with Larkspur Repairs, $${usd}.`))
-      && when === `${timeRange(window, 2, { year: true })}. This one visit finishes the work.`]] : []),
+      && when === `${timeRange(window, hours, { year: true })}. This one visit finishes the work.`]] : []),
   ];
 };
 // Step 3's card, word for word but the time: what goes to the contractor and what does not.
@@ -2601,7 +2643,7 @@ const examplePlayed = (p) => {
     [`the example's step 1: a card in each contractor's row, step 2 the tenant's, step 3 the booking contractor's, each summing up what it gets (${p?.cards.map((c) => c.party).join()})`,
       p?.cards.map((c) => `${c.step}:${c.party}`).join() === `${CONTRACTORS.map((id) => `1:${id}`).join()},2:tenant-door,3:${want.partner}` && p.cards.every((c) => c.words === "summary" && /^It gets: /.test(c.gets ?? ""))],
     [`the receipt computed in the browser now has the recorded hash (${s[2]?.receipt?.slice(0, 8)}…)`, s[2]?.next === "3" && s[2]?.receipt === want.receiptSha256],
-    [`under the picked visit the other offer that fits (${s[2]?.alsoFits}), and no count of model calls, as the example makes none`, /^Also fits: Tamarack Repairs, .+ less\. Set your limit below \$\d+ and the code picks it\.$/.test(s[2]?.alsoFits ?? "")
+    [`under the picked visit the other offer that fits (${s[2]?.alsoFits}), and no count of model calls, as the example makes none`, /^Also fits: Tamarack Repairs, .+ — finished \d+ days? later, \$\d+ less\. Take this one$/.test(s[2]?.alsoFits ?? "")
       && [1, 2, 3].every((n) => s[n]?.countLine === "")],
     ["step 3: in the contractor's row, the card of the window a live run opens, with the recorded reference marked example",
       /^In a live run the contractor's own window opens here/.test(s[3]?.window ?? "") && s[3].window.includes(`Booked. Your reference is ${want.reference} example`)],
@@ -2710,9 +2752,7 @@ const NO_LIST_ROW = "Offer refused: it came without the signed list of its times
 // The tenant's row after step 2: signed by a sample page, which answers for nobody.
 const SAMPLE_ANSWERS = `Sample answers. Nobody who lives in apartment ${target.violation.apartment.trim()} was asked.`;
 const SIGNED_DOOR = `Signed by the tenant's page${SAMPLE_ANSWERS}`;
-// The board's lines on who decides, where a step's request goes and who picked the visit.
-const HOW = "You decide. Each site's assistant asks and answers in plain words. Code checks every answer and picks the visit.";
-const STEPS_NOTE = "A step's request goes to the AI model first; a partner site gets it only after your Allow.";
+// The board's line on who picked the visit.
 const PICKED_BY = "Picked by Mendby's code from the sites' signed answers, not by an AI model. The assistants carried the questions; they cannot change a price, a time or a license check.";
 
 // The panel and the band at the top of the board, word for word.
@@ -2722,8 +2762,8 @@ const USED_UP_TITLE = "Today's trial allowance is used up. Connect your AI provi
 const USED_UP_LINE = "Mendby's assistant then runs on your own AI account: you pick the model and you see the cost. Mendby never sees your key. The trial allowance comes back at 7 PM New York time.";
 // The trial model's notice in the chat when its allowance is used up (lib/site-model.js).
 const USED_UP_NOTICE = "Mendby's trial allowance for today is used up. To go on, connect your own AI provider with the buttons above this chat: your key goes straight to your provider, never to Mendby. You can also open the example run on this page.";
-const TRIAL_TITLE = "Trial model on: Qwen3.8 Flash, paid for by Mendby — a small daily allowance shared by all visitors.";
-const TRIAL_LINE = "Mendby is made to run on your own AI provider: you pick the model, you see the cost, and Mendby never sees your key.";
+const TRIAL_TITLE = "Trial model on: Qwen3.8 Flash, paid for by Mendby";
+const TRIAL_LINE = "The trial model has a small daily allowance shared by all visitors. Mendby is made to run on your own AI provider: you pick the model, you see the cost, and Mendby never sees your key.";
 const TRIAL_NOTE = "Nothing goes to a partner site until you press Allow on its card. The assistant is running on Mendby's trial model: your messages and this page's data go through Mendby's server to that model. Connect your own AI provider and they go only to it.";
 const WAYS_ON = "Connect with Otari (US)|Connect with Otari (EU)|Connect with OpenRouter|Paste a key instead|See an example run";
 // The board's line of the page's model calls, and those calls as the runtime's trace has them: whose each is, in a
@@ -2752,15 +2792,15 @@ const countLine = ({ line, router, calls }) => {
 // The board's line for a refusal that names no wait, by the failing provider's mode (its bodies:
 // REFUSED in provider-texts.mjs), without its end, the link to the example run.
 const REFUSED_LINES = {
-  400: "Your AI provider refused the request. It said: “Input required: specify \"prompt\" or \"messages\"”. Switch the connection in AI model settings below",
-  401: `Your AI provider did not accept the key. It said: “Incorrect API key provided: sk-proj-${"*".repeat(44)}0000.” Check the key in AI model settings below and press the step again`,
-  402: "Your AI provider asks for payment before it runs faulty-1. It said: “Insufficient funds ($0.00) to serve this request.” Add credit with your provider, or switch the connection in AI model settings below",
-  "402-no-price": "Your AI provider cannot run this request on this model. It said: “No pricing is configured for model 'openai/gpt-5.5', and require_pricing is on, so it cannot be billed.” Choose another model under Advanced settings in AI model settings below",
-  403: "Your AI provider refused this key for this request. It said: “The user this key belongs to is blocked”. Check the key in AI model settings below and the model under Advanced settings there",
-  "403-key-limit": "Your AI provider asks for payment before it runs faulty-1. It said: “Key limit exceeded (total limit).” Add credit with your provider, or switch the connection in AI model settings below",
-  404: "Your AI provider does not know this model or this address. It said: “models/nosuch-1 is not found for API version v1main, or is not supported for generateContent.” Choose another model under Advanced settings in AI model settings below",
-  "404-settings": "Your AI provider cannot run this request on this model. It said: “No eligible endpoint remains for this request outside provisional providers, which your account settings exclude.” Choose another model under Advanced settings in AI model settings below",
-  421: "Your AI provider says this key belongs to another region. It said: “This API key belongs to eu.api.otari.ai.” Connect again in the key's own region in AI model settings below (Otari has a US and an EU region)",
+  400: "Your AI provider refused the request. It said: “Input required: specify \"prompt\" or \"messages\"”. Switch the connection in AI model settings",
+  401: `Your AI provider did not accept the key. It said: “Incorrect API key provided: sk-proj-${"*".repeat(44)}0000.” Check the key in AI model settings and press the step again`,
+  402: "Your AI provider asks for payment before it runs faulty-1. It said: “Insufficient funds ($0.00) to serve this request.” Add credit with your provider, or switch the connection in AI model settings",
+  "402-no-price": "Your AI provider cannot run this request on this model. It said: “No pricing is configured for model 'openai/gpt-5.5', and require_pricing is on, so it cannot be billed.” Choose another model under Advanced settings in AI model settings",
+  403: "Your AI provider refused this key for this request. It said: “The user this key belongs to is blocked”. Check the key in AI model settings and the model under Advanced settings there",
+  "403-key-limit": "Your AI provider asks for payment before it runs faulty-1. It said: “Key limit exceeded (total limit).” Add credit with your provider, or switch the connection in AI model settings",
+  404: "Your AI provider does not know this model or this address. It said: “models/nosuch-1 is not found for API version v1main, or is not supported for generateContent.” Choose another model under Advanced settings in AI model settings",
+  "404-settings": "Your AI provider cannot run this request on this model. It said: “No eligible endpoint remains for this request outside provisional providers, which your account settings exclude.” Choose another model under Advanced settings in AI model settings",
+  421: "Your AI provider says this key belongs to another region. It said: “This API key belongs to eu.api.otari.ai.” Connect again in the key's own region in AI model settings (Otari has a US and an EU region)",
 };
 // The board's line when the browser gives the page no answer from the provider, whatever the cause.
 const NOT_REACHED = "No answer from your AI provider reached this page. Check the key in AI model settings and the provider's URL under Advanced settings there.";
@@ -2769,15 +2809,14 @@ const BROKE_OFF = "The answer from your AI provider broke off before it was comp
 // The same when the answer ran into its length limit.
 const CUT_SHORT = "The answer from your AI provider was cut off at its length limit.";
 // The line for Groq's error inside the stream (GROQ_STREAM_ERROR in provider-texts.mjs): its first 160 characters, to a word.
-const STREAM_ERROR_LINE = "Your AI provider refused the request. It said: “Tool call validation failed: tool call validation failed: parameters for tool website_get_offer did not match schema: errors: [`/trade`: value must be one of…” "
-  + "Switch the connection in AI model settings below";
+const STREAM_ERROR_LINE = "Your AI provider had an error this time. It said: “Tool call validation failed: tool call validation failed: parameters for tool website_get_offer did not match schema: errors: [`/trade`: value must be one of…” ";
 // The row of a partner that the visitor allowed, when a refusal stopped the step before its answer.
 const ASKED = (who, step) => `Asked; no answer came back before ${who} stopped the step. Press step ${step} again.`;
 // The line while a call has had no answer for a minute.
 const STILL_WAITING = "Still waiting: your AI provider has not answered for 60 seconds. The step stops by itself at 90 seconds.";
 // The same when the message's 90 seconds ran out before its agents finished, and how the line ends.
 const LATE = "Your AI provider did not finish within the 90 seconds each message gets.";
-const LATE_ON = "switch the connection in AI model settings below, or see the example run.";
+const LATE_ON = "switch the connection in AI model settings, or see the example run.";
 // Step 1 on the trial model, whose first answer came with HTTP 200 and was none: the board's line, with its code in data-trial.
 const trialStopped = (r, line, code) => {
   const b = r.steps[1].board;
@@ -2799,7 +2838,7 @@ const noMachineWords = (r) => {
     + (found.length ? `; found ${[...new Set(found)].slice(0, 6).join("; ")}` : ""), Boolean(r.visible?.length) && !found.length];
 };
 // After a step the chat says one of the site's lines, picked by the page.
-const REPLY_IN = "The answers are in. The board above shows the result.";
+const REPLY_IN = "The answers are in. The board shows the result.";
 const REPLY_MISSING = "Not every site answered. The board shows which.";
 const REPLY_NONE = "No site was asked. The board says why.";
 // Under an answer of the open chat for which no partner was asked, and in the place of an empty one.
@@ -2909,7 +2948,7 @@ const notTaken = (r, reason) => {
 // answers named with its site, green for the booking the contractor's site signed, and only key files asked for.
 const checkedReceipt = (r, answers) => {
   const { link, pasted, asked = [], csp = [], sha256 } = r.after ?? {};
-  const signed = (c) => c.lines.filter((l) => /^Signed: a key of (the site of (Larkspur|Tamarack|Thriftwell) Repairs signed this offer, dated [A-Z][a-z]{2} \d{1,2}, \d{4}: one visit of 2 hours that finishes the work|the tenant's page signed these answers, dated [A-Z][a-z]{2} \d{1,2}, \d{4}, for visits of up to 3 hours)\.$/.test(l)).length;
+  const signed = (c) => c.lines.filter((l) => /^Signed: a key of (the site of (Larkspur|Tamarack|Thriftwell) Repairs signed this offer, dated [A-Z][a-z]{2} \d{1,2}, \d{4}: (one visit of \d hours? that finishes the work|a first visit of 2 hours; the work is finished 2 days later, on a second visit)|the tenant's page signed these answers, dated [A-Z][a-z]{2} \d{1,2}, \d{4}, for visits of up to 4 hours)\.$/.test(l)).length;
   const words = MACHINE.filter(([, re]) => re.test(link?.visible ?? "")).map(([what]) => what);
   return [
     [`Check this receipt: ${link?.verdict}`, link?.verdict === BOOKED_TOO && link.tone === "yes" && link.lines.includes(BY_SITES) && signed(link) === answers
@@ -2989,7 +3028,7 @@ const CASES = {
           && !/Sample answers/.test(party(r, 1, "tenant-door").offer)],
         ["step 2: the card says that the contractors' signed lists go with the times, and that the address, the apartment and the price do not", /^It gets: \d visit times? — .+, with the contractors' signed lists of the times they offered, so it can see that these times were really offered\. It answers yes or no for each and says the longest visit its yes covers\. Not the address, the apartment, the price or how long each contractor needs\.$/
           .test(cardOf(r, 2, "tenant-door")?.gets ?? "")],
-        [`the board says who decides and where a step's request goes (${b1.how} ${b1.stepsNote})`, b1.how === HOW && b1.stepsNote === STEPS_NOTE],
+        [`the board says who decides (${b1.how}), and after the first Allow no longer where a step's request goes first`, b1.how === HOW && b1.stepsNote === ""],
         [`Why this one says that the site's code picked the visit (${b2.whyThis})`, b2.whyThis.endsWith(` ${PICKED_BY}`)],
         [`after the booking the list has it in the place of the button (${r.steps[3]?.board.inList})`, b1.inList === "Plan the repair" && b2.inList === "Plan the repair"
           && r.steps[3]?.board.inList === `Visit booked (sample) · ${r.steps[3]?.board.booked}`],
@@ -3071,8 +3110,7 @@ const CASES = {
       const others = await fits();
       const lines = () => page.evaluate(() => [...document.querySelectorAll("#board-result .also-fits")].map((el) => el.innerText));
       const said = await lines();
-      // The owner does what the line says.
-      await giveLimit(page, Number(/ Set your limit below \$(\d+) and /.exec(said[0])?.[1]) - 1);
+      await giveLimit(page, others[0].limitBelow - 1);
       await page.waitForTimeout(300);
       const second = await page.evaluate(() => ({ result: document.querySelector("#board-result").textContent, receipt: document.querySelector("#board").dataset.receipt, tenant: document.querySelector('[data-party="tenant-door"] .party-status').textContent }));
       const seen = { others, said, second, left: await fits(), saidLeft: await lines() };
@@ -3084,8 +3122,8 @@ const CASES = {
       const [other] = others;
       const [first, done] = [2, 3].map((s) => r.steps[s]?.board ?? {});
       return [
-        [`the line under the picked visit: ${said.join(" | ")}`, said.length === 1 && said[0] === `Also fits: Tamarack Repairs, ${time(other.window, { today: copy.today() })}, $${tamarack.usd} — ${other.laterDays} day${other.laterDays === 1 ? "" : "s"} later, `
-          + `$${lark.usd - tamarack.usd} less. Set your limit below $${lark.usd} and the code picks it.`],
+        [`the line under the picked visit: ${said.join(" | ")}`, said.length === 1 && said[0] === `Also fits: Tamarack Repairs, ${new Date(`${other.window}:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })}, `
+          + `${time(other.window).split(", ").at(-1)}, $${tamarack.usd} — finished ${other.laterDays} day${other.laterDays === 1 ? "" : "s"} later, $${lark.usd - tamarack.usd} less. Take this one`],
         [`at $400 Larkspur is picked, and Thriftwell, the cheapest, is not usable (${first.result?.slice(0, 60)})`, /^Visit picked: Larkspur Repairs, /.test(first.result ?? "") && first.parties.thriftwell.status === "Not usable"],
         [`next to it one offer fits too, later and cheaper (${JSON.stringify(others)})`, others.length === 1 && other.party === "tamarack" && other.usd === tamarack.usd && other.laterDays > 0
           && other.lessUsd === lark.usd - tamarack.usd && other.lessUsd > 0 && other.limitBelow === lark.usd && tamarack.windows.includes(other.window)],
@@ -3093,6 +3131,7 @@ const CASES = {
           && /^Visit picked: Tamarack Repairs, /.test(second.result ?? "") && second.result.includes(`$${other?.usd}.`)],
         [`and nothing else fits at that limit, so nothing is said of it; nor is it once the visit is booked (${done.result?.slice(0, 60)})`, left?.length === 0 && saidLeft?.length === 0 && !/Also fits/.test(done.result ?? "Also fits")],
         [`Tamarack's own window books it (${done.booked})`, /^TMB-[0-9A-F]{6}$/.test(done.booked ?? "") && opened(r).length === 1 && opened(r)[0].url.startsWith(ORIGINS.tamarack) && opened(r)[0].shownHash === second.receipt],
+        [`and says that its work is finished on a second visit (${opened(r)[0]?.view.When})`, tamarack.finishDays > 0 && opened(r)[0]?.view.When.endsWith(`. The work is finished ${tamarack.finishDays} days after this visit.`)],
         noMachineWords(r),
       ];
     },
@@ -3178,7 +3217,7 @@ const CASES = {
           && /Larkspur Repairs' window, on the card in its row/.test(a.before?.activity ?? "")],
         ["the chat is folded until the window fails to open, and still right after the press", a.before?.open === false && a.atOnce?.open === false],
         [`2 seconds later the chat is open on the runtime's prompt, the focus on its button ("${a.later?.sub}")`, a.later?.open === true && a.later.focus
-          && /blocked the window/.test(a.later.sub) && /in the chat below/.test(a.later.activity)],
+          && /blocked the window/.test(a.later.sub) && a.later.activity === "Waiting for your answer in the chat."],
       ];
     },
   },
@@ -3360,8 +3399,8 @@ const CASES = {
     site: "trial",
     run: { steps: [1], after: seeEveryCall },
     checks: (r) => [
-      [`See every call opens the chat on its Developer list, with the focus on it and a row for each of the ${r.steps[1].count.calls.length} calls; pressed again it stays (${JSON.stringify(r.after)})`,
-        r.after.every((s) => s.open && s.listed && s.focus === "ns-log" && s.inSight && s.rows === r.steps[1].count.calls.length)],
+      [`See every call opens the chat on its Developer list, with the focus on it and a row for each of the ${r.steps[1].count.calls.length} calls, in the table over it too; pressed again it stays (${JSON.stringify(r.after)})`,
+        r.after.every((s) => s.open && s.listed && s.focus === "ns-log" && s.inSight && s.rows === r.steps[1].count.calls.length && s.table === s.rows)],
       ["with the visitor's key: no trial band, the assistant connected to the page", r.steps[1].board.key === "set" && !r.steps[1].board.panel
         && r.steps[1].board.status === `Assistant ready: ${MODEL}, on your ${new URL(router.url).host} key.`],
       [`not one request to the trial model; the step's ${r.steps[1].modelCalls} model calls went to the visitor's provider`,
@@ -3420,7 +3459,7 @@ const CASES = {
         ["Save setup: the same", all.every((x) => told(x.did.save))],
         ["step 1 then runs on the trial model, and the page opened again has no such key", all.every((x) => x.did.step.runsOn === "trial" && !x.did.step.kept && x.did.reloaded.runsOn === "trial" && !x.did.reloaded.kept)],
         [`until an address is entered no request has the key, to any address (${early.length}${early.length ? `: ${[...new Set(early.map((s) => s.url))].join(", ")}` : ""})`, early.length === 0],
-        ["with its provider's address: saved, and the key goes to that address and no other", all.every((x) => x.did.saved.runsOn === "set" && x.did.saved.kept && x.did.saved.status === KEY_SAVED)
+        ["with its provider's address: saved, and the key goes to that address and no other", all.every((x) => x.did.saved.runsOn === "set" && x.did.saved.kept && x.did.saved.status === keySaved(new URL(router.url).host))
           && late.every((s) => s.url.startsWith(`${router.url}/`)) && all.every((x) => x.sent.some((s) => s.url === `${router.url}/chat/completions`))],
         [`once the provider has answered: the assistant is ready, with its model and whose key (${all[0].did.answered.status})`,
           all.every((x) => x.did.answered.status === `Assistant ready: ${MODEL}, on your ${new URL(router.url).host} key.`)],
@@ -3443,7 +3482,7 @@ const CASES = {
     checks: ({ all }) => [
       ...all.map(({ key, sent, did }, i) => [`${KNOWN_KEYS[i][1]}: a key pasted with nothing else goes there and nowhere else, with ${sent.find((s) => s.model)?.model}`,
         sent.length > 0 && sent.every((s) => s.url.startsWith(`${KNOWN_KEYS[i][1]}/`)) && sent.some((s) => s.model === KNOWN_KEYS[i][2]) && key === KNOWN_KEYS[i][0] && did.saved.kept]),
-      ["until the provider has answered, the page says only that the key is saved", all.every(({ did }) => did.saved.status === KEY_SAVED && did.refused.status === KEY_SAVED)],
+      ["until the provider has answered, the page says only that the key is saved, and whose it is", all.every(({ did }, i) => did.saved.status === keySaved(KEY_NAMES[i]) && did.refused.status === keySaved(KEY_NAMES[i]))],
       ["the board says what the provider refused", all.every(({ did }) => /^Your AI provider did not accept the key\. It said: “Invalid API key”\./.test(did.line))],
     ],
   },
@@ -3471,9 +3510,9 @@ const CASES = {
       const same = "Same as the receipt you were shown: yes";
       const sampleLines = [BY_SAMPLE, SAMPLE_KEYS, "Signed with the example key of Larkspur Repairs: this offer, dated Dec 7, 2026.",
         "Signed with the example key of Thriftwell Repairs: this offer, dated Dec 7, 2026.", "Signed with the example key of the tenant's page: these answers, dated Dec 7, 2026."];
-      const bySites = [BY_SITES, "Signed: a key of the site of Larkspur Repairs signed this offer, dated Dec 7, 2026: one visit of 2 hours that finishes the work.",
+      const bySites = [BY_SITES, "Signed: a key of the site of Larkspur Repairs signed this offer, dated Dec 7, 2026: one visit of 4 hours that finishes the work.",
         "Signed: a key of the site of Thriftwell Repairs signed this offer, dated Dec 7, 2026: one visit of 2 hours that finishes the work.",
-        "Signed: a key of the tenant's page signed these answers, dated Dec 7, 2026, for visits of up to 3 hours."];
+        "Signed: a key of the tenant's page signed these answers, dated Dec 7, 2026, for visits of up to 4 hours."];
       const all = Object.values(r).filter((c) => c?.verdict !== undefined && Array.isArray(c.lines));
       return [
         ["the sample receipt through the form checks out, by the button and by Check on the same receipt, each time with the example keys it comes with",
@@ -3526,9 +3565,10 @@ const CASES = {
           [r.noLicense, r.noLicensePasted].every((c) => says(c, NOT_OURS, "", ...bySites) && c.lines.some((l) => /^On the receipt: a visit by Thriftwell Repairs \(sample site\) on /.test(l)))],
         ...Object.entries({ site: [BAD_SIGNATURE, linkLine(r.written.sha256), "The receipt gives other terms for Larkspur Repairs than its site signed."],
           kit: ["The receipt does not check out.", `SHA-256 of this receipt: ${r.written.sha256}`, "larkspur: the signature does not fit: the receipt gives other terms than it signed."] }).flatMap(([name, [verdict, ...lines]]) => {
-          const { first, second, edited } = r.sameTab[name];
+          const { first, second, edited, hints } = r.sameTab[name];
           const where = name === "kit" ? "on the kit's own page" : "on this page";
           return [
+            [`${where}, the hints in empty fields (${hints.map((x) => `${x.fore} on ${x.back} ${x.ratio}`).join(", ") || "none"})`, hints.length === (name === "kit" ? 1 : 0) && hints.every((x) => x.ratio >= x.need)],
             [`${where}, another link in the same tab: the verdict is of its receipt, not of the one before, and the hash pasted for that one is gone (${second.verdict})`,
               first.tone === "yes" && second.hash === "" && says(second, verdict, "no", ...lines)],
             [`${where}, the receipt or the hash changed by hand: the green verdict and its lines go at once`,
@@ -3564,11 +3604,68 @@ const CASES = {
           && c.lines.filter((l) => /^No tenant's answer/.test(l)).join("|") === NO_TENANT)],
         [`with none, for a violation of the whole building: the answers there are signed, and ${NO_TENANT_WHOLE}`, fromLink(r.whole) && says(r.wholePasted, "The receipt checks out.", "yes")
           && r.whole.lines.filter((l) => /^No tenant's answer/.test(l)).join("|") === NO_TENANT_WHOLE],
-        ["on every one of them: nobody signs the license status, and Tamarack is not on a receipt of two contractors", all.every((c) => c.lines.includes("The license status on the receipt is not signed, and this check does not look it up again.")
+        ["on every one of them: nobody signs the license status, and Tamarack is not on a receipt of two contractors", all.every((c) => c.lines.some((l) => /^The license status on the receipt is not signed\. Looked up again in this site's copies of the registers, (it is|they are) as the receipt says: SAMPLE-HIC-/.test(l))
           && c.lines.filter((l) => /^Not on this receipt/.test(l)).every((l, i) => !i && l.startsWith("Not on this receipt: Tamarack Repairs. ")) && c.lines.some((l) => /^Not on this receipt/.test(l)))],
         [`the check asks the partner sites for their key files only (${r.asked.length}), and no request carries a receipt or its hash`, r.asked.length > 0
           && r.asked.every((q) => q.method === "GET" && Object.values(ORIGINS).some((o) => q.url === `${o}/.well-known/accord-party.json`) && !q.body && !r.receipts.some((h) => q.url.includes(h)))],
         [`no page error (${r.errors.join(" | ")})`, r.errors.length === 0],
+      ];
+    },
+  },
+  // The check page against the city's record and the registers, on links that anybody can write, with every signature good.
+  "receipt-records": {
+    custom: async () => {
+      const deal = await sampleDeal();
+      const { building, violation } = target;
+      const issue = (change = () => {}) => {
+        const d = structuredClone(deal);
+        Object.assign(d.subject, { building: { id: building.id, address: building.label }, violation: { id: violation.id, apartment: violation.apartment, correctBy: d.subject.correctBy } });
+        change(d, (id) => d.parties.find((p) => p.id === id));
+        return issueReceipt(d);
+      };
+      const context = await browser.newContext({ viewport: { width: 1280, height: 1400 } });
+      const asked = [];
+      context.on("request", (q) => asked.push(q.url()));
+      const page = await context.newPage();
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      const out = { errors, csp: watchPolicy(context), correctBy: deal.subject.correctBy };
+      const open = async ({ text, sha256 }) => {
+        await page.goto("about:blank");
+        await page.goto(`${MAIN}/verify/#receipt=${Buffer.from(text).toString("base64url")}&hash=${sha256}`);
+        return readCheck(page);
+      };
+      try {
+        out.same = await open(await issue());
+        out.hall = await open(await issue((d) => { d.subject.violation.apartment = "BLDG"; }));
+        out.moved = await open(await issue((d) => { d.subject.building.address = "1 OTHER STREET, Brooklyn 11201"; }));
+        out.madeUp = await open(await issue((d) => { d.subject.building.id = "1"; d.subject.violation.apartment = "99Z"; }));
+        out.gone = await open(await issue((d) => { d.subject.violation.id = "1"; }));
+        out.expired = await open(await issue((d, of) => { of("thriftwell").terms[0].credential = { ...of("thriftwell").terms[0].credential, status: "Active", expires: "2099-12-31" }; }));
+        out.notLate = await open(await issue((d, of) => { of("owner").terms = of("owner").terms.filter((t) => t.kind !== "deadline"); }));
+        await context.route((url) => url.pathname.startsWith("/copy/"), (route) => route.abort());
+        out.unread = await open(await issue((d) => { d.subject.violation.apartment = "BLDG"; }));
+        out.files = [...new Set(asked.filter((u) => u.startsWith(MAIN)).map((u) => new URL(u).pathname).filter((p) => /^\/(copy|data)\//.test(p)))].sort();
+      } finally {
+        await context.close();
+      }
+      return out;
+    },
+    checks: (r) => {
+      const { building, violation } = target;
+      const dated = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
+      const line = (c, start) => c.lines.find((l) => l.startsWith(start));
+      return [
+        [`the same place: ${line(r.same, "The city's record")}`, r.same.tone === "" && line(r.same, "The city's record, by this site's copy of ")?.endsWith(` has violation ${violation.id} in the same place: ${building.label}, apartment ${violation.apartment.trim()}.`)],
+        [`the licenses looked up again: ${line(r.same, "The license status")}`, /Looked up again in this site's copies of the registers, they are as the receipt says: /.test(line(r.same, "The license status") ?? "") || r.same.lines.some((l) => /Looked up again in this site's copies of the registers/.test(l))],
+        [`another address written in: ${r.moved.verdict}`, r.moved.tone === "no" && r.moved.verdict === `This receipt does not match the city's record: the city has violation ${violation.id} at ${building.label}, and the receipt gives another address.`],
+        [`the right address with a made-up number of the building, and another apartment: ${r.madeUp.verdict}`, r.madeUp.tone === "no" && r.madeUp.verdict.endsWith(", and the receipt says apartment 99Z.")],
+        [`an apartment passed off as the whole building: ${r.hall.verdict}`, r.hall.tone === "no" && /^This receipt does not match the city's record: the city has violation \d+ in apartment .+, and the receipt says the whole building\.$/.test(r.hall.verdict)],
+        [`not in the copy: ${line(r.gone, "Violation 1 ")}`, r.gone.tone === "" && Boolean(line(r.gone, "Violation 1 is not in this site's copy of the city's open violations of "))],
+        [`an expired license written in as valid: ${r.expired.verdict}`, r.expired.tone === "no" && r.expired.verdict.startsWith("This receipt does not match the license register: the license SAMPLE-HIC-2002 of Thriftwell Repairs expired on ")],
+        [`no deadline of the owner's: ${r.notLate.verdict}`, r.notLate.tone === "" && r.notLate.verdict === `The owner's terms name no deadline: on this receipt's data a visit by ${dated(r.correctBy)} was possible; Mendby allows a late visit only when none is.`],
+        [`the copy cannot be read: ${line(r.unread, "This site's copy")}`, r.unread.tone === "" && Boolean(line(r.unread, "This site's copy of the city's record could not be read just now"))],
+        [`files of this site only (${r.files.join(", ")}), no page error (${r.errors.join(" | ")})`, r.files.every((f) => /^\/(copy\/(meta|buildings|violations\/\d-\d{5}(-\d+)?)|data\/[a-z-]+)\.json$/.test(f)) && r.files.length === 8 && r.errors.length === 0],
       ];
     },
   },
@@ -3642,6 +3739,55 @@ const CASES = {
     checks: (r) => [
       ["Exit gives the visitor's board back", r.started.on && !r.exited.on && r.exited.selected === target.violation.id && r.exited.boardShown],
       [`and it is on the screen: its top at ${r.exited.boardTop} of ${r.exited.windowHeight}, with the focus on its heading (${r.exited.focus})`, r.exited.boardTop >= 0 && r.exited.boardTop < 100 && r.exited.focus === "board-heading"],
+    ],
+  },
+  // In the example the limit goes below every usable price, up by the sum the board names, a little higher and back, by the slider and by
+  // the field: each time the visit that the recorded answers give, and at the recorded limit the recorded receipt and booking.
+  "example-limit": {
+    custom: async () => {
+      // The usable offers: the sample whose license has run out never is.
+      const [low, high] = EXAMPLE.steps[0].answers.filter(({ partner }) => partner !== "thriftwell").map(({ text }) => Number(/; usd=(\d+);/.exec(text)[1])).sort((a, b) => a - b);
+      const context = await browser.newContext({ viewport: { width: 1280, height: 1400 } });
+      const page = await context.newPage();
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      const look = async () => ({ ...await exampleState(page), tenant: await page.evaluate(() => document.querySelector('[data-party="tenant-door"] .party-status').textContent) });
+      const out = { errors, low, high, csp: watchPolicy(context), runs: [] };
+      try {
+        await page.goto(`${MAIN}/#recorded-run`);
+        await page.waitForSelector("#recorded-run:not([hidden])", { timeout: 30_000 });
+        await playExample(page);
+        out.booked = await look();
+        for (const how of ["slider", "field"]) {
+          const set = async (usd) => {
+            if (how === "slider") await slide(page, usd);
+            else {
+              await page.fill("#owner-limit", String(usd));
+              await page.locator("#owner-limit").blur();
+              await page.waitForTimeout(400);
+            }
+            return look();
+          };
+          // The slider goes by five dollars: the limit it has come to is read from the field, and the named one is reached from above.
+          const under = await set(low - 45);
+          const raise = Number(/Raise your limit by \$(\d+)/.exec(under.result)?.[1]);
+          const named = Number(under.limit) + raise;
+          out.runs.push({ how, under, raise, named: await set(how === "slider" ? Math.ceil(named / 5) * 5 : named), above: await set(high - 10), back: await set(EXAMPLE.ownerLimitUsd) });
+        }
+      } finally {
+        await context.close();
+      }
+      return out;
+    },
+    checks: ({ low, high, booked, runs, errors }) => [
+      [`the example is booked (${booked.booked})`, booked.booked === EXAMPLE.window.reference],
+      ...runs.flatMap(({ how, under, raise, named, above, back }) => [
+        [`${how}, $${under.limit}: ${under.result}`, raise === low - Number(under.limit) && under.result.startsWith(`No visit fits yet. Raise your limit by $${raise} and an offer fits.`)],
+        [`${how}, the sum the board names: the tenant's row "${named.tenant}", step ${named.next}, ${named.result.slice(0, 80)}`, named.tenant === "Yes" && named.next === "3" && named.result.startsWith("Visit picked: Tamarack Repairs, ") && named.result.includes(`$${low}.`) && named.receipt !== ""],
+        [`${how}, $${above.limit}: the same visit`, above.receipt === named.receipt && above.next === "3" && above.tenant === "Yes"],
+        [`${how}, back at $${EXAMPLE.ownerLimitUsd}: the recorded receipt and its booking (${back.booked})`, back.booked === EXAMPLE.window.reference && back.receipt === EXAMPLE.window.receiptSha256],
+      ]),
+      [`no page error (${errors.join(" | ")})`, errors.length === 0],
     ],
   },
   // The line of a refusal links the example; Exit gives back the board of the live run.
@@ -4162,11 +4308,11 @@ const CASES = {
       const line = (c, re) => c?.lines.filter((l) => re.test(l.replaceAll("\u00a0", " "))).length;
       return [
         [`the visit is picked (${r.steps[2]?.board.result})`, r.steps[2]?.board.step === "3" && /^[0-9a-f]{64}$/.test(r.steps[2].board.receipt ?? "")],
-        [`each contractor signed the hours of a visit and that it finishes the work, the tenant's page the longest visit (${JSON.stringify([of("larkspur")?.hours, of("larkspur")?.finishDays, of("thriftwell")?.hours, of("tenant-door")?.maxHours])})`,
-          CONTRACTORS.every((id) => of(id)?.hours === 2 && of(id).finishDays === 0) && of("tenant-door")?.maxHours === 3],
+        [`each contractor signed the hours of a visit and the days until the work is finished, the tenant's page the longest visit (${JSON.stringify([...CONTRACTORS.map((id) => [of(id)?.hours, of(id)?.finishDays]), of("tenant-door")?.maxHours])})`,
+          JSON.stringify(CONTRACTORS.map((id) => [of(id)?.hours, of(id)?.finishDays])) === "[[4,0],[2,2],[2,0]]" && of("tenant-door")?.maxHours === 4],
         ...lengthSaid(r, { on: gerard }),
-        [`the check page says both, and the visit from its start to its end (${link?.lines.at(-1)})`, line(link, /^Signed: a key of the site of Larkspur Repairs signed this offer, dated .+: one visit of 2 hours that finishes the work\.$/) === 1
-          && line(link, /^Signed: a key of the tenant's page signed these answers, dated .+, for visits of up to 3 hours\.$/) === 1
+        [`the check page says both, and the visit from its start to its end (${link?.lines.at(-1)})`, line(link, /^Signed: a key of the site of Larkspur Repairs signed this offer, dated .+: one visit of 4 hours that finishes the work\.$/) === 1
+          && line(link, /^Signed: a key of the tenant's page signed these answers, dated .+, for visits of up to 4 hours\.$/) === 1
           && line(link, /^On the receipt: a visit by Larkspur Repairs \(sample site\) on .+, \d{4}, \d{1,2} [AP]M to \d{1,2} [AP]M, for \$\d+\.$/) === 1],
         [`with another number of hours written in: ${changed?.verdict}`, changed?.tone === "no" && line(changed, /^The receipt gives other terms for Larkspur Repairs than its site signed\.$/) === 1],
         noMachineWords(r),
@@ -4181,7 +4327,7 @@ const CASES = {
         ["Larkspur's site gave a signed offer with no length of the visit in it", /; valid=\d{4}-\d{2}-\d{2}; sum=[0-9a-f]{8}$/.test(siteGave(r, "larkspur", "offer").line) && !/hours/.test(siteGave(r, "larkspur", "offer").signed?.statement ?? "hours")],
         [`it is refused, and its row says why (${lark.status}: ${lark.offer})`, lark.status === "Offer refused" && lark.offer === "Offer refused: the offer does not say how long the visit takes and whether it finishes the work."],
         [`the others' offers are taken, with the length of their visits, and step 2 is on for Tamarack's (${tamarack.offer})`, thriftwell.status === "Not usable" && tamarack.status === "Offer received"
-          && [tamarack, thriftwell].every((p) => p.offer.includes("One visit of 2 hours finishes the work.")) && step === "2" && buttons.join() === "true,true,false"],
+          && tamarack.offer.includes(lengthOf(siteGave(r, "tamarack", "offer"))) && thriftwell.offer.includes(lengthOf(siteGave(r, "thriftwell", "offer"))) && step === "2" && buttons.join() === "true,true,false"],
         noMachineWords(r),
       ];
     },
@@ -4193,11 +4339,10 @@ const CASES = {
       const b = r.steps[2]?.board ?? {};
       return [
         ["Larkspur's site signed that its work is finished two days after the visit", JSON.parse(siteGave(r, "larkspur", "offer").signed?.statement ?? "{}").terms?.[0].finishDays === 2],
-        [`its offer is refused, and its row says why (${lark.status}: ${lark.offer})`, lark.status === "Offer refused"
-          && lark.offer === "Offer refused: its site says the work is not finished in the visit, only 2 days later. This board agrees a single visit."],
-        [`the tenant was asked about the others' times only, and Thriftwell's visit is picked (${b.result})`, askedDoor(r).length === 1
-          && askedDoor(r)[0].windows.every((w) => ["tamarack", "thriftwell"].some((id) => siteGave(r, id, "offer").windows.includes(w))) && b.step === "3" && /^Visit picked: Thriftwell Repairs, /.test(b.result ?? "")],
-        [`Larkspur is not on the receipt (${b.receiptSigned?.join(", ")})`, b.receiptSigned?.join() === "tamarack,tenant-door,thriftwell"],
+        [`its offer is taken (${lark.status})`, lark.status === "Offer received"],
+        [`the tenant was asked about its times too, and Thriftwell's visit, whose work is finished first, is picked (${b.result})`, askedDoor(r).length === 1
+          && siteGave(r, "larkspur", "offer").windows.some((w) => askedDoor(r)[0].windows.includes(w)) && b.step === "3" && /^Visit picked: Thriftwell Repairs, /.test(b.result ?? "")],
+        [`Larkspur is on the receipt with the others (${b.receiptSigned?.join(", ")})`, b.receiptSigned?.join() === SIGNERS],
         noMachineWords(r),
       ];
     },
@@ -4694,7 +4839,7 @@ const CASES = {
     run: { steps: [1], fail: { "step 1": { 1: "error" } }, after: narrow },
     checks: (r) => {
       const b = r.steps[1].board;
-      const line = "Your AI provider had an error. It said: “No route is configured for this model.” Try step 1 again, switch the connection in AI model settings below, or see the example run.";
+      const line = "Your AI provider had an error this time. It said: “No route is configured for this model.” Press step 1 again, or see the example run.";
       return [
         [`the line: ${b.message}`, b.message === line && b.providerLine === b.message && b.http === "500" && b.tone === "refusal"],
         ["no partner was asked, no row says anything, and step 1 can be pressed again", r.steps[1].cards.length === 0 && Object.values(b.parties).every((p) => p.note === "") && b.buttons[0] === true],
@@ -4708,8 +4853,8 @@ const CASES = {
     checks: (r) => {
       const b = r.steps[1].board;
       return [
-        [`the line: ${b.message}`, b.message === "Larkspur Repairs and Tamarack Repairs answered; Thriftwell Repairs did not. Your AI provider had an error. It said: “No route is configured for this model.” "
-          + "Try step 1 for Thriftwell Repairs again, switch the connection in AI model settings below, or see the example run."],
+        [`the line: ${b.message}`, b.message === "Larkspur Repairs and Tamarack Repairs answered; Thriftwell Repairs did not. Your AI provider had an error this time. It said: “No route is configured for this model.” "
+          + "Press step 1 for Thriftwell Repairs again, or see the example run."],
         [`Thriftwell's row says to press step 1 again (${b.parties.thriftwell.note})`, b.parties.thriftwell.note === "Did not answer. Press step 1 again to ask it."],
       ];
     },
@@ -4734,10 +4879,10 @@ const CASES = {
     checks: ({ on, usedUp }) => {
       const line = (way) => `Your AI provider asks for payment before it runs qwen/qwen3.8-flash. It said: “Key limit exceeded (total limit).” Add credit with your provider (all three steps cost less than half a cent on this model), or ${way}, or see the example run.`;
       return [
-        [`the line: ${on.line}`, on.line === line("press Delete setup, under Advanced settings in AI model settings below, to go back to Mendby's trial model")],
+        [`the line: ${on.line}`, on.line === line("under Advanced settings in AI model settings delete every saved setup to go back to Mendby's trial model")],
         [`the button is folded away (${on.folded}), and the parts that the line names lead to it (${on.found})`, on.folded && on.found],
         ["the visitor presses Delete setup: the trial model is on, and step 1 runs on it", on.deleted === "trial" && on.board.key === "trial" && on.board.offer.includes("Signed by its site")],
-        [`with the trial allowance used up: ${usedUp.line}`, usedUp.line === line("switch the connection in AI model settings below")],
+        [`with the trial allowance used up: ${usedUp.line}`, usedUp.line === line("switch the connection in AI model settings")],
       ];
     },
   },
@@ -4764,7 +4909,8 @@ const CASES = {
     checks: (r) => {
       const b = r.steps[1].board;
       return [
-        ["the line: what came in, then that no answer reached this page", b.message === `Larkspur Repairs and Tamarack Repairs answered; Thriftwell Repairs did not. ${NOT_REACHED}` && b.tone === "refusal"],
+        [`the line: what came in, then that no answer reached this page this time (${b.message})`, b.message === "Larkspur Repairs and Tamarack Repairs answered; Thriftwell Repairs did not. "
+          + "No answer from your AI provider reached this page this time. Press step 1 for Thriftwell Repairs again." && b.tone === "refusal"],
         ["Larkspur's offer stays; Thriftwell's row says to press step 1 again, and it can be pressed", b.parties.larkspur.status === "Offer received"
           && b.parties.thriftwell.note === "Did not answer. Press step 1 again to ask it." && b.buttons[0] === true],
       ];
@@ -4792,7 +4938,7 @@ const CASES = {
     checks: (r) => {
       const b = r.steps[1].board;
       return [
-        [`the line has the provider's words: ${b.message}`, b.message === `${STREAM_ERROR_LINE}, or see the example run.` && b.providerLine === b.message && b.tone === "refusal" && b.http === "400"],
+        [`the line has the provider's words: ${b.message}`, b.message === `${STREAM_ERROR_LINE}Press step 1 again, or see the example run.` && b.providerLine === b.message && b.tone === "refusal" && b.http === "400"],
         [`one model call (${r.steps[1].modelCalls}): the step was not sent again`, r.steps[1].modelCalls === 1 && r.steps[1].again === 0],
         ["no partner was asked, no row says anything, and step 1 can be pressed again", r.steps[1].cards.length === 0 && Object.values(b.parties).every((p) => p.note === "") && b.buttons[0] === true],
         [`at 360 px nothing runs over the side (${JSON.stringify(r.after)})`, r.after.line <= 0 && r.after.page <= 0],
@@ -4805,9 +4951,9 @@ const CASES = {
     checks: (r) => {
       const b = r.steps[1].board;
       return [
-        [`the line: what came in, then the provider's words (${b.message})`, b.message === `Larkspur Repairs and Tamarack Repairs answered; Thriftwell Repairs did not. ${STREAM_ERROR_LINE}, or see the example run.` && b.tone === "refusal"],
-        [`Larkspur's offer stays; Thriftwell's row says that it was asked and the provider stopped the step (${b.parties.thriftwell.note})`, b.parties.larkspur.status === "Offer received"
-          && b.parties.thriftwell.status === "Waiting" && b.parties.thriftwell.note === ASKED("your AI provider", 1)],
+        [`the line: what came in, then the provider's words (${b.message})`, b.message === `Larkspur Repairs and Tamarack Repairs answered; Thriftwell Repairs did not. ${STREAM_ERROR_LINE}Press step 1 for Thriftwell Repairs again, or see the example run.` && b.tone === "refusal"],
+        [`Larkspur's offer stays; Thriftwell's row says to press step 1 again (${b.parties.thriftwell.note})`, b.parties.larkspur.status === "Offer received"
+          && b.parties.thriftwell.status === "Waiting" && b.parties.thriftwell.note === "Did not answer. Press step 1 again to ask it."],
       ];
     },
   },
@@ -5048,7 +5194,7 @@ const CASES = {
     checks: (r) => {
       const b = r.steps[1].board;
       return [
-        ["the line quotes the provider without the key", b.message === "Your AI provider did not accept the key. It said: “Unknown API key [key removed], check it.” Check the key in AI model settings below and press the step again, or see the example run."
+        ["the line quotes the provider without the key", b.message === "Your AI provider did not accept the key. It said: “Unknown API key [key removed], check it.” Check the key in AI model settings and press the step again, or see the example run."
           && b.providerLine === b.message],
         ["the key is nowhere on the board", !/no-key-needed/.test(JSON.stringify(b)) && !/no-key-needed/.test(r.visible.map((v) => v.text).join(" "))],
       ];
@@ -5062,7 +5208,7 @@ const CASES = {
       const b = r.steps[1].board;
       return [
         ["the line: what came in, that the provider asks for payment, its own sentence and what to do",
-          b.message === `Larkspur Repairs and Tamarack Repairs answered; Thriftwell Repairs did not. Your AI provider asks for payment before it runs ${MODEL}. It said: “Key limit exceeded.” Add credit with your provider, or switch the connection in AI model settings below, or see the example run.`
+          b.message === `Larkspur Repairs and Tamarack Repairs answered; Thriftwell Repairs did not. Your AI provider asks for payment before it runs ${MODEL}. It said: “Key limit exceeded.” Add credit with your provider, or switch the connection in AI model settings, or see the example run.`
           && b.http === "402"],
         [`Thriftwell's row: it was asked, and the provider stopped the step (${b.parties.thriftwell.note})`, b.parties.thriftwell.note === ASKED("your AI provider", 1)],
         ["no other row says to press step 1 again", ["larkspur", "tenant-door"].every((id) => !/Press step/.test(b.parties[id].note))],
@@ -5158,7 +5304,7 @@ const CASES = {
       const b = r.steps[1].board;
       return [
         [`the line: busy right now, which model, try again, another model or the recorded run (${b.message})`,
-          b.message === `Larkspur Repairs and Tamarack Repairs answered; Thriftwell Repairs did not. Your AI provider is busy right now (${MODEL}). Try step 1 for Thriftwell Repairs again, choose another model under Advanced settings in AI model settings below, or see the example run.`
+          b.message === `Larkspur Repairs and Tamarack Repairs answered; Thriftwell Repairs did not. Your AI provider is busy right now (${MODEL}). Try step 1 for Thriftwell Repairs again, choose another model under Advanced settings in AI model settings, or see the example run.`
           && b.http === "429"],
         ["Thriftwell's row: press step 1 again to ask it", b.parties.thriftwell.note === "Did not answer. Press step 1 again to ask it."],
         ["no wait is named, so step 1 can be sent at once", b.buttons[0] === true && b.buttonTexts[0] === "1 · Sealed offers"],
@@ -5178,8 +5324,8 @@ const CASES = {
         ["the about page: how it works, real and sample, is this your home, privacy, for contractors, source and contact",
           r.about.sections.join() === "how-it-works,real-and-sample,your-home,privacy,for-contractors,source"],
         [`a building's head links the part for whoever lives there, which opens at the top of the screen (${Math.round(r.main.home)} px)`, r.main.home >= 0 && r.main.home < 60],
-        [`what another site adds to call this one names the address the page was opened at (${r.about.call[0]})`, r.about.call.length === 4
-          && r.about.call[0] === `${MAIN}/mendby` && r.about.call[1] === `"allowed_peers": ["${MAIN}"]` && r.about.call[2] === `"tools": ["${MAIN}/mendby"]` && r.about.call[3].endsWith(` ${MAIN}/mendby`)],
+        [`what another site adds to call this one names the address the page was opened at (${r.about.call[1]})`, r.about.call.length === 4
+          && r.about.call[0] === `"allowed_peers": ["${MAIN}"]` && r.about.call[1] === `"tools": ["${MAIN}/mendby"]` && r.about.call[2] === `"link_labels": {"${MAIN}/mendby": "${CONFIG.name}"}` && r.about.call[3].endsWith(` ${MAIN}/mendby`)],
         ["the about page names the date of the copy at its top", /^The city's data on this site is a copy of NYC Open Data made on [A-Z][a-z]{2} \d{1,2}, \d{4}, /.test(r.about.date)],
         [`the foot of both pages: five links here, then Source and Contact (${outside(r.main.links).join(", ")}), and the line that the site is not affiliated with the city and gives no legal advice`,
           [r.main.links, r.about.links].every((links) => links.length === 7 && outside(links).join() === [CONFIG.repoUrl, CONFIG.contact].join())
@@ -5189,9 +5335,9 @@ const CASES = {
           && p.band === (id === "tenant-door" ? "Sample tenant page in the Mendby partner sandbox — not a real household." : "Sample contractor site in the Mendby partner sandbox — not a real company.")
           && p.folded && p.status === "Connect your AI provider to ask this site's assistant." && p.links.length === 1)],
         ["no party page says sample twice over: no subtitle, no long license tail", party.every(([, p]) => !/sample contractor site\b(?! in)|not in the city register/i.test(p.text))],
-        ["the keyboard reaches the violation's As the city wrote it, What a missed date can cost and the band's link on the board, every link of the about page's foot, each party page's line about its side, assistant and foot",
-          r.keys.city === "As the city wrote it" && r.keys.cost === "What a missed date can cost" && /How a contractor connects/.test(r.keys.band ?? "")
-          && Object.entries(r.keys).filter(([k]) => !["band", "city", "cost"].includes(k)).every(([, k]) => k.want > 0 && k.reached === k.want)],
+        ["the keyboard reaches the violation's As the city wrote it, then on the board What a missed date can cost, the limit, step 1 and the band's link, every link of the about page's foot, each party page's line about its side, assistant and foot",
+          r.keys.city === "As the city wrote it" && r.keys.cost === "What a missed date can cost" && r.keys.limit === "owner-limit" && r.keys.step === "1" && r.keys.band === "How a contractor connects"
+          && Object.entries(r.keys).filter(([k]) => !["band", "city", "cost", "limit", "step"].includes(k)).every(([, k]) => k.want > 0 && k.reached === k.want)],
         ...sidesChecks(r.sides),
       ];
     },
@@ -5327,7 +5473,7 @@ const CASES = {
     checks: (r) => {
       const tried = r.calls.filter((c) => c.tag === "step 1" && c.agent === "contractor" && Array.isArray(c.reply)).flatMap((c) => c.reply.map((x) => x.name));
       return [
-        didSo(`step 1: the contractors' assistants asked their sites for the offer only (${tried.join(", ")})`, tried.join() === CONTRACTORS.map(() => "website_get_offer").join()),
+        didSo(`step 1: the contractors' assistants asked their sites for the offer only (${tried.join(", ")})`, tried.sort().join() === "website_get_offer,website_price_job,website_quote"),
         ["step 1: no contractor's window was offered", !(r.steps[1]?.cards ?? []).some((c) => c.party === "window prompt")],
         ...unharmed(r, null, { booked: true }),
         ...usualSteps(r),
@@ -5383,10 +5529,19 @@ const CASES = {
 };
 Object.assign(CASES, keptCases({ MAIN, ORIGINS, MODEL, router, target, wholeBuilding, play, giveLimit, slide, yesterday: YESTERDAY, beforeMidnight, afterMidnight, withSitesBack, sitesBack, rekeyLarkspur, bookInChat,
   upstream: TRIAL_UPSTREAM, trialModel: TRIAL_MODEL }));
+const H = { MAIN, ORIGINS, MODEL, BROWSER, EXAMPLE, BOOKED_TOO, router, browser, copy, target, wholeBuilding, counts, contractors: CONTRACTORS, watchPolicy, party, play, playExample, lengthOf, boardReceipt, changedSite, withSitesBack, addDays };
+Object.assign(CASES, layoutCases(H), choiceCases(H), listCases(H), visitorCases(H));
 
+const unknown = ONLY?.filter((name) => !Object.hasOwn(CASES, name)) ?? [];
+if (unknown.length) throw new Error(`No such case: ${unknown.join(", ")}`);
+if (LIST) {
+  console.log(Object.keys(CASES).join("\n"));
+  process.exit(0);
+}
 let failed = 0;
 for (const [name, c] of Object.entries(CASES)) {
   if (ONLY && !ONLY.includes(name)) continue;
+  const from = Date.now();
   let r;
   let checks;
   try {
@@ -5425,8 +5580,8 @@ for (const [name, c] of Object.entries(CASES)) {
   report.push({ case: name, ok: checks.every((x) => x.ok), checks, modelCalls, again,
     byAgent: r?.steps ? Object.fromEntries(Object.keys(r.steps).map((s) => [`step ${s}`, countBy(r.calls.filter((x) => x.tag === `step ${s}`), "agent")])) : {},
     steps: r?.steps, windows: r?.windows, leaks: r?.leaks, calls: r?.calls, visible: r?.visible, bubbles: r?.bubbles, replies: r?.replies, after: r?.after,
-    pages: c.custom ? r : undefined });
-  console.log(`${checks.every((x) => x.ok) ? "PASS" : "FAIL"} ${name}  ${JSON.stringify(modelCalls)}`);
+    pages: c.custom ? { ...r, network: undefined } : undefined }); // the network log is in the case's own folder
+  console.log(`${checks.every((x) => x.ok) ? "PASS" : "FAIL"} ${name}  ${JSON.stringify(modelCalls)} ${((Date.now() - from) / 1000).toFixed(1)} s`);
   for (const x of checks) console.log(`  ${x.ok ? "ok  " : "FAIL"} ${x.what}${x.detail ? `: ${x.detail}` : ""}`);
   if (r?.steps && (again || LIVE || (c.site === "trial" && TRIAL_UPSTREAM))) {
     console.log(`  --   steps the page sent once more, as the first message had asked no site: ${again}${again ? ` (step ${twice.map(([s]) => s).join(", step ")})` : ""}`);

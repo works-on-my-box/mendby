@@ -47,6 +47,7 @@ import { isDate } from "./lib/dates.js";
 import { MAX_LISTS } from "./lib/offered-times.js";
 import { MAX_STATEMENT, publicKey, signStatement } from "./lib/sign.js";
 import { HORIZON_DAYS, MAX_WINDOWS } from "./lib/tenant.js";
+import { offerAction } from "./templates/contractor/network.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_CALLERS = ["http://127.0.0.1:18080"];
@@ -247,7 +248,9 @@ function fill(party, callers, product) {
   };
   values.sides = party.sample ? sidesLine(party.role, values) : "";
   if (party.role === "contractor") {
+    const { name, trade, borough, correctBy } = offerAction(party);
     Object.assign(values, {
+      offerAction: name, offerTrade: trade, offerBorough: borough, offerCorrectBy: correctBy,
       licenceLabel: party.licence.label,
       licenceNumber: party.licence.number,
       tradesJson: JSON.stringify(party.trades),
@@ -293,6 +296,12 @@ function checkParty(id, party) {
     if (!Array.isArray(party.boroughs) || party.boroughs.length < 1 || party.boroughs.length > 8) fail("1 to 8 boroughs");
     if (party.boroughs.some((b) => !BOROUGHS.includes(b))) fail(`boroughs are ${BOROUGHS.join(", ")}`);
     if (!fitsLine(party.visitHours, 1)) fail("visitHours must be a whole number from 1 to 99");
+    // The names go into the site's code and its assistant's rules as they are.
+    const { name, trade, borough, correctBy, ...others } = offerAction(party);
+    const asks = [trade, borough, correctBy];
+    if (!/^[a-z][a-z0-9_]{1,40}$/.test(name) || name === "book_visit" || Object.keys(others).length || new Set(asks).size < 3 || !asks.every((field) => /^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(field))) {
+      fail("offerAction has name, trade, borough and correctBy: a name in lower case letters, digits and _, not book_visit, and three different field names in letters, digits and _");
+    }
   }
 }
 

@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { CITY_PAGES, compileDictionaries, describeViolation, listOrder, missedDateCost, NycCopy, violationWords, workTypeOf } from "../public/js/nyc-copy.js";
+import { apartmentsOf, CITY_PAGES, compileDictionaries, describeViolation, inApartment, listOrder, missedDateCost, namesFloor, NycCopy, violationWords, workTypeOf } from "../public/js/nyc-copy.js";
 import { openViolations } from "../public/js/open-violations.js";
 import { BUILDINGS, EXAMPLES, smallCopy, TODAY } from "./records.js";
 
@@ -220,11 +220,40 @@ test("the list of a building: what a visit can be planned for, then the rest; in
   assert.deepEqual(listOrder([due("2026-12-23"), due("2026-12-25"), due(TODAY)]).map((v) => v.daysLeft), [0, 1, -1]);
 });
 
+test("the list for one apartment: its records first, by the same order, and the building's after them; the apartments of a building to choose from", async () => {
+  const { violations } = await (await open()).building({ id: BUILDINGS.many, file: "2-10451" });
+  const plain = listOrder(violations).map((v) => v.id);
+  for (const apartment of ["6C", "6-c", "Apt 6C"]) assert.deepEqual(listOrder(violations, apartment).map((v) => v.id), ["1004", "1003", ...plain.filter((id) => !["1004", "1003"].includes(id))], apartment);
+  for (const none of ["", "9Z", null]) assert.deepEqual(listOrder(violations, none).map((v) => v.id), plain);
+  // Each once, by its floor and letter, with no line for the whole building.
+  const of = (...apartments) => apartmentsOf(apartments.map((apartment) => ({ apartment }))).map((x) => x.label);
+  assert.deepEqual(apartmentsOf(violations).map((x) => x.label), ["2E", "3A", "3B", "4A", "4B", "4C", "5A", "5B", "5C", "5D", "6C", "7A", "8A", "8B", "8C", "19C"].map((a) => `Apartment ${a}`));
+  assert.deepEqual(of("10B", "", "2C", "2 C", "BLDG", "BSMT", "PH1", "2NDFLO"), ["2nd floor", "Apartment 2C", "Apartment 10B", "Apartment PH1", "Basement"]);
+  // A choice is an apartment of the list again, also where the city writes the word with the number.
+  for (const { key } of apartmentsOf(violations)) assert.ok(inApartment(key)(listOrder(violations, key)[0]), key);
+  for (const [written, typed] of [["APT6B", "6B"], ["UNIT 1", "1"], ["2 C", "2c"], [".4E", "4E"], ["2NDFLO", "2nd floor"], ["APTC1", "C1"]]) assert.ok(inApartment(typed)({ apartment: written }), written);
+  for (const [written, typed] of [["16C", "6C"], ["", "6C"], ["BLDG", "BLDG"], ["6C", ""]]) assert.ok(!inApartment(typed)({ apartment: written }), written);
+});
+
+test("a floor, the basement, the ground floor or a penthouse: one place, however the city's six letters and the visitor write it", () => {
+  const typed = ["2nd floor", "2ND FL", "2 FL", "Floor 2", "FL. 2", "Second Floor", "2nd Flr"];
+  for (const written of ["2NDFLO", "2NDFL", "2FL", "2 FL", "2FLOOR", "2FLOO", "2FLR", "2NDFLR", "FLOOR2", "FL2", "SECOND"]) {
+    for (const text of typed) assert.ok(inApartment(text)({ apartment: written }), `${text}: ${written}`);
+    assert.ok(!inApartment("3rd floor")({ apartment: written }), written);
+  }
+  for (const written of ["BASEME", "BSMT", "BASEM", "BSMNT", "BASE"]) for (const text of ["Basement", "Bsmt", "BSMT."]) assert.ok(inApartment(text)({ apartment: written }), `${text}: ${written}`);
+  for (const [text, written] of [["Penthouse", "PH"], ["Penthouse 3", "PH3"], ["PH-A", "PHA"], ["1st Fl", "FIRSTF"], ["Ground Floor", "GROUND"], ["Top Floor", "TOPFLO"], ["Rear", "REAR"], ["Suite 1", "SUITE1"], ["2", "2"]]) assert.ok(inApartment(text)({ apartment: written }), `${text}: ${written}`);
+  for (const [text, written] of [["2nd floor", "2"], ["2nd floor", "2F"], ["2", "2FL"], ["2nd floor", "12FL"], ["Basement", "1BASEM"], ["PH", "PH3"], ["Floor 5", "535FL"], ["2nd floor", "4FLAPA"]]) assert.ok(!inApartment(text)({ apartment: written }), `${text}: ${written}`);
+  assert.deepEqual(apartmentsOf(["2NDFL", "2FL", "2B", "BSMT", "BASEME", "1STFLO", "GROUND"].map((apartment) => ({ apartment }))).map((x) => x.label), ["1st floor", "2nd floor", "Apartment 2B", "Basement", "Ground floor"]);
+  // Which of them are no apartment's number.
+  assert.deepEqual(["2nd floor", "FL 2", "Basement", "Rear", "Ground Floor", "2E", "12", "PH 2", "9Z"].map(namesFloor), [true, true, true, true, true, false, false, false, false]);
+});
+
 test("the examples of the day: from meta.json with no other file read; on a copy that names none, the same three found in its busy buildings", async () => {
   for (const [options, requests] of [[{}, 1], [{ visits: false }, 5], [{ fields: false }, 5]]) {
     const copy = await open(options);
     const examples = await copy.examples();
-    assert.deepEqual(examples.map((e) => [e.id, e.violation, e.label]), [[EXAMPLES.door, "3002", "12 Sample Ave, Brooklyn · a door, due Jan 14"],
+    assert.deepEqual(examples.map((e) => [e.id, e.violation, e.label]), [[EXAMPLES.door, "3002", "12 Sample Ave, Brooklyn · plaster in an apartment, due Jan 14"],
       [EXAMPLES.hall, "4001", "40-12 Sample Rd, Queens · public hall, no tenant's door"], [EXAMPLES.overdue, "5002", "7 E 109th St, Manhattan · overdue 12 days"]]);
     assert.equal(copy.requests, requests);
     for (const e of examples) {
@@ -267,7 +296,9 @@ test("an order to vacate is known by its number or by its section, not by the wo
 test("a building's counts: a visit is counted only where there is a button for it", async () => {
   const all = await cards();
   const { building } = all[1001];
-  assert.deepEqual(building.counts, { total: 18, planable: 6, overdue: 10, ownerReported: 7 });
+  assert.deepEqual(building.counts, { total: 18, planable: 6, overdue: 9, ownerReported: 7 });
+  // One of those past their dates was reported on its last day.
+  assert.deepEqual(building.violations.filter((v) => v.daysLeft < 0 && !v.overdue).map((v) => [v.id, v.when]), [["1007", "was due Nov 26 · the owner reported it corrected on Nov 26"]]);
   assert.deepEqual(building.violations.filter((v) => v.plan.offered).map((v) => v.id), ["1002", "1005", "1006", "1012", "1014", "1016"]);
 });
 
@@ -288,7 +319,7 @@ test("the assistant's read of an address says why no visit is planned, in the pa
   assert.match(visit[1001], /^The owner told the city on Nov 26 that this is corrected\. The city plans to inspect again\./);
   assert.match(visit[1003], /^The city recorded that this apartment was lived in again while under an order to vacate\./);
   assert.equal(visit[1002], "can be planned");
-  assert.deepEqual(r.counts, { total: 18, planable: 6, overdue: 10, ownerReported: 7 });
+  assert.deepEqual(r.counts, { total: 18, planable: 6, overdue: 9, ownerReported: 7 });
 });
 
 test("what a missed date can cost, by class, with the city's page it is read from", () => {

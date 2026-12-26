@@ -12,7 +12,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { addDays, todayIn } from "../../parties/lib/dates.js";
-import { NycCopy } from "../../site/public/js/nyc-copy.js";
+import { NycCopy, UNNAMED_APARTMENT } from "../../site/public/js/nyc-copy.js";
 import { startPortal } from "./portal.mjs";
 
 const SCRIPT = fileURLToPath(new URL("../build_copy.py", import.meta.url));
@@ -43,12 +43,14 @@ before(async () => {
     { novdescription: "§ 27\u001a2026 ADM CODE FIX IT" }, { novdescription: "ABATE THE INFESTATION" }, { novdescription: "(B) 27-2142(A) HMC: REOCCUPIED", apartment: "9Z" }, { apartment: "BLDG" },
     { novdescription: "SOME NEW WORDING", ordernumber: "1068", apartment: "" },
     // Reported before the city's present notice: of that notice only the status INVALID CERTIFICATION speaks.
-    { certifieddate: day(-40) }, { currentstatus: "NOT COMPLIED WITH", certifieddate: day(-40) }, { currentstatus: "INVALID CERTIFICATION", certifieddate: day(-40) }];
+    { certifieddate: day(-40) }, { currentstatus: "NOT COMPLIED WITH", certifieddate: day(-40) }, { currentstatus: "INVALID CERTIFICATION", certifieddate: day(-40) },
+    // An apartment that only the text names.
+    { novdescription: "PAINT THE CEILING OF KITCHEN 2ND STY REAR APT.", apartment: "" }];
   kinds.forEach((kind, k) => { for (let i = k < 16 ? k : 18 + 9 * (k - 16); i < 9000; i += 153) Object.assign(rows[i], kind); });
   // Small buildings for the examples of the day, in the place of the last rows: a violation each (its number,
   // borough, apartment and days left) and so many others that no visit is planned for. 701 to 704, 711, 712,
   // 721 and 722 are examples; each other one misses one thing: a fourth in the borough, no floor and letter
-  // in the apartment, class A, four days left, reported, not in the public hall, no plain trade.
+  // in the apartment, class A, four days left, reported, not in the public hall, no plain trade, an apartment in the text.
   const HALL = "REPAIR THE SELF-CLOSING DOORS AT PUBLIC HALL, 1st STORY";
   const SMALL = [
     ["701", "BRONX", "3F", 30, 0], ["702", "QUEENS", "12A", 20, 0], ["703", "BRONX", "4B", 33, 1], ["704", "BRONX", "1C", 34, 2],
@@ -56,6 +58,8 @@ before(async () => {
     ["710", "QUEENS", "5D", 31, 0, { currentstatus: "NOV CERTIFIED ON TIME", certifieddate: day(-3) }],
     ["711", "BRONX", "", 25, 0, { novdescription: HALL, class: "A" }], ["712", "QUEENS", "BLDG", 26, 0, { novdescription: HALL }],
     ["713", "BRONX", "", 26, 0, { novdescription: "REPAIR THE FRONT DOOR" }], ["714", "BRONX", "", 26, 0, { novdescription: "REPAIR THE HOSE TO TEST THE SPRINKLERS AT PUBLIC HALL" }],
+    // With eight others, so that the last building before these keeps two of its nine rows.
+    ["715", "BRONX", "", 27, 8, { novdescription: "REPAIR ALL DOOR OPENINGS TO PUBLIC HALL AT 5TH STY ALL APTS." }],
     ["721", "BRONX", "3C", -2, 0, { class: "A" }], ["722", "QUEENS", "3C", -9, 0], ["723", "QUEENS", "3C", -1, 0, { novdescription: "REPAIR THE FLOOR" }],
   ].flatMap(([id, boro, apartment, left, others, over]) => {
     const house = String(Number(id) - 200);
@@ -85,7 +89,7 @@ async function run(name, { always = null, answers = [], unknown = [], meta = nul
   return { code, stdout, site, built: /^built=(.*)$/m.exec(await readFile(output, "utf8"))?.[1],
     asked: portal.requests.filter((r) => r.path !== "/meta.json") };
 }
-const online = (over = {}) => ({ layout: 3, dataset_modified: "Sun, 20 Dec 2026 15:51:04 GMT", copied_at_new_york: "2026-12-20T15:45-05:00", rows: 105_000, buildings: 11_000, ...over });
+const online = (over = {}) => ({ layout: 4, dataset_modified: "Sun, 20 Dec 2026 15:51:04 GMT", copied_at_new_york: "2026-12-20T15:45-05:00", rows: 105_000, buildings: 11_000, ...over });
 const metaOf = async (r) => JSON.parse(await readFile(path.join(r.site, "meta.json"), "utf8"));
 
 // The copy as the site opens it, on the day of the copy.
@@ -106,7 +110,8 @@ async function countedBySite(r) {
   const count = (test_) => all.filter(test_).length;
   return { violations: all.length, buildings: copy.list.length, overdue: count((v) => v.overdue), owner_reported: count((v) => v.reported),
     owner_reported_overdue: count((v) => v.reported && v.overdue), reported_before_notice: count((v) => v.beforeNotice), overdue_report_date_ahead: count((v) => v.overdue && v.certifyBy >= meta.counts.date),
-    visit_can_be_planned: count((v) => v.plan.offered), order_to_vacate: count((v) => v.work.verdict === "order") };
+    reported_in_time: count((v) => v.reportedInTime), visit_can_be_planned: count((v) => v.plan.offered),
+    apartment_in_text: count((v) => v.plan.reason === UNNAMED_APARTMENT), order_to_vacate: count((v) => v.work.verdict === "order") };
 }
 
 test("a busy portal is asked again, and the copy is whole", { skip }, async () => {
@@ -133,7 +138,7 @@ test("a busy portal is asked again, and the copy is whole", { skip }, async () =
 test("the city's date of the owner's report and the order number are kept in that copy, and its numbers are the site's own", { skip }, async () => {
   const r = { site: path.join(temp, "busy", "site") };
   const meta = await metaOf(r);
-  assert.deepEqual([meta.layout, meta.fields_missing], [3, []]);
+  assert.deepEqual([meta.layout, meta.fields_missing], [4, []]);
   assert.deepEqual(meta.status_by_certified["CIV14 MAILED"], { with_date: 59, before_notice: 0, without_date: 0 });
   assert.deepEqual(meta.status_by_certified["NOT COMPLIED WITH"], { with_date: 59, before_notice: 59, without_date: 59 });
   assert.deepEqual(meta.status_by_certified["INVALID CERTIFICATION"], { with_date: 59, before_notice: 0, without_date: 59 });
@@ -143,6 +148,8 @@ test("the city's date of the owner's report and the order number are kept in tha
   assert.equal(date, todayIn());
   assert.deepEqual(numbers, await countedBySite(r));
   assert.equal(numbers.order_to_vacate, 118);
+  assert.equal(numbers.apartment_in_text, 60);
+  assert.ok(numbers.reported_in_time > 0 && numbers.owner_reported_overdue > 0, `${numbers.reported_in_time} in time, ${numbers.owner_reported_overdue} not`);
   // The later fields stand in the site files as the portal has them: a date, and "" where it gives none.
   const file = JSON.parse(await readFile(path.join(r.site, "violations", "3-11201.json"), "utf8"));
   assert.deepEqual(file.violation_fields.slice(-2), ["certifieddate", "ordernumber"]);
@@ -199,7 +206,7 @@ test("a full copy saved before the later fields is rebuilt without them", { skip
 });
 
 test("a copy online with an earlier layout is built again, although the dataset is the same", { skip }, async () => {
-  for (const layout of [undefined, 2]) {
+  for (const layout of [undefined, 3]) {
     const r = await run(`earlier-layout-${layout}`, { meta: online({ layout, dataset_modified: MODIFIED, copied_at_new_york: `${todayIn()}T00:05-05:00` }) });
     assert.deepEqual([r.code, r.built], [0, "yes"], r.stdout);
   }

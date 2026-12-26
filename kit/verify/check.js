@@ -200,6 +200,9 @@ async function check(text, expected, accord, { fromLink = false, keysFor = null,
 
   const d = receipt.decision;
   if (d && typeof d === "object") lines.push(`On the receipt: ${d.party}, offer ${d.offer}, ${written(d.window)}, $${d.usd}.`);
+  // The work goes on after the slot: what was agreed, and what a yes was given for, is the slot alone.
+  const later = r.choiceFollows && parties.flatMap((p) => p.terms).find((t) => t.kind === "offer" && t.id === d.offer).finishDays;
+  if (later) lines.push(`By that offer the work is finished ${later} day${later === 1 ? "" : "s"} after the day of that slot. No later visit is on this receipt: a yes on it is for the slot it names only.`);
   if (r.recomputed && !r.choiceFollows) {
     const c = r.recomputed;
     lines.push(`The solver picks: ${c.party}, offer ${c.offer}, ${c.window}, $${c.usd}.`);

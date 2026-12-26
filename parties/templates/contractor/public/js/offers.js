@@ -15,8 +15,18 @@ async function post(name, body) {
   return response.json();
 }
 
+// The action that gives an offer, by this site's own names for it and for what it asks (offerAction in
+// party.json). This site's server has one way to be asked, trade, borough and correctBy, and answers the
+// same whatever the action is called here.
+export const OFFER_ACTION = "{{offerAction}}";
+const ASKS = {
+  trade: ["{{offerTrade}}", { type: "string", enum: TRADES, description: "The kind of work, one of these words." }],
+  borough: ["{{offerBorough}}", { type: "string", enum: BOROUGHS, description: "The New York City borough of the building, one of these names." }],
+  correctBy: ["{{offerCorrectBy}}", { type: "string", format: "date", description: "The legal deadline: the date after \"correct by\" in the request, YYYY-MM-DD, exactly as given." }],
+};
+
 export function requestOffer(input) {
-  return post("offer", input);
+  return post("offer", Object.fromEntries(Object.entries(ASKS).map(([field, [name]]) => [field, input[name]])));
 }
 
 export function lookUpVisit(visit) {
@@ -30,11 +40,9 @@ export function bookVisit(input) {
 export const OFFER_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["trade", "borough", "correctBy"],
+  required: Object.values(ASKS).map(([name]) => name),
   properties: {
-    trade: { type: "string", enum: TRADES, description: "The kind of work." },
-    borough: { type: "string", enum: BOROUGHS, description: "The NYC borough of the building." },
-    correctBy: { type: "string", format: "date", description: "The legal correct-by date, YYYY-MM-DD." },
+    ...Object.fromEntries(Object.values(ASKS)),
   },
 };
 

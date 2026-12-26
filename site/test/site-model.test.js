@@ -303,7 +303,7 @@ test("without --site-model the build is as before: the provider's router, the te
   assert.ok(about.includes("<p>The assistant runs on the AI provider you connect. Mendby has no AI model of its own.</p>"));
   assert.ok(about.includes("<li>The assistant runs in your browser on the AI provider you connect. Your key is kept in this browser and sent only to that provider.</li>\n"
     + "      <li>In the three steps the AI provider sees the kind of work, "));
-  assert.ok(about.includes("the contractor you book gets its hash, and of what is on it only what step 3 sends. The assistant can read it, like the rest of this page's data.</li>"));
+  assert.ok(about.includes("The contractor you book gets its hash, and of what is on it only what step 3 sends. The assistant can read it, like the rest of the main page's data.</li>"));
   assert.doesNotMatch(about, /trial|%[A-Z_]+%/);
   assert.equal(plain.siteModel, null);
   assert.deepEqual(await readdir(path.join(OUT, "plain")).then((x) => x.sort()), ["package.json", "public"]);
@@ -314,8 +314,8 @@ test("with --site-model: the manifest's default router is the site's, paid for b
   const manifest = JSON.parse(await readFile(path.join(OUT, "trial/public/agent-manifest.json"), "utf8"));
   assert.deepEqual(manifest.llm_router, { base_url: "http://127.0.0.1:18080/api/model", mock: false, publisher_funded: true, byok_router: "https://api.otari.ai/api/v1" });
   assert.equal(manifest.deployment.mode, "static");
-  assert.deepEqual(await files(path.join(OUT, "trial/functions")), ["api/model/chat/completions.js", "api/model/status.js"]);
-  assert.deepEqual(await files(path.join(OUT, "trial/lib")), ["site-model.js", "site-model.json"]);
+  assert.deepEqual(await files(path.join(OUT, "trial/functions")), ["api/model/chat/completions.js", "api/model/status.js", "api/visits.js"]);
+  assert.deepEqual(await files(path.join(OUT, "trial/lib")), ["counts.js", "counts.sql", "site-model.js", "site-model.json"]);
   const { name, agents } = JSON.parse(await readFile(path.join(OUT, "trial/lib/site-model.json"), "utf8"));
   assert.equal(name, "Mendby");
   assert.deepEqual(agents, [
@@ -335,15 +335,14 @@ test("with --site-model: the manifest's default router is the site's, paid for b
 test("with --site-model the about page says where the messages go on the trial model, and who pays", async () => {
   const about = await readFile(path.join(OUT, "trial/public/about.html"), "utf8");
   for (const said of [
-    "<p>You can do all of this before connecting anything: the assistant then runs on a trial model that Mendby pays for — Qwen3.8 Flash, reached through OpenRouter — within a small daily allowance shared by all visitors. To go on with your own AI provider, connect Otari or OpenRouter in one click, or paste a key from any provider. Mendby trains and hosts no AI model of its own.</p>",
-    "<li>With your own AI provider connected, the assistant runs in your browser on that provider. Your key is kept in this browser and sent only to that provider; it never goes to Mendby's server.</li>",
+    "<p>Before you connect anything, the assistant runs on a trial model that Mendby pays for: Qwen3.8 Flash, through OpenRouter, with a small daily allowance shared by all visitors. To use your own AI provider, sign in to Otari or OpenRouter, or paste a key of another provider with an OpenAI-compatible API. Mendby trains and hosts no AI model of its own.</p>",
+    "<li>With your own AI provider connected, the assistant runs in your browser on that provider. Your key is kept in this browser and sent only to that provider, never to Mendby's server.</li>",
     "The provider handles all of it under its own terms.</li>",
-    "<li>Until you connect a provider, the assistant uses Mendby's trial model. The same then goes through Mendby's server to OpenRouter, which passes it to a company that hosts the model (in our runs, Alibaba), under their terms. Mendby's server passes it on as it is and keeps no copy and no log of it.</li>",
-    "The assistant can read it, like the rest of this page's data; on the trial model, what the assistant reads passes through Mendby's server.</li>",
+    "<li>Until you connect a provider, the assistant uses Mendby's trial model. The same then goes through Mendby's server, which keeps no copy and no log of it, to OpenRouter, which passes it to a company that hosts the model (in our runs, Alibaba), under their terms.</li>",
   ]) assert.ok(about.includes(said), said.slice(0, 60));
   assert.doesNotMatch(about, /has no AI model of its own|%[A-Z_]+%/);
-  // Nothing here is called free or a demo; the only "free" is a contractor's free times.
-  assert.doesNotMatch(about.replace("the next three free times", ""), /\bfree\b|\bdemo\b/i);
+  // Nothing here is called free or a demo.
+  assert.doesNotMatch(about, /\bfree\b|\bdemo\b/i);
 });
 
 test("a build without --site-model stops where an earlier one left the functions", async () => {

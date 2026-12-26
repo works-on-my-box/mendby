@@ -7,7 +7,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { NycCopy, officialBuildingUrl, compileDictionaries, normStreet, numberFits, parseAddress, shortStreet, streetKey, workTypeOf, statusOf, wholeBuilding } from "../public/js/nyc-copy.js";
+import { NycCopy, officialBuildingUrl, compileDictionaries, inApartment, listOrder, normStreet, numberFits, parseAddress, shortStreet, streetKey, workTypeOf, statusOf, UNNAMED_APARTMENT, wholeBuilding } from "../public/js/nyc-copy.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const COPY = path.resolve(process.env.COPY_DIR || path.join(ROOT, "dist/copy"));
@@ -83,14 +83,72 @@ test("addresses: each finds its building, the first answer in at most two reques
   for (const row of rows) t.diagnostic(row);
 });
 
-test("three different answers when nothing is found", { skip }, async (t) => {
+// The apartment as people write it after the street, before the borough or at the end.
+const SPELLED = [(a) => ` Apt ${a}`, (a) => ` apt. ${a.toLowerCase()}`, (a) => `, Apt ${a}`, (a) => `,APT ${a}`, (a) => ` Apt #${a}`, (a) => ` Apartment ${a}`, (a) => `, apartment ${a.toLowerCase()}`,
+  (a) => ` Unit ${a}`, (a) => `, UNIT ${a}`, (a) => ` #${a}`, (a) => `, #${a}`, (a) => `#${a}`, (a) => ` # ${a}`, (a) => (/\d/.test(a) ? ` Apt${a}` : ` Apt ${a}`), (a) => (/\d/.test(a) ? ` ${a}` : ` #${a}`)];
+// A floor, a suite and the like, written the same way, with the words the city's field may have for it.
+const FLOORS = [[" 2nd Floor", /^(2FL|2NDFL|2NDFLO|2FLOOR)$/], [", 2nd Fl", /^(2FL|2NDFL|2NDFLO|2FLOOR)$/], [" Fl 1", /^(1FL|1STFL|1STFLO|1FLOOR)$/], [", Floor 1", /^(1FL|1STFL|1STFLO|1FLOOR)$/], [" third floor", /^(3FL|3RDFL|3RDFLO|3FLOOR)$/],
+  [" Basement", /^(BASEME|BSMT)$/], [", Bsmt", /^(BASEME|BSMT)$/], [" Rear", /^REAR$/], [" PH", /^PH$/], [" Penthouse", /^PH$/], [" Suite 1", /^(SUITE)?1$/], [", Ste 2", /^2$/]];
+test("an address with the apartment or the floor in it finds the building it finds without, and that apartment's records first; an address without one is read as it was", { skip }, async (t) => {
+  const c = await loaded();
+  const even = (list, n) => list.filter((_, i) => i % Math.ceil(list.length / n) === 0);
+  const on = (re) => c.list.filter((x) => re.test(c.streetNames[x.street]));
+  // Over the whole list; numbers of Queens with a hyphen; a street that ends in a letter ("AVENUE U") or is a number; a
+  // house with more in its number ("168 1/2", "187 REAR").
+  const letters = [...new Map(on(/ [A-Z]$/).map((x) => [x.street, x])).values()];
+  const some = [...new Set([...even(c.list, 160), ...even(c.list.filter((x) => x.hn.includes("-")), 40), ...letters, ...even(on(/^(EAST |WEST )?\d+ (STREET|AVENUE)$/), 40),
+    ...c.list.filter((x) => !/^\d+[A-Z]?(-\d+[A-Z]?)?$/.test(x.hn))])];
+  assert.ok(some.length >= 200, `${some.length} addresses`);
+  let asked = 0, own = 0, floors = 0;
+  for (const x of some) {
+    const [boro, zip] = c.fileNames[x.file].split("-");
+    const street = `${x.hn} ${shortStreet(c.streetNames[x.street])}`;
+    const borough = ["Manhattan", "Bronx", "Brooklyn", "Queens", "Staten Island"][boro - 1], code = zip === "nozip" ? "" : ` ${zip}`;
+    const ends = [`, ${borough}, NY${code}`, ` ${borough} NY${code}`, ""];
+    for (const end of ends) {
+      const plain = await c.find(street + end);
+      assert.deepEqual([plain.kind, plain.apartment], ["found", null], street + end);
+      const ids = plain.hits.map((h) => h.id);
+      const lived = plain.building.violations.find((v) => /^(\d{1,4}[A-Z]?|[A-Z]\d{0,3})$/.test(v.apartment.trim()));
+      const apartment = lived?.apartment.trim() ?? "4B";
+      for (const spelled of SPELLED) {
+        const text = street + spelled(apartment) + end;
+        const r = await c.find(text);
+        assert.equal(r.kind, "found", text);
+        assert.deepEqual(r.hits.map((h) => h.id), ids, text);
+        assert.equal(r.apartment.toUpperCase(), apartment, text);
+        if (lived) assert.ok(inApartment(apartment)(listOrder(r.building.violations, r.apartment)[0]), text);
+        asked += 1;
+      }
+      own += Boolean(lived);
+      for (const [written, field] of FLOORS) {
+        const text = street + written + end;
+        const r = await c.find(text);
+        assert.deepEqual([r.kind, r.hits?.map((h) => h.id)], ["found", ids], text);
+        assert.ok(r.apartment, text);
+        if (!plain.building.violations.some((v) => field.test(v.apartment.trim()))) continue;
+        assert.ok(inApartment(r.apartment)(listOrder(r.building.violations, r.apartment)[0]), text);
+        floors += 1;
+      }
+    }
+  }
+  // Every address of the copy, as the page writes it: nothing of it is taken for an apartment, and it finds its building.
+  for (const x of c.list) {
+    const label = c.label(x), a = c.read(label);
+    assert.deepEqual([a.apartment, a.street], [null, normStreet(c.streetNames[x.street])], label);
+    assert.ok(c.suggest(label).some((h) => h.id === x.id && h.fit > 0), label);
+  }
+  t.diagnostic(`${some.length} addresses, ${asked} spellings with an apartment, ${own} of ${3 * some.length} addresses with an apartment of their own records; ${floors} with a floor of them; ${c.list.length} addresses with none`);
+});
+
+test("four different answers when nothing is found", { skip }, async (t) => {
   const c = await loaded();
   const outside = await c.find("1 Infinite Loop, Cupertino, CA 95014");
   assert.equal(outside.kind, "outside");
   assert.equal((await c.find("10 Downing St, London, UK")).kind, "outside");
   const none = await c.find("350 5th Ave, New York, NY 10118");
   assert.equal(none.kind, "none");
-  assert.equal((await c.find("1 Nosuch Street, Brooklyn, NY 11201")).kind, "none");
+  assert.equal((await c.find("1 Nosuch Street, Brooklyn, NY 11201")).kind, "no-street");
   assert.equal((await c.find("asdf")).kind, "unparsed");
   assert.equal((await c.find("Grand Concourse")).kind, "unparsed");
   // a ZIP code on the city's border that the copy has is not "outside"
@@ -131,8 +189,9 @@ test("the copy's age: plain at 1 and 3 days, a warning at 10; counters keep goin
   const { typed } = addresses(one).find((x) => x.expected);
   const [a, b] = [await one.find(typed), await ten.find(typed)];
   a.building.violations.forEach((v, i) => {
-    assert.equal(b.building.violations[i].daysLeft, v.daysLeft - 9);
-    assert.equal(b.building.violations[i].overdue, v.daysLeft - 9 < 0);
+    const later = b.building.violations[i];
+    assert.equal(later.daysLeft, v.daysLeft - 9);
+    assert.equal(later.overdue, v.daysLeft - 9 < 0 && !later.reportedInTime);
   });
 });
 
@@ -232,7 +291,7 @@ test("files of the copy: at most 2000, each at most 1 MB, no U+001A left; every 
 test("every record of the copy: no word of a report the copy does not have, a visit nowhere near an order to vacate, the numbers of meta.json", { skip }, async (t) => {
   const c = await openCopy(atNoon(copyDay));
   await c.loadBuildings();
-  const n = { overdue: 0, owner_reported: 0, owner_reported_overdue: 0, reported_before_notice: 0, visit_can_be_planned: 0, order_to_vacate: 0 };
+  const n = { overdue: 0, owner_reported: 0, owner_reported_overdue: 0, reported_before_notice: 0, reported_in_time: 0, visit_can_be_planned: 0, apartment_in_text: 0, order_to_vacate: 0 };
   const dated = c.meta.layout >= 2 && !c.meta.fields_missing.includes("certifieddate");
   for (const x of c.list) {
     const b = await c.building(x);
@@ -242,8 +301,12 @@ test("every record of the copy: no word of a report the copy does not have, a vi
       n.overdue += v.overdue;
       n.owner_reported += v.reported === true;
       n.owner_reported_overdue += v.overdue && v.reported === true;
+      n.reported_in_time += v.reportedInTime;
       n.visit_can_be_planned += v.plan.offered;
+      n.apartment_in_text += v.plan.reason === UNNAMED_APARTMENT;
       n.order_to_vacate += v.work.verdict === "order";
+      assert.equal(/^overdue /.test(v.when), v.overdue, v.id);
+      if (v.reportedInTime) assert.ok(!v.plan.offered && v.certified <= v.correctBy && / · the owner reported it corrected on /.test(v.when), `${v.id}: ${v.when}`);
       if (places.size && (places.has("") || places.has(wholeBuilding(v.apartment) ? "" : v.apartment.trim().toUpperCase()))) assert.equal(v.plan.offered, false, v.id);
       const words = c.words(v, b, copyDay);
       const said = [...words.lines, words.noReport].filter(Boolean).map((line) => line.text).join(" ");
@@ -260,6 +323,8 @@ test("every record of the copy: no word of a report the copy does not have, a vi
       assert.doesNotMatch(said, /undefined|NaN|null/, v.id);
     }
   }
-  if (c.meta.counts) assert.deepEqual(n, Object.fromEntries(Object.keys(n).map((k) => [k, c.meta.counts[k]])));
+  // The build counts by the same rules; a copy of an earlier layout was counted before two of them.
+  const counted = c.meta.layout >= 4 ? Object.keys(n) : ["owner_reported", "reported_before_notice", "order_to_vacate"];
+  if (c.meta.counts) for (const k of counted) assert.equal(n[k], c.meta.counts[k], k);
   t.diagnostic(`the city's date of the owner's report ${dated ? "is in the copy" : "is not in the copy"}; ${JSON.stringify(n)}`);
 });

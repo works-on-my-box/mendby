@@ -89,7 +89,8 @@ try {
   const card = page.locator(".consent");
   const openChat = () => chat.evaluate(panel => { panel.open = true; });
 
-  await page.goto(site.origin);
+  // The first page of a browser that has just started, perhaps next to four more: the site's own waits come after it.
+  await page.goto(site.origin, { timeout: 30_000 });
   await testMode();
   await openChat();
   await draft.fill("Local preflight message");

@@ -18,7 +18,7 @@
 
 <div class="wrap layout">
 <h1 id="intro-heading" class="page-title">Agree a repair visit before the city's deadline.</h1>
-<div class="col-main">
+<main class="col-main">
   <section class="intro" aria-labelledby="intro-heading">
     <form id="search" autocomplete="off" role="search">
       <label for="q">Owner or tenant of a New York City rental: type the address.</label>
@@ -33,8 +33,10 @@
     <p id="stale" class="notice" hidden></p>
   </section>
 
-  <main id="answer" aria-live="polite"></main>
-</div>
+  <!-- With a repair planned the board stands here, under the violation it is for (Board.place). -->
+  <p id="plan-bar" hidden><button type="button" class="link" id="plan-list"></button></p>
+  <div id="answer" aria-live="polite"></div>
+</main>
 
 <aside class="col-side">
   %SIDES%
@@ -42,30 +44,34 @@
     <header class="board-head">
       <h2 id="board-heading" tabindex="-1">Repair visit</h2>
       <p id="board-sub"></p>
-      <p class="board-how">You decide. Each site's assistant asks and answers in plain words. Code checks every answer and picks the visit.</p>
       <div id="board-violation"></div>
     </header>
-    <p class="sandbox-band"><b>Partner sandbox.</b> Until real contractors connect their sites, %SAMPLE_CONTRACTORS% and a sample tenant page stand in, so you can run the whole path. The violations, the deadlines and the city's license register are real. <a href="about.html#for-contractors">How a contractor connects</a></p>
-    <div id="key-panel" class="key-panel" tabindex="-1" hidden></div>
     <div id="recorded-run" class="example-band" tabindex="-1" role="region" aria-label="Example run" hidden></div>
     <div class="row" data-row="owner"><h3>Owner</h3>
-      <div class="limit-line"><label class="limit">Limit for this repair, USD <input id="owner-limit" type="number" min="0" step="1" placeholder="e.g. 300" aria-describedby="owner-limit-why"></label>
-        <p id="owner-limit-why"></p></div>
+      <form id="limit-form" class="limit-line" autocomplete="off" novalidate><label class="limit">Limit for this repair, USD <input id="owner-limit" type="number" min="0" step="1" placeholder="e.g. 300" aria-describedby="owner-limit-why"></label>
+        <button type="button" class="step" data-step="1"></button>
+        <p id="owner-limit-why"></p></form>
       <label class="limit-range" hidden>Try another limit <input id="owner-limit-range" type="range" min="0" max="800" step="5"></label>
       <p id="owner-status"></p></div>
-    <div class="row" data-row="contractors"><h3>Contractors</h3><div id="contractor-cards"></div></div>
+    <div class="row" data-row="contractors"><h3>Contractors</h3><div id="contractor-cards"></div><details id="systems" hidden></details></div>
     <div class="row" data-row="tenant"><h3>Tenant's door</h3><div id="tenant-card"></div></div>
-    <p class="steps"><button type="button" data-step="1"></button><button type="button" data-step="2"></button><button type="button" data-step="3"></button></p>
-    <p class="steps-note">A step's request goes to the AI model first; a partner site gets it only after your Allow.</p>
-    <p id="board-calls" hidden></p>
-    <div id="board-activity" role="status" tabindex="-1" hidden></div>
+    <p class="steps"><button type="button" class="step" data-step="2"></button><button type="button" class="step" data-step="3"></button></p>
+    <p id="step-3-note"></p>
+    <div id="board-now"><p id="board-answers" role="status"></p>
+      <div id="board-activity" role="status" tabindex="-1" hidden></div></div>
     <p id="board-message" role="status"></p>
     <p id="board-result"></p>
+    <details class="sandbox-band"><summary><b>Partner sandbox:</b> sample contractors and a sample tenant page</summary>
+      <p>Until real contractors connect their sites, %SAMPLE_CONTRACTORS% and a sample tenant page stand in, so you can run the whole path. The violations, the deadlines and the city's license register are real. <a href="about.html#for-contractors">How a contractor connects</a></p></details>
+    <div id="key-panel" class="key-panel" tabindex="-1" hidden></div>
+    <p class="board-how">You decide. Code writes each question and checks every answer.</p>
+    <p class="steps-note">A step's request goes to the AI model first; a partner site gets it only after your Allow.</p>
+    <p id="board-calls" hidden></p>
   </section>
   <section class="board-empty" aria-label="Repair visit">
     <h2>Repair visit</h2>
     <p class="board-empty-sub">Three yeses needed: your limit, a licensed contractor, the tenant's door.</p>
-    <p class="board-how">You decide. Each site's assistant asks and answers in plain words. Code checks every answer and picks the visit.</p>
+    <p class="board-how">You decide. Code writes each question; each site's own assistant turns it into that site's own action; its server signs the answer. Code checks every answer.</p>
     <p class="board-how">Each side answers from its own site, through its own AI assistant. Nothing is sent to them until you allow it.</p>
     <ol class="empty-rows">
       <li><b>Owner</b><span>a limit you type for this repair</span></li>
@@ -95,10 +101,7 @@
       </details>
     </div>
   </section>
-</aside>
-</div>
 
-<footer class="wrap footer">
   <section class="licence-check" aria-labelledby="licence-heading">
     <h2 id="licence-heading">Check a contractor license</h2>
     <form id="license-form" autocomplete="off">
@@ -108,8 +111,10 @@
     </form>
     <p id="license"></p>
   </section>
-  <p id="stats" hidden></p>
-</footer>
+</aside>
+</div>
+
+<p id="stats" hidden></p>
 <footer class="wrap site-foot">
   <nav aria-label="About %NAME%"><a href="about.html#how-it-works">How it works</a> · <a href="about.html#real-and-sample">Real and sample</a> · <a href="about.html#your-home">Is this your home?</a> · <a href="about.html#privacy">Privacy</a> · <a href="about.html#for-contractors">For contractors and developers</a>%SOURCE_LINK%%CONTACT_LINK%</nav>
   <p>%NAME% is not affiliated with the City of New York, HPD or DCWP. Nothing here is legal advice; check the official building page before acting.</p>

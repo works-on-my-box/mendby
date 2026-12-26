@@ -10,5 +10,6 @@
   "trades": ["carpentry", "plaster_paint", "doors_floors"],
   "boroughs": ["BROOKLYN", "QUEENS", "MANHATTAN", "BRONX", "STATEN ISLAND"],
   "visitHours": 2,
+  "offerAction": { "name": "quote", "trade": "work", "borough": "area", "correctBy": "due" },
   "knownKeys": ["zNSWCU8X_3iVAW_40oGFH49nfkJ5FXd3a-rERz0C-LA"]
 }

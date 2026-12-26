@@ -73,7 +73,9 @@ PAUSE = float(opt("--pause") or 30)            # before the second try; each nex
 TRIES = 6
 VIOLATIONS, LICENSES = "wvxf-dwi5", "w7w3-xahh"
 USER_AGENT = "nyc-open-violations-build-copy/0.2"
-LAYOUT = 3                                     # of the site files; 2: certifieddate, ordernumber, counts; 3: example_visits
+# Of the site files. 2: certifieddate, ordernumber, counts; 3: example_visits; 4: the same files, counts and
+# example_visits by the rules of a report made in time and of an apartment named in the text only.
+LAYOUT = 4
 FIELDS = ("violationid,buildingid,bin,bbl,boroid,boro,housenumber,lowhousenumber,highhousenumber,streetname,"
           "zip,apartment,story,class,inspectiondate,novissueddate,originalcorrectbydate,newcorrectbydate,"
           "originalcertifybydate,newcertifybydate,novdescription,currentstatus,currentstatusdate,"
@@ -94,6 +96,8 @@ WORK_TYPES = json.load(open(os.path.join(DATA, "work-types.json"), encoding="utf
 REPORTED_IF, UNLESS = (re.compile(STATUS_MAP["unknown_status"][k], re.ASCII) for k in ("reported_if", "unless"))
 WORK_RULES = [(r["type"], r.get("order_numbers", []), re.compile("|".join(f"(?:{p})" for p in r["any"]), re.ASCII))
               for r in WORK_TYPES["rules"]]
+IN_APARTMENT, IN_COMMON_PART = (re.compile("|".join(f"(?:{p})" for p in WORK_TYPES["apartment_in_text"][k]), re.ASCII)
+                                for k in ("any", "unless"))
 WHOLE_BUILDING = ("BLDG", "ENTIRE")            # as site/public/js/nyc-copy.js reads the apartment
 # U+001A, left by the source where an apostrophe or a dash was: (kind, pattern, replacement), in this order.
 SUB_RULES = (("apostrophe", re.compile("(?<=[A-Za-z])\x1a(?=[Ss])"), "'"),
@@ -314,18 +318,38 @@ def place(row):
     return "" if apartment in WHOLE_BUILDING else apartment
 
 
+def reported_in_time(row):
+    """Whether the owner reported this violation corrected no later than its correct-by date, and the city
+    has not found it still there or reopened it since: past that date it is not overdue."""
+    reported, found, _ = record_says(row)
+    certified, issued = short_date(row.get("certifieddate")), short_date(row.get("novissueddate"))
+    return bool(reported and certified and certified >= issued and certified <= due(row)
+                and found not in ("still-there", "reopened"))
+
+
+def apartment_in_text(row):
+    """Whether the text puts the work in an apartment that the record's apartment field does not name:
+    apartment_in_text in ../data/work-types.json."""
+    text = (row.get("novdescription") or "").upper()
+    return not place(row) and bool(IN_APARTMENT.search(text)) and not IN_COMMON_PART.search(text)
+
+
 def visits_and_orders(building_rows):
-    """Of one building: the violations the site offers a visit for, and how many are about an order
-    to vacate. No visit is offered in a place that a record says is about such an order."""
+    """Of one building: the violations the site offers a visit for, how many are about an order to vacate,
+    and how many get no visit only because their text names an apartment and the record does not. No visit
+    is offered in a place that a record says is about an order to vacate."""
     verdicts = [work_verdict(r) for r in building_rows]
     ordered = {place(r) for r, verdict in zip(building_rows, verdicts) if verdict == "order"}
-    visits = []
+    visits, unnamed = [], 0
     for r, verdict in zip(building_rows, verdicts):
         reported, found, _ = record_says(r)
         suggested = found != "corrected" if found else not reported
         if verdict == "assign" and suggested and not ordered & {"", place(r)}:
-            visits.append(r)
-    return visits, verdicts.count("order")
+            if apartment_in_text(r):
+                unnamed += 1
+            else:
+                visits.append(r)
+    return visits, verdicts.count("order"), unnamed
 
 
 def example_kinds(row, today):
@@ -521,7 +545,8 @@ for name in sorted(lic_files):
 
 # The numbers the site is described with, on the copy date and by the site's own rules.
 today = ny_today.isoformat()
-overdue = [r for r in site_rows if due(r) < today]
+past = [r for r in site_rows if due(r) < today]
+overdue = [r for r in past if not reported_in_time(r)]
 of_building = {b: visits_and_orders(vs) for b, vs in by_building.items()}
 numbers = day["numbers"] = {
     "date": today, "violations": len(rows), "buildings": buildings_n, "overdue": len(overdue),
@@ -530,8 +555,10 @@ numbers = day["numbers"] = {
     "reported_before_notice": sum(record_says(r)[2] for r in site_rows),
     "overdue_report_date_ahead": sum(short_date(r.get("newcertifybydate") or r.get("originalcertifybydate")) >= today
                                      for r in overdue),
-    "visit_can_be_planned": sum(len(visits) for visits, _ in of_building.values()),
-    "order_to_vacate": sum(orders for _, orders in of_building.values())}
+    "reported_in_time": len(past) - len(overdue),
+    "visit_can_be_planned": sum(len(visits) for visits, _, _ in of_building.values()),
+    "apartment_in_text": sum(unnamed for _, _, unnamed in of_building.values()),
+    "order_to_vacate": sum(orders for _, orders, _ in of_building.values())}
 # By status: rows with the city's date of the owner's report, with one before the present notice, and without.
 by_status = Counter(r.get("currentstatus") for r in rows)
 before = Counter(r.get("currentstatus") for r in rows if record_says(r)[2])
@@ -543,7 +570,7 @@ undated = Counter(r.get("currentstatus") for r in rows if not r.get("certifiedda
 example_visits = {}
 for kind in ("door", "hall", "overdue"):
     found = []
-    for b, (visits, _) in of_building.items():
+    for b, (visits, _, _) in of_building.items():
         fit = [r for r in visits if example_kinds(r, ny_today)[kind]]
         if fit:
             found.append((len(by_building[b]), -dt.date.fromisoformat(due(fit[-1])).toordinal(), fit[-1]["violationid"], fit[-1]))

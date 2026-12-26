@@ -3,8 +3,9 @@
 // hand here, to see that nothing of it comes onto the board unless the partners' signatures still fit it.
 import { createHash } from "node:crypto";
 import { newKey, publicKey } from "../parties/lib/sign.js";
+import { pressPlan } from "./press-plan.mjs";
 
-const ITEM = "mendby.board/1";
+const ITEM = "mendby.board/2";
 const BACK = "The page was loaded again. The board is as you left it: each site's signed answer was checked again.";
 const GONE = "The page was loaded again, and the answers on the board could not be checked again. Run the steps again.";
 const CHECKING = "The page was loaded again. Checking the answers that were on the board.";
@@ -224,7 +225,7 @@ export function keptCases(h) {
     await wait();
     const next = target.building.violations.find((v) => v.plan.offered && v.id !== target.violation.id);
     if (next) {
-      await page.click(`button[data-plan="${next.id}"]`);
+      await pressPlan(page, next.id);
       out.another = await look(page);
       await page.waitForTimeout(3500);
       out.anotherLater = await look(page);
@@ -303,7 +304,7 @@ export function keptCases(h) {
 
   const limitOnly = async (page) => {
     const out = { first: await loaded(page) };
-    await page.click(`button[data-plan="${target.violation.id}"]`);
+    await pressPlan(page, target.violation.id);
     out.anew = await look(page);
     out.second = await loaded(page);
     await h.giveLimit(page, 300);
@@ -340,7 +341,7 @@ export function keptCases(h) {
     out.booked = await look(page);
     out.bookedAgain = await loaded(page);
     const next = target.building.violations.find((v) => v.plan.offered && v.id !== target.violation.id);
-    if (next) await page.click(`button[data-plan="${next.id}"]`);
+    if (next) await pressPlan(page, next.id);
     out.sources = await page.evaluate(async () => (await import("/js/page.js")).repair.sources[0].copiedAtNewYork);
     return out;
   };

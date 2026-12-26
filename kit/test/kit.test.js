@@ -538,7 +538,7 @@ test("a receipt the check cannot read does not check out, and nothing throws", a
   const { asOf, ...noDay } = JSON.parse(text);
   delete noDay.decision.window;
   const { lines } = await checkReceipt(JSON.stringify(noDay));
-  assert.ok(lines.some((l) => /holds to 2026-12-09, and the receipt is of ""\.$/.test(l)) && lines.includes('On the receipt: larkspur, offer LK-4Y889KRPJQKZ, "", $310.'), lines.join("\n"));
+  assert.ok(lines.some((l) => /holds to 2026-12-09, and the receipt is of ""\.$/.test(l)) && lines.includes('On the receipt: larkspur, offer LK-4Y889KRDGW7E, "", $310.'), lines.join("\n"));
 });
 
 test("the terminal check: keys from a file or from the sites named, exit 1 for a missing signature, a silent site, a party that is not there", async () => {
@@ -663,7 +663,7 @@ test("the terminal check of a booking: exit 0 when the contractor's site signed 
   };
   const NOBODY = "Nobody signed the address and the violation on this receipt: 100 SAMPLE STREET, Brooklyn 11201, apartment 2E, violation 17000001. A booking signed by the contractor's site covers them.";
   await check(0, VERDICTS.good, NOBODY, file, sha256, ...KEYS);
-  const SIGNS = "Booked: larkspur signed on 2026-12-07 the booking of offer LK-4Y889KRPJQKZ for this receipt, 2026-12-09T09:00, $310, at 100 SAMPLE STREET, Brooklyn 11201, apartment 2E, violation 17000001, on the signed answer of tenant-door, dated 2026-12-07.";
+  const SIGNS = "Booked: larkspur signed on 2026-12-07 the booking of offer LK-4Y889KRDGW7E for this receipt, 2026-12-09T09:00, $310, at 100 SAMPLE STREET, Brooklyn 11201, apartment 2E, violation 17000001, on the signed answer of tenant-door, dated 2026-12-07.";
   const BOOKED = "The receipt checks out, and the contractor's site signed the booking for it.";
   const signed = await check(0, BOOKED, SIGNS, file, sha256, ...KEYS, "--booking", good);
   assert.ok(!signed.stdout.includes("Nobody signed the address"));

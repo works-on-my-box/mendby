@@ -40,7 +40,7 @@ export async function receipts() {
   const contractor = (id, o) => ({ id, role: "contractor", sample: true, signed: o.signed,
     terms: [{ kind: "offer", id: o.offerId, usd: o.usd, windows: o.windows, hours: o.hours, finishDays: o.finishDays, credential: { ...LICENCES[id] } }] });
   const windows = [...new Set([...L.windows, ...T.windows])].sort();
-  const door = { hours: { Tue: ["13:00"], Wed: ["13:00"], Thu: ["09:00"] }, away: [], longestVisitHours: 3 };
+  const door = { hours: { Tue: ["13:00"], Wed: ["13:00"], Thu: ["09:00"] }, away: [], longestVisitHours: 4 };
   const A = await answerWithLine({ windows, offered: [L.times, T.times] }, party["tenant-door"], door, keys, DAY, key["tenant-door"]);
   const answers = Object.fromEntries(A.answers.map((a) => [a.window, a.answer]));
   const yes = [{ kind: "access", answers: Object.fromEntries(windows.map((w) => [w, "yes"])), maxHours: A.maxHours }];
@@ -55,6 +55,13 @@ export async function receipts() {
   const drop = (d, id) => { d.parties = d.parties.filter((p) => p.id !== id); };
   const signedBy = (id, statement) => signStatement(statement, key[id]);
   const statementOf = (p) => JSON.parse(p.signed.statement);
+  // A party's terms changed, and its site's signature with them.
+  const restated = async (d, id, change) => {
+    const p = P(d, id);
+    const statement = statementOf(p);
+    for (const term of [p.terms[0], statement.terms[0]]) change(term);
+    p.signed = await signedBy(id, statement);
+  };
 
   // What the checks say, by name: signed and following, a signature that does not fit, and so on.
   const says = (page, named, none, states) => ({ ...page, named, none, states });
@@ -181,7 +188,23 @@ export async function receipts() {
     d.subject.correctBy = EARLY;
     d.subject.violation.correctBy = EARLY;
   };
-  await add("30 the owner's deadline taken off, the visit is after the one the contractors signed", says(OTHER, 0, 0, ALL), (d) => { early(d); without(d, "deadline"); });
+  // No deadline among the owner's terms: a late visit, when none on the receipt could finish the work by the violation's date.
+  await add("30 no deadline of the owner's, the visit is after the one the contractors signed", says(GOOD, 0, 0, ALL), (d) => { early(d); without(d, "deadline"); });
+  const POSSIBLE = both("not-late");
+  await add("30b the owner's deadline taken off, the visit is by the one the contractors signed", says(POSSIBLE, 0, 0, ALL), (d) => without(d, "deadline"));
+  // The visit by the deadline is the dearer one, under the limit of its price: by the receipt it was within the owner's.
+  await add("30c the cheaper visit after the deadline, the dearer one by it, no deadline of the owner's", says(POSSIBLE, 0, 0, ALL), async (d) => {
+    without(d, "deadline");
+    await restated(d, "thriftwell", (t) => { t.finishDays = 20; });
+    P(d, "owner").terms.find((t) => t.kind === "maxPrice").usd = 300;
+  });
+  await add("30d the deadline had passed on the day of the receipt, and the owner names none", says(OTHER, 0, 0, ALL), async (d) => {
+    without(d, "deadline");
+    d.subject.correctBy = "2026-12-01";
+    d.subject.violation.correctBy = "2026-12-01";
+    d.parties[1] = contractor("larkspur", await offerOf("larkspur", { ...JOB, correctBy: "2026-12-01" }));
+    d.parties[2] = contractor("thriftwell", await offerOf("thriftwell", { ...JOB, correctBy: "2026-12-01" }));
+  });
   await add("31 a later deadline written in for the owner", says(OTHER, 0, 0, ALL), (d) => { early(d); P(d, "owner").terms.find((t) => t.kind === "deadline").date = "2027-06-01"; });
   await add("32 the violation's deadline is not the one the contractors signed", says(OTHER, 0, 0, ALL), (d) => { d.subject.violation.correctBy = "2027-03-01"; });
   await add("33 the violation's deadline wiped", says(OTHER, 0, 0, ALL), (d) => { delete d.subject.violation.correctBy; });
@@ -197,18 +220,18 @@ export async function receipts() {
     d.subject.violation = { id: "1", apartment: "1A", text: "OTHER", correctBy: JOB.correctBy };
   });
 
-  // Terms that a site signed and this one does not take: an offer without the length of a visit, or whose
-  // work goes on after it, and an answer that names no longest visit. The terminal does not know that rule.
-  const restated = async (d, id, change) => {
-    const p = P(d, id);
-    const statement = statementOf(p);
-    for (const term of [p.terms[0], statement.terms[0]]) change(term);
-    p.signed = await signedBy(id, statement);
-  };
+  // Terms that a site signed and this one does not take: an offer without the length of a visit, and an
+  // answer that names no longest visit. The terminal does not know that rule. An offer whose work is
+  // finished on a second visit is taken; one that does not say when is finished in the visit, by the format.
   const NO_LENGTH = both("no-length");
   await add("39 an offer that does not say how long the visit takes", says(NO_LENGTH, 0, 0, ALL), (d) => restated(d, "larkspur", (t) => { delete t.hours; }));
-  await add("40 the same, no word of whether the visit finishes the work", says(NO_LENGTH, 0, 0, ALL), (d) => restated(d, "larkspur", (t) => { delete t.finishDays; }));
-  await add("41 an offer whose work is finished two days after the visit", says(NO_LENGTH, 0, 0, ALL), (d) => restated(d, "thriftwell", (t) => { t.finishDays = 2; }));
+  await add("40 no word of when the work is finished", says(GOOD, 0, 0, ALL), (d) => restated(d, "larkspur", (t) => { delete t.finishDays; }));
+  const second = (d) => restated(d, "thriftwell", (t) => { t.finishDays = 2; });
+  await add("41 an offer whose work is finished two days after the visit: the other contractor's is finished first", says(GOOD, 0, 0, ALL), second);
+  await add("41b the same offer picked, the other one over the owner's limit", says(GOOD, 1, 0, "tenant-door=signed thriftwell=signed"),
+    async (d) => { await second(d); drop(d, "larkspur"); });
+  await add("41c the same on a violation of the whole building", says(GOOD, 1, 0, "thriftwell=signed"),
+    async (d) => { await second(d); drop(d, "larkspur"); drop(d, "tenant-door"); d.subject = subject("BLDG"); });
   await add("42 the tenant's answer names no longest visit", says(both("no-door-length"), 0, 0, ALL), (d) => restated(d, "tenant-door", (t) => { delete t.maxHours; }));
   await add("43 the hours of the picked offer changed next to its signature", says(both("bad"), 1, 1, "larkspur=signed tenant-door=signed thriftwell=bad/terms"),
     (d) => { P(d, "thriftwell").terms[0].hours = 1; });

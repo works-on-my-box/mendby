@@ -2,8 +2,8 @@
   "note": "Example private terms of Sample Tamarack Repairs, for a local run and the tests; the site online runs on others. Read only by its server functions; never served.",
   "trades": {
     "carpentry": { "list": 210, "floor": 172.61 },
-    "plaster_paint": { "list": 275, "floor": 234.19 },
-    "doors_floors": { "list": 195, "floor": 167.83 }
+    "plaster_paint": { "list": 275, "floor": 234.19, "finishDays": 2 },
+    "doors_floors": { "list": 195, "floor": 167.83, "hours": 1 }
   },
   "longLeadDays": 14,
   "longLeadDiscount": 0.12,
@@ -12,10 +12,13 @@
     "leadDays": 5,
     "horizonDays": 30,
     "hours": {
+      "Mon": ["15:00"],
+      "Wed": ["09:00"],
       "Thu": ["09:00", "13:00"],
       "Fri": ["13:00"],
       "Sat": ["09:00"]
     },
-    "closed": ["2026-12-24", "2026-12-25", "2027-01-01", "2027-01-18"]
+    "closed": ["2026-12-24", "2026-12-25", "2027-01-01", "2027-01-18", "2027-01-20", "2027-02-15", "2027-05-31", "2027-06-18", "2027-06-19",
+      "2027-07-05", "2027-09-06", "2027-10-11", "2027-11-11", "2027-11-25", "2027-12-24", "2027-12-25", "2027-12-31", "2028-01-01"]
   }
 }

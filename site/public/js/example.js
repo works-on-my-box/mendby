@@ -8,8 +8,8 @@
 // and the code works the visit out again. Exit puts the page back as it was; Run it live opens
 // the same violation from today's copy, on whatever the assistant runs on now.
 import { Board } from "./board.js";
-import { shortHash } from "./board-words.js";
-import { shortDate } from "./nyc-copy.js";
+import { notRecordedWords, shortHash } from "./board-words.js";
+import { shortDate, sourceLine } from "./nyc-copy.js";
 import { ready, repair } from "./page.js";
 import { Press } from "./press.js";
 import { trustedHtml } from "./trusted-html.js";
@@ -55,8 +55,8 @@ export const Example = {
     if (location.hash !== HASH || Board.liveBusy) return;
     const violation = record.building.violations.find((v) => v.id === record.violationId);
     this.record = record;
-    this.saved = { repair: { ...repair }, booked: Board.booked, notes: new Map(Board.notes), silent: Board.silent, trouble: Board.trouble, holdUntil: Board.holdUntil,
-      message: $("#board-message")?.textContent ?? "" };
+    this.saved = { repair: { ...repair }, booked: Board.booked, notes: new Map(Board.notes), questions: new Map(Board.questions), silent: Board.silent, trouble: Board.trouble,
+      turn: Board.turn, holdUntil: Board.holdUntil, message: $("#board-message")?.textContent ?? "", source: $("#source").textContent, stale: $("#stale").hidden };
     this.on = true;
     this.run += 1;
     this.consentAbort = new AbortController();
@@ -80,6 +80,11 @@ export const Example = {
     this.quiet();
     this.clearSlots();
     this.band();
+    // Its list is of the copy it was recorded on, and the line about the copy says that one's date.
+    const { copiedAtNewYork: copied_at_new_york, datasetModified: dataset_modified } = record.sources[0];
+    const copy = sourceLine({ copied_at_new_york, dataset_modified, scope_cutoff: record.asOf, rows: 0, buildings: 0 }, record.asOf);
+    $("#source").textContent = `NYC Open Data, HPD housing maintenance code violations. The city updated the dataset on ${copy.portalUpdated}; the example run's copy was made on ${copy.copiedAt} New York time.`;
+    $("#stale").hidden = true;
     document.dispatchEvent(new CustomEvent("example-start", { detail: { building: record.building, violation: record.violationId } }));
     Board.plan(record.building, violation);
     // A repair is planned without a limit; the recorded one had this one.
@@ -133,6 +138,8 @@ export const Example = {
 
   focus() {
     const el = $("#recorded-run");
+    // Its first step in sight under it, also on a phone.
+    $('[data-step="1"]').scrollIntoView({ block: "nearest" });
     el.scrollIntoView({ block: "nearest" });
     el.focus({ preventScroll: true });
   },
@@ -171,17 +178,24 @@ export const Example = {
     this.clearSlots();
     Object.assign(repair, saved.repair);
     Board.booked = saved.booked;
+    $("#source").textContent = saved.source;
+    $("#stale").hidden = saved.stale;
     Board.notes = saved.notes;
+    Board.questions = saved.questions;
     Board.silent = saved.silent;
     Board.trouble = saved.trouble;
-    Board.turn = new Map();
+    // The provider's line says who was asked and who was not in the message it is about.
+    Board.turn = saved.turn;
     Board.turnStep = null;
+    Board.asking = null;
     if (saved.holdUntil > Date.now()) Board.hold(saved.holdUntil);
     else Board.holdUntil = saved.holdUntil;
     Board.render();
     if (Board.trouble) Board.showLine();
     else Board.say(saved.message);
     document.dispatchEvent(new Event("example-end"));
+    // The list is the page's own again: the board goes back to where it stood before it comes into sight.
+    Board.place();
     if (location.hash === HASH) history.replaceState(history.state, "", location.pathname + location.search);
     if (live) {
       document.dispatchEvent(new CustomEvent("example-live", { detail: { q: record.building.label, plan: live } }));
@@ -198,7 +212,7 @@ export const Example = {
   // A step button: each partner the step asks gets the same consent card as in a live run, and
   // after Allow its recorded answer goes to the page's code, as a live answer does.
   async step(n) {
-    if (this.busy || this.exiting) return;
+    if (this.busy || this.exiting || (n === 3 && this.notRecorded())) return;
     const run = this.run;
     const written = repair.requests(n);
     if (!written.ok) return Board.say(written.reason);
@@ -207,6 +221,8 @@ export const Example = {
     Board.say("");
     Board.turn = new Map();
     Board.turnStep = n;
+    const asked = written.requests.map((q) => repair.partnerByTool(q.tool).id);
+    Board.askedFrom(n, asked);
     try {
       for (const q of written.requests) {
         const partner = repair.partnerByTool(q.tool);
@@ -233,26 +249,31 @@ export const Example = {
         for (const answer of answers) {
           const r = await repair.takeAnswer(partner.id, answer.text, { returned: answer.returned ?? null });
           if (run !== this.run) return;
+          // The action its assistant ran for the offer in the recorded run, for the board's line on the contractors' systems.
+          if (answer.action) Board.ran.set(answer.returned?.[0]?.line, answer.action);
           if (!r.ok && r.reason) Board.notes.set(partner.id, r.reason);
         }
+        Board.asking.left.delete(partner.id);
         Board.render();
       }
     } finally {
       if (run === this.run) {
         this.busy = false;
         Board.turnStep = null;
+        Board.asking = null;
+        Board.render();
       }
     }
-    // The keyboard goes on to the next step, else to what the steps ended with.
-    Press.after("focus", () => {
-      const next = document.querySelector(`#board [data-step="${repair.step}"]:enabled`);
-      const ended = $("#board-result");
-      if (next) next.focus();
-      else if (ended?.textContent) {
-        ended.tabIndex = -1;
-        ended.focus();
-      }
-    });
+    Press.after("focus", () => Board.goOn(n, { focus: true, asked }));
+  },
+
+  // The recorded run booked one contractor, and step 3 has its window and booking only: with a visit of another one
+  // picked, what the board says in their place; else "".
+  notRecorded() {
+    const { partner, contractor } = this.record.window;
+    const visit = repair.visit();
+    if (!visit || repair.receipt.receipt.decision.party === partner) return "";
+    return notRecordedWords(visit.contractor, contractor, visit.taken ? null : this.record.ownerLimitUsd);
   },
 
   // Step 3: where a live run opens the contractor's own window, a card with what that window

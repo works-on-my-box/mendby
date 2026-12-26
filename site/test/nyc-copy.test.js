@@ -42,7 +42,7 @@ test("street aliases: other names lead to the copy's street in their borough", (
 
 test("typed addresses: number, street, borough and ZIP code", () => {
   assert.deepEqual(parseAddress("125-34 Sutphin Blvd, Jamaica, NY 11434"),
-    { number: "125-34", street: "SUTPHIN BOULEVARD", zip: "11434", boro: null, boroSoft: false, outside: null });
+    { number: "125-34", street: "SUTPHIN BOULEVARD", zip: "11434", boro: null, boroSoft: false, outside: null, apartment: null });
   assert.equal(parseAddress("2516 newkirk avenue brooklyn").boro, "3");
   assert.equal(parseAddress("90 st marks place, staten island").boro, "5");
   const ny = parseAddress("830 broadway, new york, ny 10003");
@@ -50,8 +50,60 @@ test("typed addresses: number, street, borough and ZIP code", () => {
   assert.equal(ny.boroSoft, true);
   assert.equal(ny.zip, "10003");
   assert.equal(parseAddress("2009 CRUGER AVE, BRONX, NY 10462").boroSoft, false);
+  // a street of one word, and the borough after it with no comma; "1 New York" may yet be New York Avenue
+  assert.deepEqual(parseAddress("2670 Broadway Manhattan NY 10025"), parseAddress("2670 Broadway, Manhattan, NY 10025"));
+  assert.equal(parseAddress("1 New York").street, "NEW YORK");
   // a five-digit house number is not a ZIP code
   assert.equal(parseAddress("10010 Avenue L, Brooklyn").number, "10010");
+});
+
+test("an apartment written with the address is told apart from the street, wherever it stands", () => {
+  const plain = parseAddress("1520 Sheridan Ave, Bronx, NY 10457");
+  for (const [text, apartment] of [["1520 Sheridan Ave Apt 2E, Bronx, NY 10457", "2E"], ["1520 Sheridan Ave #2E, Bronx, NY 10457", "2E"], ["1520 sheridan ave apt. 2e bronx ny 10457", "2E"],
+    ["1520 Sheridan Ave, Apartment 2-E, Bronx, NY 10457", "2-E"], ["1520 Sheridan Ave Unit 2, Bronx, NY 10457", "2"], ["1520 Sheridan Ave,Apt2E,Bronx,NY 10457", "2E"], ["1520 Sheridan Ave#2E, Bronx, NY 10457", "2E"],
+    ["1520 Sheridan Ave Apt. # 2 E, Bronx, NY 10457", "2 E"], ["1520 Sheridan Ave Apt No. 12 Bronx NY 10457", "12"], ["1520 Sheridan Ave (Apt PH2), Bronx, NY 10457", "PH2"], ["1520 Sheridan Ave Apt B, Bronx, NY 10457", "B"],
+    ["1520 Sheridan Ave AptC1, Bronx, NY 10457", "C1"], ["1520 Sheridan Ave, 2E, Bronx, NY 10457", "2E"], ["Apt 2E, 1520 Sheridan Ave, Bronx, NY 10457", "2E"], ["1520 Sheridan Ave Apt 1487, Bronx, NY 10457", "1487"], ["1520 Sheridan Ave Apt 1st Fl, Bronx, NY 10457", "1ST FL"],
+    // The word alone, as it is while the number is being typed.
+    ["1520 Sheridan Ave Apt, Bronx, NY 10457", null], ["1520 Sheridan Ave Apt Bronx, NY 10457", null]]) {
+    assert.deepEqual(parseAddress(text), { ...plain, apartment }, text);
+  }
+  // A number of Queens, a street that is a letter or a number.
+  assert.deepEqual(parseAddress("62-60 99th St Apt 5-B, Queens"), { ...parseAddress("62-60 99th St, Queens"), apartment: "5-B" });
+  assert.deepEqual(parseAddress("100 E 5th St #2"), { ...parseAddress("100 E 5th St"), apartment: "2" });
+  assert.deepEqual(parseAddress("2015 Avenue U Apt U, Brooklyn"), { ...parseAddress("2015 Avenue U, Brooklyn"), apartment: "U" });
+  // Words and letters of an address that only look like an apartment.
+  for (const [text, street] of [["2015 Avenue U, Brooklyn", "AVENUE U"], ["1 United Nations Plaza, Manhattan", "UNITED NATIONS PLAZA"], ["7 Unity Place, Brooklyn", "UNITY PLACE"], ["12 Apthorp Ave", "APTHORP AVENUE"],
+    ["100 Park Ave S", "PARK AVENUE SOUTH"], ["200 E 5 St", "EAST 5 STREET"], ["221B Baker St", "BAKER STREET"]]) {
+    const a = parseAddress(text);
+    assert.deepEqual([a.street, a.apartment], [street, null], text);
+  }
+});
+
+test("a floor, a suite, the basement, the rear or a penthouse written with the address is told apart from the street, too", () => {
+  const plain = parseAddress("1520 Sheridan Ave, Bronx, NY 10457");
+  for (const [written, apartment] of [["2nd Floor", "2ND FLOOR"], ["2nd Fl", "2ND FL"], ["2nd Fl.", "2ND FL"], ["2 fl", "2 FL"], ["Floor 2", "FLOOR 2"], ["Fl 2", "FL 2"], ["Fl. 2", "FL. 2"], ["FL2", "FL2"], ["1st Flr", "1ST FLR"],
+    ["Second Floor", "SECOND FLOOR"], ["Ground Floor", "GROUND FLOOR"], ["2nd Floor Rear", "2ND FLOOR"], ["2nd floor front", "2ND FLOOR"], ["Suite 5B", "5B"], ["Ste 5", "5"], ["Ste. #5", "5"], ["Basement", "BASEMENT"],
+    ["Bsmt", "BSMT"], ["Bsmt.", "BSMT"], ["Basement Apt", "BASEMENT"], ["Rear", "REAR"], ["PH", "PH"], ["Penthouse", "PENTHOUSE"], ["PH 2", "PH 2"], ["PH-A", "PH-A"], ["Penthouse B", "PENTHOUSE B"], ["Apt PH 2", "PH 2"],
+    ["Apt 2E, 2nd Floor", "2E"], ["2nd Floor, Apt 2E", "2E"]]) {
+    for (const text of [`1520 Sheridan Ave ${written}, Bronx, NY 10457`, `1520 Sheridan Ave, ${written}, Bronx, NY 10457`, `1520 sheridan ave ${written.toLowerCase()} bronx ny 10457`]) {
+      assert.deepEqual(parseAddress(text), { ...plain, apartment }, text);
+    }
+  }
+  assert.deepEqual(parseAddress("100 E 5th St Fl 2"), { ...parseAddress("100 E 5th St"), apartment: "FL 2" });
+  // Not in a street's own name, nor in a house number or another state.
+  for (const [text, street] of [["100 Front St", "FRONT STREET"], ["187 Rear Hester St", "REAR HESTER STREET"], ["12 Phelps Pl", "PHELPS PLACE"], ["5 Ste Marie Ave", "SAINTE MARIE AVENUE"], ["7 Floral Ct", "FLORAL COURT"], ["100 2nd St", "2 STREET"]]) {
+    assert.deepEqual([parseAddress(text).street, parseAddress(text).apartment], [street, null], text);
+  }
+  assert.match(parseAddress("100 Main St, Miami, FL 33101").outside, /33101/);
+  assert.match(parseAddress("100 Main St, Tampa, FL").outside, /FL is another state/);
+});
+
+test("a house number with more in it than a number: a half, a letter after the hyphen, the rear or the front house", () => {
+  for (const [text, number, street] of [["168 1/2 Delancey St, Manhattan", "168 1/2", "DELANCEY STREET"], ["2291 1/2 2nd Ave", "2291 1/2", "2 AVENUE"], ["97 1/2 E 7th St", "97 1/2", "EAST 7 STREET"], ["11-10 1/2 Beach Channel Dr", "11-10 1/2", "BEACH CHANNEL DRIVE"],
+    ["4601-A7 Henry Hudson Pkwy", "4601-A7", "HENRY HUDSON PARKWAY"], ["218FRONT W 17th St", "218FRONT", "WEST 17 STREET"], ["62 - 60 99th St", "62-60", "99 STREET"], ["19A E 109th St", "19A", "EAST 109 STREET"]]) {
+    const a = parseAddress(text);
+    assert.deepEqual([a.number, a.street], [number, street], text);
+  }
 });
 
 test("addresses outside New York City are recognised, the rest is not guessed", () => {
@@ -132,8 +184,8 @@ const visits = {
 test("the examples of the day: a door, a public hall and an overdue one, each in a borough of its own, and what the button says", () => {
   const on = (today) => pickVisits(visits, today).map((e) => [e.violation, e.label]);
   assert.deepEqual(pickVisits(visits, "2026-12-24")[0],
-    { id: "91", file: "f", violation: "1", boro: "BRONX", address: "19 E 109th St, Bronx", label: "19 E 109th St, Bronx · a door, due Jan 14" });
-  assert.deepEqual(on("2026-12-24"), [["1", "19 E 109th St, Bronx · a door, due Jan 14"], ["4", "19 E 109th St, Brooklyn · public hall, no tenant's door"],
+    { id: "91", file: "f", violation: "1", boro: "BRONX", address: "19 E 109th St, Bronx", label: "19 E 109th St, Bronx · plaster in an apartment, due Jan 14" });
+  assert.deepEqual(on("2026-12-24"), [["1", "19 E 109th St, Bronx · plaster in an apartment, due Jan 14"], ["4", "19 E 109th St, Brooklyn · public hall, no tenant's door"],
     ["7", "19 E 109th St, Manhattan · overdue 12 days"]]);
   // Five days ahead is far enough for a visit in time, four is not.
   assert.deepEqual(on("2027-01-09").map(([id]) => id), ["1", "5", "6"]);
@@ -177,6 +229,51 @@ test("deadline: the new date when there is one, days left by today's date, overd
   assert.equal(late.plan.offered, true);
   assert.equal(late.plan.target, "earliest visit");
   assert.equal(describeViolation(violation(), "2026-12-20", dicts).when, "correct by Dec 20 · due today");
+});
+
+test("past its date with the owner's report no later than it: said so and not counted as overdue, unless the city then found it still there", () => {
+  const on = (fields, today = "2026-12-24") => {
+    const v = describeViolation(violation({ currentstatus: "CIV14 MAILED", ...fields }), today, dicts);
+    return [v.when, v.overdue, v.reportedInTime];
+  };
+  const inTime = (day) => [`was due Dec 20 · the owner reported it corrected on ${day}`, false, true];
+  const late = ["overdue 4 days · was due Dec 20", true, false];
+  assert.deepEqual(on({ certifieddate: "2026-12-17" }), inTime("Dec 17"));
+  assert.deepEqual(on({ certifieddate: "2026-12-20" }), inTime("Dec 20"), "on the last day");
+  assert.deepEqual(on({ certifieddate: "2026-12-21" }), late, "a day after it");
+  assert.deepEqual(on({ certifieddate: "" }), late, "the record has no date of the report");
+  assert.deepEqual(on({ certifieddate: undefined }), late, "a copy without that field");
+  assert.deepEqual(on({ certifieddate: "2026-12-17" }, "2026-12-20"), ["correct by Dec 20 · due today", false, false]);
+  // The date the correction was moved to counts, as for the deadline itself.
+  assert.deepEqual(on({ certifieddate: "2026-12-22", newcorrectbydate: "2026-12-23" }), ["was due Dec 23 · the owner reported it corrected on Dec 22", false, true]);
+  // By the date of the report alone, where the status does not speak of one; not a report about an earlier notice.
+  assert.deepEqual(on({ certifieddate: "2026-12-17", currentstatus: "VIOLATION WILL BE REINSPECTED" }), inTime("Dec 17"));
+  assert.deepEqual(on({ certifieddate: "2026-11-01", currentstatus: "NOV SENT OUT" }), late);
+  assert.deepEqual(on({ certifieddate: "2026-11-01" }), late);
+  // The city looked after the report: still there, or open again.
+  for (const currentstatus of ["NOT COMPLIED WITH", "FALSE CERTIFICATION", "VIOLATION REOPEN"]) assert.deepEqual(on({ certifieddate: "2026-12-17", currentstatus }), late, currentstatus);
+  assert.deepEqual(on({ certifieddate: "2026-12-17", currentstatus: "DEFECT LETTER ISSUED" }), inTime("Dec 17"), "the city saw it corrected");
+  assert.match(on({ certifieddate: "2026-12-17", currentstatus: "NOV CERTIFIED ON TIME" }, "2027-01-04")[0], /^was due Dec 20, 2026 · the owner reported it corrected on Dec 17, 2026$/);
+});
+
+test("no apartment in the record and one in the city's text: no visit; a common part next to an apartment keeps it", () => {
+  const plan = (novdescription, apartment = "", more = {}) => describeViolation(violation({ apartment, novdescription, ...more }), "2026-12-01", dicts).plan;
+  const PLASTER = "REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR ";
+  const REASON = "The city's text names an apartment, but the record's apartment field does not. No visit is planned here.";
+  for (const where of ["CEILING OF KITCHEN 2ND STY REAR APT.", "WALLS & CLG ALL RMS 2 STYS WEST APT.", "NORTH WALL 2 STY NORTHWEST APT 7 NORTHWEST ROOM.", "CEILING OF BATHROOM 1 STY REAR PRIVATE HALL.",
+    "OF ALL DOOR OPENINGS TO PUBLIC HALL AT 5TH STY ALL APTS.", "AT CEILING IN THE 2nd ROOM FROM NORTH LOCATED AT APT BLDG, 6th STORY, 6th APARTMENT FROM SOUTH AT WEST", "DOOR OF THE DWELLING UNIT 2 STY REAR",
+    "WALLS & CEILINGS KITCHEN 3 STY ROOM 5.", "IN THE 1st ROOM FROM NORTH AT WEST LOCATED AT SRO, 6th STORY, 1st SINGLE ROOM OCCUPANCY FROM SOUTH"]) {
+    for (const field of ["", " ", "BLDG", "ENTIRE"]) assert.deepEqual([plan(PLASTER + where, field).offered, plan(PLASTER + where, field).reason], [false, REASON], where);
+    assert.equal(plan(PLASTER + where, "2R").offered, true, `the record names the apartment: ${where}`);
+  }
+  for (const where of ["AT CEILING BY APARTMENT 2118 AT PUBLIC HALL, 20th STORY", "AT CEILING AND NORTH WALL, PUBLIC HALLWAY BY APARTMENT 6F , 6th STORY", "AT CEILING [ BY UNIT 7D ] AT PUBLIC HALL, 7th STORY",
+    "DOOR LEADING TO APARTMENT 5A & 5B AT PUBLIC HALL, 5th STORY", "MAILBOX FOR UNIT #1 AT BUILDING FRONT , 1st STORY", "INTERCOM SYSTEM TO ALL APARTMENTS AT SOUTH SECTION AT CELLAR", "HINGES AT HOPPER ( BY APARTMENT #7A ) AT COMPACTOR CLOSET, 10th STORY",
+    "HANDRAIL AT STAIRS LEADING TO APARTMENT C , 1st STORY", "GLASS PANE AT THE BUILDING ENTRANCE DOOR LOCATED AT APT, 1st STORY", "CEILING AT COMMUNITY BATHROOM, 3rd STORY", "CEILING IN THE LAUNDRY ROOM 1ST STORY", "AT ALL OPENINGS TO PUBLIC HALL, OTHER THAN APARTMENT MAIN ENTRANCE DOOR AT PUBLIC HALL"]) {
+    assert.equal(plan(PLASTER + where).offered, true, where);
+  }
+  // Said only where nothing else stands in the way of a visit.
+  assert.match(plan("REPAIR THE LEAKY FAUCET AT SINK KITCHEN 2ND STY REAR APT.").reason, /^Plumbing: /);
+  assert.match(plan(`${PLASTER}KITCHEN 2ND STY REAR APT.`, "", { currentstatus: "NOV CERTIFIED ON TIME", certifieddate: "2026-11-26" }).reason, /^The owner told the city on Nov 26/);
 });
 
 // What the owner has told the city (true, false, or null: the copy cannot say) and whether a visit

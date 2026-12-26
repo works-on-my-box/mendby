@@ -4,7 +4,8 @@
 // The receipt check of the Accord kit (check.js, copied here by site/build.mjs), said in a
 // visitor's words (words.js). The signatures on the receipt, and the one on the booking that may come
 // with it, are checked with the keys that the partner sites publish now, which this page reads from
-// each of them; the kit's sample receipt, known by its hash, with the example keys that come with it.
+// each of them; the kit's sample receipt, known by its hash, with the example keys that come with it. The place
+// of the violation and the licenses, which nobody signs, are looked up again in this site's copies (records.js).
 // The check's own lines (the whole hash, the version of the check, the offer and the time as the
 // receipt writes them), the receipt itself and the form to check another one are under Details.
 import { checkReceipt, readSample } from "./check.js";
@@ -12,6 +13,7 @@ import { wholeBuilding } from "../js/nyc-copy.js";
 import { bookedStatement } from "../js/offer-line.js";
 import { partyKeys } from "../js/party-file.js";
 import { PARTNERS } from "../js/site-config.js";
+import { lookUp } from "./records.js";
 import { checkWords } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
@@ -57,9 +59,9 @@ async function run(linkHash = null) {
   let words;
   let tech = [];
   try {
-    const result = await checkReceipt(text, hash, undefined, { fromLink, keysFor: partnerKeys(), sample: await readSample(),
-      booking: booked ? { text: booked, bookedStatement, wholeBuilding } : null });
-    words = checkWords(result, text, { fromLink });
+    const [result, records] = await Promise.all([checkReceipt(text, hash, undefined, { fromLink, keysFor: partnerKeys(), sample: await readSample(),
+      booking: booked ? { text: booked, bookedStatement, wholeBuilding } : null }), lookUp(text)]);
+    words = checkWords(result, text, { fromLink, records });
     tech = result.lines.filter((line) => !PRIVATE.test(line));
   } catch (error) {
     words = { verdict: "The receipt does not check out.", tone: "no", lines: [`The check stopped: ${error.message}`] };

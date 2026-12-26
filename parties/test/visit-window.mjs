@@ -14,7 +14,7 @@ import { madeBy } from "../../accord/signed.js";
 import { buildParties } from "../build.mjs";
 import { addDays, todayIn } from "../lib/dates.js";
 import { signStatement } from "../lib/sign.js";
-import { time } from "../lib/when.js";
+import { time, timeRange } from "../lib/when.js";
 import { startSite } from "../serve.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -31,6 +31,7 @@ const out = path.join(ROOT, "dist/test-window");
 await buildParties({ out, callers: [ASKS], runtime: path.join(ROOT, "runtime") });
 const asks = await startSite(path.join(out, "thriftwell"), { host: "127.0.0.1", port: 18080 });
 const larkspur = await startSite(path.join(out, "larkspur"), { host: "127.0.0.1" });
+const tamarack = await startSite(path.join(out, "tamarack"), { host: "127.0.0.1" });
 if (SHOTS) await mkdir(SHOTS, { recursive: true });
 
 const playwright = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || "playwright-core");
@@ -49,7 +50,8 @@ const post = async (site, name, body) => (await fetch(`${site.origin}/api/${name
 // hidden frame, a read runs in one too, and the booking runs in the contractor's own window.
 // inWindow(popup): what the visitor does there. Gives { shared, result, private }: the actions the
 // asking site was shown, what a model there reads of the answer, and what only the page's code gets.
-async function ask(name, args, { from = ASKS, inWindow = null } = {}) {
+// to: the contractor's site, Larkspur's unless told otherwise.
+async function ask(name, args, { from = ASKS, to = larkspur, inWindow = null } = {}) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, ...(BROWSER === "firefox" ? {} : { isMobile: true }) });
   try {
     const page = await context.newPage();
@@ -68,18 +70,18 @@ async function ask(name, args, { from = ASKS, inWindow = null } = {}) {
         }
       }
     });
-    const answer = await page.evaluate(async ({ base, name, args }) => {
+    const answer = await page.evaluate(async ({ base, network, name, args }) => {
       const { ActionRegistry } = await import("/runtime/actions.js");
       const { registerRemoteActions, setActionWindowPrompt } = await import("/runtime/action-transport.js");
       setActionWindowPrompt(async ({ url }) => window.open(url, "_blank")); // a phone gives it the whole screen
       const registry = new ActionRegistry();
-      const scope = { base, network: "larkspur_repairs" };
-      await registerRemoteActions(registry, scope, { brand: "Larkspur", actions: { version: 1, bridge: "./bridge/action-bridge.html" } });
+      const scope = { base, network };
+      await registerRemoteActions(registry, scope, { brand: "Contractor", actions: { version: 1, bridge: "./bridge/action-bridge.html" } });
       const entries = [...registry.entries.values()];
       const entry = entries.find((e) => e.name === name);
       const receipt = entry && (await registry.execute([{ entry, args }], async () => true, "visit"))[0];
       return { shared: entries.map((e) => e.name), result: receipt?.result ?? receipt?.error ?? null, private: receipt?.slyData ?? null };
-    }, { base: larkspur.origin, name, args });
+    }, { base: to.origin, network: to === larkspur ? "larkspur_repairs" : "tamarack_repairs", name, args });
     return { ...answer, shown };
   } finally {
     await context.close();
@@ -109,7 +111,8 @@ try {
   const window = offer.windows[1];
   const text = "§ 27-2013 ADM CODE PAINT WITH LIGHT COLORED PAINT TO THE SATISFACTION OF THIS DEPARTMENT THE CEILING AND WALLS IN THE BATHROOM LOCATED AT APT 2E, 2nd STORY";
   const doorKey = JSON.parse(await readFile(path.join(out, "tenant-door/private/key.json"), "utf8"));
-  const door = await signStatement({ format: "accord-signed/1", party: "tenant-door", sample: true, day: todayIn(), terms: [{ kind: "access", answers: { [offer.windows[0]]: "no", [window]: "yes" }, maxHours: 3 }] }, doorKey);
+  const doorTo = ({ windows: [no, yes] }) => signStatement({ format: "accord-signed/1", party: "tenant-door", sample: true, day: todayIn(), terms: [{ kind: "access", answers: { [no]: "no", [yes]: "yes" }, maxHours: 4 }] }, doorKey);
+  const door = await doorTo(offer);
   const apartment = { address: "691 Gerard Avenue, Bronx 10451", apartment: "2E", violation: "19371271", text, work: "plaster_paint" };
   const { apartment: _, ...hall } = { ...apartment, text: `${"SEE THE RULE AT HTTPS://WWW.NYC.GOV/".padEnd(140, "X")} `.padEnd(600, "REPAIR THE STAIR. ") };
   const visit = { offerId: offer.offerId, window, receiptSha256: HASH };
@@ -117,7 +120,7 @@ try {
 
   // A visit inside an apartment, one to the common parts of a building, whose text is the longest there can be, and
   // two to places that the city writes in its apartment field with a word of its own.
-  const YES = "Yes for this time and for a visit of up to 3 hours, signed by Door times (sample)";
+  const YES = "Yes for this time and for a visit of up to 4 hours, signed by Door times (sample)";
   for (const [kind, place, given, where, whose] of [
     ["an apartment", apartment, { door }, "691 Gerard Avenue, Bronx 10451, apartment 2E", YES],
     ["common parts", hall, {}, "691 Gerard Avenue, Bronx 10451, common parts of the building", "No apartment door: the owner or the super lets us in"],
@@ -133,7 +136,7 @@ try {
     } });
     check(`${kind}: the window is laid out for the phone's own width, nothing in it is wider, no text is smaller than 16px`, readable(seen), seen);
     check(`${kind}: it opens at its top, where the visit is`, seen.top === 0, seen.top);
-    const rows = { Contractor: "Larkspur Repairs", Work: "plaster and paint", "What to fix": place.text, Where: where, When: `${time(window, { year: true })} to ${window.endsWith("T09:00") ? "11\u00a0AM" : "3\u00a0PM"}. This one visit finishes the work.`, "Tenant's door": whose,
+    const rows = { Contractor: "Larkspur Repairs", Work: "plaster and paint", "What to fix": place.text, Where: where, When: `${time(window, { year: true })} to ${window.endsWith("T09:00") ? "1\u00a0PM" : "5\u00a0PM"}. This one visit finishes the work.`, "Tenant's door": whose,
       Price: "$310", License: "SAMPLE-HIC-1001 (sample)", Receipt: "01234567…89abcdef" };
     check(`${kind}: it shows the visit, the place, what to fix and the tenant's door`, JSON.stringify(seen.rows) === JSON.stringify(rows), seen.rows);
     check(`${kind}: it says that nothing typed here and no address is stored`, seen.notes.join() === "Sample site: no real contractor gets this booking, and your details and the address are not stored.", seen.notes);
@@ -143,6 +146,25 @@ try {
     check(`${kind}: the page's code gets the booking signed with the contractor's key, with the place in it`, signed && await madeBy(signed, keys.slice(0, 1))
       && statement.format === "accord-booked/1" && statement.receiptSha256 === HASH && statement.place.address === place.address && statement.place.apartment === (place.apartment ?? null), booked);
     check(`${kind}: what a model reads of the answer has no address and no signature`, !/Gerard|2E|statement/.test(JSON.stringify(booked.result)), booked.result);
+  }
+
+  // The first of two visits, Tamarack's for plaster: the window books this one and says when the work is finished.
+  {
+    const first = await post(tamarack, "offer", { trade: "plaster_paint", borough: "BRONX", correctBy: addDays(todayIn(), 20) });
+    const at = first.windows[1];
+    let when;
+    const booked = await ask("book_visit", { offerId: first.offerId, window: at, receiptSha256: HASH, place: apartment, door: await doorTo(first) }, { to: tamarack, inWindow: async (popup) => {
+      when = (await look(popup)).rows.When;
+      if (SHOTS) await popup.screenshot({ path: path.join(SHOTS, `window-two-visits-${BROWSER}.png`), fullPage: true });
+      await popup.fill("input[name=contactName]", "Sample Owner");
+      await popup.locator("button[type=submit]").tap({ timeout: 10_000 });
+    } });
+    check("the first of two visits: the window says how long it takes and that the work is finished two days after it",
+      when === `${timeRange(at, 2, { year: true })}. The work is finished 2 days after this visit.`, when);
+    check("the first of two visits: a tap on Book this visit books it", /^TMB-[0-9A-F]{6}$/.test(booked.result?.reference ?? "") && booked.result.window === at, booked);
+    // This contractor's action for an offer has names of its own; the answer is its server's.
+    const own = await ask("price_job", { job: "plaster_paint", boro: "BRONX", finish_before: addDays(todayIn(), 20) }, { to: tamarack });
+    check("a contractor with names of its own is asked by them, and answers what its server gives", own.shared.join() === "price_job,book_visit" && own.result?.line === first.line, own);
   }
 
   // A visit that cannot be booked: the reason comes back at once, and the visitor is asked nothing.
@@ -167,6 +189,7 @@ try {
   await browser.close();
   await asks.close();
   await larkspur.close();
+  await tamarack.close();
 }
 console.log(failed ? `${failed} failed` : "all passed");
 process.exitCode = failed ? 1 : 0;

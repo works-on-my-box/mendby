@@ -1,0 +1,133 @@
+// One visitor at the board, for the cases that look at where things stand on the screen (layout.mjs) and at the
+// owner's choices (choices.mjs): a page of its own, a step with every card answered as it comes, the page loaded again.
+import { pressPlan } from "./press-plan.mjs";
+
+const CARD = "[data-party] .consent, [data-party] .window-card";
+export const plain = (text) => String(text ?? "").replaceAll("\u00a0", " ").replace(/\s+/g, " ").trim();
+export const noError = (errors) => [`no page error (${errors.join("; ")})`, !errors.length];
+
+// h: what run.mjs has: the main site's address, the browser, the scripted model, its watch on the pages' policy.
+export function byHand({ MAIN, MODEL, router, browser, watchPolicy }) {
+  // on: the building and violation. plan: "link" opens the board by the page's address, "press" by Plan the repair, null
+  // leaves the list. own: the visitor's model settings are saved; without them the site's trial model answers. limit: the owner's.
+  // device: more of the browser's settings, such as a touch screen; init: [fn, value], a script of the page before the site's own.
+  async function open(on, { width = 1440, height = 900, plan = "link", own = true, limit = 400, routes = null, device = {}, init = null } = {}) {
+    const context = await browser.newContext({ viewport: { width, height }, ...device });
+    const csp = watchPolicy(context);
+    if (init) await context.addInitScript(...init);
+    if (own) {
+      const updatedAt = new Date().toISOString();
+      const store = JSON.stringify({ version: 1, selectedId: "scenario", updatedAt, profiles: [{ id: "scenario", name: "Scenario model", key: "no-key-needed", model: MODEL, router: router.url, updatedAt }] });
+      await context.addInitScript(([value, main]) => {
+        if (location.origin === main && !localStorage.getItem("nsweb-byok-profiles-v1")) localStorage.setItem("nsweb-byok-profiles-v1", value);
+      }, [store, MAIN]);
+    }
+    await routes?.(context);
+    // The visitor books in the contractor's window.
+    context.on("page", async (popup) => {
+      try {
+        await popup.waitForSelector("form input[name=contactName]", { timeout: 20_000 });
+        await popup.fill("input[name=contactName]", "Sample Owner");
+        await popup.fill("input[name=phone]", "555-0100");
+        await popup.click("button[type=submit]");
+      } catch { /* the main page, and a window that has closed */ }
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    // Every focus that lands in the chat, from the start of the page.
+    await page.addInitScript(() => {
+      window.inChat = [];
+      addEventListener("focusin", (ev) => { if (ev.target.closest?.("#agent-app")) window.inChat.push(ev.target.id || ev.target.tagName); }, true);
+    });
+    await page.goto(on ? `${MAIN}/?q=${encodeURIComponent(on.building.label)}${plan === "link" ? `&plan=${on.violation.id}` : ""}` : `${MAIN}/`);
+    if (on) await page.waitForSelector(`[data-building="${on.building.id}"]`, { state: "attached", timeout: 30_000 }); // folded away once a repair is planned
+    await page.waitForFunction(() => document.body.dataset.key, null, { timeout: 30_000 });
+    if (on && plan === "press") {
+      await pressPlan(page, on.violation.id);
+      await page.waitForTimeout(1000); // Show all keeps the list from being read aloud for a second
+    }
+    if (on && plan) {
+      await page.waitForSelector("#board:not([hidden])", { timeout: 30_000 });
+      if (limit !== null) await give(page, limit);
+    }
+    await page.waitForTimeout(300);
+    return { context, page, errors, csp };
+  }
+  const give = async (page, usd) => {
+    await page.fill("#owner-limit", String(usd));
+    await page.dispatchEvent("#owner-limit", "change");
+    await page.waitForTimeout(300);
+  };
+
+  // A step from its press to its end, live or in the example, each card answered as it comes; how it stood on the screen is kept.
+  // how: "enter" presses Enter in the limit's field; onCard(seen): before the answer.
+  async function step(page, n, { how = "click", onCard = null, answer = "allow" } = {}) {
+    await page.evaluate(() => { window.inChat = []; });
+    if (how === "enter") {
+      await page.focus("#owner-limit");
+      await page.keyboard.press("Enter");
+    } else await page.click(`[data-step="${n}"]`);
+    const cards = [];
+    const from = Date.now();
+    while (Date.now() < from + 45_000) {
+      const card = page.locator(CARD).first();
+      if (await card.count()) {
+        await page.waitForTimeout(120);
+        const seen = await card.evaluate((el) => {
+          const box = (x) => { const { top, bottom } = x.getBoundingClientRect(); return { top: Math.round(top), bottom: Math.round(bottom) }; };
+          return { party: el.closest("[data-party]").dataset.party, kind: el.matches(".consent") ? "card" : "window", card: box(el), buttons: [...el.querySelectorAll("button")].map(box), height: innerHeight,
+            focused: el.contains(document.activeElement) };
+        });
+        await onCard?.(seen);
+        await card.locator(`button[data-d="${answer}"], [data-open-window]`).first().click();
+        cards.push({ ...seen, after: await page.evaluate(() => ({ focus: document.activeElement.id || document.activeElement.className || document.activeElement.tagName, chat: Boolean(document.activeElement.closest?.("#agent-app")) })) });
+        continue;
+      }
+      const idle = await page.evaluate(async () => {
+        const { Board } = await import("/js/board.js");
+        return !Board.liveBusy && !Board.example?.busy;
+      });
+      if (idle && (cards.length || Date.now() > from + 6000)) break; // nothing began in six seconds
+      await page.waitForTimeout(80);
+    }
+    await page.waitForTimeout(350);
+    return { cards, inChat: await page.evaluate(() => window.inChat) };
+  }
+
+  async function reload(page) {
+    await page.reload();
+    await page.waitForFunction(() => document.body?.dataset.key && /loaded again\. The/.test(document.querySelector("#board-message")?.textContent ?? ""), null, { timeout: 40_000 });
+    await page.waitForTimeout(300);
+  }
+
+  // A case written as a run that returns its checks, over the pages it opens with the open it is given: their lines about the
+  // policy go to run.mjs's own check, their errors into one more check, and they are closed whatever happens.
+  let played = 0;
+  const made = (run, { site = null, allowed = () => false } = {}) => ({
+    ...(site ? { site } : {}),
+    custom: async () => {
+      const pages = [];
+      // The scripted model forgets the case before: what it was to answer, to refuse and to count.
+      await router.control({ scenario: `by-hand-${++played}`, tag: null });
+      try {
+        const checks = await run(async (...given) => {
+          const opened = await open(...given);
+          pages.push(opened);
+          return opened;
+        });
+        return { checks: [...checks, noError(pages.flatMap((p) => p.errors).filter((text) => !allowed(text)))], csp: pages.flatMap((p) => p.csp) };
+      } catch (error) {
+        // What the page was at, next to the first line of the error, the only one that is printed.
+        const at = await pages.at(-1)?.page.evaluate(() => ({ message: document.querySelector("#board-message")?.textContent, steps: [...document.querySelectorAll("#board [data-step]")].map((b) => !b.disabled),
+          rows: [...document.querySelectorAll("#board .party-status")].map((el) => el.textContent) })).catch(() => null);
+        error.message = `${error.message.split("\n").slice(0, 3).join(" ")} ${JSON.stringify(at)}`;
+        throw error;
+      } finally {
+        for (const { context } of pages) await context.close();
+      }
+    },
+    checks: (r) => r.checks,
+  });
+  return { give, made, reload, step };
+}

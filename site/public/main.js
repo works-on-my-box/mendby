@@ -1,7 +1,7 @@
 // The first screen (index.html): the address search, a building's open violations, the
 // examples of the day and the license check. A script file of its own, not inline: the page's
 // Content-Security-Policy runs scripts from this site's files only (_headers).
-import { addDays, CITY_SEARCH_URL, listOrder, missedDateCost, placeOf, shortDate } from "./js/nyc-copy.js";
+import { addDays, apartmentsOf, CITY_PAGES, CITY_SEARCH_URL, inApartment, listOrder, missedDateCost, namesFloor, NO_STREET, placeOf, shortDate } from "./js/nyc-copy.js";
 import { copy, ready, repair, sources } from "./js/page.js";
 import { Board } from "./js/board.js";
 import { KeptBoard } from "./js/kept-board.js";
@@ -16,6 +16,7 @@ let current = [];
 let shown = null;
 let opened = ""; // the building and violation of the page's address that the page is open on
 let examples = []; // the examples of the day, in the order of their buttons
+const FIRST_SHOWN = 10; // how many violations of a longer list are in sight until Show all
 
 function exampleButtons() {
   return examples.map((e, i) =>
@@ -45,26 +46,57 @@ document.addEventListener("visit-booked", () => {
   }
 });
 
+// Under each violation, for the tenant: the record to send on, and where to turn. said311: the card has 311 already.
+// Not in the example run, whose recorded violation may have left the copy since.
+function forTenant(v, said311) {
+  return Example.on ? "" : `<p class="v-tenant moved">Tenant? <button type="button" class="link" data-send="${esc(v.id)}">Send this record to your landlord</button>${
+    said311 ? "" : ` · <a href="${CITY_PAGES.complaint}">Complain to 311</a>`} · <a href="${CITY_PAGES.offices}">HPD offices</a></p>`;
+}
+
+// The tenant sends a record on, with a link that opens this page on it: by the phone's own Share, else copied. A Share
+// closed with no choice says nothing; where neither works, the link stands there to be copied by hand.
+async function sendRecord(button) {
+  const v = shown.violations.find(({ id }) => id === button.dataset.send);
+  const url = new URL(`./?${new URLSearchParams({ q: shown.label, plan: v.id })}`, location.href).href;
+  const text = `New York City housing violation ${v.id} at ${shown.label} (${violationTitle(v) ?? placeOf(v.apartment).label}): the city's date to correct it is ${shortDate(v.correctBy)}.`;
+  if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+    try {
+      return await navigator.share({ text, url });
+    } catch (error) {
+      if (error.name === "AbortError") return;
+    }
+  }
+  const said = await navigator.clipboard.writeText(`${text}\n${url}`).then(() => ["Copied. Paste it into a message to your landlord."],
+    () => ["Copy this link: ", Object.assign(document.createElement("a"), { href: url, textContent: "this record" })]);
+  const line = button.parentElement;
+  line.querySelector(".v-sent")?.remove();
+  line.append(Object.assign(document.createElement("span"), { className: "v-sent" }));
+  line.lastChild.append(" · ", ...said);
+}
+
 // The list of a building, in the order of listOrder in nyc-copy.js: the violations a visit can be
 // planned for first, the rest below. A violation of a known kind of work is said in plain words, with
 // the city's text and status under "As the city wrote it"; any other keeps the city's text in sight.
 // Under each, its number and dates and what the city's record says of the owner's report.
 // today, since: the day it is shown for and the copy's first correct-by date, when the building
-// is a recorded one.
-function showBuilding(b, { today = copy.today(), since = copy.meta.scope_cutoff } = {}) {
+// is a recorded one. apartment: the one typed with the address, whose violations stand first.
+function showBuilding(b, { today = copy.today(), since = copy.meta.scope_cutoff, apartment = "" } = {}) {
   shown = b;
-  const rows = listOrder(b.violations).map((v) => {
+  const apartments = apartmentsOf(b.violations);
+  const own = apartments.find(({ key }) => inApartment(apartment)({ apartment: key }));
+  const rows = listOrder(b.violations, apartment).map((v) => {
     const title = violationTitle(v);
     const words = copy.words(v, b, today);
     const status = [words.means, words.noReport].filter(Boolean).map(linked);
     // Why no visit is planned, unless the lines above say it already.
     const reason = v.plan.offered || words.lines.some((line) => line.text === v.plan.reason) ? null : v.plan.reason;
+    const specialist = /needs a different kind of specialist/.test(reason);
     return `
     <li class="violation" data-violation="${esc(v.id)}" data-class="${esc(v.class)}"${v.overdue ? " data-overdue" : ""}>
       <div class="v-head">
         <span class="cls"><b>${esc(v.class)}</b> ${esc(v.classWord)}</span>
         ${title ? "" : `<span class="apt">${esc(placeOf(v.apartment).label)}</span>`}
-        <span class="due">${esc(v.when)}</span>
+        <span class="due${v.reportedInTime ? " label" : ""}">${esc(v.when)}</span>
       </div>
       ${title ? `<p class="v-title">${esc(title)}</p>` : ""}
       <p class="v-record moved">${esc(words.record)}</p>
@@ -80,7 +112,8 @@ function showBuilding(b, { today = copy.today(), since = copy.meta.scope_cutoff 
       </dl>`}
       ${v.plan.offered ? `<div class="v-action">${planOrBooked(v)}</div>` : ""}
       ${reason ? `<div class="v-action"><p class="reason">${linked({ text: reason, links: { "on the city's page": b.officialUrl } })}${reason === v.work.reason ? ` ${HOW_TO_CONNECT}` : ""}</p>
-        ${/needs a different kind of specialist/.test(reason) ? `<p class="next-step">${REPORT_311}</p>` : ""}</div>` : ""}
+        ${specialist ? `<p class="next-step">${REPORT_311}</p>` : ""}</div>` : ""}
+      ${forTenant(v, specialist || words.lines.some((line) => 311 in line.links))}
     </li>`;
   }).join("");
   $("answer").innerHTML = trustedHtml(`
@@ -96,7 +129,51 @@ function showBuilding(b, { today = copy.today(), since = copy.meta.scope_cutoff 
       </ul>
       <p class="official">Older open violations are not in this copy: the city's page for this building lists them all.</p>
     </div>
-    <ol class="violations">${rows}</ol>`);
+    ${apartments.length && b.violations.length > 1 ? `<p class="your-apartment"><label>Your apartment <select id="your-apartment"><option value="">All apartments</option>${apartments.map((a) =>
+      `<option value="${esc(a.key)}"${a === own ? " selected" : ""}>${esc(a.label)}</option>`).join("")}</select></label></p>` : ""}
+    ${apartment && !own && !namesFloor(apartment) ? `<p id="no-apartment" class="official">No violation in this list names apartment ${esc(apartment)}.</p>` : ""}
+    <ol class="violations">${rows}</ol>
+    ${b.violations.length > FIRST_SHOWN ? `<p class="show-all"><button type="button" id="show-all" class="button-link">Show all ${b.violations.length}</button></p>` : ""}`);
+  mark(repair.violation?.id);
+}
+
+// The violation of the board, or of an example of the day, marked in the list.
+function mark(id) {
+  for (const row of document.querySelectorAll("#answer [data-violation]")) row.toggleAttribute("data-selected", row.dataset.violation === id);
+  fold();
+}
+
+// A long list shows its first violations, and the marked one wherever it stands, until Show all is pressed: the
+// button is gone then. The others stay in the page, out of sight.
+function fold() {
+  const short = Boolean($("show-all"));
+  document.querySelectorAll("#answer [data-violation]").forEach((row, i) => { row.hidden = short && i >= FIRST_SHOWN && !row.hasAttribute("data-selected"); });
+}
+
+// The visitor turns the list: a screen reader is not to read all of it out for that.
+function turnList(turn) {
+  $("answer").setAttribute("aria-live", "off");
+  turn();
+  fold();
+  setTimeout(() => $("answer").setAttribute("aria-live", "polite"), 1000);
+}
+
+// Show all, and the keyboard goes on from the first violation that was out of sight.
+function showAll(button) {
+  const next = document.querySelector("#answer [data-violation][hidden]");
+  turnList(() => button.parentElement.remove());
+  if (!next) return;
+  next.tabIndex = -1;
+  next.focus({ preventScroll: true });
+}
+
+// Another apartment chosen over the list: its violations first. The choice is kept in the markup, too, as the
+// example run puts the list back from it.
+function chooseApartment(choice) {
+  const rows = new Map([...document.querySelectorAll("#answer [data-violation]")].map((row) => [row.dataset.violation, row]));
+  for (const option of choice.options) option.toggleAttribute("selected", option.value === choice.value);
+  $("no-apartment")?.remove();
+  turnList(() => document.querySelector("#answer .violations").append(...listOrder(shown.violations, choice.value).map((v) => rows.get(v.id))));
 }
 
 // On the board, folded under the violation: what a missed date can cost, by its class. The
@@ -115,6 +192,7 @@ const NOT_FOUND = {
   outside: (r) => `This address is outside New York City (${esc(r.why)}). The copy covers the five boroughs.`,
   none: () => `No building at this address has open violations with a correct-by date in this copy
     (from ${esc(copy.meta.scope_cutoff)} on). It may have none, or only older ones.`,
+  "no-street": () => NO_STREET,
   unparsed: () => `Type a house number and a street, for example 19 E 109th St or 125-34 Sutphin Blvd, Queens.`,
 };
 
@@ -125,8 +203,8 @@ async function answer(text) {
   $("q").value = text;
   const r = await copy.find(text);
   if (r.kind === "found") {
-    current = r.hits;
-    showBuilding(r.building);
+    current = r.hits.map((hit) => ({ ...hit, apartment: r.apartment }));
+    showBuilding(r.building, { apartment: r.apartment });
     if (r.hits.length > 1) {
       $("answer").insertAdjacentHTML("afterbegin", trustedHtml(`<p class="also">Also matching: ${r.hits.slice(1).map((h, i) =>
         `<a href="#" data-hit="${i + 1}">${esc(h.label)}</a>`).join(" · ")}</p>`));
@@ -149,9 +227,8 @@ async function openExample(i) {
   // A new copy may have come online since this page was opened, without this building.
   if (!b) return answer(e.address);
   showBuilding(b);
-  const row = document.querySelector(`[data-violation="${CSS.escape(e.violation)}"]`);
-  row?.setAttribute("data-selected", "1");
-  row?.scrollIntoView({ block: "nearest" });
+  mark(e.violation);
+  document.querySelector(`[data-violation="${CSS.escape(e.violation)}"]`)?.scrollIntoView({ block: "nearest" });
   stats(t0, r0, null);
   document.body.dataset.answered = "found";
 }
@@ -180,10 +257,9 @@ function planRepair(id) {
   $("board-heading").focus({ preventScroll: true });
 }
 
-// The violation on the board, marked in the list.
+// The violation on the board, marked in the list and on the page.
 function select(id) {
-  document.querySelectorAll("[data-violation]").forEach((row) => row.removeAttribute("data-selected"));
-  document.querySelector(`[data-violation="${CSS.escape(id)}"]`)?.setAttribute("data-selected", "1");
+  mark(id);
   document.body.dataset.plan = id;
 }
 
@@ -194,8 +270,11 @@ document.addEventListener("click", (ev) => {
   if (el.matches("button[data-example]")) openExample(Number(el.dataset.example));
   if (el.dataset.hit !== undefined) {
     ev.preventDefault();
-    copy.building(current[Number(el.dataset.hit)]).then(showBuilding);
+    const hit = current[Number(el.dataset.hit)];
+    copy.building(hit).then((b) => showBuilding(b, { apartment: hit.apartment }));
   }
+  if (el.id === "show-all") showAll(el);
+  if (el.matches("button[data-send]")) sendRecord(el);
   if (el.matches("button[data-plan]")) {
     // In the example run the list is the recorded building's: a violation planned there is
     // planned live, from today's copy.
@@ -215,6 +294,7 @@ $("q").addEventListener("input", async () => {
   $("suggestions").innerHTML = trustedHtml(copy.suggest($("q").value).map((x) => `<option value="${esc(x.label)}">`).join(""));
 });
 $("search").addEventListener("submit", (ev) => { ev.preventDefault(); answer($("q").value); });
+$("answer").addEventListener("change", (ev) => { if (ev.target.id === "your-apartment") chooseApartment(ev.target); });
 $("license-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const r = await copy.license($("license-number").value, $("license-day").value || copy.today());
@@ -251,6 +331,11 @@ async function fromAddress() {
   const kept = plan && KeptBoard.read(shown?.label ?? q, plan);
   const button = [...document.querySelectorAll("button[data-plan]")].find((b) => b.dataset.plan === plan);
   if (button) planRepair(plan);
+  // A violation with no visit to plan, by the link of its record: marked, and in sight.
+  else if (plan && !kept) {
+    mark(plan);
+    document.querySelector("#answer [data-selected]")?.scrollIntoView({ block: "center" });
+  }
   if (!kept) return;
   Board.trackLive(Board.putBack(kept, { building: shown, violation: shown?.violations.find((v) => v.id === plan), sources: sources() }).then(() => {
     // Only what was kept has the violation: the rest of the page follows the board.
@@ -275,9 +360,8 @@ document.addEventListener("example-start", (ev) => {
   showBuilding(copy.describedAgain(building, asOf), { today: asOf, since: addDays(sources[0].copiedAtNewYork.slice(0, 10), -30) });
   showCost(building.violations.find((v) => v.id === violation));
   $("q").value = building.label;
-  document.querySelector(`[data-violation="${CSS.escape(violation)}"]`)?.setAttribute("data-selected", "1");
+  select(violation);
   document.body.dataset.answered = "found";
-  document.body.dataset.plan = violation;
 });
 document.addEventListener("example-end", () => {
   if (!beforeExample) return;

@@ -3,6 +3,7 @@
 // whether it is the receipt you were shown; the owner's limit as the check took it; whether the
 // visit follows from the receipt and who signed the answers it follows from; the booking, when one
 // came with the receipt; what no signature on it shows; and the visit.
+import { solve } from "./accord/index.js";
 import { VALID_LICENSE_STATUSES, placeOf, wholeBuilding } from "../js/nyc-copy.js";
 import { plain } from "../js/plain.js";
 import { PARTNERS, SITE_NAME } from "../js/site-config.js";
@@ -18,8 +19,10 @@ const isDay = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test
 const isTime = (value) => typeof value === "string" && isDay(value.slice(0, 10)) && /^T([01]\d|2[0-3]):[0-5]\d$/.test(value.slice(10));
 const dated = (date) => (isDay(date) ? day(date, { year: true }) : quoted(date));
 const timed = (window) => (isTime(window) ? time(window, { year: true }) : quoted(window));
-// The hours of a visit as an offer or an answer line can carry them (offer-line.js).
+// The hours of a visit, and the days after it on which its work is finished, as an offer or an answer line
+// can carry them (offer-line.js).
 const isHours = (value) => Number.isInteger(value) && value >= 1 && value <= 99;
+const isDays = (value) => Number.isInteger(value) && value >= 0 && value <= 99;
 // Where in the building, by the city's apartment field: "apartment 11E", "2nd floor", "basement".
 const placed = (apartment) => {
   if (apartment != null && typeof apartment !== "string") return quoted(apartment);
@@ -40,35 +43,44 @@ const VERDICTS = {
 const NOT_SIGNED_YET = "Nobody has signed the address and the violation on this receipt yet: a booking signed by the contractor's site covers them.";
 const NO_TENANT = "The visit follows from this receipt, but no tenant's answer is on it.";
 const NOT_OURS = `The visit follows from this receipt, but the owner's terms on it are not the ones ${SITE_NAME} works with: a limit, the violation's deadline and a valid license.`;
-const NO_LENGTH = `The visit follows from this receipt, but an offer on it does not say how long the visit takes or that it finishes the work. ${SITE_NAME} takes no such offer.`;
+const NO_LENGTH = `The visit follows from this receipt, but an offer on it does not say how long the visit takes. ${SITE_NAME} takes no such offer.`;
 const NO_DOOR_LENGTH = `The visit follows from this receipt, but the tenant's answer on it does not say how long a visit its yes covers. ${SITE_NAME} takes no such answer.`;
 
 // Whether the terms on a receipt are the ones this site makes a visit from (repair.js). Nobody signs
 // the owner's, so nothing but this rule shows that one was taken off or changed: the owner has a
 // limit, the deadline the contractors were told, which is the violation's, and a valid license, and
-// nothing else; next to the owner stand this site's partners only, with offers and answers only.
-function ourTerms({ subject }, parties) {
+// nothing else; next to the owner stand this site's partners only, with offers and answers only. The
+// owner of a late visit names no deadline, while the violation's has not passed (withDeadlineBack).
+function ourTerms({ asOf, subject }, parties) {
   const owner = parties.find((p) => p.id === "owner")?.terms ?? [];
   const { maxPrice, deadline, credential } = Object.fromEntries(owner.map((t) => [t.kind, t]));
-  return owner.length === 3 && Boolean(maxPrice && deadline && credential)
-    && deadline.date === subject?.correctBy && (!subject.violation || subject.violation.correctBy === subject.correctBy)
+  return owner.length === (deadline ? 3 : 2) && Boolean(maxPrice && credential)
+    && (deadline ? deadline.date === subject?.correctBy : isDay(subject?.correctBy) && subject.correctBy >= asOf) && (!subject.violation || subject.violation.correctBy === subject.correctBy)
     && credential.statuses.length === VALID_LICENSE_STATUSES.length && VALID_LICENSE_STATUSES.every((s) => credential.statuses.includes(s))
     && parties.every((p) => p.id === "owner" || (partnerOf(p.id) && p.terms.every((t) => t.kind === "access" || (t.kind === "offer" && t.credential))));
 }
 
-// The words for an offer or a tenant's answer that this site would not have taken: it agrees one visit,
-// whose hours the contractor signed, that finishes the work, and the tenant's yes is for visits up to
-// the hours that the tenant's page signed. null when every one of them is such.
+// A receipt of this site's terms on which the owner names no deadline: whether a visit on it finishes the work by
+// the violation's date all the same. The owner can take a late visit only when none does (takeLate in repair.js).
+// The offers on a receipt are within the owner's limit, so the one it stands for is left out of the question.
+function withDeadlineBack({ asOf, subject }, parties) {
+  return solve({ asOf, parties: parties.map((p) => (p.id !== "owner" ? p
+    : { ...p, terms: [...p.terms.filter((t) => t.kind !== "maxPrice"), { kind: "deadline", date: subject.correctBy }] })) }).agreed;
+}
+
+// The words for an offer or a tenant's answer that this site would not have taken: the contractor signed
+// how many hours its visit takes, and the tenant's yes is for visits up to the hours that the tenant's
+// page signed. null when every one of them is such.
 function noLength(terms) {
-  if (terms.some((t) => t.kind === "offer" && !finishesInOneVisit(t))) return NO_LENGTH;
+  if (terms.some((t) => t.kind === "offer" && !isHours(t.hours))) return NO_LENGTH;
   return terms.some((t) => t.kind === "access" && t.maxHours === undefined) ? NO_DOOR_LENGTH : null;
 }
-const finishesInOneVisit = (offer) => isHours(offer.hours) && offer.finishDays === 0;
 
 // result: what checkReceipt gave for the text, with the keys of the partner sites; fromLink: the
-// receipt's hash came in the same link. Returns { verdict, tone, lines }; tone: "yes" (green),
-// "no" (red) or "" (neither shown nor refuted).
-export function checkWords(result, text, { fromLink = false } = {}) {
+// receipt's hash came in the same link; records: what the city's record and the license registers have now
+// (lookUp in records.js), null when they could not be read. Returns { verdict, tone, lines }; tone: "yes"
+// (green), "no" (red) or "" (neither shown nor refuted).
+export function checkWords(result, text, { fromLink = false, records = null } = {}) {
   // Not JSON, not a receipt, a hash that is not one: the check's own sentence says it.
   if (!result.sha256) return { verdict: result.verdict, tone: result.tone, lines: result.lines };
   const receipt = JSON.parse(text);
@@ -81,19 +93,32 @@ export function checkWords(result, text, { fromLink = false } = {}) {
   const whole = Boolean(violation) && wholeBuilding(violation.apartment);
   // The check itself has nothing against it: then this page's own questions, the terms first.
   const passed = ["no-hash", "link", "good", "booked"].includes(result.outcome);
-  const own = !passed ? null : !ourTerms(receipt, parties) ? NOT_OURS : noLength(terms) ?? (noTenant && !whole ? NO_TENANT : null);
-  const verdict = own ?? VERDICTS[result.outcome] ?? result.verdict;
-  return { verdict, tone: own ? "" : result.tone, lines: linesOf(result, receipt, parties, { fromLink, noTenant, whole, verdict }) };
+  const ours = result.tone !== "no" && ourTerms(receipt, parties);
+  // The owner took a visit after the deadline: null with a deadline among the owner's terms.
+  const late = !ours || parties.find((p) => p.id === "owner").terms.some((t) => t.kind === "deadline") ? null : lateWords(receipt, parties);
+  const own = !passed ? null : !ours ? NOT_OURS : late?.verdict ?? noLength(terms) ?? (noTenant && !whole ? NO_TENANT : null);
+  const refuted = receipt.format === "accord-receipt/1" ? against(receipt, records) : null;
+  const red = result.tone === "no" ? null : refuted;
+  const verdict = red ?? own ?? VERDICTS[result.outcome] ?? result.verdict;
+  return { verdict, tone: red ? "no" : own ? "" : result.tone, lines: linesOf(result, receipt, parties, { fromLink, noTenant, whole, verdict, late: late?.line, refuted, records }) };
 }
 
-function linesOf(result, receipt, parties, { fromLink, noTenant, whole, verdict }) {
+// A visit after the deadline: a line when no visit on the receipt could finish the work by it, else the verdict.
+function lateWords(receipt, parties) {
+  const by = dated(receipt.subject.correctBy);
+  const start = "The owner's terms name no deadline: on this receipt's data";
+  return withDeadlineBack(receipt, parties) ? { verdict: `${start} a visit by ${by} was possible; ${SITE_NAME} allows a late visit only when none is.` }
+    : { line: `${start} no visit could finish the work by ${by}, the violation's date, and the owner took the earliest visit after it.` };
+}
+
+function linesOf(result, receipt, parties, { fromLink, noTenant, whole, verdict, late, refuted, records }) {
   const { booking } = result;
   const lines = [whatFor(receipt.subject)];
   if (!booking && lines[0] !== FOR_NOTHING && verdict !== VERDICTS.link) lines.push(NOT_SIGNED_YET);
   // The samples: those the receipt marks, and those this site knows as its own samples.
   const samples = parties.filter((p) => p?.sample === true || partnerOf(p?.id)?.sample);
-  const hoursOf = (d) => parties.flatMap((p) => p?.terms ?? []).find((t) => t?.kind === "offer" && t.id === d.offer)?.hours;
-  const when = (d) => (isTime(d.window) && isHours(hoursOf(d)) ? timeRange(d.window, hoursOf(d), { year: true }) : timed(d.window));
+  const offerOf = (d) => parties.flatMap((p) => p?.terms ?? []).find((t) => t?.kind === "offer" && t.id === d.offer);
+  const when = (d) => (isTime(d.window) && isHours(offerOf(d)?.hours) ? timeRange(d.window, offerOf(d).hours, { year: true }) : timed(d.window));
   const visit = (d) => `a visit by ${nameOf(d.party)}${samples.some((p) => p.id === d.party) ? " (sample site)" : ""} on ${when(d)}, for $${d.usd}`;
   if (samples.length) lines.push(sandbox(parties, samples));
   // A hash that came with the receipt shows nothing by itself, unless the contractor's site signed it.
@@ -111,12 +136,14 @@ function linesOf(result, receipt, parties, { fromLink, noTenant, whole, verdict 
     lines.push(`The visit follows from the receipt's own data: ${result.choiceFollows ? "yes" : "no"}`);
     if (result.choiceFollows) lines.push(whatItShows(result));
   }
+  if (late) lines.push(late);
   lines.push(...signatureLines(result, receipt.asOf, parties));
   const booked = booking && bookingLine(booking);
   if (booked && booked !== verdict) lines.push(booked);
-  if (known) lines.push(...notShown(parties));
+  if (known && refuted && refuted !== verdict) lines.push(refuted);
+  if (known) lines.push(...notShown(receipt, parties, records));
   if (known && noTenant) {
-    lines.push(whole
+    lines.push(whole && !["other", "elsewhere"].includes(records?.place?.state)
       ? "No tenant's answer is on this receipt: the violation is for the whole building, so no apartment door was asked about."
       : "No tenant's answer is on this receipt.");
   }
@@ -128,7 +155,14 @@ function linesOf(result, receipt, parties, { fromLink, noTenant, whole, verdict 
           : "The receipt's data is not complete; see Details.");
   }
   const d = receipt.decision;
-  if (d?.party && d.window) lines.push(`On the receipt: ${visit(d)}.`);
+  if (d?.party && d.window) {
+    lines.push(`On the receipt: ${visit(d)}.`);
+    // A visit that does not finish the work: what the receipt and the yes on it do not cover. Not on a receipt that does not check out.
+    if (isDays(offerOf(d)?.finishDays) && offerOf(d).finishDays > 0 && result.tone !== "no") {
+      lines.push(noTenant ? `Second visit: ${nameOf(d.party)} agrees its time at the first visit. It is not booked here.`
+        : `Second visit: ${nameOf(d.party)} agrees its time with the tenant at the first visit. It is not booked here, and the tenant's yes on this receipt is for the first visit only.`);
+    }
+  }
   if (result.recomputed && !result.choiceFollows) lines.push(`The check picks: ${visit(result.recomputed)}.`);
   return lines;
 }
@@ -204,8 +238,13 @@ function signatureLines({ signatures, bySample }, asOf, parties) {
 
 const NOBODY = (_, s) => `Not signed: nothing shows who gave the terms of ${quoted(s.party)}.`;
 const NO_SITE = (_, s) => `Not checked: this site does not know a party ${quoted(s.party)}, so it has no key to check its signature with.`;
+// What a contractor signed of its visits: one that finishes the work, or a first one and in how many days after it
+// the work is finished. Nothing of an offer that does not say both.
+const visits = ({ hours, finishDays }) => (!isHours(hours) || !isDays(finishDays) ? ""
+  : !finishDays ? `: one visit of ${hoursLong(hours)} that finishes the work`
+    : `: a first visit of ${hoursLong(hours)}; the work is finished ${finishDays} day${finishDays === 1 ? "" : "s"} later, on a second visit`);
 const CONTRACTOR = {
-  signed: (name, s, asOf, offer) => `Signed: a key of the site of ${name} signed this offer, dated ${dated(s.day)}${finishesInOneVisit(offer) ? `: one visit of ${hoursLong(offer.hours)} that finishes the work` : ""}.`,
+  signed: (name, s, asOf, offer) => `Signed: a key of the site of ${name} signed this offer, dated ${dated(s.day)}${visits(offer)}.`,
   sample: (name, s) => `Signed with the example key of ${name}: this offer, dated ${dated(s.day)}.`,
   unsigned: (name) => `Not signed: the site of ${name} signs its offers, and this one carries no signature. Nothing shows that the site gave it.`,
   unsignedUnread: (name) => `Not signed: this offer of ${name} carries no signature. The key file of its site could not be read just now.`,
@@ -241,17 +280,65 @@ const TENANT = {
   },
 };
 
-// What no signature shows: the status of a licence, which whoever wrote the receipt found in the
-// register, and an offer that is not there. A contractor of this site whose offer is not on the
-// receipt is named: it may have been over the owner's limit, not taken, such as one whose work needs a
-// second visit, or left off by hand.
-function notShown(parties) {
+// What the city's record and the license registers have now (records.js), against a receipt that says otherwise in a
+// way that no later change explains: the verdict. A violation keeps its address and its place there; a license that had
+// expired before the day of the receipt was not valid on it.
+function against(receipt, records) {
+  const { place, licenses } = records ?? {};
+  const { violation } = receipt.subject ?? {};
+  if (place?.state === "elsewhere") {
+    return `This receipt does not match the city's record: the city has violation ${plain(String(violation.id))} at ${plain(place.address)}, and the receipt gives another address.`;
+  }
+  if (place?.state === "other") {
+    const at = placeOf(place.apartment);
+    const city = at.whole ? "for the whole building" : at.floor ? `${/floor$/.test(at.floor) ? "on" : "in"} the ${at.floor}` : `in ${placed(place.apartment)}`;
+    const said = placeOf(plain(String(violation.apartment ?? "")));
+    return `This receipt does not match the city's record: the city has violation ${plain(String(violation.id))} ${city}, and the receipt says ${said.whole ? "the whole building" : said.floor ? `the ${said.floor}` : placed(violation.apartment)}.`;
+  }
+  const refuted = licenses?.find((l) => l.state === "refuted");
+  return refuted ? `This receipt does not match the license register: the license ${refuted.number} of ${nameOf(refuted.party)} expired on ${dated(refuted.now.expires)}, and the receipt of ${dated(receipt.asOf)} says ${standing(refuted.said)}.` : null;
+}
+
+// Where the violation is, next to the city's record of it: one that the copy does not have any more is nothing
+// against the receipt.
+function placeLine({ subject }, records) {
+  const { building, violation } = subject ?? {};
+  if (!(building?.id || building?.address) || !violation?.id) return [];
+  const { state, date, address } = records?.place ?? { state: "unread" };
+  const id = plain(String(violation.id));
+  if (state === "same") {
+    // The city may write a building another way by now, or the receipt another number of the same one.
+    const said = typeof building.address === "string" && building.address.trim();
+    return [`The city's record, by this site's copy of ${dated(date)}, has violation ${id} in the same place: ${plain(address)}, ${placed(violation.apartment)}.${said && said !== address ? ` The receipt writes the address as ${plain(said)}.` : ""}`];
+  }
+  if (state === "gone") return [`Violation ${id} is not in this site's copy of the city's open violations of ${dated(date)}: it may be closed, or more than 30 days past its deadline by now. So its place on the receipt could not be compared with the city's record.`];
+  return state === "unread" ? ["This site's copy of the city's record could not be read just now, so the place of the violation on the receipt was not compared with it."] : [];
+}
+
+// "Active", to Sep 30, 2027; as the register or the receipt has it.
+const standing = ({ status, expires }) => `${quoted(status)}${expires ? `, to ${dated(expires)}` : ""}`;
+function licenseLines({ asOf }, some, records) {
+  if (!some) return [];
+  const licenses = records?.licenses ?? [];
+  const [same, changed] = ["same", "changed"].map((state) => licenses.filter((l) => l.state === state));
+  const lines = same.length ? [`The license status on the receipt is not signed. Looked up again in this site's copies of the registers, ${same.length === 1 ? "it is" : "they are"} as the receipt says: ${list(same.map((l) => l.number))}.`] : [];
+  for (const l of changed) {
+    lines.push(`The license ${l.number} of ${nameOf(l.party)}: the register now ${l.now.status === null ? "does not have it" : `says ${standing(l.now)}`}, and the receipt of ${dated(asOf)} says ${l.said.status === null ? "that it was not there" : standing(l.said)}. It may have changed since.`);
+  }
+  if (!licenses.length || licenses.some((l) => l.state === "unread")) lines.push("The license status on the receipt is not signed, and the register could not be read just now to look it up again.");
+  return lines;
+}
+
+// What no signature shows: where the violation is and the status of a licence, which whoever wrote the
+// receipt found in the city's record and in the register, and an offer that is not there. A contractor of this site whose offer is not on the
+// receipt is named: it may have been over the owner's limit, dearer than the offer the owner took (take
+// in repair.js; the receipt does not tell the two apart), not taken by the board, or left off by hand.
+function notShown(receipt, parties, records) {
   const offers = (p) => (Array.isArray(p?.terms) ? p.terms : []).filter((t) => t?.kind === "offer");
-  const lines = [];
-  if (parties.some((p) => offers(p).some((t) => t.credential))) lines.push("The license status on the receipt is not signed, and this check does not look it up again.");
+  const lines = [...placeLine(receipt, records), ...licenseLines(receipt, parties.some((p) => offers(p).some((t) => t.credential)), records)];
   const absent = PARTNERS.filter((x) => x.role === "contractor" && !parties.some((p) => p?.id === x.id && offers(p).length));
   if (absent.length) {
-    lines.push(`Not on this receipt: ${list(absent.map((p) => nameOf(p.id)))}. A receipt names the offers that were taken, were within the owner's limit and finish the work in one visit. `
+    lines.push(`Not on this receipt: ${list(absent.map((p) => nameOf(p.id)))}. A receipt names the offers that were taken and were within the owner's limit, or cost no more than the offer the owner chose. `
       + "An answer left off a receipt leaves no trace on it.");
   }
   return lines;

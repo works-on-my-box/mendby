@@ -2,22 +2,25 @@
 // the design: the five sites served locally, the scripted model (no key, no cost) and the
 // failing routers of the scenario, in a headless Chromium.
 //
-//   node scenario/shots.mjs [--out dist/shots] [--copy dist/copy] [--only screen,screen]
+//   node scenario/shots.mjs [--out dist/shots] [--copy dist/copy] [--built DIR] [--width 1366|390] [--only screen,screen] [--audit]
 //
 // Each screen is <out>/<screen>-<width>.png as the visitor sees it, and for the board's
-// screens <screen>-<width>-board.png with the whole board. Every screen but "stale" reads a
-// copy of the copy dated today, so that the copy's age warning shows only where it is meant
-// to. Needs playwright-core and a Chromium, as scenario/run.mjs does.
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+// screens <screen>-<width>-board.png with the whole board. Every screen but "stale" is told that
+// the copy was made today, and "stale" that it was made ten days ago, so that the copy's age warning
+// shows only where it is meant to. --built: the main site built already, as for scenario/run.mjs.
+// Needs playwright-core and a Chromium, as scenario/run.mjs does.
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildParties } from "../parties/build.mjs";
 import { startSite } from "../parties/serve.mjs";
 import { buildSite } from "../site/build.mjs";
-import { NycCopy, pickExamples } from "../site/public/js/nyc-copy.js";
+import { addDays, NycCopy, pickExamples } from "../site/public/js/nyc-copy.js";
+import { textColours } from "./contrast.mjs";
 import { startFaultRouter } from "./fault-router.mjs";
+import { planButton, pressPlan } from "./press-plan.mjs";
 import { startRouter, MODEL } from "./scripted-router.mjs";
+import { buildSides } from "./sides.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -29,7 +32,9 @@ const want = (screen) => !ONLY || ONLY.includes(screen);
 const MAIN = "http://127.0.0.1:18080";
 const WIDTH = option("--width", null);
 const SIZES = [[1366, 900], [390, 844]].filter(([width]) => !WIDTH || String(width) === WIDTH);
-const TODAY_COPY = "copy-today/";
+const BUILT = option("--built", null) && path.resolve(option("--built", null));
+const SITE = path.join(BUILT ?? OUT, "site");
+const TRIAL_SITE = path.join(BUILT ?? OUT, "site-model");
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || "playwright-core");
@@ -38,20 +43,15 @@ const CHROMIUM = process.env.CHROMIUM_PATH;
 // ---- build and serve ----
 
 await mkdir(OUT, { recursive: true });
-await buildSite({ out: path.join(OUT, "site"), copy: COPY, runtime: path.join(ROOT, "runtime") });
 // The same site with its trial model, for the trial screens (served on the main site's origin
 // while they are taken; its function asks the scripted model).
-await buildSite({ out: path.join(OUT, "site-model"), copy: COPY, runtime: path.join(ROOT, "runtime"), siteModel: `${MAIN}/api/model` });
-await buildParties({ out: path.join(OUT, "parties"), callers: [MAIN], runtime: path.join(ROOT, "runtime") });
-const todayNewYork = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
-const dated = path.join(OUT, "site/public", TODAY_COPY);
-await cp(path.join(OUT, "site/public/copy"), dated, { recursive: true });
-const meta = JSON.parse(await readFile(path.join(dated, "meta.json"), "utf8"));
-await writeFile(path.join(dated, "meta.json"), JSON.stringify({ ...meta, copied_at_new_york: `${todayNewYork}T06:10-05:00`,
-  dataset_modified: new Date(Date.now() - 86_400_000).toUTCString() }));
-await cp(dated, path.join(OUT, "site-model/public", TODAY_COPY), { recursive: true });
+if (!BUILT) {
+  await buildSite({ out: SITE, copy: COPY, runtime: path.join(ROOT, "runtime") });
+  await buildSite({ out: TRIAL_SITE, copy: COPY, runtime: path.join(ROOT, "runtime"), siteModel: `${MAIN}/api/model` });
+}
+await buildSides({ root: ROOT, out: path.join(OUT, "parties"), built: BUILT, ids: ["larkspur", "thriftwell", "tenant-door", "tamarack"], callers: [MAIN] });
 const servers = [
-  await startSite(path.join(OUT, "site"), { host: "127.0.0.1", port: 18080 }),
+  await startSite(SITE, { host: "127.0.0.1", port: 18080 }),
   await startSite(path.join(OUT, "parties/larkspur"), { host: "127.0.0.1", port: 18081 }),
   await startSite(path.join(OUT, "parties/thriftwell"), { host: "127.0.0.1", port: 18082 }),
   await startSite(path.join(OUT, "parties/tenant-door"), { host: "::1", port: 18083 }),
@@ -65,13 +65,13 @@ const faults = await startFaultRouter({ port: 18092 });
 // keeps one for a minute per address).
 async function onTrialSite(fn, upstream = router.url) {
   await servers[0].close();
-  servers[0] = await startSite(path.join(OUT, "site-model"), { host: "127.0.0.1", port: 18080,
+  servers[0] = await startSite(TRIAL_SITE, { host: "127.0.0.1", port: 18080,
     env: { SITE_MODEL_UPSTREAM: upstream, SITE_MODEL_KEY: "scripted-model-needs-no-key" } });
   try {
     return await fn();
   } finally {
     await servers[0].close();
-    servers[0] = await startSite(path.join(OUT, "site"), { host: "127.0.0.1", port: 18080 });
+    servers[0] = await startSite(SITE, { host: "127.0.0.1", port: 18080 });
   }
 }
 
@@ -80,8 +80,10 @@ const fromDisk = async (url) => {
   const text = await readFile(fileURLToPath(url), "utf8");
   return { data: JSON.parse(text), bytes: text.length };
 };
-const copy = await new NycCopy({ copyBase: new URL(`site/public/${TODAY_COPY}`, `file://${OUT}/`).href,
-  dictBase: new URL("site/public/data/", `file://${OUT}/`).href, fetchJson: fromDisk }).open();
+const copy = await new NycCopy({ copyBase: new URL("public/copy/", `file://${SITE}/`).href,
+  dictBase: new URL("public/data/", `file://${SITE}/`).href, fetchJson: fromDisk }).open();
+// What the copy says of itself when it was made this many days ago.
+const madeAgo = (days) => ({ ...copy.meta, copied_at_new_york: `${addDays(copy.today(), -days)}T06:10-05:00`, dataset_modified: new Date(Date.now() - (days + 1) * 86_400_000).toUTCString() });
 const target = await (async () => {
   for (const e of pickExamples(copy.meta, copy.today(), 50).filter((x) => /Brooklyn$/.test(x.label))) {
     const b = await copy.building(e);
@@ -107,9 +109,10 @@ const made = [];
 let current = null;             // the page of the flow running now, for a picture when it fails
 
 // key: the visitor's model settings are saved (the scripted model, or a failing router);
-// none: no key at all.
-async function open([width, height], { key = "scripted" } = {}) {
+// none: no key at all. copied: how many days ago the copy was made.
+async function open([width, height], { key = "scripted", copied = 0 } = {}) {
   const context = await browser.newContext({ viewport: { width, height } });
+  await context.route("**/copy/meta.json", (route) => route.fulfill({ json: madeAgo(copied) }));
   if (key !== "none") {
     const fault = key !== "scripted";
     const store = JSON.stringify({ version: 1, selectedId: "shots", updatedAt: new Date().toISOString(),
@@ -154,57 +157,12 @@ async function shot(page, screen, width, { focus = null, board = false, block = 
   }
 }
 
-// --audit: the contrast of every text on the screen against what is behind it (WCAG AA: 4.5,
-// or 3 for large text), by colour pair, over all the screens taken.
+// --audit: the contrast of every text on the screen against what is behind it (contrast.mjs), by colour pair, over all
+// the screens taken; a pair below WCAG AA makes the run red.
 const AUDIT = args.includes("--audit");
 const pairs = new Map();
 async function audit(page, screen) {
-  const found = await page.evaluate(() => {
-    const parse = (c) => {
-      const m = /rgba?\(([^)]+)\)/.exec(c ?? "");
-      if (!m) return null;
-      const [r, g, b, a = 1] = m[1].split(/[\s,/]+/).filter(Boolean).map(Number);
-      return [r, g, b, a];
-    };
-    const over = (top, bottom) => [0, 1, 2].map((i) => top[i] * top[3] + bottom[i] * (1 - top[3])).concat(1);
-    const backOf = (el) => {
-      const layers = [];
-      for (let e = el; e; e = e.parentElement) {
-        const c = parse(getComputedStyle(e).backgroundColor);
-        if (c && c[3] > 0) layers.push(c);
-        if (c && c[3] === 1) break;
-      }
-      return layers.reverse().reduce((bg, layer) => over(layer, bg), [255, 255, 255, 1]);
-    };
-    const lum = (c) => c.slice(0, 3).map((v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
-      .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
-    const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
-    const hex = (c) => `#${c.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
-    const out = [];
-    const add = (el, colour, text, what) => {
-      const cs = getComputedStyle(el);
-      const back = backOf(el);
-      const fore = over(parse(colour), back);
-      const size = parseFloat(cs.fontSize);
-      const large = size >= 24 || (Number(cs.fontWeight) >= 700 && size >= 18.66);
-      out.push({ fore: hex(fore), back: hex(back), ratio: Math.round(ratio(fore, back) * 100) / 100, need: large ? 3 : 4.5,
-        disabled: Boolean(el.closest("button:disabled, input:disabled")), what, text: text.trim().slice(0, 40) });
-    };
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      const el = n.parentElement;
-      if (!n.textContent.trim() || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
-      const box = el.getBoundingClientRect();
-      if (box.width < 2 || box.height < 2 || getComputedStyle(el).clipPath === "inset(50%)") continue;
-      add(el, getComputedStyle(el).color, n.textContent, "text");
-    }
-    for (const input of document.querySelectorAll("input[placeholder]")) {
-      if (input.value || !input.checkVisibility({ checkVisibilityCSS: true })) continue;
-      add(input, getComputedStyle(input, "::placeholder").color, input.placeholder, "placeholder");
-    }
-    return out;
-  });
-  for (const x of found) {
+  for (const x of await textColours(page)) {
     const key = `${x.fore} on ${x.back}, ${x.need === 3 ? "large" : "normal"}${x.disabled ? ", disabled" : ""}`;
     const seen = pairs.get(key) ?? { ...x, screens: new Set(), count: 0 };
     seen.count += 1;
@@ -213,8 +171,8 @@ async function audit(page, screen) {
   }
 }
 
-async function ready(page, query = "", copyAt = TODAY_COPY) {
-  await page.goto(`${MAIN}/?copy=${encodeURIComponent(copyAt)}${query ? `&q=${encodeURIComponent(query)}` : ""}`);
+async function ready(page, query = "") {
+  await page.goto(`${MAIN}/${query ? `?q=${encodeURIComponent(query)}` : ""}`);
   await page.waitForSelector("body[data-ready]");
   await page.waitForFunction(() => !/Connecting/.test(document.querySelector("#assistant-status")?.textContent ?? ""), null, { timeout: 30_000 });
 }
@@ -223,7 +181,7 @@ async function plan(page, limit = 400, on = target, before = null) {
   await ready(page, on.building.label);
   await page.waitForSelector(`[data-building="${on.building.id}"]`);
   if (before) await before();
-  await page.click(`[data-plan="${on.violation.id}"]`);
+  await pressPlan(page, on.violation.id);
   await page.waitForSelector("#board:not([hidden])");
   await page.fill("#owner-limit", String(limit));
   await page.dispatchEvent("#owner-limit", "change");
@@ -233,6 +191,9 @@ async function plan(page, limit = 400, on = target, before = null) {
   await page.locator("#owner-limit").blur();
   await page.waitForTimeout(200);
 }
+
+// How many contractors the board asks in step 1, each on a card of its own.
+const contractorCards = (page) => page.locator("#contractor-cards [data-party]").count();
 
 // One step, the visitor answering every card with Allow (or as given) and opening the
 // contractor's window from its card on the board (or from the chat, when the chat has opened
@@ -448,11 +409,12 @@ const FLOWS = {
     await router.control({ scenario: "shots", tag: null, fail: null });
     await context.close();
   },
-  // The provider takes three requests a minute: step 1 got its answers, step 2 counts down.
+  // The provider takes no more requests a minute than step 1 needs: it got its answers, and step 2 counts down.
   async "provider-minute"(size) {
     const { context, page, width } = await open(size);
-    await router.control({ scenario: `shots-minute-${width}`, tag: "step 1", perMinute: 3 });
     await plan(page);
+    // One call to send the requests and one of each contractor's assistant.
+    await router.control({ scenario: `shots-minute-${width}`, tag: "step 1", perMinute: 1 + await contractorCards(page) });
     await step(page, 1);
     await step(page, 2);
     await shot(page, "provider-minute", width, { focus: "#board-message", block: "center", board: true });
@@ -478,7 +440,7 @@ const FLOWS = {
     await page.waitForTimeout(25_000);
     await shot(page, "running", width, { focus: "#board-activity", block: "center", board: true });
     if (want("provider-silent")) {
-      await page.waitForSelector('#board-message[data-tone="refusal"]', { timeout: 50_000 });
+      await page.waitForSelector('#board-message[data-tone="wait"]', { timeout: 50_000 });
       await shot(page, "provider-silent", width, { focus: "#board-message", block: "center", board: true });
     }
     await context.close();
@@ -549,14 +511,14 @@ const FLOWS = {
     const tabs = log.length;
     await tabTo(page, (at) => at.name === "Plan the repair");
     const before = log.length - tabs;
-    await page.focus(`[data-plan="${target.violation.id}"]`);
+    await (await planButton(page, target.violation.id)).focus();
     await where(page, `focus on the target violation's button (the first came after ${before} Tab presses)`);
     await page.keyboard.press("Enter");
     await until((at) => at.id === "board-heading");
     await tabTo(page, (at) => at.name === "#owner-limit", 10);
     await page.keyboard.press("Control+A");
     await page.keyboard.type("400");
-    for (const [n, cards] of [[1, 2], [2, 1], [3, 1]]) {
+    for (const [n, cards] of [[1, await contractorCards(page)], [2, 1], [3, 1]]) {
       await tabTo(page, (at) => at.name === `step ${n}`, 15);
       await page.keyboard.press("Enter");
       for (let c = 0; c < cards; c++) {
@@ -621,7 +583,7 @@ const FLOWS = {
       await note("the example opens");
       await tabTo((at) => at.name === "Exit", 3);
       await tabTo((at) => at.name === "Run it live", 3);
-      for (const [n, cards] of [[1, 2], [2, 1], [3, 1]]) {
+      for (const [n, cards] of [[1, await contractorCards(page)], [2, 1], [3, 1]]) {
         if ((await note(`before step ${n}`)).name !== `step ${n}`) await tabTo((at) => at.name === `step ${n}`, 15);
         await page.keyboard.press("Enter");
         for (let c = 0; c < cards; c++) {
@@ -643,7 +605,7 @@ const FLOWS = {
   // The about page: how it works, real and sample, privacy, for contractors; and its foot.
   async about(size) {
     const { context, page, width } = await open(size, { key: "none" });
-    await page.goto(`${MAIN}/about.html?copy=${encodeURIComponent(TODAY_COPY)}`);
+    await page.goto(`${MAIN}/about.html`);
     await page.waitForFunction(() => /made on/.test(document.querySelector("#copy-date")?.textContent ?? ""), null, { timeout: 30_000 });
     await shot(page, "about", width);
     if (want("about")) {
@@ -655,8 +617,8 @@ const FLOWS = {
   },
   // The copy is older than three days: the first screen and the building say so.
   async stale(size) {
-    const { context, page, width } = await open(size);
-    await ready(page, target.building.label, "copy/");
+    const { context, page, width } = await open(size, { copied: 10 });
+    await ready(page, target.building.label);
     await page.waitForSelector(`[data-building="${target.building.id}"]`);
     await shot(page, "stale", width);
     await context.close();
@@ -700,7 +662,9 @@ if (AUDIT) {
   const rows = [...pairs.entries()].sort((a, b) => a[1].ratio - b[1].ratio).map(([key, x]) => ({ pair: key, ratio: x.ratio, need: x.need,
     pass: x.disabled ? "disabled control (exempt)" : x.ratio >= x.need ? "yes" : "NO", texts: x.count, example: x.text, what: x.what, screens: [...x.screens].length }));
   await writeFile(path.join(OUT, "contrast.json"), JSON.stringify(rows, null, 1));
-  console.log(`contrast: ${rows.length} colour pairs, ${rows.filter((r) => r.pass === "NO").length} below AA`);
+  const low = rows.filter((r) => r.pass === "NO");
+  console.log(`contrast: ${rows.length} colour pairs, ${low.length} below AA${low.map((r) => `; ${r.pair} ${r.ratio} "${r.example}"`).join("")}`);
+  if (low.length) process.exitCode = 1;
 }
 await browser.close();
 await router.close();

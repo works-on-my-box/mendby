@@ -8,7 +8,7 @@
         "spareDays": 9
       }
     ],
-    "offer": "LK-4Y889KRPJQKZ",
+    "offer": "LK-4Y889KRDGW7E",
     "party": "larkspur",
     "usd": 310,
     "window": "2026-12-09T09:00"
@@ -20,8 +20,8 @@
       "role": "contractor",
       "sample": true,
       "signed": {
-        "sig": "iLS36HylEhNDsAVFCF9JoolNA55sDDj6bpka_qpyWaJq26te4khxtK2RElRe7tLxW0lydizwC0JfB71HpDVLDA",
-        "statement": "{\"format\":\"accord-signed/1\",\"party\":\"larkspur\",\"sample\":true,\"day\":\"2026-12-07\",\"validUntil\":\"2026-12-09\",\"terms\":[{\"kind\":\"offer\",\"id\":\"LK-4Y889KRPJQKZ\",\"usd\":310,\"windows\":[\"2026-12-09T09:00\",\"2026-12-09T13:00\",\"2026-12-10T09:00\"],\"hours\":2,\"finishDays\":0}],\"licence\":\"SAMPLE-HIC-1001\",\"about\":{\"work\":\"plaster_paint\",\"borough\":\"BROOKLYN\",\"correctBy\":\"2026-12-18\"}}"
+        "sig": "zhiWOAK1ZQt46hp5j2Y4emJIqA1u19ZzNmVuLHoBmGdl5cngweOsi_esbl95eUKQUBGYVfhuWLJbSavtGMXFBQ",
+        "statement": "{\"format\":\"accord-signed/1\",\"party\":\"larkspur\",\"sample\":true,\"day\":\"2026-12-07\",\"validUntil\":\"2026-12-09\",\"terms\":[{\"kind\":\"offer\",\"id\":\"LK-4Y889KRDGW7E\",\"usd\":310,\"windows\":[\"2026-12-09T09:00\",\"2026-12-09T13:00\",\"2026-12-10T09:00\"],\"hours\":4,\"finishDays\":0}],\"licence\":\"SAMPLE-HIC-1001\",\"about\":{\"work\":\"plaster_paint\",\"borough\":\"BROOKLYN\",\"correctBy\":\"2026-12-18\"}}"
       },
       "terms": [
         {
@@ -31,8 +31,8 @@
             "status": "Active"
           },
           "finishDays": 0,
-          "hours": 2,
-          "id": "LK-4Y889KRPJQKZ",
+          "hours": 4,
+          "id": "LK-4Y889KRDGW7E",
           "kind": "offer",
           "usd": 310,
           "windows": [
@@ -70,8 +70,8 @@
       "role": "tenant",
       "sample": true,
       "signed": {
-        "sig": "IaXoxTScwQ8swsPb3xFqCcLmwzZ0BZ1-kHXqgn85_o8YBMa2a4ZCNuc6iKBZksM763hxUOVOX_52A-0MYx09Cg",
-        "statement": "{\"format\":\"accord-signed/1\",\"party\":\"tenant-door\",\"sample\":true,\"day\":\"2026-12-07\",\"terms\":[{\"kind\":\"access\",\"answers\":{\"2026-12-08T09:00\":\"no\",\"2026-12-08T13:00\":\"no\",\"2026-12-09T09:00\":\"yes\",\"2026-12-09T13:00\":\"yes\",\"2026-12-10T09:00\":\"yes\"},\"maxHours\":3}]}"
+        "sig": "46HnZZRVR0P0_oYC6lR5VAed3N24Q7bqpUP1DE91Id7sZlVz_rZfiX5JdNvG86WmGCRWLwf1MKghBxuK0pASBA",
+        "statement": "{\"format\":\"accord-signed/1\",\"party\":\"tenant-door\",\"sample\":true,\"day\":\"2026-12-07\",\"terms\":[{\"kind\":\"access\",\"answers\":{\"2026-12-08T09:00\":\"no\",\"2026-12-08T13:00\":\"no\",\"2026-12-09T09:00\":\"yes\",\"2026-12-09T13:00\":\"yes\",\"2026-12-10T09:00\":\"yes\"},\"maxHours\":4}]}"
       },
       "terms": [
         {
@@ -83,7 +83,7 @@
             "2026-12-10T09:00": "yes"
           },
           "kind": "access",
-          "maxHours": 3
+          "maxHours": 4
         }
       ]
     },

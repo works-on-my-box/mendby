@@ -15,7 +15,7 @@ try {
   page.on("request", r => {
     if (/^https?:/.test(r.url()) && new URL(r.url()).origin !== site.origin) foreign.push(new URL(r.url()).origin);
   });
-  await page.goto(site.origin);
+  await page.goto(site.origin, { timeout: 30_000 }); // the first page of a browser that has just started
   await page.waitForSelector("#ns-input", { state: "attached" });
   assert.equal(await page.locator("#assistant").count(), 1);
   assert.equal(await page.locator("#board").isVisible(), false);

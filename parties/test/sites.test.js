@@ -83,6 +83,56 @@ test("the contractors come from one template: same files, different data and col
   assert.equal(new Set([a, b, c].map((offer) => offer.licence)).size, 3);
 });
 
+// The contractors' names for the action that gives an offer and for what it asks: trade, borough, deadline.
+const ACTIONS = { larkspur: ["get_offer", "trade", "borough", "correctBy"], tamarack: ["price_job", "job", "boro", "finish_before"], thriftwell: ["quote", "work", "area", "due"] };
+
+test("each contractor's site has an action of its own for the offer, with its own names; what its server answers is the same to the byte", async () => {
+  // In Node a site's module finds its server at a file: address; the server runs here over HTTP.
+  const realFetch = globalThis.fetch;
+  const said = [];
+  globalThis.fetch = async (url, init) => {
+    const at = String(url).indexOf("/public/api/");
+    if (at < 0) return realFetch(url, init);
+    const site = Object.values(sites).find(({ dir }) => String(url).startsWith(pathToFileURL(dir).href));
+    const response = await realFetch(`${site.origin}${String(url).slice(at + "/public".length)}`, init);
+    said.push(await response.clone().text());
+    return response;
+  };
+  try {
+    for (const id of CONTRACTORS) {
+      const [name, ...fields] = ACTIONS[id];
+      const pub = path.join(sites[id].dir, "public");
+      const text = (rel) => readFile(path.join(pub, rel), "utf8");
+      const { text: direct } = await fetchText(sites[id], "/api/offer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(job()) });
+      const { trade, borough, correctBy } = job();
+      const args = { [fields[0]]: trade, [fields[1]]: borough, [fields[2]]: correctBy };
+      for (const [rel, shared] of [["site-actions.js", [name]], ["bridge/bridge-actions.js", [name, "book_visit"]]]) {
+        const actions = [];
+        (await import(pathToFileURL(path.join(pub, rel)).href)).registerActions({ register: (d) => actions.push(d) });
+        assert.deepEqual(actions.map((d) => d.name), shared, `${id}, ${rel}`);
+        const { inputSchema, effect, description, execute } = actions[0];
+        assert.deepEqual([Object.keys(inputSchema.properties), inputSchema.required, inputSchema.additionalProperties, effect], [fields, fields, false, "read"]);
+        assert.deepEqual([inputSchema.properties[fields[0]].enum, inputSchema.properties[fields[1]].enum.length, inputSchema.properties[fields[2]].format], [["carpentry", "plaster_paint", "doors_floors"], 5, "date"]);
+        assert.match(description, /sealed offer/);
+        assert.deepEqual(await execute(args), JSON.parse(direct));
+        assert.equal(said.pop(), direct, `${id}: the same answer, to the byte`);
+      }
+      // The assistant is told of this action, and nothing on the site names another contractor's.
+      const net = JSON.parse(await text(`${id}_repairs.network.json`));
+      assert.deepEqual(net.tools[0].tools, [`website_${name}`, "website_book_visit"]);
+      assert.deepEqual(net.tools.slice(1), net.tools[0].tools.map((tool) => ({ name: tool, toolbox: tool })));
+      assert.ok(net.tools[0].instructions.includes(`call website_${name} once, with ${fields[0]} (the kind of work), ${fields[1]} (the borough) and ${fields[2]} (the correct-by date)`), net.tools[0].instructions);
+      assert.deepEqual(JSON.parse(await text("agent-manifest.json")).actions.agentTools, [name, "book_visit"]);
+      for (const rel of await readdir(pub, { recursive: true })) {
+        if (!/\.(js|json|html|hocon)$/.test(rel)) continue;
+        for (const [other] of CONTRACTORS.filter((c) => c !== id).map((c) => ACTIONS[c])) assert.doesNotMatch(await text(rel), new RegExp(`"${other}"|website_${other}\\b|from ${other}\\b`), `${id} ${rel}`);
+      }
+    }
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 test("booking: own offer and window are booked with the receipt hash; another contractor's id is refused", async () => {
   const offer = await call(sites.larkspur, "offer", job());
   const theirs = await call(sites.thriftwell, "offer", job());
@@ -246,7 +296,7 @@ test("each site signs what it answers, with a key of its own party file: an offe
   assert.deepEqual(JSON.parse(times.statement), { format: "offered-times/1", party: "larkspur", day: today, validUntil: addDays(today, 2), windows });
   const given = await answer(windows, [times]);
   assert.deepEqual(await readSigned(given.signed, await keysOf("tenant-door")), answerStatement({ id: "tenant-door", sample: true }, given, today));
-  assert.equal(given.maxHours, 3);
+  assert.equal(given.maxHours, 4);
 });
 
 test("server files are not served: private terms, signing keys, functions, shared code, the headers file", async () => {

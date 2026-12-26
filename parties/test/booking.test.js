@@ -79,13 +79,16 @@ test("a visit inside an apartment is not booked without the tenant's signed yes 
 });
 
 test("a yes for shorter visits than this one books nothing inside an apartment; one that names no length does, as before", async () => {
+  const TWO = [2, "The tenant's yes covers a visit of up to 1 hour; this visit takes 2 hours."];
+  const visits = { larkspur: [4, "The tenant's yes covers a visit of up to 3 hours; this visit takes 4 hours."], tamarack: TWO, thriftwell: TWO };
   for (const id of CONTRACTORS) {
-    assert.equal(offers[id].hours, 2);
-    const short = await door(id, { maxHours: 1 });
-    await refused(id, booking(id, { door: short }), "The tenant's yes covers a visit of up to 1 hour; this visit takes 2 hours.", id);
+    const [hours, reason] = visits[id];
+    assert.equal(offers[id].hours, hours);
+    const short = await door(id, { maxHours: hours - 1 });
+    await refused(id, booking(id, { door: short }), reason, id);
     // A no is a no, whatever the length.
     await refused(id, booking(id, { door: short, window: offers[id].windows[0] }), `The tenant's page said no to ${offers[id].windows[0]}.`, id);
-    for (const maxHours of [2, 3, undefined]) assert.equal((await post(id, "book", booking(id, { door: await door(id, { maxHours }) }))).ok, true, `${id}: up to ${maxHours}`);
+    for (const maxHours of [hours, hours + 1, undefined]) assert.equal((await post(id, "book", booking(id, { door: await door(id, { maxHours }) }))).ok, true, `${id}: up to ${maxHours}`);
     // The common parts of a building have no tenant's door: nobody's yes is looked at.
     assert.equal((await post(id, "book", booking(id, { place: { ...place, apartment: null }, door: short }))).ok, true);
   }

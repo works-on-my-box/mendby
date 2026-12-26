@@ -2,16 +2,20 @@
 // an AI provider loads the page anew (Save and start, Delete setup, a provider's sign-in and the way back).
 // Kept in the tab's session storage, which goes with the tab: the day in New York, the building and the violation
 // as they were at Plan the repair, what the receipt says of the copy, and, in the order they came, each limit the
-// owner gave and each answer that counted, as that partner's own page returned it, with its signature. An answer
-// that was refused is not kept, nor are the contact details, which the page never gets.
+// owner gave, each choice of the owner's (a visit after the deadline, another offer that fits, back to the earliest)
+// and each answer that counted, as that partner's own page returned it, with its signature. An answer that was
+// refused is not kept, nor are the contact details, which the page never gets.
 //
 // Nothing that is kept is believed. The page works the board out again on a repair of its own (workedOutAgain),
-// through the same two ways in as live, setOwnerLimit and takeAnswer: the signatures, the day, the licenses, the
-// receipt and the booking are checked again, with the keys that the partners' sites publish now. The board gets the
-// whole of it or nothing. No model is asked, and of the partners' sites only their key files.
+// through the same ways in as live, setOwnerLimit, takeLate, take, backToEarliest and takeAnswer: the signatures,
+// the day, the licenses, the receipt and the booking are checked again, with the keys that the partners' sites
+// publish now. The board gets the whole of it or nothing. No model is asked, and of the partners' sites only their
+// key files.
 import { Repair } from "./repair.js";
 
-const ITEM = "mendby.board/1";
+const ITEM = "mendby.board/2";
+// The version before had limits and answers only, written the same way: a tab open since then is read as well.
+const BEFORE = "mendby.board/1";
 
 // The signature under what a partner's page returned: next to an answer line, or a booking's.
 const signedOf = (value) => value?.sly_data?.signed ?? value?.signed;
@@ -29,6 +33,16 @@ export const KeptBoard = {
     this.add(repair, { limit: repair.ownerLimit });
   },
 
+  // The owner took the earliest visit after the deadline (Repair.takeLate).
+  late(repair) {
+    this.add(repair, { late: true });
+  },
+
+  // The owner took another offer that fits (Repair.take), or went back to the earliest visit (Repair.backToEarliest).
+  take(repair) {
+    this.add(repair, { take: repair.taken?.offerId ?? null });
+  },
+
   // A partner's answer counted. booking: what it became on the board, when it is one; returned: what the partner's page
   // returned in the message. Of it the value that counted is kept, the one with the signature the board has.
   answer(repair, partner, booking, returned) {
@@ -44,9 +58,11 @@ export const KeptBoard = {
     if (!now) return;
     const today = repair.today();
     if (now.day !== today && !repair.booking) {
-      // The page stayed open past midnight: what counts today is the limit and the offers on the board, this one among them.
+      // The page stayed open past midnight: what counts today is the limit, the offers on the board, this one among them,
+      // and what the owner has chosen of them.
       now.day = today;
-      now.log = [{ limit: repair.ownerLimit }, ...[...repair.offers.values()].map(({ partner, line, signed, times }) => ({ from: partner, step: 1, gave: { line, signed, times } }))];
+      now.log = [{ limit: repair.ownerLimit }, ...[...repair.offers.values()].map(({ partner, line, signed, times }) => ({ from: partner, step: 1, gave: { line, signed, times } })),
+        ...(repair.late ? [{ late: true }] : []), ...(repair.taken ? [{ take: repair.taken.offerId }] : [])];
     } else now.log.push(entry);
     now.receipt = repair.receipt?.sha256 ?? null;
     try {
@@ -60,14 +76,14 @@ export const KeptBoard = {
 
   // Plan the repair pressed: the board before it is over.
   forget() {
-    try { sessionStorage.removeItem(ITEM); } catch {}
+    try { for (const item of [ITEM, BEFORE]) sessionStorage.removeItem(item); } catch {}
   },
 
   // What the tab keeps of the repair of this building and violation, which the page's address names; null when it
   // keeps nothing of it. What cannot be read is no board either, but something was there: { log: null }.
   read(label, violationId) {
     let text = null;
-    try { text = sessionStorage.getItem(ITEM); } catch {}
+    try { text = sessionStorage.getItem(ITEM) ?? sessionStorage.getItem(BEFORE); } catch {}
     if (text === null) return null;
     try {
       const kept = JSON.parse(text);
@@ -96,14 +112,14 @@ export const KeptBoard = {
       if (!violation) return null;
       repair.start(building, violation);
       let booked = null;
-      for (const { limit, from, step, gave } of kept.log) {
+      for (const { limit, late, take, from, step, gave } of kept.log) {
         let taken;
         if (from) taken = await repair.takeAnswer(from, "", { step, returned: [gave] });
         else {
           // As on the board (Board.setLimit): a booking comes back only with the receipt it was made for.
           booked = repair.booking ?? booked;
           repair.booking = null;
-          taken = await repair.setOwnerLimit(limit);
+          taken = late ? await repair.takeLate() : take ? await repair.take(take) : take === null ? await repair.backToEarliest() : await repair.setOwnerLimit(limit);
           if (booked && repair.receipt?.sha256 === booked.receiptSha256) repair.booking = booked;
         }
         if (!taken.ok) return null;

@@ -31,10 +31,10 @@ before(async () => {
 
 const DAY = "2026-12-24";
 const VALID = { number: "1", status: "Active", expires: null };
-// offers: { id: [usd, windows, credential?] }; answers: null with no tenant.
+// offers: { id: [usd, windows, credential?, finishDays?] }; answers: null with no tenant.
 const deal = (offers, { limit = 400, answers = null, by = "2027-01-20" } = {}) => ({ asOf: DAY, parties: [
   { id: "owner", terms: [{ kind: "maxPrice", usd: limit, visibility: "private" }, { kind: "deadline", date: by }, { kind: "credential", label: "License", statuses: ["Active"] }] },
-  ...Object.entries(offers).map(([id, [usd, windows, credential = VALID]]) => ({ id, terms: [{ kind: "offer", id: `${id}-1`, usd, windows, credential }] })),
+  ...Object.entries(offers).map(([id, [usd, windows, credential = VALID, finishDays]]) => ({ id, terms: [{ kind: "offer", id: `${id}-1`, usd, windows, finishDays, credential }] })),
   ...(answers ? [{ id: "tenant", terms: [{ kind: "access", answers }] }] : [])] });
 const at = (d, limit) => {
   const { agreed, decision } = solve({ ...d, parties: d.parties.map((p) => (p.id === "owner" ? { ...p, terms: p.terms.map((t) => (t.kind === "maxPrice" ? { ...t, usd: limit } : t)) } : p)) });
@@ -67,6 +67,13 @@ test("a dearer offer, or one at the same price, comes with no limit: none makes 
   assert.deepEqual(alsoFits(d).map(row), [["dearer", "2026-12-28T13:00", 245.5, 0, -35.5, null], ["same", "2026-12-29T09:00", 210, 1, 0, null], ["cheapest", "2027-01-02T09:00", 180, 5, 30, 210]]);
 });
 
+test("work finished on a second visit: the days are counted between the days the work is finished, never below 0", () => {
+  // The first visit of the slow offer is a day before the picked one, and its work is finished two days after it.
+  const d = deal({ quick: [290, ["2026-12-29T13:00"]], slow: [219, ["2026-12-28T09:00"], VALID, 3], same: [250, ["2026-12-28T13:00"], VALID, 1] });
+  assert.equal(solve(d).decision.party, "same");
+  assert.deepEqual(alsoFits(d).map(row), [["quick", "2026-12-29T13:00", 290, 0, -40, null], ["slow", "2026-12-28T09:00", 219, 2, 31, 250]]);
+});
+
 test("on 2,000 made deals every offer that fits alone is named once, and a limit picks it exactly from its own price to below limitBelow, or never", () => {
   // The same deals every time (mulberry32).
   let seed = 7;
@@ -80,7 +87,8 @@ test("on 2,000 made deals every offer that fits alone is named once, and a limit
   let never = 0;
   for (let i = 0; i < 2000; i += 1) {
     const times = () => Array.from({ length: 3 }, () => `${addDays(DAY, 1 + random(8))}T${["09", "13"][random(2)]}:00`);
-    const offers = Object.fromEntries(["a", "b", "c", "d"].slice(0, 2 + random(3)).map((id) => [id, [150 + 25 * random(8), times(), random(5) ? VALID : { ...VALID, status: "Expired" }]]));
+    const offers = Object.fromEntries(["a", "b", "c", "d"].slice(0, 2 + random(3)).map((id) => [id, [150 + 25 * random(8), times(), random(5) ? VALID : { ...VALID, status: "Expired" }, random(3) ? 0 : 1 + random(4)]]));
+    const finished = (id, window) => addDays(window.slice(0, 10), offers[id][3]);
     const answers = random(3) ? Object.fromEntries(Object.values(offers).flatMap(([, w]) => w).map((w) => [w, random(3) ? "yes" : "no"])) : null;
     const d = deal(offers, { limit: 150 + 25 * random(9), answers, by: addDays(DAY, 4 + random(6)) });
     const picked = solve(d);
@@ -91,6 +99,8 @@ test("on 2,000 made deals every offer that fits alone is named once, and a limit
     const limits = [100, ...new Set(Object.values(offers).flatMap(([usd]) => [usd - 0.01, usd]))];
     for (const o of others) {
       assert.equal(alone(o.party).decision.window, o.window);
+      assert.ok(o.laterDays >= 0);
+      assert.equal(addDays(finished(picked.decision.party, picked.decision.window), o.laterDays), finished(o.party, o.window));
       for (const limit of limits) assert.equal(at(d, limit) === o.party, o.limitBelow !== null && limit >= o.usd && limit < o.limitBelow, `${JSON.stringify(o)} at ${limit}`);
       named += 1;
       never += o.limitBelow === null ? 1 : 0;
@@ -99,18 +109,22 @@ test("on 2,000 made deals every offer that fits alone is named once, and a limit
   assert.ok(named > 800 && never > 200 && named - never > 200, `${named} named, ${never} of them with no limit`);
 });
 
-test("in words: when, how much less or more, and the limit that picks it, or that none does", () => {
-  const say = (o) => alsoFitsWords({ contractor: "Sample Tamarack Repairs", window: "2026-12-30T09:00", usd: 210, laterDays: 2, lessUsd: 35, limitBelow: 245, atOnce: true, ...o }, "2026-12-28T13:00", { today: DAY })
-    .replaceAll("\u00a0", " ");
-  assert.equal(say({}), "Also fits: Tamarack Repairs, Wed Dec 30, 9 AM, $210 — 2 days later, $35 less. Set your limit below $245 and the code picks it.");
-  assert.match(say({ laterDays: 1 }), / — 1 day later, \$35 less\. /);
-  assert.match(say({ laterDays: 0, window: "2026-12-28T15:00" }), /, Mon Dec 28, 3 PM, \$210 — later the same day, \$35 less\. /);
-  assert.match(say({ laterDays: 0, window: "2026-12-28T13:00" }), /, Mon Dec 28, 1 PM, \$210 — at the same time, \$35 less\. /);
-  assert.equal(say({ usd: 260.5, lessUsd: -15.5, limitBelow: null }), "Also fits: Tamarack Repairs, Wed Dec 30, 9 AM, $260.5 — 2 days later, $15.5 more. At any limit another offer comes first.");
-  assert.match(say({ usd: 245, lessUsd: 0, limitBelow: null }), / — 2 days later, the same price\. At any limit another offer comes first\.$/);
-  // Cheaper than the picked one, and another offer that comes first costs no more: no limit picks it.
-  assert.match(say({ limitBelow: null }), /, \$35 less\. At any limit another offer comes first\.$/);
-  assert.match(say({ atOnce: false }), / Set your limit below \$245 and press step 2 again: the code then picks it\.$/);
+test("in words: when, how much later its work is finished and how much less it costs; or why the code never picks it", () => {
+  const picked = "2026-12-28T13:00";
+  const say = (o) => alsoFitsWords({ contractor: "Sample Tamarack Repairs", window: "2026-12-31T09:00", usd: 219, laterDays: 5, lessUsd: 71, limitBelow: 290, behind: null, ...o }, picked).replaceAll("\u00a0", " ");
+  assert.equal(say({}), "Also fits: Tamarack Repairs, Thu, Dec 31, 9 AM, $219 — finished 5 days later, $71 less.");
+  assert.match(say({ laterDays: 1 }), / — finished 1 day later, \$71 less\.$/);
+  assert.match(say({ laterDays: 0 }), / — finished the same day, \$71 less\.$/);
+  assert.equal(say({ window: "2027-01-02T09:00" }), "Also fits: Tamarack Repairs, Sat, Jan 2, 9 AM, $219 — finished 5 days later, $71 less.");
+  // No cheaper than the picked one: at any limit that takes it, the picked one or another comes first.
+  for (const lessUsd of [0, -15.5]) assert.equal(say({ usd: 290 - lessUsd, lessUsd, limitBelow: null }), `Also fits: Tamarack Repairs, Thu, Dec 31, 9 AM, $${290 - lessUsd} — later and no cheaper, so the code never picks it.`);
+  assert.match(say({ window: "2026-12-28T15:00", laterDays: 0, lessUsd: 0, limitBelow: null }), / — later and no cheaper, /);
+  assert.match(say({ window: picked, laterDays: 0, lessUsd: 0, limitBelow: null }), / — at the same time and no cheaper, /);
+  // Its first visit is sooner, and its work is finished later, on a second one.
+  assert.match(say({ window: "2026-12-28T09:00", lessUsd: 0, limitBelow: null }), / — finished later and no cheaper, /);
+  // Cheaper than the picked one, and a third offer that is sooner costs no more.
+  assert.equal(say({ usd: 250, lessUsd: 40, limitBelow: null, behind: "Sample Larkspur Repairs" }),
+    "Also fits: Tamarack Repairs, Thu, Dec 31, 9 AM, $250 — finished 5 days later, $40 less. Larkspur Repairs is sooner and costs no more, so the code never picks it.");
 });
 
 // A board on this day with the offers of the three sample contractors as their sites give them, and the
@@ -148,13 +162,13 @@ test("three sample contractors in one run: the cheapest is refused for its licen
     assert.equal(receipt.decision.party, "larkspur", apartment);
     assert.match(r.offerVerdicts().verdicts[2].verdict, /^not usable: .* has status "Expired"/);
     const [other, ...more] = r.alsoFits();
-    assert.deepEqual([more, other.party, other.contractor, other.hours], [[], "tamarack", "Sample Tamarack Repairs", 2]);
+    assert.deepEqual([more, other.party, other.contractor, other.hours], [[], "tamarack", "Sample Tamarack Repairs", 1]);
     const usd = Object.fromEntries([...r.offers.values()].map((o) => [o.partner, o.usd]));
     assert.ok(usd.thriftwell < usd.tamarack && usd.tamarack < usd.larkspur);
     assert.deepEqual([other.usd, other.lessUsd, other.limitBelow], [usd.tamarack, usd.larkspur - usd.tamarack, usd.larkspur]);
     assert.ok(other.laterDays > 0);
     assert.equal(addDays(receipt.decision.window.slice(0, 10), other.laterDays), other.window.slice(0, 10));
-    assert.ok(["Thu", "Fri", "Sat"].includes(dayName(other.window.slice(0, 10))));
+    assert.ok(["Mon", "Wed", "Thu", "Fri", "Sat"].includes(dayName(other.window.slice(0, 10))));
     // A limit below the picked price makes the code pick it at once, on the answers the board has.
     await r.setOwnerLimit(other.limitBelow - 1);
     assert.equal(r.step, 3);

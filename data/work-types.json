@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "source_field": "novdescription",
   "how_to_match": "Upper-case the description and replace the control character U+001A with a space. Walk the rules in order; the first rule with a pattern that matches wins, and a rule with order_numbers also wins when the record's order number (ordernumber) is one of them. Patterns are regular expressions that read the same in JavaScript and Python. A rule with type null marks a job that is not a repair (a notice, a filing, a record request, cleaning, removal of rubbish or stored items); it is shown as not in the repair list. No match also means not in the repair list.",
   "types": {
@@ -64,5 +64,10 @@
       "any": ["\\bREPAIR", "\\bREPLACE", "\\bREFIT\\b", "\\bINSTALL", "\\bPAINT", "\\bPLASTER", "\\bFLOOR", "\\bDOORS?\\b", "\\bWINDOWS?\\b", "\\bCEILING", "\\bWALLS?\\b", "\\bTILES?\\b", "\\bSTAIRS?\\b", "\\bSTEPS?\\b", "\\bRAILINGS?\\b", "\\bBANISTER", "\\bLOCKS?\\b", "PEEP ?HOLE", "CHAIN GUARD", "WINDOW GUARD", "SMOKE DETECT", "CARBON MONOXIDE", "VENTILATION", "\\bCABINETS?\\b", "\\bCOUNTER", "\\bROOF", "\\bBRICK", "\\bMASONRY", "CHIMNEY", "\\bCONCRETE", "FIRE ESCAPE", "DROP ?LADDER", "\\bRUST\\b", "\\bWEATHER ?STRIP", "\\bSASH", "\\bSCREENS?\\b", "\\bMIRROR\\b", "\\bMAILBOX", "MAIL RECEPTACLES", "SLIDE BOLT"]
     }
   ],
-  "unmatched": {"verdict": "unmatched"}
+  "unmatched": {"verdict": "unmatched"},
+  "apartment_in_text": {
+    "note": "For a record whose apartment field is empty or says the whole building: whether the text, read as above, puts the work in an apartment or a rented room all the same (any), and not in a common part of the building that it only places by an apartment or that serves the apartments (unless). No visit is planned for such a record: the record does not say whose door to ask about.",
+    "any": ["\\bAPTS?\\b", "\\bAPARTMENTS?\\b", "\\bDWELLING UNITS?\\b", "\\bUNITS? #?\\d", "\\bPRIVATE HALL", "\\bROOM \\d+\\b", "\\bSINGLE ROOM OCCUPANCY\\b"],
+    "unless": ["(?<!OPENINGS TO )\\bPUB(LIC)? HALL", "\\bMAIL ?(BOX|RECEPT)", "\\bTO (THE|ALL) APARTMENTS\\b", "\\bCOMPACTOR\\b", "\\b(STAIRS|YARD) LEADING TO\\b", "\\bAREAWAY\\b", "\\bBUILDING ENTRANCE DOOR LOCATED\\b"]
+  }
 }

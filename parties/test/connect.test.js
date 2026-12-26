@@ -212,6 +212,13 @@ test("slips that a browser would show only as a contractor that never answers st
   await stops(/boroughs are BROOKLYN/, { profile: { boroughs: ["Brooklyn"] } });
   await stops(/letters, digits and hyphens only/, { profile: { licence: { label: "License", number: "HIC 2107973" } } });
   await stops(/have the same key/, { profile: { knownKeys: (await json(path.join(dir, "parties/sites/larkspur/party.json"))).knownKeys } });
+  for (const offerAction of [{ name: "book_visit" }, { name: "Price job" }, { trade: "borough" }, { correctBy: "due`" }, { price: "usd" }]) await stops(/offerAction has name, trade, borough and correctBy/, { profile: { offerAction } });
+  // Names of its own, one or all: the others stay the usual ones.
+  await writeFile(path.join(site, "party.json"), JSON.stringify({ ...party, offerAction: { name: "estimate", correctBy: "deadline" } }));
+  await writeFile(path.join(site, "private/terms.json"), JSON.stringify(terms));
+  await node(dir, "parties/build.mjs");
+  const built = await json(path.join(dir, "dist/parties/fernhill/public/fernhill_repairs.network.json"));
+  assert.match(built.tools[0].instructions, /call website_estimate once, with trade \(the kind of work\), borough \(the borough\) and deadline \(the correct-by date\)/);
 });
 
 test("the main site's build stops on a copied network name or offer prefix, and on a fifth contractor", async () => {

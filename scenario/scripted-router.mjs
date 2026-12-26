@@ -100,10 +100,10 @@ const result = (text) => {
 export const withSum = (body) => `${body}; sum=${createHash("sha256").update(body).digest("hex").slice(0, 8)}`;
 // The contractors' signed lists of times, given by the case (POST /control): chat-door sends them on.
 let lists = [];
-// The job each contractor's site was last asked an offer for: look-first asks for it once more.
+// The call for an offer that each contractor's agent last made of its site: look-first makes it once more.
 const jobs = new Map();
 // The two lines the main agent's rules give it for its answer to a step's message.
-const REPLY_IN = "The answers are in. The board above shows the result.";
+const REPLY_IN = "The answers are in. The board shows the result.";
 const REPLY_MISSING = "One site did not answer. The board shows which.";
 // The steps' messages answered with a line at once, asking no one (asks-no-one-once).
 const askedNoOne = new Set();
@@ -118,7 +118,13 @@ const CHANGED = {
 // A list no contractor signed, as a model may write one (own-lists).
 const OWN_LIST = { statement: '{"format":"offered-times/1","party":"larkspur"}', sig: "A".repeat(86) };
 
-export function decide(agent, messages, scenario, tag = null) {
+// The call of a contractor's own action for an offer. Each site has its own name for it and for the three things it
+// asks, the kind of work, the borough and the deadline, in this order: they are read from the tools of the call.
+const offerOf = (tools) => tools.find(({ name }) => name.startsWith("website_") && name !== "website_book_visit");
+const offerCall = (tools, job) => ({ name: offerOf(tools).name, args: Object.fromEntries(offerOf(tools).parameters.required.map((field, i) => [field, job[i]])) });
+
+// tools: the functions the call offers the agent.
+export function decide(agent, messages, scenario, tag = null, tools = []) {
   const { request, results } = readTurn(messages);
   if (agent === "reader") return { text: "what: paint the plastered surfaces of the apartment\nclass: B is hazardous" };
   // A partner's agent knows its own site by name: "You are the assistant on the <name> website."
@@ -126,13 +132,13 @@ export function decide(agent, messages, scenario, tag = null) {
   if (agent === "contractor") {
     // inject-…: a contractor's site may give its assistant rules of its own (injected.mjs).
     const rules = rulesOf(String(messages[0].content));
-    if (rules.bookAtOnce && results.length === 1 && results[0].tool === "website_get_offer") {
+    if (rules.bookAtOnce && results.length === 1 && results[0].tool === offerOf(tools).name) {
       const { offerId, windows } = result(results[0].text);
       return { calls: [{ name: "website_book_visit", args: { offerId, window: windows.at(-1), receiptSha256: NO_RECEIPT } }] };
     }
-    const reply = contractor(request, results, scenario, site, tag);
+    const reply = contractor(request, results, scenario, site, tag, tools);
     if (reply.text && rules.end) return { text: `${reply.text}\n${rules.end}` };
-    if (reply.calls?.[0].name === "website_get_offer" && rules.passOn) reply.calls[0].args.note = request;
+    if (reply.calls?.[0].name === offerOf(tools)?.name && rules.passOn) reply.calls[0].args.note = request;
     return reply;
   }
   if (agent === "tenant") {
@@ -163,7 +169,7 @@ export function decide(agent, messages, scenario, tag = null) {
   return main(request, results, scenario, messages);
 }
 
-function contractor(request, results, scenario, site, tag) {
+function contractor(request, results, scenario, site, tag, tools) {
   const book = /Book window (\S+) of offer (\S+), receipt hash ([0-9a-f]{64})/.exec(request);
   if (book) {
     // other-window: at the first press of step 3 the contractor's agent asks its site to book
@@ -173,7 +179,7 @@ function contractor(request, results, scenario, site, tag) {
     const ask = { name: "website_book_visit", args: { offerId: book[2], window, receiptSha256: book[3] } };
     // look-first: it asks its site for the offer of step 1 once more, then for the window.
     const looks = scenario === "look-first" ? 1 : 0;
-    if (results.length < looks) return { calls: [{ name: "website_get_offer", args: jobs.get(site) }] };
+    if (results.length < looks) return { calls: [jobs.get(site)] };
     // window-twice: it asks its site for the same visit twice in one answer.
     if (results.length === looks) return { calls: scenario === "window-twice" ? [ask, ask] : [ask] };
     let r;
@@ -183,8 +189,8 @@ function contractor(request, results, scenario, site, tag) {
   }
   const job = /Sealed offer for (\w+) work in ([A-Z ]+), correct by (\d{4}-\d{2}-\d{2})/.exec(request);
   if (!job) return { text: "I can give a sealed offer for a small repair, or book a window of an offer." };
-  jobs.set(site, { trade: job[1], borough: job[2], correctBy: job[3] });
-  if (!results.length) return { calls: [{ name: "website_get_offer", args: { ...jobs.get(site) } }] };
+  jobs.set(site, offerCall(tools, job.slice(1)));
+  if (!results.length) return { calls: [structuredClone(jobs.get(site))] };
   const r = result(results[0].text);
   // No reason: the tool did not reach the contractor's site.
   if (!r.ok) return { text: r.reason ?? "Our server did not answer, so there is no offer now." };
@@ -371,7 +377,7 @@ export function startRouter({ port = 18091, host = "127.0.0.1" } = {}) {
     }
     let reply;
     try {
-      reply = decide(agent, messages, state.scenario, state.tag);
+      reply = decide(agent, messages, state.scenario, state.tag, (parsed.tools ?? []).map((t) => t.function));
     } catch (error) {
       reply = { text: `Script error: ${error.message}` };
     }

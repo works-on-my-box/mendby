@@ -3,7 +3,7 @@
   "trades": {
     "carpentry": { "list": 190, "floor": 151.37 },
     "plaster_paint": { "list": 250, "floor": 212.89 },
-    "doors_floors": { "list": 175, "floor": 148.53 }
+    "doors_floors": { "list": 175, "floor": 148.53, "hours": 1 }
   },
   "longLeadDays": 10,
   "longLeadDiscount": 0.1,

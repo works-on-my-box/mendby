@@ -20,7 +20,7 @@ export class VisitWindow {
   static definition(callers) {
     return {
       name: "book_visit",
-      description: "Book one visit window from an offer, only when the request asks to book. Use the offerId and one window from get_offer, and the receipt hash from the request, all exactly as given. A window opens on this site where the visitor checks the visit and types their own contact details, so never ask for them. Returns the booking reference and the accepted receipt hash, or ok false with the reason, such as the visitor cancelling.",
+      description: "Book one visit window from an offer, only when the request asks to book. Use the offerId and one window from {{offerAction}}, and the receipt hash from the request, all exactly as given. A window opens on this site where the visitor checks the visit and types their own contact details, so never ask for them. Returns the booking reference and the accepted receipt hash, or ok false with the reason, such as the visitor cancelling.",
       effect: "irreversible",
       availability: "bridge",
       callerOrigins: callers,
@@ -31,7 +31,7 @@ export class VisitWindow {
         additionalProperties: false,
         required: ["offerId", "window", "receiptSha256"],
         properties: {
-          offerId: { type: "string", minLength: 4, maxLength: 24, description: "The offerId from get_offer." },
+          offerId: { type: "string", minLength: 4, maxLength: 24, description: "The offerId from {{offerAction}}." },
           window: { type: "string", minLength: 16, maxLength: 16, description: "One window from the offer, YYYY-MM-DDTHH:MM." },
           receiptSha256: { type: "string", minLength: 64, maxLength: 64, description: "The receipt hash of the agreement, 64 hex characters." },
           place: {

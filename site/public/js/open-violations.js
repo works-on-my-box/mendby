@@ -2,7 +2,7 @@
 // from the same dated copy the page shows. It runs on the page for this site's assistant and
 // in the action bridge (a hidden frame on this site's origin, with no page) for any caller.
 
-import { NycCopy, placeOf, wholeBuilding } from "./nyc-copy.js";
+import { inApartment, namesFloor, NO_STREET, NycCopy, wholeBuilding } from "./nyc-copy.js";
 
 export const MAX_ROWS = 25;
 
@@ -27,10 +27,6 @@ const YOUR_HOME = "Not fixed, or a new problem: make a complaint to [311](https:
 // This site's page opened on a building: a caller's assistant cannot plan a visit there itself.
 const pageOf = (building) => new URL(`../?q=${encodeURIComponent(building.label)}`, import.meta.url).href;
 
-// An apartment in any spelling: "6C", "6-c", "Apt. #6C"; a floor by the page's words for it, too.
-const unit = (text) => String(text ?? "").toUpperCase().replace(/^\s*(?:APARTMENT|APT|UNIT)\b/, "").replace(/[^A-Z0-9]/g, "");
-const inApartment = (apartment) => (v) => !wholeBuilding(v.apartment) && [v.apartment, placeOf(v.apartment).label].some((name) => unit(name) === unit(apartment));
-
 export function fetchJson(url) {
   return fetch(url).then(async (r) => {
     if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
@@ -39,16 +35,19 @@ export function fetchJson(url) {
   });
 }
 
-// copy: an opened NycCopy. Returns plain data for a model. A model may give an empty apartment for none.
+// copy: an opened NycCopy. Returns plain data for a model. A model may give an empty apartment for none, or
+// the apartment within the address ("19 E 109th St Apt 6C").
 export async function openViolations(copy, { address, apartment: asked = "" }) {
-  const apartment = asked.trim();
   const r = await copy.find(address);
+  // A floor in the address counts only where a record names it: the city may have written it in another way.
+  const written = r.apartment && namesFloor(r.apartment) && !r.building.violations.some(inApartment(r.apartment)) ? "" : r.apartment;
+  const apartment = asked.trim() || (written ?? "");
   const source = copy.source();
   const base = { today: copy.today(), source: source.text, copyWarning: source.warning };
   if (r.kind === "outside") return { ...base, found: false, answer: `Outside New York City: ${r.why}.` };
   if (r.kind === "unparsed") return { ...base, found: false, answer: "Not an address yet: give a house number and a street." };
-  if (r.kind === "none") return { ...base, found: false, ifThisIsYourHome: YOUR_HOME,
-    answer: `No building at this address has open violations with a correct-by date in this copy (from ${copy.meta.scope_cutoff} on).` };
+  if (r.kind !== "found") return { ...base, found: false, ifThisIsYourHome: YOUR_HOME,
+    answer: r.kind === "no-street" ? NO_STREET : `No building at this address has open violations with a correct-by date in this copy (from ${copy.meta.scope_cutoff} on).` };
   const b = r.building;
   const of = apartment ? b.violations.filter(inApartment(apartment)) : b.violations;
   const rows = [...of].sort((x, y) => (x.correctBy < y.correctBy ? -1 : x.correctBy > y.correctBy ? 1 : 0));

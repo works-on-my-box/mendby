@@ -27,6 +27,8 @@ a:hover { text-decoration-thickness: 2px; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 button { font: inherit; cursor: pointer; }
 button:disabled { cursor: default; }
+/* Safari's own hint is nearly invisible, and Firefox draws one at half its opacity. */
+::placeholder { color: var(--muted); opacity: 1; }
 h1, h2, h3 { line-height: 1.2; }
 
 /* Buttons: primary is filled with the accent, secondary is outlined. */
@@ -52,6 +54,22 @@ h1, h2, h3 { line-height: 1.2; }
 
 /* Two columns: the building on the left, the board on the right; one column on a phone. */
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 28px; align-items: start; padding-top: 28px; padding-bottom: 24px; }
+/* A repair is planned (Board.place): the board has the main column, under the one violation it is for; the rest of the
+   list is folded. The assistant and the license check stay beside it, in a column that scrolls by itself, so that nothing
+   opened there moves the board. */
+#plan-bar { margin: 22px 0 0; scroll-margin-top: 6px; }
+#plan-list { min-height: 36px; font-size: 15px; font-weight: 600; text-align: left; }
+body[data-plan="on"] #answer { margin-top: 4px; }
+body[data-plan="on"] #answer > :not(.violations), body[data-plan="on"] .violations > :not([data-on-board]),
+body[data-plan="on"] [data-on-board] :is(.v-action > button, .v-booked, .v-tenant) { display: none; }
+body[data-plan="on"] [data-on-board] .v-action { margin-top: 6px; }
+body[data-plan="on"] #board { margin-top: 10px; }
+/* The violation right over the board says all this. */
+body[data-plan="on"] #board[data-listed] :is(.bv-title, .bv-line, #board-violation .bv-text, #board-violation .bv-city) { display: none; }
+@media (min-width: 1024px) {
+  body[data-plan="on"] .layout { grid-template-columns: minmax(0, 1fr) 340px; }
+  body[data-plan="on"] .col-side { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; margin: 0 -8px; padding: 0 8px 4px; }
+}
 
 /* First screen */
 .page-title { grid-column: 1 / -1; font-size: 30px; margin: 0 0 -6px; letter-spacing: -0.015em; }
@@ -118,6 +136,10 @@ button.chip:hover { border-color: var(--accent); color: var(--accent); }
 .v-status, .bv-status { color: var(--muted); }
 .v-licence { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
 .next-step { margin: 6px 0 0; font-size: 13.5px; }
+/* The visitor's own apartment, chosen over the list. */
+.your-apartment { margin: 0 0 14px; font-size: 15px; font-weight: 600; }
+.your-apartment select { min-height: 42px; max-width: 100%; margin-left: 6px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; font-size: 16px; font-weight: 400; }
+.show-all { margin: 14px 0 0; }
 .not-found { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; padding: 14px 16px; }
 .not-found p { margin: 0 0 10px; }
 .not-found p:last-child { margin: 0; }
@@ -143,16 +165,15 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 
 /* The board "three yes", and its place-holder before a violation is picked */
 #board, .board-empty { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
-#board:not([hidden]) + .board-empty { display: none; }
 #board h2, .board-empty h2 { font-size: 19px; margin: 0; }
 .empty-rows { list-style: none; padding: 0; margin: 14px 0; border-top: 1px solid var(--line); }
-.empty-rows li { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.empty-rows li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .empty-rows span { color: var(--muted); font-size: 14px; text-align: right; }
 .board-empty p { margin: 0; }
 .board-empty .board-empty-sub { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
 .board-head { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 #board-sub { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
-.board-empty .board-how, .board-how { margin: 4px 0 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.board-empty .board-how { margin: 4px 0 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
 #board-violation p { margin: 6px 0 0; }
 .bv-address { font-weight: 700; }
 .bv-line { font-size: 14px; }
@@ -161,17 +182,18 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 .bv-title { font-weight: 700; }
 .bv-city .bv-text { display: block; overflow: visible; color: var(--ink); }
 /* What the assistant runs on: with no provider, a panel that leads on; on the trial model, a
-   quieter band that locks nothing. */
-.key-panel { margin: 14px 0 2px; padding: 12px 14px; border-radius: 8px; background: var(--accent-weak); border: 1px solid #b6c7da; }
-.key-panel[data-state="trial"] { background: var(--surface); border-color: var(--line); }
+   line that locks nothing. */
+.key-panel { margin: 8px 0 0; padding: 12px 14px; border-radius: 8px; background: var(--accent-weak); border: 1px solid #b6c7da; }
 .key-panel p { margin: 0 0 10px; }
 .key-panel .kp-title { font-weight: 700; }
-.key-panel[data-state="trial"] .kp-title { font-weight: 600; font-size: 14.5px; }
 .key-panel .kp-line { font-size: 14px; }
-.key-panel .kp-small, .key-panel .kp-example { margin: 10px 0 0; font-size: 13.5px; }
-.key-panel .kp-example { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.key-panel .kp-example { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 0; font-size: 13.5px; }
+.key-panel[data-state="trial"] { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding: 7px 12px; border-color: var(--line); border-radius: 6px; background: var(--surface); font-size: 13px; }
+.key-panel[data-state="trial"] .kp-title, .key-panel .kp-small { margin: 0; }
+.key-panel[data-state="trial"] .kp-title { font-weight: 400; }
 /* The trial band's way to one's own provider, folded. */
-.key-panel .kp-own > summary { margin: 0; cursor: pointer; color: var(--accent); font-weight: 600; font-size: 14px; }
+.key-panel .kp-own[open] { flex-basis: 100%; }
+.key-panel .kp-own > summary { margin: 0; cursor: pointer; color: var(--accent); font-weight: 600; }
 .key-panel .kp-own[open] > summary { margin-bottom: 10px; }
 .key-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .key-actions button { min-height: 40px; font-size: 15px; padding: 0 14px; border-radius: 6px; border: 2px solid var(--accent); background: var(--accent); color: #fff; font-weight: 700; }
@@ -179,12 +201,14 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 #board-result .trial-tail { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 .row { padding: 14px 0; border-bottom: 1px solid var(--line); }
 .row h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
-.limit { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 14px; }
-#owner-limit { width: 110px; height: 38px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 6px; font: inherit; }
+/* The limit and step 1 in one line: the number, then the button that sends it off. The label over the number is
+   longer than its field, and reaches over the button. */
+.limit-line { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 10px; margin: 0; }
+.limit { display: grid; gap: 4px; width: 110px; white-space: nowrap; font-size: 14px; }
+#owner-limit { width: 110px; height: 42px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 6px; font: inherit; font-size: 16px; }
 /* While a step runs: the field read only, and why next to it. */
 #owner-limit[readonly] { border-color: #8b94a3; background: var(--wait-bg); }
-.limit-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-#owner-limit-why { flex: 1 1 88px; margin: 0; font-size: 12.5px; line-height: 1.3; color: var(--muted); }
+#owner-limit-why { flex: 1 1 88px; align-self: center; margin: 0; font-size: 12.5px; line-height: 1.3; color: var(--muted); }
 /* With no limit yet: what to type, on a line of its own under the field. */
 #owner-limit-why.under { flex-basis: 100%; }
 #owner-limit-why:empty { display: none; }
@@ -216,8 +240,31 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 .windows .answer-no { color: var(--muted); }
 .windows .picked { background: var(--yes-bg); font-weight: 700; }
 .licence, .signed, .verdict, .detail { flex-basis: 100%; font-size: 12.5px; color: var(--muted); }
+/* Under the contractors: the sentence they were all sent and what each one's assistant ran for it. */
+#systems { margin-top: 8px; font-size: 13px; }
+#systems summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+#systems p { margin: 6px 0 0; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+.ran > span { display: inline-block; max-width: 100%; }
 .verdict { color: var(--no); font-size: 13px; }
 .party-note { margin-top: 6px; font-size: 13px; color: var(--no); overflow-wrap: anywhere; }
+
+/* In the main column a row is a line of the board: whose yes it is on the left, the rest of it next to it. */
+@media (min-width: 760px) {
+  body[data-plan="on"] .board-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 18px; align-items: baseline; }
+  body[data-plan="on"] .board-head > :is(#board-sub, #board-cost) { grid-column: 1 / -1; }
+  body[data-plan="on"] .board-head > #board-violation { grid-area: 1 / 2; }
+  body[data-plan="on"] #board:not([data-listed]) .board-head { display: block; }
+  body[data-plan="on"] #board-violation .bv-address { margin: 0; }
+  body[data-plan="on"] .row { display: grid; grid-template-columns: 124px minmax(0, 1fr); column-gap: 16px; padding: 12px 0; }
+  body[data-plan="on"] .row > * { grid-column: 2; }
+  body[data-plan="on"] .row > h3 { grid-column: 1; grid-row: 1; margin: 10px 0 0; }
+  body[data-plan="on"] :is(.steps, #step-3-note, #board-answers) { margin-left: 140px; }
+  body[data-plan="on"] .party-offer :is(.detail, .licence, .signed) { flex-basis: auto; }
+  body[data-plan="on"] .party-offer { gap: 2px 12px; margin-top: 4px; }
+}
+@media (min-width: 1200px) {
+  body[data-plan="on"] .limit { display: flex; align-items: center; gap: 10px; width: auto; }
+}
 
 /* The consent card, in the row of the partner being asked */
 .consent { margin-top: 10px; padding: 12px; border: 2px solid var(--accent); border-radius: 8px; background: var(--surface); }
@@ -250,29 +297,45 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 /* Under an answer of the open chat: that no partner was asked for it. */
 #agent-app .chat-note { margin: -6px 0 0; font-size: 12.5px; color: var(--muted); }
 
-/* The three step buttons; the next step is filled */
-.steps { display: grid; gap: 6px; margin: 16px 0 0; }
-.steps-note, #board-calls { margin: 6px 0 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
-.steps button {
+/* The page's model calls one by one, over the runtime's own list */
+#calls-table { width: 100%; margin: 8px 0 10px; border-collapse: collapse; font-size: 12px; line-height: 1.35; }
+#calls-table :is(th, td) { padding: 4px 6px 4px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+#calls-table :is(th, td):nth-child(n+3) { text-align: right; white-space: nowrap; }
+
+/* The three step buttons, the first one next to the limit; the next step is filled */
+.steps { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 14px 0 0; }
+#board .board-how, .steps-note, #board-calls { margin: 8px 0 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+.step {
   min-height: 42px; padding: 6px 14px; border-radius: 6px; border: 2px solid var(--accent); text-align: left;
   background: var(--surface); color: var(--accent); font-weight: 700; font-size: 15px; line-height: 1.2;
 }
 #board[data-next="1"] [data-step="1"]:enabled, #board[data-next="2"] [data-step="2"]:enabled, #board[data-next="3"] [data-step="3"]:enabled {
   background: var(--accent); color: #fff;
 }
-.steps button:disabled { background: var(--wait-bg); border-color: var(--wait-bg); color: #565e6c; }
+.step:disabled { background: var(--wait-bg); border-color: var(--wait-bg); color: #565e6c; }
 /* A step that is done, and cannot be sent again: marked as such, not only greyed out. */
 #board[data-next="3"] [data-step="2"]:disabled, #board[data-next="done"] [data-step]:disabled {
   background: var(--yes-bg); border-color: var(--yes-bg); color: var(--yes);
 }
 #board[data-next="3"] [data-step="2"]:disabled::before, #board[data-next="done"] [data-step]:disabled::before { content: "\2713\00a0"; }
 /* A step this violation does not need (step 2 for the whole building): greyed out, never marked done. */
-#board .steps button[data-skip]:disabled { background: var(--wait-bg); border-color: var(--wait-bg); color: #565e6c; }
-#board .steps button[data-skip]:disabled::before { content: none; }
+#board .steps .step[data-skip]:disabled { background: var(--wait-bg); border-color: var(--wait-bg); color: #565e6c; }
+#board .steps .step[data-skip]:disabled::before { content: none; }
+/* While step 3 can be pressed: what its price is of. */
+#step-3-note { margin: 8px 0 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
+#step-3-note:empty { display: none; }
+/* What the contractors' answers came to, right under the buttons. */
+#board-answers { margin: 0; padding-top: 10px; font-size: 14px; font-weight: 600; }
+#board-answers:empty { display: none; }
 /* A step that is running: a moving bar, the time since it was sent, what it waits for now;
-   the partner being asked has a pulsing edge. */
+   the partner being asked has a pulsing edge. It is under the steps with the line of the answers, and both
+   stay at the foot of the window while their place is further down; not over a card that waits for the visitor. */
+#board-now[data-running] { position: sticky; bottom: 0; z-index: 1; padding-bottom: 8px; background: var(--surface); }
+#board:has(.consent, .window-card) #board-now { position: static; }
 #board-activity { position: relative; overflow: hidden; margin: 12px 0 0; padding: 12px 12px 10px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent-weak); font-size: 14px; }
 #board-activity p { margin: 0; }
+/* What the page brings into sight does not touch the edge of the window. */
+.consent, .window-card, .steps, .party-note, #board-answers, #board-message, #board-result { scroll-margin: 12px; }
 .activity-bar { position: absolute; left: 0; top: 0; width: 30%; height: 3px; background: var(--accent); animation: slide 1.6s ease-in-out infinite; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 .elapsed { font-variant-numeric: tabular-nums; color: var(--muted); }
@@ -292,7 +355,15 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 #board-result[data-state="booked"], #board-result[data-state="picked"] { border-color: var(--yes); background: var(--yes-bg); }
 #board-result[data-state="no"] { border-color: var(--no); background: var(--no-bg); }
 #board-result .visit { margin: 2px 0 0; }
-#board-result .also-fits { margin: 6px 0 0; font-size: 13.5px; }
+#board-result .also-fits, #board-result :is(.passed-over, .second-visit, .not-recorded, .choices, .late-cost) { margin: 6px 0 0; font-size: 13.5px; }
+#board-result .late-cost { color: var(--muted); }
+/* The owner's own choice under the result: another offer, a visit after the deadline, the way back. */
+.choice {
+  min-height: 36px; margin: 2px 0; padding: 4px 12px; border-radius: 6px; border: 2px solid var(--accent);
+  background: var(--surface); color: var(--accent); font-weight: 700; font-size: 14px;
+}
+.choice:hover:enabled { background: var(--accent-weak); }
+.choice:disabled { border-color: #8b94a3; color: #565e6c; }
 #board-result .sandbox-tail { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 #board-result .why { margin-top: 6px; font-size: 13.5px; }
 #board-result .why p { margin: 4px 0 0; }
@@ -339,7 +410,7 @@ body[data-example] .steps-note, body[data-example] #assistant-note-text { displa
 #assistant { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 #assistant h2 { margin: 0 0 6px; font-size: 16px; }
 .assistant-start { margin: 0 0 8px; font-size: 14px; }
-#board:not([hidden]) ~ #assistant .assistant-start { display: none; }
+body[data-plan] .assistant-start { display: none; }
 #assistant-status { margin: 0; font-size: 14px; font-weight: 600; }
 #assistant-status::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: #9aa2ae; }
 body[data-key="set"] #assistant-status::before, body[data-key="trial"] #assistant-status::before { background: var(--yes); }
@@ -366,9 +437,7 @@ body[data-example] #assistant-status::before { background: #9aa2ae; }
 #agent-app .ns-agents { border: 0; border-top: 1px solid var(--line); border-radius: 0; }
 #agent-app .ns-aicon { display: none; }
 
-/* Foot of the page */
-.footer { padding-bottom: 40px; }
-.licence-check { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
+.licence-check { margin-top: 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
 .licence-check h2 { font-size: 17px; margin: 0 0 10px; }
 #license-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
 #license-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
@@ -376,14 +445,16 @@ body[data-example] #assistant-status::before { background: #9aa2ae; }
 #license-form button { height: 40px; font-size: 15px; padding: 0 16px; }
 #license { margin: 10px 0 0; font-size: 14px; }
 #license:empty { display: none; }
-#stats { margin: 12px 0 0; font-size: 12.5px; color: var(--muted); }
+
+/* Foot of the page */
 .site-foot { padding-bottom: 40px; font-size: 13.5px; color: var(--muted); }
-.footer + .site-foot { margin-top: -16px; }
 .site-foot nav { padding-top: 14px; border-top: 1px solid var(--line); }
 .site-foot p { margin: 6px 0 0; }
 
-/* The partner sandbox: said once on the board, calmly, with the way out to the details. */
-.sandbox-band { margin: 12px 0 0; padding: 10px 12px; border: 1px solid #b6c7da; border-radius: 6px; background: var(--accent-weak); font-size: 13.5px; }
+/* The partner sandbox: said once on the board, calmly, in a line, with the rest folded under it. */
+.sandbox-band { margin: 14px 0 0; padding: 7px 12px; border: 1px solid #b6c7da; border-radius: 6px; background: var(--accent-weak); font-size: 13px; }
+.sandbox-band summary { cursor: pointer; }
+.sandbox-band p { margin: 6px 0 2px; }
 /* The about page */
 .about { max-width: 820px; padding-top: 28px; padding-bottom: 28px; }
 .about h1 { font-size: 30px; margin: 0 0 8px; letter-spacing: -0.015em; }
@@ -437,4 +508,5 @@ body[data-example] #assistant-status::before { background: #9aa2ae; }
   .violation { padding: 12px; }
   .due { margin-left: 0; flex-basis: 100%; }
   #board, .board-empty { padding: 16px; }
+  .steps .step { padding: 6px 10px; }
 }

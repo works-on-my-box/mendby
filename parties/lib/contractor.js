@@ -141,12 +141,12 @@ function requestProblem(input, party) {
 }
 
 async function workOut(key, party, terms) {
-  const windows = freeWindows(terms.calendar, key.quoteDay);
+  const { hours = party.visitHours, finishDays = 0 } = terms.trades[key.trade];
+  const windows = freeWindows(terms.calendar, key.quoteDay, finishDays);
   if (!windows.length) {
     return { ok: false, reason: `No free visit window in the next ${terms.calendar.horizonDays} days.` };
   }
   const usd = priceFor(terms, key);
-  const { hours = party.visitHours, finishDays = 0 } = terms.trades[key.trade];
   const offer = {
     ok: true,
     offerId: await encodeOfferId(party, key, { usd, windows, hours, finishDays }),
@@ -175,13 +175,15 @@ function priceFor(terms, { quoteDay, trade, correctBy }) {
 }
 
 // The first free windows from the calendar: working hours by weekday, closed days, the
-// days needed before a first visit and how far ahead the calendar goes.
-function freeWindows(calendar, quoteDay) {
+// days needed before a first visit and how far ahead the calendar goes. Work that is finished only
+// finishDays after the visit has to be finished on a day with working hours too.
+function freeWindows(calendar, quoteDay, finishDays) {
   const windows = [];
+  const hoursOn = (day) => (calendar.closed.includes(day) ? [] : calendar.hours[dayName(day)] ?? []);
   for (let d = calendar.leadDays; d <= calendar.horizonDays && windows.length < OFFER_COUNT; d += 1) {
     const day = addDays(quoteDay, d);
-    if (calendar.closed.includes(day)) continue;
-    for (const time of calendar.hours[dayName(day)] ?? []) {
+    if (!hoursOn(addDays(day, finishDays)).length) continue;
+    for (const time of hoursOn(day)) {
       if (windows.length < OFFER_COUNT) windows.push(`${day}T${time}`);
     }
   }

@@ -202,7 +202,7 @@ test("a contractor's window stops the message's clock while it is open, and lets
 // A step's message from its press to its end, as the board sees it: a page with nothing on it but the chat's
 // field and its Send button, whose press begins a message as on the real page (site.js), and the runtime's
 // events given by hand. Whether the page draws it right is for scenario/run.mjs.
-const REPLY_IN = "The answers are in. The board above shows the result.";
+const REPLY_IN = "The answers are in. The board shows the result.";
 const REPLY_MISSING = "Not every site answered. The board shows which.";
 const REPLY_NONE = "No site was asked. The board says why.";
 // The same as the assistant's rules word it (site/network.mjs).
@@ -498,6 +498,28 @@ test("in steps 1 and 2 a partner's line goes to the site's code as soon as its p
   late(offer);
   await running;
   assert.deepEqual([taken.length, Board.returned.size, Board.answered.size], [0, 0, 0]);
+});
+
+test("a contractor's action is kept with the offer it returned, its arguments in the order its site names them, whatever order the model wrote", async (t) => {
+  const { Board, actions, start } = await stepRunning(t, 1, ["tamarack"]);
+  const { page: at, network } = partners.find((p) => p.id === "tamarack");
+  let run;
+  actions.register = (scope, definition, execute) => { run = execute; };
+  Board.watchBridges(actions);
+  const properties = { job: { type: "string" }, boro: { type: "string" }, finish_before: { type: "string" } };
+  let line = "offer=TM-1; usd=219";
+  actions.register({ base: at.replace(/\/$/, ""), network }, { name: "price_job", effect: "read", inputSchema: { type: "object", properties } }, async () => ({ ok: true, line }));
+  start();
+  await run({ boro: "BROOKLYN", finish_before: "2027-01-08", job: "plaster_paint" });
+  assert.deepEqual([Board.ran.get(line).name, Object.entries(Board.ran.get(line).args)], ["price_job", [["job", "plaster_paint"], ["boro", "BROOKLYN"], ["finish_before", "2027-01-08"]]]);
+  // One its site does not ask for goes last; in another step nothing is kept.
+  line = "offer=TM-2; usd=219";
+  await run({ note: "x", job: "plaster_paint" });
+  assert.deepEqual(Object.keys(Board.ran.get(line).args), ["job", "note"]);
+  line = "offer=TM-3; usd=219";
+  Board.turnStep = 3;
+  await run({ job: "plaster_paint" });
+  assert.equal(Board.ran.has(line), false);
 });
 
 test("in the open chat no offer and no answer of the tenant's page comes to the site's code; a booking of the contractor's window does", async (t) => {

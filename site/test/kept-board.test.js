@@ -21,7 +21,8 @@ const building = { id: "300001", label: "100 SAMPLE STREET, Brooklyn 11201", add
 const violation = (over = {}) => ({ id: "17000001", class: "B", classWord: "hazardous", apartment: "11E", status: "NOV SENT OUT", text: "PAINT THE PLASTERED SURFACES IN THE ENTIRE APARTMENT",
   correctBy, certifyBy: addDays(correctBy, 5), when: `correct by ${correctBy}`, work: { type: "general_repair", label: "General repair" }, plan: { offered: true, reason: null }, ...over });
 const SOURCES = [{ name: "the city's data", copiedAtNewYork: "2026-12-24T07:38-05:00" }];
-const ITEM = "mendby.board/1";
+const ITEM = "mendby.board/2";
+const BEFORE = "mendby.board/1"; // the version before
 
 let KeptBoard;
 let Repair;
@@ -47,10 +48,10 @@ beforeEach(() => {
 const kept = () => JSON.parse(stored.get(ITEM));
 
 // A page with a repair planned on it, and what the board does with an answer and with a limit (Board.take, Board.setLimit).
-function open({ apartment = "11E", now = () => today } = {}) {
+function open({ apartment = "11E", now = () => today, due = correctBy } = {}) {
   const page = new Repair({ partners, licence: async (number) => ({ number, status: "Active", expires: "2099-12-31", register: "sample register" }),
     keys: async (partner) => [publicKey(key[partner.id])], today: now, sources: SOURCES });
-  const v = violation({ apartment });
+  const v = violation({ apartment, correctBy: due });
   page.start(building, v);
   KeptBoard.begin(page);
   let booked = null;
@@ -60,20 +61,25 @@ function open({ apartment = "11E", now = () => today } = {}) {
     if (r.ok) KeptBoard.answer(page, partners.find((p) => p.id === id), r.booking, returned);
     return r;
   };
-  const limit = async (usd) => {
+  // A new limit or a choice of the owner's: a booking comes back only with the receipt it was made for.
+  const owner = async (act, keep) => {
     booked = page.booking ?? booked;
     page.booking = null;
-    const r = await page.setOwnerLimit(usd);
+    const r = await act();
     if (booked && page.receipt?.sha256 === booked.receiptSha256) page.booking = booked;
-    if (r.ok) KeptBoard.limit(page);
+    if (r.ok) keep.call(KeptBoard, page);
     return r;
   };
-  return { page, answer, limit, copy: { building, violation: v, sources: SOURCES }, booked: () => booked };
+  const limit = (usd) => owner(() => page.setOwnerLimit(usd), KeptBoard.limit);
+  const late = () => owner(() => page.takeLate(), KeptBoard.late);
+  const take = (offerId) => owner(() => (offerId ? page.take(offerId) : page.backToEarliest()), KeptBoard.take);
+  return { page, answer, limit, late, take, copy: { building, violation: v, sources: SOURCES }, booked: () => booked };
 }
 // An offer as the contractor's page returns it, its server's line and signatures with it. at: the visits, as days from today.
-async function offer(id, usd, at, { on = today, by = key[id] } = {}) {
-  const o = { offerId: `${party[id].offerPrefix}-${createHash("sha256").update(`${usd}${at}${on}`).digest("hex").slice(0, 12).toUpperCase()}`, trade: "plaster_paint", borough: "BROOKLYN", correctBy, usd,
-    windows: at.map((d) => `${addDays(today, d)}T${d % 2 ? "09" : "13"}:00`), licence: party[id].licence.number, validUntil: addDays(on, 2), hours: 2, finishDays: 0 };
+// finishDays: the work is finished so many days after the visit; due: the deadline it is worked out for.
+async function offer(id, usd, at, { on = today, by = key[id], finishDays = 0, due = correctBy } = {}) {
+  const o = { offerId: `${party[id].offerPrefix}-${createHash("sha256").update(`${usd}${at}${on}`).digest("hex").slice(0, 12).toUpperCase()}`, trade: "plaster_paint", borough: "BROOKLYN", correctBy: due, usd,
+    windows: at.map((d) => `${addDays(today, d)}T${d % 2 ? "09" : "13"}:00`), licence: party[id].licence.number, validUntil: addDays(on, 2), hours: 2, finishDays };
   return { ok: true, note: "not a field the page takes", line: await formatOfferLine(o), signed: await signStatement(offerStatement(party[id], o, on), by), times: await signStatement(timesStatement(party[id], o, on), by) };
 }
 // The tenant's answer to the times the page asks about now: yes for the ones that open.
@@ -94,7 +100,7 @@ async function booking(page) {
 }
 // Everything the board and the steps read of a repair.
 const state = (r) => structuredClone({ view: r.view(), offers: [...r.offers], asked: r.askedWindows, later: r.later, checkedOn: r.checkedOn, answers: r.answers, maxHours: r.doorMaxHours, door: r.doorSigned,
-  receipt: r.receipt, booking: r.booking, outcome: r.outcome, limit: r.ownerLimit, sources: r.sources, building: r.building.label, violation: r.violation });
+  late: r.late, taken: r.taken, said: r.said?.day === r.today() ? r.said : null, alsoFits: r.alsoFits(), passedOver: r.passedOver(), receipt: r.receipt, booking: r.booking, outcome: r.outcome, limit: r.ownerLimit, sources: r.sources, building: r.building.label, violation: r.violation });
 const again = (page, copy) => KeptBoard.workedOutAgain(KeptBoard.read(building.label, "17000001"), page, copy);
 
 test("after every limit and every answer the kept board gives the same one: offers in their order, the times asked about a second time, a visit picked anew, a booking off and on the board", async () => {
@@ -139,6 +145,116 @@ test("after every limit and every answer the kept board gives the same one: offe
     await same("and the first one back");
     assert.equal(Boolean(b.page.booking), !apartment, "with no door to ask about, the same receipt and its booking are back at once");
   }
+});
+
+test("a visit whose work is finished on a second one, and a tenant's answer with more times than were asked about, come back as they were", async () => {
+  const b = open();
+  await b.limit(400);
+  await b.answer("larkspur", await offer("larkspur", 310, [1, 2, 3]), { step: 1 });
+  await b.answer("thriftwell", await offer("thriftwell", 235, [4, 5], { finishDays: 2 }), { step: 1 });
+  const all = await door(b.page, () => true);
+  await b.answer("tenant-door", all, { step: 2 });
+  assert.equal(b.page.receipt.receipt.decision.party, "larkspur");
+  // Below both prices the answer is gone; up to the cheaper one, and the page's answer of before has its two times and three more.
+  await b.limit(100);
+  await b.limit(235);
+  assert.equal(b.page.askedWindows.length, 2);
+  assert.equal((await b.answer("tenant-door", all, { step: 2 })).agreed, true);
+  await b.answer("thriftwell", await booking(b.page), { step: 3 });
+  const { window, finishedOn } = b.page.visit();
+  assert.deepEqual([b.page.step, window.slice(0, 10), finishedOn, Object.keys(b.page.answers).length], ["done", addDays(today, 4), addDays(today, 6), 5]);
+  assert.deepEqual(state((await again(b.page, b.copy)).repair), state(b.page));
+});
+
+test("a late visit and another offer taken: after every press the page loaded again has the same board, the choice and the way back with it", async () => {
+  for (const apartment of ["11E", ""]) {
+    // With a door: times by the deadline are offered, and it is shut at them. Without one: none is offered.
+    const due = addDays(today, apartment ? 2 : 0);
+    const b = open({ apartment, due });
+    const same = async (what) => {
+      const back = await again(b.page, b.copy);
+      assert.ok(back, `${what}, apartment "${apartment}"`);
+      assert.deepEqual(state(back.repair), state(b.page), what);
+      assert.deepEqual(back.booked, b.booked(), what);
+    };
+    await b.limit(400);
+    await b.answer("larkspur", await offer("larkspur", 310, [1, 2, 3], { due }), { step: 1 });
+    await b.answer("thriftwell", await offer("thriftwell", 235, [4, 5], { due, finishDays: 2 }), { step: 1 });
+    if (apartment) assert.equal((await b.answer("tenant-door", await door(b.page, () => false), { step: 2 })).agreed, false);
+    assert.equal(b.page.outcome.late.reason, apartment ? "door" : "offers");
+    await same("before the late visit is taken");
+    assert.equal((await b.late()).ok, true);
+    await same("the late visit taken");
+    if (apartment) {
+      assert.deepEqual([b.page.step, b.page.askedWindows.length], [2, 3]);
+      await b.answer("tenant-door", await door(b.page, () => true), { step: 2 });
+      await same("the late times opened");
+    }
+    assert.equal(b.page.visit().contractor, "Sample Larkspur Repairs");
+    const [other] = b.page.alsoFits();
+    assert.equal((await b.take(other.offer)).ok, true);
+    await same("the later and cheaper one taken");
+    assert.deepEqual([b.page.visit().contractor, b.page.visit().taken, b.page.visit().late.laterDays], ["Sample Thriftwell Repairs", true, apartment ? 4 : 6]);
+    await b.answer("thriftwell", await booking(b.page), { step: 3 });
+    await same("and booked");
+    assert.equal(b.page.step, "done");
+    await b.take(null);
+    await same("a limit's receipt again: no booking"); // the board has no such button on a booked visit
+    await b.limit(390);
+    await same("a new limit");
+    assert.deepEqual([b.page.late === null, b.page.taken], [false, null]);
+    assert.deepEqual(kept().log.filter((e) => !e.from), [{ limit: 400 }, { late: true }, { take: other.offer }, { take: null }, { limit: 390 }]);
+    // Changed by hand: another offer, one that is not there, a late visit that nobody needed.
+    const text = stored.get(ITEM);
+    const at = (test) => JSON.parse(text).log.findIndex(test);
+    for (const [what, i, entry] of [["the picked offer itself", at((e) => e.take), { take: b.page.offers.get("larkspur").offerId }], ["no such offer", at((e) => e.take), { take: "TW-X" }],
+      ["a late visit before any offer", 1, { late: true }], ["back with nothing taken", 1, { take: null }]]) {
+      assert.equal(await KeptBoard.workedOutAgain(put(text, ["log", i], entry), b.page, b.copy), null, what);
+    }
+  }
+});
+
+test("a choice on a page left open past midnight is kept with the offers of the new day", async () => {
+  const clock = { day: addDays(today, -1) };
+  const b = open({ apartment: "", now: () => clock.day, due: addDays(today, 0) });
+  const on = clock.day;
+  const due = today;
+  await b.limit(400);
+  await b.answer("larkspur", await offer("larkspur", 310, [1, 2, 3], { on, due }), { step: 1 });
+  await b.answer("thriftwell", await offer("thriftwell", 235, [4, 5], { on, due }), { step: 1 });
+  await b.late();
+  clock.day = today;
+  const [other] = b.page.alsoFits();
+  assert.equal((await b.take(other.offer)).ok, true);
+  assert.deepEqual(kept().log.map((e) => e.from ?? Object.keys(e)[0]), ["limit", "larkspur", "thriftwell", "late", "take"]);
+  // With no door nobody is asked about the times: which of them stood there before the choice does not matter.
+  const { asked: _, ...back } = state((await again(b.page, b.copy)).repair);
+  const { asked: __, ...live } = state(b.page);
+  assert.deepEqual(back, live);
+  assert.deepEqual([b.page.visit().taken, b.page.visit().late.reason], [true, "offers"]);
+});
+
+test("what a tab kept before the choices were kept is read as it was, goes on in the new form, and goes with Plan the repair", async () => {
+  const b = open();
+  await b.limit(400);
+  await b.answer("larkspur", await offer("larkspur", 310, [1, 2, 3]), { step: 1 });
+  await b.answer("tenant-door", await door(b.page, () => true), { step: 2 });
+  const old = stored.get(ITEM);
+  stored = new Map([[BEFORE, old]]);
+  const read = KeptBoard.read(building.label, "17000001");
+  const back = await KeptBoard.workedOutAgain(read, b.page, b.copy);
+  assert.deepEqual(state(back.repair), state(b.page));
+  // The board goes on from it (Board.putBack).
+  KeptBoard.now = read;
+  await b.answer("larkspur", await booking(b.page), { step: 3 });
+  assert.deepEqual(kept().log.length, 4);
+  assert.deepEqual(state((await again(b.page, b.copy)).repair), state(b.page));
+  // One whose receipt comes out otherwise now is dropped with a word: something was there.
+  stored = new Map([[BEFORE, JSON.stringify({ ...JSON.parse(old), receipt: "0".repeat(64) })]]);
+  const other = KeptBoard.read(building.label, "17000001");
+  assert.deepEqual([KeptBoard.hasAnswers(other), await KeptBoard.workedOutAgain(other, b.page, b.copy)], [true, null]);
+  KeptBoard.forget();
+  assert.equal(stored.size, 0);
 });
 
 test("kept are the fields the page's code takes, of the value that counted: no refused answer, no contact details", async () => {

@@ -8,7 +8,7 @@ import { Press } from "./js/press.js";
 import { SITE_MODEL } from "./js/site-config.js";
 import { EnterKey } from "./runtime/enter-key.js";
 
-const GREETING = "Pick a violation and press Plan the repair. Each step asks the partner sites after you allow it; the board above shows the result.";
+const GREETING = "Pick a violation and press Plan the repair. Each step asks the partner sites after you allow it; the board shows the result.";
 
 async function start() {
   const status = document.querySelector("#assistant-status");
@@ -88,15 +88,16 @@ async function start() {
     if (hasKey) {
       const { API_KEY_PROVIDERS } = await import("./runtime/ui.js");
       const { InUseLine } = await import("./runtime/in-use-line.js");
-      Access.set("set");
       Access.provider = InUseLine.providerLabel(engine.top.llm.baseUrl, API_KEY_PROVIDERS);
+      Access.set("set");
       engine.trace.addEventListener("event", ({ detail: ev }) => {
         if (ev.kind === "model_call" && ev.phase === "end" && ev.status === "ok") Access.answered(ev.model);
       });
     } else if (engine.publisherFundedLLM) {
       // The site's default router is its trial model: whether it can answer today.
-      const state = SITE_MODEL ? await fetch(SITE_MODEL.status, { cache: "no-store" }).then((r) => r.json()).then((s) => s.state, () => "on") : "on";
-      if (state === "used-up" || state === "off") Access.set("needed", state);
+      const on = { state: "on" };
+      const { state, limit } = SITE_MODEL ? await fetch(SITE_MODEL.status, { cache: "no-store" }).then((r) => r.json()).catch(() => on) : on;
+      if (state === "used-up" || state === "off") Access.set("needed", state, limit);
       else Access.set("trial");
     } else Access.set("needed");
     if (Access.state !== "needed") {

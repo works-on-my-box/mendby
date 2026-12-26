@@ -18,8 +18,10 @@
 // (lib/site-model.js): until the visitor connects an AI provider, the assistant runs there on a
 // small model the site pays for, with the key in the function's secret SITE_MODEL_KEY. The
 // manifest then names that address as its default router, paid for by the site
-// (llm_router.publisher_funded), and the about page says so. Without it the site runs only on
-// the visitor's own AI provider.
+// (llm_router.publisher_funded), and the about page says so. How many calls one visitor may make there
+// is counted in the function's D1 database COUNTS (lib/counts.js), and so is how often the site is opened
+// and used (functions/api/visits.js); without the database nothing is counted. Without --site-model the
+// site runs only on the visitor's own AI provider and counts nothing.
 //
 // The result is laid out like the party sites: <out>/public is the site and, with
 // --site-model, <out>/functions and <out>/lib are its functions; serve it with
@@ -30,6 +32,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isOrigin } from "../parties/build.mjs";
 import { MAX_WINDOWS } from "../parties/lib/tenant.js";
+import { DAY_CALLS, MINUTE_CALLS } from "./lib/counts.js";
 import { MODEL_LABEL } from "./lib/site-model.js";
 import { network } from "./network.mjs";
 import { MAX_ROWS } from "./public/js/open-violations.js";
@@ -44,16 +47,20 @@ export const LOCAL_PARTNERS = {
 };
 // The runtime asks at most this many other sites in one message, and step 1 asks every contractor.
 const MAX_CONTRACTORS = 4;
-const COUNTS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+const COUNTS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven"];
 // A full run: this site's assistant sends each of the three steps' requests in one model call, and the
 // assistant of each contractor in step 1, of the tenant's page in step 2 and of the chosen contractor
-// in step 3 reads its request in one.
-const SENDING_CALLS = 3;
+// in step 3 reads its request in one. Some models take up to two calls more to send them: one asks the
+// contractors one by one, another reads the page's data first.
+const SENDING_CALLS = [3, 5];
 const readingCalls = (contractors) => contractors + 2;
+const range = (from, to) => `${COUNTS[from]} to ${COUNTS[to]}`;
 // What the tenant's page calls itself at its top (parties/templates/tenant/public/index.html).
 const TENANT_PAGE = "Door times";
 const AGENT_TOOLS = ["open_violations", "get_case", "get_request", "get_receipt"];
 const PROTOCOL = "nsdeploy";
+// The pages whose visits are counted (lib/counts.js), and where the script that tells of them is from there.
+const COUNTED_PAGES = { "index.html": "js/visits.js", "verify/index.html": "../js/visits.js" };
 
 export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime = null, partnerOrigins = LOCAL_PARTNERS, siteModel = null }) {
   const { name, repoUrl, contact, email } = checkConfig(JSON.parse(await readFile(path.join(ROOT, "site.config.json"), "utf8")));
@@ -71,8 +78,8 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
   const reading = readingCalls(contractors.length);
   const links = {
     "%SAMPLE_CONTRACTORS%": `${COUNTS[samples]} sample contractor${samples === 1 ? "" : "s"}`,
-    "%MODEL_CALLS%": COUNTS[SENDING_CALLS + reading],
-    "%SENDING_CALLS%": COUNTS[SENDING_CALLS],
+    "%MODEL_CALLS%": range(...SENDING_CALLS.map((n) => n + reading)),
+    "%SENDING_CALLS%": range(...SENDING_CALLS),
     "%READING_CALLS%": COUNTS[reading],
     "%SIDES%": sidesList(name, partners),
     ...trialTexts(name, Boolean(modelUrl)),
@@ -86,7 +93,7 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
     // about page puts the address it was opened at in its place (about.js).
     "%SITE%": modelUrl ? new URL(modelUrl).origin : "https://&lt;this site&gt;",
     "%SOURCE_SECTION%": `<section id="source" aria-labelledby="source-heading"><h2 id="source-heading">Source · Contact</h2>`
-      + `<p>Source: <a href="${repoUrl}">${repoUrl}</a></p><p>Contact: <a href="${contact}">${contact.replace(/^mailto:/, "")}</a></p></section>`,
+      + `<p>Source: <a href="${repoUrl}">${repoUrl}</a></p><p>Contact: <a href="${contact}">${contact.replace(/^mailto:/, "")}</a></p><p>Made by Oleg Naryzhnykh.</p></section>`,
   };
   const networkName = name.toLowerCase().replace(/[^a-z0-9]+/g, "_");
   const pub = path.join(out, "public");
@@ -101,6 +108,8 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
   for (const file of ["index.html", "about.html", "404.html", "verify/index.html", "_headers"]) {
     let text = (await readFile(path.join(pub, file), "utf8")).replaceAll("%NAME%", name).replaceAll("%NETWORK%", networkName);
     for (const [mark, html] of Object.entries(links)) text = text.replaceAll(mark, () => html);
+    // The count of visits needs the functions.
+    if (modelUrl && COUNTED_PAGES[file]) text = text.replace("</body>", `<script type="module" src="${COUNTED_PAGES[file]}"></script>\n</body>`);
     await writeFile(path.join(pub, file), text);
   }
   // The dictionaries, and the example run: a real run of the three steps, recorded by
@@ -220,25 +229,28 @@ function trialTexts(name, trial) {
     };
   }
   return {
-    "%MODEL_HOW%": `<p>You can do all of this before connecting anything: the assistant then runs on a trial model that ${name} pays for — ${MODEL_LABEL}, reached through OpenRouter — `
-      + "within a small daily allowance shared by all visitors. To go on with your own AI provider, connect Otari or OpenRouter in one click, or paste a key from any provider. "
+    "%MODEL_HOW%": `<p>Before you connect anything, the assistant runs on a trial model that ${name} pays for: ${MODEL_LABEL}, through OpenRouter, with a small daily allowance shared by all visitors. `
+      + "To use your own AI provider, sign in to Otari or OpenRouter, or paste a key of another provider with an OpenAI-compatible API. "
       + `${name} trains and hosts no AI model of its own.</p>`,
     "%MODEL_PRIVACY%": "<li>With your own AI provider connected, the assistant runs in your browser on that provider. "
-      + `Your key is kept in this browser and sent only to that provider; it never goes to ${name}'s server.</li>\n${sees}\n`
-      + `      <li>Until you connect a provider, the assistant uses ${name}'s trial model. The same then goes through ${name}'s server to OpenRouter, `
-      + "which passes it to a company that hosts the model (in our runs, Alibaba), under their terms. "
-      + `${name}'s server passes it on as it is and keeps no copy and no log of it.</li>`,
-    "%RECEIPT_PRIVACY%": receiptWords(name, `; on the trial model, what the assistant reads passes through ${name}'s server`),
+      + `Your key is kept in this browser and sent only to that provider, never to ${name}'s server.</li>\n${sees}\n`
+      + `      <li>Until you connect a provider, the assistant uses ${name}'s trial model. The same then goes through ${name}'s server, which keeps no copy and no log of it, to OpenRouter, `
+      + "which passes it to a company that hosts the model (in our runs, Alibaba), under their terms.</li>\n"
+      // What lib/counts.js stores and for how long. D1 can bring a database back as it was in the last 7 days.
+      + `      <li>So that one visitor does not use up the day's allowance, the server counts the trial model's calls: up to ${DAY_CALLS} a day and ${MINUTE_CALLS} a minute from one internet address. `
+      + "It stores no address, only a code made from it and a random number of the day, the number of calls and the minute of the last one. "
+      + "The first use of the trial model on a later day deletes them. Cloudflare, which hosts the database, can still bring back what was in it in the last 7 days.</li>\n"
+      + "      <li>The server also counts, with nothing about who, how many times a day the main page is opened, Plan the repair is pressed, a visit is booked and the receipt check is opened.</li>",
+    "%RECEIPT_PRIVACY%": receiptWords(name),
   };
 }
 
-// What the receipt and the signed booking hold, and where they go. read: what the assistant's reading
-// of the receipt means on the trial model.
-function receiptWords(name, read = "") {
-  return "<li>A receipt holds the address, the violation, the offers within your limit, the tenant's yes and no, and the picked visit — no names or phone numbers. "
+// What the receipt and the signed booking hold, and where they go.
+function receiptWords(name) {
+  return "<li>A receipt holds the address, the violation, the offers within your limit, or no dearer than the one you took, the tenant's yes and no, and the picked visit — no names or phone numbers. "
     + "It leaves your limit out, but shows that the limit is at least the dearest price on it. "
-    + `${name} does not store a receipt or send it to a partner: the contractor you book gets its hash, and of what is on it only what step 3 sends. `
-    + `The assistant can read it, like the rest of this page's data${read}.</li>\n`
+    + `${name} does not store it. The contractor you book gets its hash, and of what is on it only what step 3 sends. `
+    + "The assistant can read it, like the rest of the main page's data.</li>\n"
     + "      <li>The booking that the contractor's site signs holds the visit, the price, the license number, the address, the apartment, the violation's number and the receipt's hash — no names or phone numbers. "
     + "Check this receipt opens the check page with the receipt and the booking in the part of its address that a browser does not send to any server.</li>";
 }

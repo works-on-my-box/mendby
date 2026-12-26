@@ -19,6 +19,8 @@ const BY_CODE = [
   ["credit", /"(?:budget_exceeded|insufficient_funds|insufficient_quota|credit_balance_exhausted|[a-z_]+_spend_limit_exceeded|openrouter_key_limit)"/],
   ["unserved", /"(?:pricing_required|model_not_allowed|model_not_serving|failed_routing_step)"/],
   ["model", /"(?:model_not_found|invalid_model)"/],
+  // Groq: the model spoilt its own call of a tool, once in a while, with nothing wrong in the request.
+  ["error", /"tool_use_failed"/],
 ];
 // The same by the provider's words, where it sends no code, or the status says something else:
 // OpenRouter, Otari, Anthropic (no money left is its HTTP 400) and Google (a wrong key is its 400).
@@ -107,8 +109,8 @@ function withoutKey(words, key) {
 // limit per day, or a longer wait), "busy" (a shared queue or short of capacity, by its words or by
 // HTTP 503 or 529), "limit" (any other 429); by the provider's code, or with no wait in the text by
 // its words or the status: "key", "credit", "denied", "model" (one the provider does not know),
-// "unserved" (one it knows and does not run for this request), "region", "error" (any other 5xx: the
-// provider's own fault) or "refused" (any other). said: the provider's own first sentence, without
+// "unserved" (one it knows and does not run for this request), "region", "error" (any other 5xx, or a call of a
+// tool that its model spoilt: the provider's own fault) or "refused" (any other). said: the provider's own first sentence, without
 // the visitor's key, or null. tokens: the limit it names counts tokens, not requests; the number is
 // then in tokensPerMinute, else in perMinute or perDay. holdS: how long a new request would be
 // refused, when the text says so.
@@ -153,7 +155,8 @@ export function readRefusal(status, text, key = "") {
 // page's own fetch fail, and the runtime reports it before anything else runs in the page.
 // Returns lookup(error) -> { status, text, at, siteModel } or null for any other error,
 // lookup.unheard(error) -> "not-reached", "broke-off" or null, for such an error, and
-// lookup.notice() -> the code of the trial model's latest notice, or null.
+// lookup.notice() -> { code, limit } of the trial model's latest notice, or null; limit: "visitor" when it is the
+// visitor's own share that is used up, and not the site's (X-Site-Model-Limit).
 export function keepRefusals(win) {
   const kept = [];
   let noAnswer = false;
@@ -180,7 +183,7 @@ export function keepRefusals(win) {
         const text = await response.clone().text().catch(() => "");
         kept.push({ status: response.status, text, at: Date.now(), siteModel });
       } else if (siteModel) {
-        kept.push({ status: response.status, text: "", at: Date.now(), siteModel });
+        kept.push({ status: response.status, text: "", at: Date.now(), siteModel, limit: response.headers.get("X-Site-Model-Limit") });
       }
       if (kept.length > 20) kept.shift();
     }
@@ -188,7 +191,10 @@ export function keepRefusals(win) {
   };
   const lookup = (error) => fullRefusal(error, kept);
   lookup.unheard = (error) => (noAnswer ? "not-reached" : BROKE_OFF_WORDS.test(String(error ?? "")) ? "broke-off" : null);
-  lookup.notice = () => kept.findLast((k) => k.status < 300 && k.siteModel)?.siteModel ?? null;
+  lookup.notice = () => {
+    const last = kept.findLast((k) => k.status < 300 && k.siteModel);
+    return last ? { code: last.siteModel, limit: last.limit } : null;
+  };
   return lookup;
 }
 

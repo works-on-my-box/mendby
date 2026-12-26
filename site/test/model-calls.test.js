@@ -9,7 +9,8 @@ import { buildSite } from "../build.mjs";
 const out = fileURLToPath(new URL("../../dist/test-site-calls/", import.meta.url));
 const { partners } = await buildSite({ out });
 const load = (file) => import(pathToFileURL(`${out}public/js/${file}`).href);
-const { callsWords } = await load("board-words.js");
+const words = await load("board-words.js");
+const { callsWords } = words;
 
 const OTARI = { site: "Mendby", on: "alibaba/qwen3.8-flash, your Otari key" };
 const call = (by, usage = {}, answered = true) => ({ by, answered, tokens: null, usd: null, ...usage });
@@ -41,6 +42,17 @@ test("the price is never rounded to nothing", () => {
   assert.deepEqual([0, 0.00001, 0.0001, 0.00214, 0.12345, 1.234].map(price), ["$0", "less than $0.0001", "$0.0001", "$0.0021", "$0.1235", "$1.23"]);
 });
 
+test("the same calls one by one: whose assistant, for what, the provider's tokens and price; no column of prices when it sent none", () => {
+  const { callsTable } = words;
+  const one = (by, step, whose, more = {}) => ({ ...call(by, more, more.answered ?? true), step, whose });
+  const run = [one("send", 1, "Mendby", { tokens: 1520, usd: 0.00021 }), one("read", 1, "Larkspur Repairs", { tokens: 990, usd: 0.000099 }), one("read", 1, "Tamarack Repairs", { answered: false }),
+    one("read", 2, "The tenant's page"), one("chat", null, "Mendby", { tokens: 40, usd: 0.00001 })];
+  assert.deepEqual(callsTable(run), [["Whose assistant", "What for", "Tokens", "Price"], ["Mendby", "step 1: send the requests", "1,520", "$0.0002"],
+    ["Larkspur Repairs", "step 1: read the request", "990", "less than $0.0001"], ["Tamarack Repairs", "step 1: read the request", "no answer", "—"],
+    ["The tenant's page", "step 2: read the request", "not said", "—"], ["Mendby", "open chat", "40", "less than $0.0001"]]);
+  assert.deepEqual(callsTable([one("send", 1, "Mendby", { tokens: 5 })]), [["Whose assistant", "What for", "Tokens"], ["Mendby", "step 1: send the requests", "5"]]);
+});
+
 test("the board counts every call of the page once it has ended: by who made it and in what, with what the provider sent", async (t) => {
   t.mock.method(globalThis, "fetch", () => new Promise(() => {}));
   const { Board } = await load("board.js");
@@ -56,17 +68,22 @@ test("the board counts every call of the page once it has ended: by who made it 
   const lark = new URL(partners.find((p) => p.id === "larkspur").url).host;
   Board.turnActive = true;
   Board.turnStep = 1;
-  assert.deepEqual(ends({ origin: "site.example", usage: { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10, cost: 0.0002 } }), { by: "send", answered: true, tokens: 10, usd: 0.0002 });
-  assert.deepEqual(ends({ origin: lark, usage: { total_tokens: 12 } }), { by: "read", answered: true, tokens: 12, usd: null });
+  assert.deepEqual(ends({ origin: "site.example", usage: { prompt_tokens: 7, completion_tokens: 3, total_tokens: 10, cost: 0.0002 } }), { by: "send", step: 1, whose: "Mendby", answered: true, tokens: 10, usd: 0.0002 });
+  const read = { by: "read", step: 1, whose: "Larkspur Repairs" };
+  assert.deepEqual(ends({ origin: lark, usage: { total_tokens: 12 } }), { ...read, answered: true, tokens: 12, usd: null });
+  // Otari sends the price as text, in a field of its own.
+  for (const [cost_usd, usd] of [["0.000189", 0.000189], ["0", 0], [0.5, 0.5], ["", null], ["n/a", null], ["-1", null], [null, null]]) {
+    assert.equal(ends({ origin: lark, usage: { total_tokens: 5, cost_usd } }).usd, usd, JSON.stringify(cost_usd));
+  }
   // What is no count and no price: none at all, a zero of a call that was answered, another shape, and the price of a
   // provider that charges an account of the visitor's elsewhere.
-  for (const usage of [null, undefined, {}, { total_tokens: 0 }, { total_tokens: "12" }, { prompt_tokens: 5, completion_tokens: 5 }]) assert.deepEqual(ends({ origin: lark, usage }), { by: "read", answered: true, tokens: null, usd: null });
+  for (const usage of [null, undefined, {}, { total_tokens: 0 }, { total_tokens: "12" }, { prompt_tokens: 5, completion_tokens: 5 }]) assert.deepEqual(ends({ origin: lark, usage }), { ...read, answered: true, tokens: null, usd: null });
   for (const cost of [undefined, null, "0.1", { total_cost: 0.1 }, NaN, -1]) assert.equal(ends({ origin: lark, usage: { total_tokens: 5, cost } }).usd, null);
   assert.equal(ends({ origin: lark, usage: { total_tokens: 5, cost: 0, is_byok: true } }).usd, null);
   assert.equal(ends({ origin: lark, usage: { total_tokens: 5, cost: 0 } }).usd, 0);
   // A refusal, an answer cut off with its tokens spent, a call the visitor's guidance stopped, and the trial model's notice.
-  assert.deepEqual(ends({ origin: lark, status: "error", error: "HTTP 500" }), { by: "read", answered: false, tokens: null, usd: null });
-  assert.deepEqual(ends({ origin: lark, status: "error", error: "cut off", usage: { total_tokens: 900 } }), { by: "read", answered: false, tokens: 900, usd: null });
+  assert.deepEqual(ends({ origin: lark, status: "error", error: "HTTP 500" }), { ...read, answered: false, tokens: null, usd: null });
+  assert.deepEqual(ends({ origin: lark, status: "error", error: "cut off", usage: { total_tokens: 900 } }), { ...read, answered: false, tokens: 900, usd: null });
   assert.equal(ends({ origin: "site.example", status: "steered" }).answered, false);
   assert.equal(ends({ origin: "site.example", respModel: SITE_NOTICE_MODEL }).answered, false);
   Board.turnStep = null;

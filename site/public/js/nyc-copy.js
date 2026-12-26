@@ -17,6 +17,7 @@ export const CITY_SEARCH_URL = "https://hpdonline.nyc.gov/hpdonline/";
 export const officialBuildingUrl = (id) => `https://hpdonline.nyc.gov/hpdonline/building/${encodeURIComponent(id)}`;
 export const STALE_AFTER_DAYS = 3;          // a copy older than this gets a visible warning
 export const VALID_LICENSE_STATUSES = ["Active", "Ready for Renewal"];
+export const NO_STREET = "No street by this name is in this copy. Check the spelling.";
 export const CLASS_WORDS = { A: "non-hazardous", B: "hazardous", C: "immediately hazardous" };
 export const BORO_NAMES = { 1: "Manhattan", 2: "Bronx", 3: "Brooklyn", 4: "Queens", 5: "Staten Island" };
 
@@ -79,7 +80,7 @@ export function sourceLine(meta, today) {
 // address. copy/build_copy.py picks the candidates by the same rules.
 const PAINT = /PLASTER|PAINT/;
 const EXAMPLES = {
-  door: { is: (v) => !wholeBuilding(v.apartment) && v.class !== "A" && PAINT.test(v.text), left: (days) => days >= 5, says: (due) => `a door, due ${shortDate(due, due)}` },
+  door: { is: (v) => !wholeBuilding(v.apartment) && v.class !== "A" && PAINT.test(v.text), left: (days) => days >= 5, says: (due) => `plaster in an apartment, due ${shortDate(due, due)}` },
   hall: { is: (v) => wholeBuilding(v.apartment) && /PUBLIC HALL/.test(v.text) && /PLASTER|PAINT|DOOR|FLOOR|TILE/.test(v.text), left: (days) => days >= 5, says: () => "public hall, no tenant's door" },
   overdue: { is: (v) => !wholeBuilding(v.apartment) && PAINT.test(v.text), left: (days) => days < 0, says: (due, days) => `overdue ${plural(-days, "day")}` },
 };
@@ -176,7 +177,8 @@ function cmp(a, b) {
 
 // 2: the same house number; 1: inside the building's range, on the same side of the street; 0: no.
 export function numberFits(typed, hn, lo, hi) {
-  if (String(typed).toUpperCase() === String(hn).toUpperCase()) return 2;
+  const plain = (number) => String(number).toUpperCase().replace(/ /g, "");      // "220 FRONT" is "220FRONT", too
+  if (plain(typed) === plain(hn)) return 2;
   const n = parseNumber(typed), l = parseNumber(lo || hn), h = parseNumber(hi || hn);
   if (!n || !l || !h || n.length !== l.length || l.length !== h.length) return 0;
   if (cmp(n, l) < 0 || cmp(n, h) > 0) return 0;
@@ -205,12 +207,25 @@ const NYC_ZIP_PREFIXES = ["100", "101", "102", "103", "104", "111", "112", "113"
 const POSTCODE_ELSEWHERE = /(?:^| )(?:[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}|[A-Z]\d[A-Z] ?\d[A-Z]\d)$/;   // UK, Canada
 const hasName = (text, names) => names.some((n) => ` ${text} `.includes(` ${n} `));
 
-// Split typed text into house number, street, borough and ZIP code, and say whether it names a
+// An apartment named in an address: "Apt 2E", "APARTMENT 2-E", "Unit 3", "Suite 5", "#2E", "Apt. #4 B", with a space
+// after the word or without one, but not in a name that only begins like it (United Nations Plaza, Unity Place). The
+// word alone, as while its number is being typed, names none. A # at the very start is of a house number.
+const APARTMENT = /(?:\b(?:(?:APARTMENT|APT)(?![A-Z]{2})|UNIT(?![A-Z](?!\d))|SUITE\b|STE(?=\.? ?#?\d))[\s.:-]*(?:NO\b[\s.]*)?#?|(?<!^)#)\s*((?!(?:MANHATTAN|BRONX|BROOKLYN|QUEENS|STATEN|NEW|NYC?|THE)\b)(?:\d+(?:ST|ND|RD|TH)? (?:[A-Z]|FLR?|FLOOR)\b|PH \d+|[A-Z0-9]+(?:[-/][A-Z0-9]+)*))?/;
+// A floor, the basement or a penthouse, named in any part of an address: "2nd Floor", "Fl. 2", "Bsmt", "PH 2".
+const FLOOR = new RegExp(`\\b((?:\\d{1,3}(?:ST|ND|RD|TH)?|${Object.keys(ORDINALS).join("|")}|GROUND|TOP) ?(?:FLOOR|FLR|FL)\\b(?! ?#?\\d{1,3}\\b)`
+  + "|(?:FLOOR|FLR|FL)\\.? ?#?\\d{1,3}\\b|BASEMENT\\b|BSMN?T\\b|(?:PENTHOUSE|PH)(?:[- ]?(?:\\d{1,3}[A-Z]?|[A-Z]))?\\b)\\.?(?: (?:FRONT|REAR)\\b)?", "g");
+// One written with no such word, as a part of the address of its own or right after the street: "2E", "12", "4-B", "C3".
+const BARE_APARTMENT = /^(?:\d{1,4}[- ]?[A-Z]{0,2}|[A-Z][- ]?\d{1,4}|REAR)$/;
+
+// Split typed text into house number, street, borough, ZIP code and apartment, and say whether it names a
 // place outside New York City: another state, a ZIP code outside the city, another country.
 // knownZips: the ZIP codes of the copy, which count as the city's (a few lie on its border).
 export function parseAddress(text, knownZips = null) {
+  let s = String(text).toUpperCase().replace(/\s+/g, " ").trim();
+  let apartment = null;
+  const take = (all, named) => { apartment ??= named ?? null; return " "; };
   // a range in brackets, as in the labels of suggestions: "19 (19–21) EAST 109 STREET"
-  let s = String(text).toUpperCase().replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
+  s = s.replace(APARTMENT, take).replace(FLOOR, take).replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").replace(/^[ ,]+/, "").trim();
   let zip = null, boro = null, outside = null, soft = false;
   const note = (why) => { outside = outside || why; };
   // a ZIP code: the last five-digit number after the first word (the first word is the house number)
@@ -226,6 +241,7 @@ export function parseAddress(text, knownZips = null) {
   const parts = s.split(",").map((p) => p.trim()).filter(Boolean);
   let main = parts.shift() || "";
   for (const p of parts) {
+    if (!apartment && BARE_APARTMENT.test(p)) { apartment = p; continue; }
     let w = p.replace(/\b(USA|US|UNITED STATES(?: OF AMERICA)?)\b/g, " ").replace(/\s+/g, " ").trim();
     const st = w.match(/^(?:(.*) )?([A-Z]{2})$/);              // "NY", "BROOKLYN NY", "CUPERTINO CA"
     if (st && STATES.includes(st[2])) { note(`${st[2]} is another state`); continue; }
@@ -237,18 +253,19 @@ export function parseAddress(text, knownZips = null) {
     } else if (STATE_NAMES.includes(w)) note(`${titleCase(w)} is another state`);
     else if (hasName(w, ELSEWHERE) || POSTCODE_ELSEWHERE.test(w)) note(`${titleCase(w)} is outside New York City`);
   }
-  // a borough written at the end without a comma: "... ST BROOKLYN NY"
+  // a borough written at the end without a comma: "... ST BROOKLYN NY"; not the whole street of "1 NEW YORK", as typed so far
   main = main.replace(/\s+NY$/, "");
   for (const name of Object.keys(BOROS)) {
-    if (BOROS[name] && main.endsWith(" " + name) && main.split(" ").length > 3) {
+    if (BOROS[name] && main.endsWith(" " + name) && main.slice(0, -name.length - 1).includes(" ")) {
       if (!boro) { boro = BOROS[name]; soft = name === "NEW YORK"; }
       main = main.slice(0, -name.length - 1);
       break;
     }
   }
-  const m = main.match(/^(\d+[A-Z]?(?:\s*-\s*\d+[A-Z]?)?)\s+(.*)$/);
-  if (!m) return { number: null, street: normStreet(main), zip, boro, boroSoft: soft, outside };
-  return { number: m[1].replace(/\s+/g, ""), street: normStreet(m[2]), zip, boro, boroSoft: soft, outside };
+  main = main.replace(/^(\S+ .+) REAR$/, (all, before) => { take(all, "REAR"); return before; });
+  const m = main.match(/^(\d+(?:[A-Z]|REAR|FRONT)?(?:\s*-\s*[A-Z]?\d+[A-Z]?)?(?: 1\/2)?)\s+(.*)$/);
+  if (!m) return { number: null, street: normStreet(main), zip, boro, boroSoft: soft, outside, apartment };
+  return { number: m[1].replace(/\s*-\s*/g, "-"), street: normStreet(m[2]), zip, boro, boroSoft: soft, outside, apartment };
 }
 
 // Whether a text names the address of this label ("19 EAST 109 STREET, Manhattan 10029"): its house number
@@ -282,8 +299,10 @@ export function compileDictionaries({ statusMap, workTypes, streetAliases }) {
     if (!aliases.has(key)) aliases.set(key, []);
     aliases.get(key).push({ borough: a.borough, key: streetKey(normStreet(a.street)) });
   }
+  const [names, common] = ["any", "unless"].map((k) => workTypes.apartment_in_text[k].map((p) => new RegExp(p)));
   return {
     statusMap, workTypes, rules, aliases,
+    namesApartment: (text) => names.some((re) => re.test(text)) && !common.some((re) => re.test(text)),
     reportedIf: new RegExp(statusMap.unknown_status.reported_if),
     unless: new RegExp(statusMap.unknown_status.unless),
   };
@@ -352,6 +371,9 @@ function orderSaid(text, apartment) {
     + "This is not a repair job, and no visit is planned here. Whether the order still stands is on the city's page: open Repair/Vacate Orders on the building's official page.";
 }
 
+// The city's text puts the work in an apartment, and the apartment field does not have it (apartment_in_text in work-types.json).
+export const UNNAMED_APARTMENT = "The city's text names an apartment, but the record's apartment field does not. No visit is planned here.";
+
 // Everything the page shows about one violation, and whether a visit can be planned for it.
 // order: { id, whole }, another record of the same place that is about an order to vacate.
 export function describeViolation(v, today, dicts, order = null) {
@@ -360,9 +382,12 @@ export function describeViolation(v, today, dicts, order = null) {
   const st = statusOf(v.currentstatus, dicts, v.certifieddate, v.novissueddate);
   const certifyBy = v.newcertifybydate || v.originalcertifybydate || null;
   const work = workTypeOf(v.novdescription, dicts, v.ordernumber);
+  // Past its date with the owner's report no later than it, and the city has not found otherwise since: not overdue.
+  const reportedInTime = daysLeft < 0 && Boolean(st.reportDate) && st.reportDate <= due.date && !["still-there", "reopened"].includes(st.city_found);
   let when;
   if (daysLeft > 0) when = `correct by ${shortDate(due.date, today)} · ${plural(daysLeft, "day")} left`;
   else if (daysLeft === 0) when = `correct by ${shortDate(due.date, today)} · due today`;
+  else if (reportedInTime) when = `was due ${shortDate(due.date, today)} · the owner reported it corrected on ${shortDate(st.reportDate, today)}`;
   else when = `overdue ${plural(-daysLeft, "day")} · was due ${shortDate(due.date, today)}`;
   let reason = null;
   if (work.verdict === "order") reason = orderSaid(v.novdescription, v.apartment);
@@ -373,10 +398,11 @@ export function describeViolation(v, today, dicts, order = null) {
     reason = reportSaid(st, { status: v.currentstatus, statusDate: v.currentstatusdate, certified: v.certifieddate, issued: v.novissueddate, certifyBy }, today);
   } else if (work.verdict === "specialist") reason = `${work.label}: needs a different kind of specialist; no visit is planned here.`;
   else if (work.verdict !== "assign") reason = work.reason ?? `${work.notRepair ? "Not a repair job" : "Not in the repair list"}; no visit is planned here.`;
+  else if (wholeBuilding(v.apartment) && dicts.namesApartment(plainText(v.novdescription))) reason = UNNAMED_APARTMENT;
   return {
     id: v.violationid, class: v.class, classWord: CLASS_WORDS[v.class] || "", apartment: v.apartment, story: v.story,
     text: v.novdescription, issued: v.novissueddate,
-    correctBy: due.date, correctByWas: due.was, daysLeft, overdue: daysLeft < 0, when,
+    correctBy: due.date, correctByWas: due.was, daysLeft, overdue: daysLeft < 0 && !reportedInTime, reportedInTime, when,
     movedNote: due.was ? `correct-by date moved from ${shortDate(due.was, today)}` : null,
     status: v.currentstatus, statusDate: v.currentstatusdate, certified: v.certifieddate, reported: st.reported, beforeNotice: st.beforeNotice,
     certifyBy,
@@ -384,11 +410,44 @@ export function describeViolation(v, today, dicts, order = null) {
   };
 }
 
+// An apartment in any spelling, the city's own included, which has room for six letters: "6C", "6-c", "Apt. #6C" and
+// "APT6C" are 6C; "2nd Floor", "Fl 2", "2NDFLO" and "2FL" are 2FL; "Bsmt" and "BASEME" BASEMENT; "Penthouse 3" PH3.
+const FLOOR_FIRST = new RegExp(`^(?:(\\d{1,2})(?:ST|ND|RD|TH)?FL(?:OO?R?|R)?|(${Object.keys(ORDINALS).join("|")})(?:F(?:L.*)?)?)$`);
+function unit(text) {
+  const name = String(text ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^(?:APARTMENT|APT|UNIT|SUITE)(?=.)/, "");
+  const [, number, word] = name.match(FLOOR_FIRST) ?? name.match(/^FL(?:OOR|R)?(\d{1,2})$/) ?? [];
+  if (number || word) return `${Number(number ?? ORDINALS[word])}FL`;
+  if (/^(?:BASE(?:M|ME|MENT)?|BSMN?T)$/.test(name)) return "BASEMENT";
+  return name.replace(/^PENTHOUSE/, "PH").replace(/^(GROUND|TOP)F.*$/, "$1");
+}
+
+// Whether that names a floor, the basement or the rear, and not an apartment by its number or letter.
+export const namesFloor = (apartment) => /^(?:\d+FL|BASEMENT|GROUND|TOP|REAR)$/.test(unit(apartment));
+
+// Whether a violation is of this apartment or place; a private house by the page's words for it, too.
+export function inApartment(apartment) {
+  const asked = unit(apartment);
+  return (v) => asked !== "" && !wholeBuilding(v.apartment) && [v.apartment, placeOf(v.apartment).label].some((name) => unit(name) === asked);
+}
+
+// The apartments that violations are of, each once, by floor and letter: { key, label }, the key for inApartment.
+export function apartmentsOf(violations) {
+  const all = new Map();
+  for (const { apartment } of violations) {
+    const key = unit(apartment);
+    if (wholeBuilding(apartment) || all.has(key)) continue;
+    all.set(key, /^\d+FL$/.test(key) ? `${nth(parseInt(key, 10))} floor` : { BASEMENT: "Basement", GROUND: "Ground floor" }[key] ?? placeOf(apartment).label);
+  }
+  return [...all].map(([key, label]) => ({ key, label })).sort((a, b) => a.label.localeCompare(b.label, "en", { numeric: true }));
+}
+
 // The order of a building's list: the violations a visit can be planned for, then the rest; in each
-// the deadlines ahead, the nearest first, then the overdue ones, the latest first.
-export function listOrder(violations) {
-  const group = (v) => (v.plan.offered ? 0 : 2) + (v.overdue ? 1 : 0);
-  return [...violations].sort((a, b) => group(a) - group(b) || (a.overdue ? b.daysLeft - a.daysLeft : a.daysLeft - b.daysLeft));
+// the deadlines ahead, the nearest first, then those past, the latest first. The violations of
+// the visitor's own apartment, when there is one, stand before all others, in the same order.
+export function listOrder(violations, apartment = "") {
+  const own = inApartment(apartment);
+  const group = (v) => (own(v) ? 0 : 4) + (v.plan.offered ? 0 : 2) + (v.daysLeft < 0 ? 1 : 0);
+  return [...violations].sort((a, b) => group(a) - group(b) || (a.daysLeft < 0 ? b.daysLeft - a.daysLeft : a.daysLeft - b.daysLeft));
 }
 
 // The city's pages that the lines under a violation link.
@@ -398,6 +457,7 @@ export const CITY_PAGES = {
   complaint: "https://portal.311.nyc.gov/article/?kanumber=KA-01074",
   penalties: "https://www.nyc.gov/site/hpd/services-and-information/penalties-and-fees.page",
   orders: "https://www.nyc.gov/site/hpd/services-and-information/orders.page",
+  offices: "https://www.nyc.gov/site/hpd/contact/borough-service-centers.page",
 };
 
 // The lines the page shows with a violation (a result of describeViolation), each
@@ -534,6 +594,7 @@ export class NycCopy {
     this.fileNames = b.files;
     this.zips = new Set(b.files.map((f) => f.split("-")[1]));
     const keys = b.streets.map((s) => streetKey(normStreet(s)));
+    this.streetKeys = new Set([...keys, ...this.dicts.aliases.keys()]);
     this.list = b.rows.map((r) => ({ id: String(r[0]), street: r[1], file: r[2], violations: r[3],
       hn: r[4], lo: r[5] || r[4], hi: r[6] || r[4] }));
     this.byStreet = new Map();
@@ -552,10 +613,36 @@ export class NycCopy {
     return `${num} ${this.streetNames[x.street]}, ${BORO_NAMES[boro] || ""} ${zip === "nozip" ? "" : zip}`.trim();
   }
 
+  // Whether the copy has a street of this name, or one whose name begins so.
+  knowsStreet(street) {
+    const key = streetKey(street);
+    return this.streetKeys.has(key) || [...this.streetKeys].some((k) => k.startsWith(key));
+  }
+
+  // Typed text read by the copy's own ZIP codes and streets: an apartment written right after the street with
+  // no word before it ("206 East 118 Street 4B") is one when the copy has the street without it and not with it.
+  read(text) {
+    const a = parseAddress(text, this.zips);
+    if (this.knowsStreet(a.street)) return a;
+    // A house behind another one or in front of it has that in its number: "187 REAR" on Hester Street.
+    const [, side, street] = a.street.match(/^(REAR|FRONT) (.+)$/) ?? [];
+    const readings = a.number && side ? [a, { ...a, number: `${a.number} ${side}`, street: normStreet(street) }] : [a];
+    const has = (name) => this.streetKeys.has(streetKey(name));
+    for (const r of readings) {
+      if (has(r.street)) return r;
+      const words = r.street.split(" ");
+      for (const n of [1, 2]) {
+        const before = words.slice(0, -n).join(" "), apartment = words.slice(-n).join(" ");
+        if (BARE_APARTMENT.test(apartment) && has(before)) return { ...r, street: before, apartment: a.apartment ?? apartment };
+      }
+    }
+    return a;
+  }
+
   // Buildings of the copy that match the typed text, best first. fit: 2 same number, 1 inside
   // the range, 0 only the start of a number (a suggestion while typing).
   suggest(text, limit = 8) {
-    const a = parseAddress(text, this.zips);
+    const a = this.read(text);
     if (!a.street) return [];
     const key = streetKey(a.street);
     const pool = new Set(this.byStreet.get(key) || []);
@@ -588,15 +675,16 @@ export class NycCopy {
     return scored.slice(0, limit).map((p) => ({ ...p.x, fit: p.fit, label: this.label(p.x) }));
   }
 
-  // The answer to a typed address: found, or one of three different "not found" answers.
+  // The answer to a typed address: found, with the apartment when the text names one, or one of four
+  // different "not found" answers.
   async find(text) {
     await this.loadBuildings();                            // its ZIP codes count as the city's
-    const a = parseAddress(text, this.zips);
+    const a = this.read(text);
     if (a.outside) return { kind: "outside", address: a, why: a.outside };
     if (!a.number || !a.street) return { kind: "unparsed", address: a };
     const hits = this.suggest(text).filter((h) => h.fit > 0);
-    if (!hits.length) return { kind: "none", address: a };
-    return { kind: "found", hits, building: await this.building(hits[0]) };
+    if (!hits.length) return { kind: this.knowsStreet(a.street) ? "none" : "no-street", address: a };
+    return { kind: "found", hits, apartment: a.apartment, building: await this.building(hits[0]) };
   }
 
   // One building: a hit from suggest(), or an example from examples() (its file is known, so

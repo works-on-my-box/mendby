@@ -69,7 +69,7 @@
     "module": "./site-actions.js",
     "bridge": "./bridge/action-bridge.html",
     "agentTools": [
-      "get_offer",
+      "{{offerAction}}",
       "book_visit"
     ]
   }

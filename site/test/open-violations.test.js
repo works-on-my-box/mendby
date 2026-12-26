@@ -40,6 +40,27 @@ test("one apartment: only its records, with their own counts, in any spelling of
   }
 });
 
+test("an address with the apartment in it is the building's: the apartment's records, as when it is named apart", async () => {
+  const apart = await ask({ apartment: "6C" });
+  for (const address of ["1 Sample St Apt 6C, Bronx", "1 Sample St #6C, Bronx, NY 10451", "1 Sample Street 6C"]) {
+    assert.deepEqual(await openViolations(await open(), { address }), apart, address);
+    assert.deepEqual(ids(await openViolations(await open(), { address, apartment: "2E" })), ["1002"], "the apartment named apart is the one asked about");
+  }
+  // On the copy: the building is found, the apartment told, and a street the copy does not have is said to be that.
+  const copy = await open();
+  const found = await copy.find("1 Sample St Unit 9Z, Bronx");
+  assert.deepEqual([found.kind, found.building.id, found.apartment], ["found", "900001", "9Z"]);
+  assert.equal((await copy.find("1 Sample St, Bronx")).apartment, null);
+  for (const [text, kind] of [["1 Sampel St, Bronx", "no-street"], ["1 Sampel St Apt 6C, Bronx", "no-street"], ["1 Sampel St 6C", "no-street"], ["99 Sample St, Bronx", "none"], ["99 Sample St Apt 6C", "none"], ["1 Sample St, Queens", "none"], ["1 Sam", "found"]]) {
+    assert.equal((await copy.find(text)).kind, kind, text);
+  }
+  // A floor that no record names: the building's list, as the city may have written it in another way.
+  assert.deepEqual(await openViolations(copy, { address: "1 Sample St 2nd Floor, Bronx" }), await openViolations(copy, { address: "1 Sample St, Bronx" }));
+  const unknown = await openViolations(copy, { address: "7 Nowhere St, Bronx" });
+  assert.deepEqual([unknown.found, unknown.answer], [false, "No street by this name is in this copy. Check the spelling."]);
+  assert.match((await openViolations(copy, { address: "99 Sample St, Bronx" })).answer, /^No building at this address has open violations with a correct-by date in this copy/);
+});
+
 test("where a visit is planned: this site's own page, opened on the building; nothing where no visit can be", async () => {
   const at = new URL("../public/?q=1%20SAMPLE%20STREET%2C%20Bronx%2010451", import.meta.url).href;
   for (const args of [{}, { apartment: "2E" }]) {

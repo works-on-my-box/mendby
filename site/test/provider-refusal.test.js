@@ -242,18 +242,18 @@ test("the trial model's notice of a visitor's state comes with HTTP 200: the pag
   const answers = [
     new Response(stream, { headers: { "Content-Type": "text/event-stream", "X-Site-Model": "used-up" } }),
     new Response('data: {"choices":[{"index":0,"delta":{"content":"Hi"}}]}\n\n', { headers: { "Content-Type": "text/event-stream" } }),
-    new Response(stream, { headers: { "Content-Type": "text/event-stream", "X-Site-Model": "busy" } }),
+    new Response(stream, { headers: { "Content-Type": "text/event-stream", "X-Site-Model": "busy", "X-Site-Model-Limit": "visitor" } }),
   ];
   const win = { fetch: async () => answers.shift() };
   const lookup = keepRefusals(win);
   assert.equal(lookup.notice(), null);
   const first = await win.fetch("http://127.0.0.1:18080/api/model/chat/completions", { method: "POST" });
   assert.equal(await first.text(), stream);
-  assert.equal(lookup.notice(), "used-up");
+  assert.deepEqual(lookup.notice(), { code: "used-up", limit: null });
   await win.fetch("http://127.0.0.1:18080/api/model/chat/completions", { method: "POST" });
-  assert.equal(lookup.notice(), "used-up", "an answer of the model is not a notice");
+  assert.equal(lookup.notice().code, "used-up", "an answer of the model is not a notice");
   await win.fetch("http://127.0.0.1:18080/api/model/chat/completions", { method: "POST" });
-  assert.equal(lookup.notice(), "busy", "the latest notice");
+  assert.deepEqual(lookup.notice(), { code: "busy", limit: "visitor" }, "the latest notice, and that it is the visitor's own share");
   // A notice is no refusal the runtime reports.
   assert.equal(lookup("Used up."), null);
   assert.equal(SITE_NOTICE_MODEL, "site-notice");

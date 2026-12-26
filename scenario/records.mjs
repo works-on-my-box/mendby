@@ -8,12 +8,13 @@
 //
 // It builds the main site into DIR. Needs the same Playwright as run.mjs.
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { startSite } from "../parties/serve.mjs";
 import { buildSite } from "../site/build.mjs";
+import { addDays, daysBetween, shortDate } from "../site/public/js/nyc-copy.js";
 import { smallCopy, TODAY } from "../site/test/records.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -166,7 +167,7 @@ const cases = {
   "the numbers of the building, and a button for each visit counted": async () => {
     const { page, close, wrong, foreign } = await open();
     assert.deepEqual(await page.locator(".counts li").allInnerTexts().then((all) => all.map((t) => t.replace(/\s+/g, " "))),
-      ["18 open violations due since Nov 23", "6 a visit can be planned for here", "10 overdue", "7 the owner has told the city are corrected"]);
+      ["18 open violations due since Nov 23", "6 a visit can be planned for here", "9 overdue", "7 the owner has told the city are corrected"]);
     assert.ok(await page.getByText("Older open violations are not in this copy: the city's page for this building lists them all.").isVisible());
     assert.equal(await page.locator("button[data-plan]").count(), 6);
     await shot(page, "list-1366");
@@ -189,7 +190,7 @@ const cases = {
       const { page, close, wrong, foreign } = await open({ address: null, query: copy && `&copy=${copy}`, width });
       const buttons = page.locator("#examples button");
       await buttons.nth(2).waitFor();
-      assert.deepEqual(await buttons.allTextContents(), ["12 Sample Ave, Brooklyn · a door, due Jan 14", "40-12 Sample Rd, Queens · public hall, no tenant's door", "7 E 109th St, Manhattan · overdue 12 days"]);
+      assert.deepEqual(await buttons.allTextContents(), ["12 Sample Ave, Brooklyn · plaster in an apartment, due Jan 14", "40-12 Sample Rd, Queens · public hall, no tenant's door", "7 E 109th St, Manhattan · overdue 12 days"]);
       assert.equal(await page.locator(".assistant-start").textContent(), "Ask about an address, for example “Which violations are open at 12 Sample Ave, Brooklyn?”");
       await shot(page, `examples-${width}${copy && "-old-copy"}`);
       for (const [i, [building, violation, address, sub, due, door]] of [
@@ -238,6 +239,7 @@ const cases = {
     assert.equal(await cost.locator("p").innerText(), B);
     assert.equal(await cost.locator("a").getAttribute("href"), "https://www.nyc.gov/site/hpd/services-and-information/penalties-and-fees.page");
     await shot(page, "board-1366");
+    await page.click("#plan-list");
     await page.click('[data-plan="1002"]');
     assert.match(await cost.locator("p").textContent(), /For class C: from \$150–\$750 plus /);
     assert.deepEqual(wrong, []);
@@ -265,10 +267,20 @@ const cases = {
     const { page, close, wrong } = await open();
     await page.evaluate(() => { location.hash = "#recorded-run"; });
     await page.waitForFunction(() => document.body.dataset.example === "on");
-    assert.match(await page.locator(".counts li").first().innerText(), /open violations due since Oct 31$/);
-    const told = await page.locator("[data-violation]").evaluateAll((all) => all.filter((li) => /Status: (CIV14 MAILED|INVALID CERTIFICATION)/.test(li.textContent))
-      .map((li) => [li.querySelector("button[data-plan]") !== null, /The owner has told the city that this is corrected/.test(li.textContent)]));
-    assert.ok(told.length && told.every(([button, said]) => !button && said), JSON.stringify(told));
+    // The dates of its own day, as the run has them: the first one, thirty days before its copy was made, and of each violation
+    // how many days were left on the day of the run and when its owner reported it.
+    const { asOf, sources: [{ copiedAtNewYork }], building: { violations } } = JSON.parse(await readFile(path.join(ROOT, "data/example-run.json"), "utf8"));
+    const on = (date) => shortDate(date, asOf);
+    assert.equal((await page.locator(".counts li").first().innerText()).split(" due ")[1], `since ${on(addDays(copiedAtNewYork.slice(0, 10), -30))}`);
+    const told = Object.fromEntries(await page.locator("[data-violation]").evaluateAll((all) => all.map((li) => [li.dataset.violation, { due: li.querySelector(".due").textContent, text: li.textContent, button: li.querySelector("button[data-plan]") !== null }])));
+    assert.equal(Object.keys(told).length, violations.length);
+    for (const v of violations) {
+      const { due, text, button } = told[v.id];
+      const left = daysBetween(asOf, v.correctBy);
+      if (left > 0) assert.equal(due, `correct by ${on(v.correctBy)} · ${left} day${left === 1 ? "" : "s"} left`);
+      if (v.certified > v.issued) assert.ok(text.includes(`The owner told the city on ${on(v.certified)} that this is corrected.`), `${v.id}: ${text}`);
+      if (v.status === "INVALID CERTIFICATION" || v.status === "CIV14 MAILED") assert.equal(button, false, v.id);
+    }
     assert.ok(await page.locator("#board-cost").isVisible());
     await page.click("[data-example-exit]");
     await page.waitForFunction(() => document.body.dataset.example !== "on");

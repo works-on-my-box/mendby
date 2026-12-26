@@ -1,7 +1,15 @@
 // The contractor's agent network: one front agent. The build writes it as
 // <network>.network.json and as <network>.hocon (JSON is valid HOCON).
 
+// How this contractor's site names the action that gives an offer and the three things it asks for. A site has
+// names of its own in offerAction of its party.json; whoever asks reads them from the action itself.
+export const offerAction = (party) => ({ name: "get_offer", trade: "trade", borough: "borough", correctBy: "correctBy", ...party.offerAction });
+
 export function network(party) {
+  const { name: offer, trade, borough, correctBy } = offerAction(party);
+  // The site's actions (actions.agentTools in public/agent-manifest.json), each with a toolbox
+  // agent at the end of the network, as the agentic-web build adds it.
+  const websiteTools = [`website_${offer}`, "website_book_visit"];
   return {
     metadata: {
       description: "Get a sealed offer for a small apartment repair, and book a visit window.",
@@ -50,19 +58,15 @@ When the visitor asks for something this site cannot do, say so plainly.
 You are the assistant on the {site_name} website. You give sealed offers for small apartment repairs in New York City: ${party.trades.map(tradeWords).join(", ")}, and you book visit windows.
 {grounding_rules}
 How to work:
-- For an offer, map the job to one trade and get the offer once. Reply with the offer's line exactly as given, on a line of its own, then one short sentence with the price, the three windows and how long the offer is valid. Never change the line.
+- For an offer, map the job to one kind of work and call website_${offer} once, with ${trade} (the kind of work), ${borough} (the borough) and ${correctBy} (the correct-by date) from the request. Reply with the offer's line exactly as given, on a line of its own, then one short sentence with the price, the three windows and how long the offer is valid. Never change the line.
 - Book only when the request asks to book a given window of a given offer and gives the receipt hash. Call website_book_visit with the offerId, the window and the receipt hash exactly as given, and nothing else: the code of the site that asks adds the place and the tenant's answer to the call, and you do not see them. The visitor confirms in this site's window. Answer with the reference, the window and the receipt hash.
 `,
-        tools: WEBSITE_TOOLS,
+        tools: websiteTools,
       },
-      ...WEBSITE_TOOLS.map((name) => ({ name, toolbox: name })),
+      ...websiteTools.map((name) => ({ name, toolbox: name })),
     ],
   };
 }
-
-// The site's actions (actions.agentTools in public/agent-manifest.json), each with a toolbox
-// agent at the end of the network, as the agentic-web build adds it.
-const WEBSITE_TOOLS = ["website_get_offer", "website_book_visit"];
 
 function tradeWords(trade) {
   return trade.replace("_", " and ");
