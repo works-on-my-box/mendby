@@ -98,7 +98,7 @@ export async function receipts(job = {}) {
     (d) => { P(d, "thriftwell").terms[0].credential = { number: "SAMPLE-HIC-2002", status: "Expired", expires: "2026-11-15" }; });
 
   // The version before named one kind of work for all, and the contractors signed that name with the borough and the deadline.
-  await add("H6 a receipt from before the contractors signed the city's order", says(GOOD, 0, 0, ALL), async (d) => {
+  await add("H6 a receipt from before the contractors signed the city's order", says(both("earlier"), 0, 0, ALL), async (d) => {
     d.subject.work = "plaster_paint";
     delete d.subject.order;
     for (const id of Object.keys(TRADES)) {
@@ -251,6 +251,18 @@ export async function receipts(job = {}) {
     (d) => { P(d, "thriftwell").terms[0].hours = 1; });
   await add("44 the longest visit of the tenant's yes changed next to its signature", says(both("bad"), 1, 1, "larkspur=signed tenant-door=bad/terms thriftwell=signed"),
     (d) => { P(d, "tenant-door").terms[0].maxHours = 8; });
+
+  // A contractor that was not told the city's order signs its price without one: its assistant can have priced any other work.
+  const unasked = async (d, id) => {
+    const { about: { order, ...about }, ...rest } = statementOf(P(d, id));
+    P(d, id).signed = await signedBy(id, { ...rest, about });
+  };
+  await add("45 no order in the signed offer of the picked contractor, the city's one on the receipt", says(both("no-order"), 0, 0, ALL), (d) => unasked(d, "thriftwell"));
+  await add("45b no order in any signed offer, and none on the receipt", says(both("no-order"), 0, 0, ALL), async (d) => {
+    for (const id of Object.keys(TRADES)) await unasked(d, id);
+    delete d.subject.order;
+  });
+  await add("45c no order in the signed offer of the other contractor", says(both("no-order-other"), 0, 0, ALL), (d) => unasked(d, "larkspur"));
 
   // The kit's own receipts with nothing signed: the terminal with no keys says what it said before.
   const unsigned = { dock: { asOf: "2027-01-11", subject: { load: "PO 4471, 22 pallets" }, parties: [

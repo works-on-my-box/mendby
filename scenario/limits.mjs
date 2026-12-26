@@ -2,7 +2,7 @@
 // the only offer whose times the tenant has not refused (limit-times, limit-overdue), a finger that goes from the limit's field straight to step 3
 // (limit-tap), a booked visit that nothing takes off the board (booked-stays), the times of the offers (offer-times), the length of the
 // board in the example run (example-words) and the chat's answer in sight (chat-in-sight). On the sites' own signatures and the scripted model.
-import { byHand, idle, plain } from "./by-hand.mjs";
+import { byHand, idle, plain, raiseLimit } from "./by-hand.mjs";
 import { inCopy } from "./in-copy.mjs";
 import { pressPlan } from "./press-plan.mjs";
 
@@ -18,7 +18,7 @@ const look = async (page) => {
     const text = (selector) => document.querySelector(selector)?.innerText ?? "";
     const board = document.querySelector("#board");
     const limit = document.querySelector("#owner-limit");
-    return { owner: text("#owner-status"), result: text("#board-result"), message: text("#board-message"), way: document.querySelector(".on-the-way")?.textContent, report: text(".report"), reportLink: document.querySelector(".report a")?.href ?? "",
+    return { owner: text("#owner-status"), result: text("#board-result"), message: text("#board-message"), way: document.querySelector(".on-the-way")?.textContent, report: document.querySelector(".report")?.textContent, reportLink: document.querySelector(".report a")?.href ?? "",
       buttons: [...document.querySelectorAll("#board-result .choice")].map((x) => x.textContent), limit: limit.value, locked: limit.readOnly, why: text("#owner-limit-why"), next: board.dataset.next, booked: board.dataset.booked ?? "", receipt: board.dataset.receipt ?? "",
       steps: [...board.querySelectorAll("[data-step]")].map((x) => !x.disabled), focus: document.activeElement.dataset?.step ?? document.activeElement.id, words: (board.innerText.match(/\S+/g) ?? []).length,
       rows: Object.fromEntries([...board.querySelectorAll("[data-party]")].map((el) => [el.dataset.party, el.innerText])), certifyBy: repair.violation?.certifyBy ?? null, answers: Object.values(repair.answers ?? {}), sideways: document.documentElement.scrollWidth - innerWidth };
@@ -30,7 +30,7 @@ const look = async (page) => {
 const cardWords = (page) => page.locator(CARD).first().evaluate((el) => ({ title: el.querySelector(".consent-title").textContent, gets: [...el.querySelectorAll(".consent-gets")].map((p) => p.textContent), buttons: [...el.querySelectorAll("button")].map((b) => b.textContent) }));
 
 export function limitCases(h) {
-  const { ORIGINS, BROWSER, copy, target, wholeBuilding, contractors, priced, changedSite, withSitesBack } = h;
+  const { ORIGINS, BROWSER, EXAMPLE, copy, target, wholeBuilding, contractors, priced, changedSite, withSitesBack } = h;
   const { made, reload, step } = byHand(h);
   const phone = { width: 390, height: 844, device: { hasTouch: true, ...(BROWSER === "firefox" ? {} : { isMobile: true }) } };
   const press = async (page, n, options) => { await step(page, n, options); return look(page); };
@@ -56,7 +56,7 @@ export function limitCases(h) {
   cases["allow-all-3"] = made(async (open) => {
     const { context, page } = await open(target);
     const sent = sentTo(context);
-    const cards = { 1: [], 2: [], 3: [], 4: [] };
+    const cards = { 1: [], 2: [], 3: [], 4: [], 5: [] };
     const note = (n) => async (seen) => { if (seen.kind === "card") cards[n].push({ ...await cardWords(page), party: seen.party, sent: sent.length }); };
     const one = await press(page, 1, { answer: "all", onCard: note(1) });
     await press(page, 2, { onCard: note(2) });
@@ -74,7 +74,13 @@ export function limitCases(h) {
     await page.fill("#owner-limit", "400");
     await page.dispatchEvent("#owner-limit", "change");
     await page.waitForTimeout(300);
-    await press(page, 1, { onCard: note(4) });
+    // The next repair on the same page: its own count of the model's calls, and a no to one contractor, which the others are not asked about.
+    const calls = () => page.locator("#about-run > summary").textContent().then((text) => plain(text).split(", ").at(-1));
+    const counts = [await calls()];
+    const other = await press(page, 1, { onCard: note(4), answer: ({ party }) => (party === contractors[0] ? "decline" : "all") });
+    counts.push(await calls());
+    const statuses = await page.locator("#contractor-cards .party-status").allTextContents();
+    await press(page, 1, { onCard: note(5) });
     const [first, second, third] = [cards[1][0], cards[2][0], cards[3][0]];
     return [
       [`one card for all three (${cards[1].map((c) => c.party)}): ${first.buttons.join(", ")}`, cards[1].length === 1 && first.buttons.join() === "Allow,Allow all 3,Decline" && contractors.every((id) => /\$\d+/.test(one.rows[id]))],
@@ -84,7 +90,11 @@ export function limitCases(h) {
         && third.gets.join("|") === `Gets: your address, apartment ${target.violation.apartment.trim()}, the city's number and text of the violation, the visit time, the tenant's signed answers.|Does not get: your limit, the other offers.|You confirm and type your contact details in its own window.`],
       [`while that card stands and after Decline nothing has gone to a site (${third?.sent - before}, ${sent.length > before}), no request has the address in it (${told.length}), no window opened (${opened})`, third?.sent === before && !told.length && !opened && !declined.booked],
       [`then Allow, and it is booked (${booked.booked})`, /^LKB-/.test(booked.booked)],
-      [`the next repair has a card for each contractor again (${cards[4].map((c) => c.party)})`, cards[4].map((c) => c.party).join() === contractors.join()],
+      [`the next repair has cards again (${cards[4].map((c) => `${c.party}: ${c.buttons.join(", ")}`).join("; ")}): after a no to the first contractor the second one's is for both that are left`, cards[4].map((c) => c.party).join() === contractors.slice(0, 2).join()
+        && cards[4].map((c) => c.buttons.join()).join("|") === "Allow,Allow all 3,Decline|Allow,Allow both,Decline"],
+      [`whose no it was: ${statuses.join(", ")}; ${other.rows[contractors[1]]}`, statuses[0] === "You declined" && statuses[1] === "Picked"],
+      [`step 1 pressed again asks the first one alone (${cards[5].map((c) => `${c.party}: ${c.buttons.join(", ")}`)})`, cards[5].length === 1 && cards[5][0].party === contractors[0] && cards[5][0].buttons.join() === "Allow,Decline"],
+      [`the calls of the repair before are not in its count: ${counts.join(", then ")}`, counts[0] === "your AI provider" && counts[1] === "4 model calls"],
     ];
   });
 
@@ -116,7 +126,7 @@ export function limitCases(h) {
       [`no to the times within the limit: ${refused.result.slice(0, 240)}`, new RegExp(`The tenant's page said no to (the one time|all \\d times) by the deadline within your limit\\. ${NAMES.larkspur} has times by the deadline at \\$${prices.larkspur}, \\$${prices.larkspur - prices.tamarack} over your limit; the tenant has not been asked about them\\.`).test(refused.result)],
       ["not a word that the door is shut at every time, and the tenant's row says no to these times only", !/not open at any offered time|No visit was possible/.test(refused.result) && refused.rows["tenant-door"].includes("No to these times")],
       [`the first button: ${JSON.stringify(refused.buttons)}; its limit: ${high.limit}`, refused.buttons[0] === `Set limit to $${prices.larkspur}` && high.limit === String(prices.larkspur) && high.next === "2" && high.focus === "2"],
-      [`a visit by the deadline: ${picked.result.slice(0, 80)}`, picked.result.startsWith(`Visit picked: ${NAMES.larkspur}, `) && picked.owner.startsWith(`Yes: $${prices.larkspur} is within your limit of $${prices.larkspur}, and the visit finishes the work on `)],
+      [`a visit by the deadline: ${picked.result.slice(0, 80)}`, picked.result.startsWith(`Visit picked: ${NAMES.larkspur}, `) && picked.owner.startsWith(`Yes: $${prices.larkspur} is within your limit of $${prices.larkspur}, and the visit is on `)],
       ["loaded again: the same", loaded.limit === picked.limit && loaded.result === picked.result],
     ];
   });
@@ -139,8 +149,8 @@ export function limitCases(h) {
     return [
       [`no to the times within the limit: ${refused.result.slice(0, 200)}`, refused.result.includes(`Raise your limit by $${prices.larkspur - prices.tamarack} and an offer fits.`) && !/by the deadline/.test(refused.result)],
       [`the button: ${JSON.stringify(refused.buttons)}; its limit: ${high.limit}`, refused.buttons.join() === `Set limit to $${prices.larkspur}` && high.limit === String(prices.larkspur) && high.next === "2"],
-      [`the sooner visit: ${picked.owner}`, picked.result.startsWith(`Visit picked: ${NAMES.larkspur}, `) && picked.owner === `Yes: $${prices.larkspur} is within your limit of $${prices.larkspur}, and this is the earliest visit that finishes the work.`],
-      [`the report to the city: ${picked.report}`, /^The work is finished on (Sun|Mon|Tue|Wed|Thu|Fri|Sat), [A-Z][a-z]{2} \d{1,2}, after the city's last day to report it \([A-Z][a-z]{2} \d{1,2}(, \d{4})?\)\.$/.test(picked.report)],
+      [`the sooner visit: ${picked.owner}`, picked.result.startsWith(`Visit picked: ${NAMES.larkspur}, `) && picked.owner === `Yes: $${prices.larkspur} is within your limit of $${prices.larkspur}, and this is the earliest visit.`],
+      [`the report to the city: ${picked.report}`, /^The contractor's site signed that the work is finished on (Sun|Mon|Tue|Wed|Thu|Fri|Sat), [A-Z][a-z]{2} \d{1,2}, after the city's last day to report it \([A-Z][a-z]{2} \d{1,2}(, \d{4})?\)\.$/.test(picked.report)],
     ];
   });
   cases["limit-overdue"] = { ...overdue, custom: () => withSitesBack(overdue.custom) };
@@ -150,10 +160,11 @@ export function limitCases(h) {
     const { page } = await open(inExample ? null : target, { ...phone, limit: 300 });
     if (inExample) await example(page);
     await step(page, 1);
+    if (inExample) await raiseLimit(page);
     await step(page, 2);
     const out = [];
     // Between the two prices no other offer fits, so the tenant's answers hold for each of these.
-    for (const usd of inExample ? [395, 390, 385] : [305, 302, 309]) {
+    for (const usd of inExample ? [3, 1, 2].map((more) => EXAMPLE.ownerLimitUsd + more) : [305, 302, 309]) {
       const field = page.locator("#owner-limit");
       await field.scrollIntoViewIfNeeded();
       await field.tap();
@@ -223,10 +234,10 @@ export function limitCases(h) {
     await page.waitForFunction(() => /could not be checked/.test(document.querySelector("#board-message").textContent), null, { timeout: 20_000 });
     const shut = await look(page);
     await context.unroute("**/.well-known/accord-party.json");
-    const report = /^After the work: the owner reports the correction to HPD\. The city's record gives [A-Z][a-z]{2} \d{1,2}(, \d{4})? as the last day for that\.$/;
+    const report = /^When all that the city ordered is done, the owner reports the correction to HPD\. The city's record gives [A-Z][a-z]{2} \d{1,2}(, \d{4})? as the last day for that\.$/;
     const no = two.answers.filter((a) => a === "no").length;
     return [
-      [`what the code went around: ${two.way}`, new RegExp(`^On the way: Thriftwell Repairs left out \\(license expired [A-Z][a-z]{2} \\d{1,2}(, \\d{4})?\\)${no ? `; the tenant's door shut at ${no} of ${two.answers.length} times` : ""}\\.$`).test(two.way) && booked.way === two.way],
+      [`what the code went around: ${two.way}`, new RegExp(`^Before this visit was picked: Thriftwell Repairs left out \\(license expired [A-Z][a-z]{2} \\d{1,2}(, \\d{4})?\\)${no ? `; the tenant's door shut at ${no} of ${two.answers.length} times` : ""}\\.$`).test(two.way) && booked.way === two.way],
       [`the report to the city, and once it is booked how to make it: ${two.report} ${booked.reportLink}`, Boolean(two.certifyBy) && report.test(two.report) && !two.reportLink && booked.report === `${two.report} How to certify (HPD)` && booked.reportLink === "https://www.nyc.gov/site/hpd/services-and-information/clear-violations.page"],
       [`booked (${booked.booked}): no other limit, no choice and no step: ${booked.why}`, holds(booked) && booked.why === STAYS],
       ["a limit put past the field changes nothing", holds(past)],
@@ -256,16 +267,18 @@ export function limitCases(h) {
     ];
   });
 
-  // The board of the example run, where another offer fits too: how long it is.
+  // The board of the example run, from a limit that is too low to the booking: how long it is.
   for (const [width, height] of [[1366, 768], [390, 844]]) {
     cases[`example-words-${width}`] = made(async (open) => {
       const { page } = await open(null, { width, height });
       await example(page);
       const one = await press(page, 1, { answer: "all" });
+      await raiseLimit(page);
+      const raised = await look(page);
       const two = await press(page, 2);
       const booked = await press(page, 3);
       return [
-        [`after step 1 the board has ${one.words} words, 230 at most, after step 2 ${two.words}, 200 at most`, one.words <= 230 && two.words <= 200],
+        [`after step 1 the board has ${one.words} words, and ${raised.words} with the limit that helps, 260 at most, after step 2 ${two.words}, 240 at most`, one.words <= 260 && raised.words <= 260 && two.words <= 240],
         [`Allow all 3 there too, and the booking locks the limit (${booked.booked}): ${booked.why}`, Boolean(booked.booked) && booked.locked && booked.why === STAYS],
         [`no sideways scroll (${[one, two, booked].map((s) => s.sideways)})`, [one, two, booked].every((s) => s.sideways <= 0)],
       ];

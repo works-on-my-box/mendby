@@ -6,7 +6,7 @@
 // The place and the tenant's signed answer come from the code of the site that asks, not from its
 // assistant, and the signed booking, which names the place, goes back to that code alone: as sly_data,
 // which the runtime takes out of the result before a model reads it. No assistant needs an address.
-import { bookVisit, lookUpVisit } from "../js/offers.js";
+import { bookVisit, lookUpVisit, TRADE_NAMES } from "../js/offers.js";
 import { placeWords } from "../js/place.js";
 import { hoursLong, timeRange } from "../js/when.js";
 
@@ -92,6 +92,7 @@ export class VisitWindow {
     const main = document.createElement("main");
     main.className = "visit-window";
     const from = caller ? new URL(caller).host : "another site";
+    // The fields stand above the city's text, which can be long: on a phone they would wait far below it.
     main.innerHTML = `
       <h1 tabindex="-1">Confirm your visit</h1>
       <p class="note asked"></p>
@@ -101,10 +102,6 @@ export class VisitWindow {
         <dt>Price</dt><dd class="price"></dd>
         <dt>Where</dt><dd class="where"></dd>
         <dt>Work</dt><dd class="work"></dd>
-        <dt>What to fix</dt><dd class="text"></dd>
-        <dt>Tenant's door</dt><dd class="door"></dd>
-        <dt>License</dt><dd class="licence"></dd>
-        <dt>Receipt</dt><dd class="hash"></dd>
       </dl>
       <form>
         <label>Contact name <input name="contactName" autocomplete="name" maxlength="60" required></label>
@@ -113,11 +110,17 @@ export class VisitWindow {
         <p class="error" hidden></p>
         <button type="submit">Book this visit</button>
         <button type="button" class="cancel">Do not book</button>
-      </form>`;
+      </form>
+      <dl>
+        <dt>What to fix</dt><dd class="text"></dd>
+        <dt>Tenant's door</dt><dd class="door"></dd>
+        <dt>License</dt><dd class="licence"></dd>
+        <dt>Receipt</dt><dd class="hash"></dd>
+      </dl>`;
     main.querySelector(".asked").textContent = `The assistant on ${from} asked us to book this visit. Type your details here, not in the chat. Its chat gets only the booking reference.`;
     main.querySelector(".contractor").textContent = offer.contractor.replace(/^Sample /, "");
     // The line of this site's own price list that the offer is for, as its server reads it from the offer's id.
-    main.querySelector(".work").textContent = `“${offer.trade.replaceAll("_", " ")}” on our price list`;
+    main.querySelector(".work").textContent = `“${TRADE_NAMES[offer.trade]}” on our price list`;
     main.querySelector(".text").textContent = place.text;
     main.querySelector(".where").textContent = `${place.address}, ${placeWords(place.apartment)}`;
     const { hours, finishDays } = offer;

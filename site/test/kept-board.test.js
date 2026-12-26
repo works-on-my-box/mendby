@@ -58,10 +58,12 @@ function open({ apartment = "11E", now = () => today, due = correctBy, id = "170
   page.start(building, v);
   KeptBoard.begin(page);
   let booked = null;
-  const answer = async (id, value, { step, others = [] } = {}) => {
+  const ran = new Map(); // Board.ran: the call of a contractor's assistant, by the line it brought or, for a no, by the contractor
+  const answer = async (id, value, { step, others = [], call = null } = {}) => {
     const returned = [...others, value];
+    if (call) ran.set(value.line ?? id, call);
     const r = await page.takeAnswer(id, "", { step, returned });
-    if (r.ok || r.declined) KeptBoard.answer(page, partners.find((p) => p.id === id), r.booking, returned);
+    if (r.ok || r.declined) KeptBoard.answer(page, partners.find((p) => p.id === id), r.booking, returned, ran);
     return r;
   };
   // A new limit or a choice of the owner's. before: as on the board of the version before, which took them after a booking,
@@ -76,7 +78,7 @@ function open({ apartment = "11E", now = () => today, due = correctBy, id = "170
   const limit = (usd) => owner(() => page.setOwnerLimit(usd), KeptBoard.limit);
   const late = () => owner(() => page.takeLate(), KeptBoard.late);
   const take = (offerId) => owner(() => (offerId ? page.take(offerId) : page.backToEarliest()), KeptBoard.take);
-  return { page, answer, limit, late, take, copy: { building, violation: v, sources: SOURCES }, booked: () => booked };
+  return { page, answer, limit, late, take, ran, copy: { building, violation: v, sources: SOURCES }, booked: () => booked };
 }
 // An offer as the contractor's page returns it, its server's line and signatures with it. at: the visits, as days from today.
 // finishDays: the work is finished so many days after the visit; due: the deadline it is worked out for.
@@ -576,6 +578,61 @@ test("a contractor's no to the kind of work comes back with the board, and goes 
   const { length } = kept().log;
   await b.answer("thriftwell", no, { step: 1 });
   assert.equal(kept().log.length, length);
+});
+
+test("the calls that the contractors' assistants ran come back with the board, of an offer and of a no, also once a visit is booked and past midnight", async () => {
+  const CALL = { name: "get_offer", args: { trade: "plaster_paint", borough: "BROOKLYN", correctBy } };
+  const NO = { name: "quote", args: { work: "no_quote", area: "BROOKLYN" } };
+  const no = { ok: false, declined: true, reason: "We do not do this kind of work." };
+  const b = open();
+  await b.limit(400);
+  const lark = await offer("larkspur", 310, [1, 2, 3]);
+  await b.answer("larkspur", lark, { step: 1, call: CALL });
+  await b.answer("thriftwell", no, { step: 1, call: NO });
+  assert.deepEqual(kept().log.slice(1), [{ from: "larkspur", step: 1, gave: { line: lark.line, signed: lark.signed, times: lark.times }, call: CALL }, { from: "thriftwell", step: 1, gave: no, call: NO }]);
+  const back = async (what, ran) => {
+    const { repair, ran: calls } = await again(b.page, b.copy);
+    assert.deepEqual([state(repair), calls], [state(b.page), ran], what);
+  };
+  const both = new Map([[lark.line, CALL], ["thriftwell", NO]]);
+  await back("the answers", both);
+  assert.deepEqual(both, b.ran, "as the board has them");
+  await b.answer("tenant-door", await door(b.page, () => true), { step: 2 });
+  await b.answer("larkspur", await booking(b.page), { step: 3 });
+  await back("a visit booked", both);
+  assert.deepEqual((await KeptBoard.workedOutAgain(readBooked(), b.page, b.copy)).ran, both);
+  // Left open past midnight, with an offer of the day before that is still good.
+  const clock = { day: addDays(today, -1) };
+  const c = open({ id: "17000002", apartment: "", now: () => clock.day });
+  const early = await offer("thriftwell", 235, [2, 3], { on: clock.day });
+  await c.limit(400);
+  await c.answer("thriftwell", early, { step: 1, call: NO });
+  clock.day = today;
+  await c.answer("larkspur", lark, { step: 1, call: CALL });
+  const { ran } = await KeptBoard.workedOutAgain(KeptBoard.read(building.label, "17000002"), c.page, c.copy);
+  assert.deepEqual(ran, new Map([[early.line, NO], [lark.line, CALL]]));
+});
+
+test("a board kept with no calls, as the version before did it, or with something else in their place, opens as it was, without them", async () => {
+  const b = open();
+  await b.limit(400);
+  const lark = await offer("larkspur", 310, [1, 2, 3]);
+  await b.answer("larkspur", lark, { step: 1 });
+  assert.deepEqual(Object.keys(kept().log[1]), ["from", "step", "gave"], "nothing is kept of a call that the board does not have");
+  const text = stored.get(ITEM);
+  const opened = async (call) => {
+    const back = await KeptBoard.workedOutAgain(put(text, ["log", 1, "call"], call), b.page, b.copy);
+    assert.deepEqual(state(back.repair), state(b.page), JSON.stringify(call));
+    return back.ran;
+  };
+  for (const call of [undefined, null, 5, "get_offer()", [], {}, { name: "get_offer" }, { name: 5, args: {} }, { name: "get_offer", args: null }, { name: "get_offer", args: "trade" }, { name: "get_offer", args: ["trade"] }]) {
+    assert.deepEqual(await opened(call), new Map(), JSON.stringify(call));
+  }
+  // Nobody signs a call: another one in the storage is another line on the board, and the same visit.
+  assert.deepEqual(await opened({ name: "get_offer", args: { trade: "roof_leaks" }, more: 1 }), new Map([[lark.line, { name: "get_offer", args: { trade: "roof_leaks" } }]]));
+  // Of a limit, a choice or the tenant's answer there is no call to keep.
+  await b.answer("tenant-door", await door(b.page, () => true), { step: 2, call: { name: "answer_windows", args: {} } });
+  assert.deepEqual(kept().log.filter((e) => e.call), []);
 });
 
 test("a board that a tab kept before the contractors signed the city's order: none, and nothing throws; its booking stays in the list", async () => {

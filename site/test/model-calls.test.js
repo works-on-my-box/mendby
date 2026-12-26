@@ -18,19 +18,19 @@ const times = (n, ...args) => Array.from({ length: n }, () => call(...args));
 
 test("whose calls they are, the provider's tokens and price added up, and the model", () => {
   const run = [...times(3, "send", { tokens: 2000, usd: 0.0004 }), ...times(2, "read", { tokens: 1475, usd: 0.000225 }), ...times(2, "read", { tokens: 1476, usd: 0.000225 })];
-  assert.equal(callsWords(run, OTARI), "Model calls so far: 7 — 3 by Mendby's assistant to send the requests, 4 by the other sites' assistants to read them. "
+  assert.equal(callsWords(run, OTARI), "Model calls for this repair: 7 — 3 by Mendby's assistant to send the requests, 4 by the other sites' assistants to read them. "
     + "11,902 tokens, $0.0021, on alibaba/qwen3.8-flash, your Otari key.");
-  assert.equal(callsWords(times(1, "send", { tokens: 900 }), OTARI), "Model calls so far: 1 — 1 by Mendby's assistant to send the requests. 900 tokens, on alibaba/qwen3.8-flash, your Otari key.");
+  assert.equal(callsWords(times(1, "send", { tokens: 900 }), OTARI), "Model calls for this repair: 1 — 1 by Mendby's assistant to send the requests. 900 tokens, on alibaba/qwen3.8-flash, your Otari key.");
   assert.equal(callsWords([...times(1, "send", { tokens: 10 }), ...times(2, "chat", { tokens: 5 })], OTARI),
-    "Model calls so far: 3 — 1 by Mendby's assistant to send the requests, 2 for the open chat. 20 tokens, on alibaba/qwen3.8-flash, your Otari key.");
+    "Model calls for this repair: 3 — 1 by Mendby's assistant to send the requests, 2 for the open chat. 20 tokens, on alibaba/qwen3.8-flash, your Otari key.");
   // The page loaded again has no calls of before.
   assert.match(callsWords(run, { ...OTARI, again: true }), /^Model calls since the page was loaded again: 7 — 3 by /);
 });
 
 test("no tokens and no price that the provider did not send: with a part of them, the line says of how many calls", () => {
-  assert.equal(callsWords(times(2, "send"), OTARI), "Model calls so far: 2 — 2 by Mendby's assistant to send the requests. On alibaba/qwen3.8-flash, your Otari key.");
+  assert.equal(callsWords(times(2, "send"), OTARI), "Model calls for this repair: 2 — 2 by Mendby's assistant to send the requests. On alibaba/qwen3.8-flash, your Otari key.");
   assert.equal(callsWords([...times(3, "send", { tokens: 1000, usd: 0.0002 }), call("read", {}, false)], OTARI),
-    "Model calls so far: 4 — 3 by Mendby's assistant to send the requests, 1 by the other sites' assistants to read them. 1 brought no answer. "
+    "Model calls for this repair: 4 — 3 by Mendby's assistant to send the requests, 1 by the other sites' assistants to read them. 1 brought no answer. "
     + "3,000 tokens, $0.0006 for the 3 calls the provider counted, on alibaba/qwen3.8-flash, your Otari key.");
   // A price for a part of the counted calls only would read as the price of them all.
   assert.match(callsWords([call("send", { tokens: 1000, usd: 0.0002 }), call("read", { tokens: 1000 })], OTARI), / them\. 2,000 tokens, on alibaba/);
@@ -63,8 +63,12 @@ test("the board counts every call of the page once it has ended: by who made it 
     const before = Board.calls.length;
     Board.traced({ kind: "model_call", phase: "end", id, status: "ok", ...fields });
     assert.equal(Board.calls.length, before + 1);
-    return Board.calls.at(-1);
+    // With the repair it was made for: the board counts those of its own.
+    const { plan, ...counted } = Board.calls.at(-1);
+    assert.equal(plan, 7);
+    return counted;
   };
+  Board.turnPlan = 7;
   const lark = new URL(partners.find((p) => p.id === "larkspur").url).host;
   Board.turnActive = true;
   Board.turnStep = 1;

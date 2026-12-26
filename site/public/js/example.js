@@ -7,11 +7,16 @@
 // visitor's browser now. No model and no partner site is asked. The owner's limit can be moved,
 // and the code works the visit out again. Exit puts the page back as it was; Run it live opens
 // the same violation from today's copy, on whatever the assistant runs on now.
+//
+// The recording is on the first screen, too, before anything is pressed (#first-run): its one city order and what each
+// contractor's assistant found for it on its own price list.
 import { Board } from "./board.js";
-import { notRecordedWords, shortHash } from "./board-words.js";
+import { firstReadWords, firstRunTitle, notAskedWords, notRecordedWords, orderedWords, shortAddress, shortHash, shownName } from "./board-words.js";
 import { shortDate, sourceLine } from "./nyc-copy.js";
+import { readOfferLine } from "./offer-line.js";
 import { ready, repair } from "./page.js";
 import { Press } from "./press.js";
+import { orderOf } from "./repair.js";
 import { trustedHtml } from "./trusted-html.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -30,14 +35,18 @@ const load = () => (loading ??= fetch(new URL("../data/example-run.json", import
   loading = null;
   throw error;
 }));
+// The names and the notes of the contractors' price lists on the recorded day, as Board.lists has them; a record from before it had
+// them names a line by its code.
+const listsOf = (record) => new Map(Object.entries(record.priceLists ?? {}));
 
 export const Example = {
   on: false,
   record: null,
+  lists: new Map(),
   saved: null,           // the page's repair and board as they were, put back on Exit
   run: 0,                // a step still waiting on a card stops once the example is left
   busy: false,
-  allowAll: false,       // the visitor let step 1 of this example ask every contractor (Allow all 3 on a card)
+  allowed: [],           // the contractors that the visitor let step 1 of this example ask with no more cards (Allow all 3 on a card)
   tenantAsked: false,    // the visitor allowed asking the tenant's page in this example
 
   async start() {
@@ -62,7 +71,8 @@ export const Example = {
     this.run += 1;
     this.consentAbort = new AbortController();
     this.busy = false;
-    this.allowAll = false;
+    this.allowed = [];
+    this.lists = listsOf(record);
     this.tenantAsked = false;
     // The code works on what the recorded run had: its day, its copy and its licenses.
     repair.today = () => record.asOf;
@@ -87,15 +97,15 @@ export const Example = {
     $("#stale").hidden = true;
     document.dispatchEvent(new CustomEvent("example-start", { detail: { building: record.building, violation: record.violationId } }));
     Board.plan(record.building, violation);
-    // A repair is planned without a limit; the recorded one had this one.
-    repair.ownerLimit = record.ownerLimitUsd;
+    // A repair is planned without a limit; the recorded one began with this one, and may have been booked at a higher one.
+    repair.ownerLimit = record.startLimitUsd ?? record.ownerLimitUsd;
     Board.render();
     Board.showLine();
     Board.say("");
     const range = $("#owner-limit-range");
     if (range) {
       range.max = String(Math.max(100, Math.round((record.ownerLimitUsd * 2) / 50) * 50));
-      range.value = String(record.ownerLimitUsd);
+      range.value = String(repair.ownerLimit);
       range.closest("label").hidden = false;
     }
     this.focus();
@@ -107,7 +117,7 @@ export const Example = {
     const el = $("#recorded-run");
     // Not the building that the visitor had on the page: the band says so.
     const other = shownBuilding && shownBuilding !== r.building.id ? " on another building" : "";
-    el.innerHTML = trustedHtml(`<p class="eb-line"><b>Example run${other}</b> · partners' answers recorded on ${esc(shortDate(r.asOf))} with ${esc(r.model.label)}`
+    el.innerHTML = trustedHtml(`<p class="eb-line"><b>Example run${other}: ${esc(shortAddress(r.building))}</b> · answers recorded on ${esc(shortDate(r.asOf))} with ${esc(r.model.label)}`
       + " · visit and receipt computed in your browser now</p>"
       + '<p class="eb-actions"><button type="button" data-example-exit>Exit</button><button type="button" data-example-live>Run it live</button></p>');
     el.hidden = false;
@@ -120,8 +130,7 @@ export const Example = {
   quiet() {
     const panel = $("#settings-panel");
     const status = $("#assistant-status");
-    const shown = status?.textContent ?? "";
-    if (shown !== QUIET_STATUS) this.assistantWas = { open: panel?.open ?? false, status: shown };
+    if (status?.textContent !== QUIET_STATUS) this.assistantWas = { open: panel?.open ?? false, status: [...status?.childNodes ?? []] };
     if (panel) panel.open = false;
     $("#agent-app").inert = true;
     if (status) status.textContent = QUIET_STATUS;
@@ -134,7 +143,7 @@ export const Example = {
     const panel = $("#settings-panel");
     const status = $("#assistant-status");
     if (panel) panel.open = was.open;
-    if (status && status.textContent === QUIET_STATUS) status.textContent = was.status;
+    if (status?.textContent === QUIET_STATUS) status.replaceChildren(...was.status);
     this.assistantWas = null;
   },
 
@@ -235,7 +244,7 @@ export const Example = {
       for (const q of written.requests) {
         const partner = repair.partnerByTool(q.tool);
         let decision = "allow";
-        if (n === 1 && this.allowAll) {
+        if (n === 1 && this.allowed.includes(partner.id)) {
           repair.noteAsked(partner.id, "allowed");
           Board.notes.delete(partner.id);
         } else {
@@ -243,7 +252,7 @@ export const Example = {
           decision = await Board.consent({ peerOrigin: new URL(partner.url).host, requestText: q.request }, this.consentAbort.signal);
           if (run !== this.run) return;
         }
-        if (decision === "all") this.allowAll = true;
+        if (decision === "all") this.allowed = asked.slice(asked.indexOf(partner.id));
         if (decision === "decline") continue;
         if (n === 2) this.tenantAsked = true;
         if (n === 3) this.window(partner);
@@ -283,6 +292,47 @@ export const Example = {
     const visit = repair.visit();
     if (!visit || repair.receipt.receipt.decision.party === partner) return "";
     return notRecordedWords(visit.contractor, contractor, visit.taken ? null : this.record.ownerLimitUsd);
+  },
+
+  // The recorded run asked the tenant's page about the times within its own limit: with others to ask about at the limit there
+  // is now, what the board says in place of step 2; else "".
+  notAsked() {
+    const { ownerLimitUsd: limit } = this.record;
+    const answer = this.tenantAnswer();
+    const line = answer?.returned?.[0]?.line ?? answer?.text ?? "";
+    return repair.ownerLimit === limit || repair.doorWindows.every((window) => line.includes(`${window}=`)) ? "" : notAskedWords(limit);
+  },
+
+  tenantAnswer() {
+    return this.record.steps.find((s) => s.step === 2)?.answers.find((a) => a.partner === repair.tenant.id);
+  },
+
+  // The panel of the first screen, out of the recording and whatever is in it: an offer, a no or no answer. It stands under
+  // the examples, and once an address has its answer on the page, under that; with a repair planned it is gone (styles.css).
+  async showFirst() {
+    const panel = $("#first-run");
+    const [record] = await Promise.all([load(), ready]);
+    const { answers, requests } = record.steps.find((s) => s.step === 1);
+    const lists = listsOf(record);
+    const rows = await Promise.all(repair.contractors.filter((p) => requests.some((q) => q.partner === p.id)).map(async (p) => {
+      const answer = answers.findLast((a) => a.partner === p.id);
+      const { line, declined } = answer?.returned?.at(-1) ?? {};
+      const { offer } = await readOfferLine(line ?? answer?.text);
+      const row = document.createElement("li");
+      const read = offer ?? (declined ? null : undefined);
+      row.append(Object.assign(document.createElement("b"), { textContent: shownName(p.name) }), ` · ${firstReadWords(read, lists.get(p.id))}`);
+      row.dataset.read = offer ? "offer" : declined ? "declined" : "none";
+      return row;
+    }));
+    const violation = record.building.violations.find((v) => v.id === record.violationId);
+    $("h2", panel).textContent = firstRunTitle(rows.length);
+    $(".fr-order", panel).textContent = orderedWords(orderOf(violation, record.building.label));
+    $("ul", panel).replaceChildren(...rows);
+    $(".fr-small", panel).textContent = `Recorded ${shortDate(record.asOf)} · sample contractors · a real city order`;
+    const place = () => { if (document.body.dataset.answered && panel.previousElementSibling?.id !== "answer") $("#answer").after(panel); };
+    place();
+    new MutationObserver(place).observe(document.body, { attributes: true, attributeFilter: ["data-answered"] });
+    panel.hidden = false;
   },
 
   // Step 3: where a live run opens the contractor's own window, a card with what that window
@@ -333,8 +383,8 @@ export const Example = {
     if (!r.ok) Board.say(r.reason);
     else {
       Board.say("");
-      if (this.tenantAsked && repair.step === 2) {
-        const answer = this.record.steps.find((s) => s.step === 2)?.answers.find((a) => a.partner === repair.tenant.id);
+      if (this.tenantAsked && repair.step === 2 && !this.notAsked()) {
+        const answer = this.tenantAnswer();
         if (answer) await repair.takeAnswer(repair.tenant.id, answer.text, { returned: answer.returned ?? null });
         if (run !== this.run) return;
       }
@@ -345,6 +395,8 @@ export const Example = {
 
 if (typeof document !== "undefined") {
   Board.example = Example;
+  // Without the recording, or the copy, there is no panel.
+  Example.showFirst().catch((error) => console.warn("The first screen's example was not shown", error));
   document.addEventListener("assistant-ready", () => { if (Example.on) Example.quiet(); });
   document.addEventListener("board-live-idle", () => {
     if (location.hash === HASH && !Example.on) Example.start();

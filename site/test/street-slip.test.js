@@ -8,22 +8,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { normStreet, NO_STREET, NycCopy, parseAddress, streetKey } from "../public/js/nyc-copy.js";
 import { openViolations } from "../public/js/open-violations.js";
+import { withStreets } from "./records.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const COPY = path.resolve(process.env.COPY_DIR || path.join(ROOT, "dist/copy"));
 const read = (file) => JSON.parse(readFileSync(file, "utf8"));
 const now = () => new Date("2026-12-26T17:00:00Z");
 
-// A copy with these streets only: { street: [[borough-ZIP, house number], …] }.
-async function withStreets(streets) {
-  const names = Object.keys(streets), files = [...new Set(Object.values(streets).flat().map(([file]) => file))];
-  const rows = names.flatMap((name, s) => streets[name].map(([file, number], i) => [1000 * (s + 1) + i, s, files.indexOf(file), 1, number]));
-  const fetchJson = async (url) => ({ bytes: 0, data: url.startsWith("data/") ? read(path.join(ROOT, url))
-    : url === "copy/buildings.json" ? { files, streets: names, rows } : { dataset_modified: "Fri, 25 Dec 2026 15:57:53 GMT", copied_at_new_york: "2026-12-26T00:37-05:00", scope_cutoff: "2026-11-26", rows: rows.length, buildings: rows.length, examples: [] } });
-  const copy = await new NycCopy({ copyBase: "copy/", dictBase: "data/", fetchJson, now }).open();
-  await copy.loadBuildings();
-  return copy;
-}
 const BRONX = "2-10453", BROOKLYN = "3-11201", QUEENS = "4-11434", MANHATTAN = "1-10029";
 const STREETS = {
   "SEDGWICK AVENUE": [[BRONX, "1520"], [BRONX, "1600"]], "WALTON AVENUE": [[BRONX, "1500"]], "DALTON AVENUE": [[BRONX, "1700"]], "GRAND CONCOURSE": [[BRONX, "2000"]],

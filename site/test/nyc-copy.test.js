@@ -207,6 +207,16 @@ test("the examples of the day: a door, a public hall and an overdue one, each in
   assert.deepEqual(pickVisits({ ...visits, hall: [] }, "2026-12-24").map((e) => e.violation), ["1", "6"]);
 });
 
+test("a kitchen cabinet comes first of the examples, and plaster in an apartment only on a day without one", () => {
+  const cabinet = [visit("8", "BRONX", "2027-02-26"), visit("9", "QUEENS", "2027-03-21")];
+  const on = (today, candidates) => pickVisits({ ...visits, ...candidates }, today).map((e) => [e.violation, e.label]);
+  assert.deepEqual(on("2026-12-26", { cabinet }), [["8", "19 E 109th St, Bronx · a kitchen cabinet, due Feb 26"], ["4", "19 E 109th St, Brooklyn · public hall, no tenant's door"], ["7", "19 E 109th St, Manhattan · overdue 14 days"]]);
+  assert.deepEqual(on("2027-02-21", { cabinet }).map(([id]) => id), ["8", "6"], "five days before its date");
+  assert.deepEqual(on("2027-02-22", { cabinet }).map(([id]) => id), ["9", "6"]);
+  // None in the copy, or a copy built before there was such a kind.
+  for (const none of [{ cabinet: [] }, {}]) assert.deepEqual(on("2026-12-26", none).map(([id]) => id), ["1", "4", "7"]);
+});
+
 test("the busiest buildings of the copy: the candidates with the most deadlines still ahead today", () => {
   assert.deepEqual(pickExamples(meta, "2026-12-01").map((e) => e.id), ["1", "2", "3"]);
   // equal counts keep the build's order
@@ -356,7 +366,12 @@ test("kinds no contractor here does: the fire escape, sprinklers, the intercom, 
     ["Sprinkler system", ["ABATE THE NUISANCE CONSISTING OF PAINTED SPRINKLER HEAD AT CEILING IN THE 3rd ROOM FROM NORTH LOCATED AT APT 2D, 2nd STORY", "ABATE THE NUISANCE CONSISTING OF PAINTED SPRINKLERHEADS ALL STYS PUBLIC HALL.", "PROVIDE A PIECE OF GARDEN HOSE TO TEST SPRINKLER SYSTEM."]],
     ["Intercom or bells", ["PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE INTERCOMMUNICATION SYSTEM FROM BUILDING FRONT TO THE WEST WALL PANEL IN THE KITCHEN", "PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE BELL RETURN BUZZER FROM BUILDING ENTRANCE", "PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE DOOR BELL IN THE ENTRANCE"]],
     ["Steam or boiler", ["PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE STEAM VALVE IN THE 1st ROOM FROM NORTH LOCATED AT APT 2C, 2nd STORY", "PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE BOILER AT BOILER ROOM AT CELLAR"]],
-    ["Refrigerator or stove", ["PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE RUBBER GASKET AT REFRIGERATOR DOOR IN THE KITCHEN LOCATED AT APT 4N, 4th STORY", "REPLACE WITH NEW THE MISSING KNOBS AT STOVE IN THE KITCHEN", "PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE PILOT LIGHT AT GAS RANGE IN THE KITCHEN"]],
+    ["Refrigerator or stove", ["PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE RUBBER GASKET AT REFRIGERATOR DOOR IN THE KITCHEN LOCATED AT APT 4N, 4th STORY", "REPLACE WITH NEW THE MISSING KNOBS AT STOVE IN THE KITCHEN", "PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE PILOT LIGHT AT GAS RANGE IN THE KITCHEN",
+      // The city's other spellings of it, and the gasket that goes to its door.
+      ...["REFRIGRATOR", "REFRIGATOR", "REFRIGIRATOR", "REFRIGEARATOR", "REFRIDGERATOR", "REFIGERATOR", "RFRIGERATOR", "RFERIGERATOR", "FRIDGE"].map((it) => `PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE RUBBER GASKET AT ${it} DOOR BOTTOM IN THE KITCHEN LOCATED AT APT 20G`),
+      "PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE RUBBER GASKET TO REFRIGERATOR DOOR IN THE KITCHEN LOCATED AT APT 2B"]],
+    ["Fire damage", ["& 309 M/D LAW ABATE THE NUISANCE CONSISTING OF FIRE DAMAGE AT WALLS AND CEILING AND WINDOWS BROKEN AND PLYWOOD SEALED IN THE ENTIRE APARTMENT LOCATED AT APT 1B, 1st STORY", "PROPERLY REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE FIRE DAMAGE AT WOOD DECKING AND ASPHALT MATERIAL AT ROOF",
+      "PROPERLY REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE FIRE DAMAGE AT CEILING AND WALLS AT PUBLIC HALL, 4th STORY"]],
   ]) for (const text of texts) assert.deepEqual(seen(text), none(label), text);
   for (const text of [
     // A door, a window or a gate on the way to the fire escape, and a window of a room that has one.
@@ -372,11 +387,20 @@ test("kinds no contractor here does: the fire escape, sprinklers, the intercom, 
   assert.equal(seen("PROPERLY REPAIR THE SOURCE AND ABATE THE EVIDENCE OF A WATER LEAK AT CEILING OVER STOVE")[0], "Plumbing");
 });
 
-test("general repair with a name of its own: detectors, window guards, a self-closing door; the kind of work and the visit stay the same", () => {
+test("general repair has the name of its work, by what the city's order names before it says where; the kind of work and the visit stay the same", () => {
   const work = (novdescription) => describeViolation(violation({ novdescription }), "2026-12-01", dicts).work;
-  const plain = work("REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES");
-  assert.equal(plain.title, undefined);
-  for (const [title, text] of [["Smoke and CO detectors", "REPAIR, REPLACE OR PROVIDE AN APPROVED AND OPERATIONAL SMOKE DETECTING DEVICE"], ["Smoke and CO detectors", "PROVIDE AN APPROVED AND OPERATIONAL CARBON MONOXIDE DETECTING DEVICE"], ["Smoke and CO detectors", "REPAIR OR REPLACE THE SMOKE DETECTOR MISSING"],
+  const plain = work("REPAIR THE BROKEN OR DEFECTIVE FIRE RETARDANT MATERIAL AT CEILING IN THE CELLAR");
+  assert.deepEqual([plain.type, plain.title], ["general_repair", "General repair"]);
+  const FIX = "PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE", MATCH = "PROPERLY REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE";
+  for (const [title, text] of [
+    ["Roof leak", "REPAIR THE ROOF SO THAT IT WILL NOT LEAK OVER CEILING IN THE 2nd ROOM FROM NORTH LOCATED AT APT 33, 5th STORY"], ["Plaster and paint", "REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR AT WALL BEHIND CABINET"],
+    ["Cabinet or counter", "PROPERLY SECURE THE LOOSE UPPER CABINET AT EAST WALL IN THE KITCHEN"], ["Cabinet or counter", `${FIX} COUNTER TOP AT SINK IN THE KITCHEN`], ["Cabinet or counter", `${FIX} BASE CABINET DOORS AT EAST WALL IN THE KITCHEN`], ["Cabinet or counter", `${FIX} DOOR AT BASE CABINET IN THE KITCHEN`],
+    ["Handrail or stairs", "PROPERLY SECURE THE LOOSE HANDRAIL AT WEST WALL AT PUBLIC HALL STAIRS, 1st STORY"], ["Handrail or stairs", `${MATCH} 2ND MARBLE TREAD FROM BOTTOM UP AT PUBLIC HALL STAIRS`],
+    ["Floor or tiles", `${MATCH} CERAMIC TILES AT WALL NEAR DOOR IN THE BATHROOM`], ["Floor or tiles", `${MATCH} WOOD FLOOR AT BASE CABINET AT SINK IN THE KITCHEN`], ["Floor or tiles", `${MATCH} VINYL FLOOR TILES IN THE FOYER`],
+    ["Door", "REFIT DOOR AT 1ST CLOSET FROM NORTH"], ["Door", `${FIX} LATCH SET AT BUILDING ENTRANCE DOOR AT PUBLIC HALL, 1st STORY`], ["Door", "REPLACE WITH NEW THE MISSING MARBLE SADDLE AT ENTRY IN THE BATHROOM"], ["Door", "ABATE THE NUISANCE CONSISTING OF KEY OPERATED LOCK AT DOOR LEADING TO FIRE ESCAPE WINDOW"],
+    ["Window", `${FIX} SPRING BALANCE AT LOWER WINDOW SASH IN THE KITCHEN`], ["Window", `${FIX} GLASS PANE AT 1ST WINDOW FROM NORTH`], ["Window", "FIRE EGRESS DEFECTIVE. REMOVE OBSTRUCTING BARS OR UNLAWFUL GATES FROM WINDOW TO FIRE ESCAPE"],
+    ["General repair", `${MATCH} CAULKING AT BATHTUB AND FLOOR IN THE BATHROOM`], ["General repair", "REPLACE WITH NEW THE MISSING ESCUTCHEON PLATE AT FLOOR"],
+    ["Smoke and CO detectors", "REPAIR, REPLACE OR PROVIDE AN APPROVED AND OPERATIONAL SMOKE DETECTING DEVICE"], ["Smoke and CO detectors", "PROVIDE AN APPROVED AND OPERATIONAL CARBON MONOXIDE DETECTING DEVICE"], ["Smoke and CO detectors", "REPAIR OR REPLACE THE SMOKE DETECTOR MISSING"],
     ["Window guards", "INSTALL THE MISSING OR REPAIR/REPLACE THE DEFECTIVE WINDOW GUARD(S)"], ["Self-closing door", "REPLACE OR REPAIR THE SELF-CLOSING DOORS THAT IS MISSING OR DEFECTIVE HINGES"], ["Self-closing door", "PROVIDE APPROVED FIRE PROOF SELF CLOSING DOOR"]]) {
     assert.deepEqual(work(text), { ...plain, title }, text);
   }

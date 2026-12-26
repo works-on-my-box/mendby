@@ -43,7 +43,7 @@ import { chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { madeBy } from "../accord/signed.js";
-import { declineOf, tradeWords } from "./lib/contractor.js";
+import { declineOf, tradeName } from "./lib/contractor.js";
 import { isDate } from "./lib/dates.js";
 import { MAX_ORDER } from "./lib/offer-line.js";
 import { MAX_LISTS } from "./lib/offered-times.js";
@@ -230,7 +230,7 @@ function partyFile(party, keys) {
   const base = { format: "accord-party/1", id: party.id, role: party.role, name: party.name, ...(party.sample ? { sample: true } : {}), network: party.network, keys };
   if (party.role === "contractor") {
     return { ...base, licence: { ...party.licence, register: party.sample ? "sample register, not the city register" : "DCWP register of home improvement contractors" },
-      trades: party.trades, tradeNotes: party.tradeNotes, boroughs: party.boroughs };
+      trades: party.trades, tradeNames: party.tradeNames, tradeNotes: party.tradeNotes, boroughs: party.boroughs };
   }
   return base;
 }
@@ -256,10 +256,11 @@ function fill(party, callers, product) {
       licenceLabel: party.licence.label,
       licenceNumber: party.licence.number,
       tradesJson: JSON.stringify([...party.trades, declineOf(party)]),
+      tradeNamesJson: JSON.stringify(Object.fromEntries(party.trades.map((t) => [t, tradeName(party, t)]))),
       tradeHelpJson: JSON.stringify(`The kind of work, by this site's own price list. ${priceList(party).map((line) => `${line}.`).join(" ")}`),
       maxOrder: String(MAX_ORDER),
       boroughsJson: JSON.stringify(party.boroughs),
-      priceListHtml: party.trades.map((t) => `<dt>${tradeWords(t)}</dt><dd>${party.tradeNotes[t]}</dd>`).join(""),
+      priceListHtml: party.trades.map((t) => `<dt>${tradeName(party, t)}</dt><dd>${party.tradeNotes[t]}</dd>`).join(""),
       boroughList: listWords(party.boroughs.map(boroughName)),
     });
   } else {
@@ -289,7 +290,7 @@ function checkParty(id, party) {
     if (!isOrigin(party.site)) fail("site must be the address of the party's site, such as https://repairs.example, with no path and no slash at the end");
     if (!party.knownKeys?.length) fail("with site, knownKeys needs the public key the party signs with");
   }
-  const texts = [party.name, party.licence?.label, party.licence?.number, ...(party.trades ?? []), ...Object.values(party.tradeNotes ?? {}), ...(party.boroughs ?? [])];
+  const texts = [party.name, party.licence?.label, party.licence?.number, ...(party.trades ?? []), ...Object.values(party.tradeNames ?? {}), ...Object.values(party.tradeNotes ?? {}), ...(party.boroughs ?? [])];
   if (texts.some((t) => t != null && UNSAFE.test(t))) fail("names may not contain quotes, < > & \\ ` or $");
   if (party.role === "contractor") {
     if (!/^[A-Z]{2,4}$/.test(party.offerPrefix ?? "")) fail("offerPrefix must be 2 to 4 capital letters");
@@ -301,6 +302,11 @@ function checkParty(id, party) {
     const { tradeNotes: notes } = party;
     if (!notes || typeof notes !== "object" || Object.keys(notes).sort().join() !== [...party.trades].sort().join() || Object.values(notes).some((n) => typeof n !== "string" || !n.trim() || n.length > 200)) {
       fail("tradeNotes says for every one of the trades, and for nothing else, what belongs to it, in up to 200 characters");
+    }
+    // Names for people: a line with none is read by its own words (tradeName in lib/contractor.js).
+    const { tradeNames: names = {} } = party;
+    if (!names || typeof names !== "object" || Object.entries(names).some(([t, n]) => !party.trades.includes(t) || typeof n !== "string" || !n.trim() || n.length > 40)) {
+      fail("tradeNames gives trades, and nothing else, a name for people, in up to 40 characters");
     }
     if (!isCode(declineOf(party)) || party.trades.includes(declineOf(party))) fail("decline is a word of the same kind that is none of the trades");
     if (!Array.isArray(party.boroughs) || party.boroughs.length < 1 || party.boroughs.length > 8) fail("1 to 8 boroughs");

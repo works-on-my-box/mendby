@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { network } from "../network.mjs";
+import { missedDateCost } from "../public/js/nyc-copy.js";
 
 const net = network({ name: "Mendby", networkName: "mendby", partners: [
   { id: "larkspur", role: "contractor", name: "Sample Larkspur Repairs", url: "https://larkspur.example/larkspur_repairs" },
@@ -39,6 +40,19 @@ test("a question about prices in the open chat asks no contractor and names the 
   assert.match(readFileSync(new URL("../public/js/board.js", import.meta.url), "utf8"), /STEP_TITLES = \{ 1: "1 · Sealed offers"/);
   // A step's message has those words.
   assert.match(readFileSync(new URL("../public/js/repair.js", import.meta.url), "utf8"), /r\.requests\.map\(\(q\) => `Ask \$\{q\.tool\}: \$\{q\.request\}`\)/);
+});
+
+// The board has what a missed date can cost under the violation (main.js), and the chat next to it said that this site knows of no penalty.
+test("what a missed date can cost: the reader has the board's own line for every class and no other amount, and the assistant repeats it", () => {
+  const reader = net.tools.find((t) => t.name === "violation_reader");
+  const board = ["A", "B", "C"].map((letter) => missedDateCost(letter).text);
+  for (const line of board) assert.ok(reader.instructions.split("\n").includes(line), line);
+  const amounts = (text) => [...new Set(text.match(/\$[\d,]+/g))].sort();
+  assert.deepEqual(amounts(reader.instructions), amounts(board.join(" ")));
+  assert.doesNotMatch(rules, /\$\d/, "the assistant itself has no amount to give");
+  assert.match(front.instructions, /- Asked what a violation means or a missed date costs, read the one on the page and give violation_reader question, class and text\. Repeat its cost line word for word\./);
+  assert.match(rules, /gives no legal advice\./);
+  assert.doesNotMatch(rules, /says nothing about what the law/);
 });
 
 // Another site that asks this one runs the same rules with one of the actions, open_violations: a model

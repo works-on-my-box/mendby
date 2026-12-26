@@ -124,7 +124,7 @@ export function listCases(h) {
     await show(page, "350 5th Ave, Manhattan");
     const { notFound } = await list(page);
     return [...seen.map(([text, said]) => [`"${text}": ${said}`, said === "No street by this name is in this copy. Check the spelling."]),
-      [`"350 5th Ave, Manhattan": ${notFound}`, /^No building at this address has open violations with a correct-by date in this copy/.test(notFound)]];
+      [`"350 5th Ave, Manhattan": ${notFound}`, /^No building is listed under this address in this copy \(violations with a date to correct from /.test(notFound)]];
   });
 
   // A long list shows ten violations and Show all; a short one all of them and no button.

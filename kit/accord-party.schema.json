@@ -34,6 +34,11 @@
         "number": { "type": "string", "minLength": 1 },
         "register": { "type": "string", "description": "Which register the number is in, in words." }
       }
+    },
+    "tradeNames": {
+      "description": "For a party with a price list: what people read in place of the codes in its trades, such as { \"doors_locks\": \"Doors and locks\" }. Optional, for all of them or for some: a code with no name is read by its own words with a capital letter. No signature covers a name: a signed offer carries the code.",
+      "type": "object",
+      "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 40 }
     }
   }
 }

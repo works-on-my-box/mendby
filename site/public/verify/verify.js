@@ -12,7 +12,7 @@
 import { checkReceipt, readSample } from "./check.js";
 import { wholeBuilding } from "../js/nyc-copy.js";
 import { bookedStatement } from "../js/offer-line.js";
-import { partyKeys } from "../js/party-file.js";
+import { partyFile } from "../js/party-file.js";
 import { PARTNERS } from "../js/site-config.js";
 import { lookUp } from "./records.js";
 import { checkWords } from "./words.js";
@@ -20,26 +20,30 @@ import { checkWords } from "./words.js";
 const $ = (id) => document.getElementById(id);
 const PRIVATE = /is private and not on the receipt/;
 
-// The public keys of the partner sites, each from the file its own site publishes (js/party-file.js).
-// Where a site is comes from this site's own list, never from the receipt. The files are read when
-// the check first asks for a party's keys, all at once, and again for the next check: null for a
-// party this site does not know, and a refusal when the file could not be read.
-function partnerKeys() {
+// The public keys of the partner sites, each from the file its own site publishes (js/party-file.js), and what a contractor's
+// site calls the lines of its price list there. Where a site is comes from this site's own list, never from the receipt. The
+// files are read when the check first asks for a party's keys, all at once, and again for the next check. keysFor: null for a
+// party this site does not know, and a refusal when the file could not be read; namesOf: no names then, and where the check
+// asked no site.
+function partnerFiles() {
   let files = null;
-  return async (id) => {
-    files ??= new Map(PARTNERS.map((p) => {
-      const file = partyKeys(p.page);
-      file.catch(() => {}); // said when the check asks for this party
-      return [p.id, file];
-    }));
-    return files.get(id) ?? null;
+  return {
+    async keysFor(id) {
+      files ??= new Map(PARTNERS.map((p) => {
+        const file = partyFile(p.page);
+        file.catch(() => {}); // said when the check asks for this party
+        return [p.id, file];
+      }));
+      return (await files.get(id))?.keys ?? null;
+    },
+    namesOf: async (id) => (await files?.get(id)?.catch(() => null))?.tradeNames ?? {},
   };
 }
 
 const item = (text) => Object.assign(document.createElement("li"), { textContent: text });
-// Under the verdict the word that begins one of the four lines of every receipt stands out.
+// Under the verdict the word that begins one of the four lines of every receipt, or the city's order among them, stands out.
 function labelled(text) {
-  const [label] = /^(?:For|Visit|Contractor|Signed|Second visit):(?= )/.exec(text) ?? [];
+  const [label] = /^(?:(?:For|Visit|Contractor|Signed|Second visit|The receipt says):(?= )|The city's order(?=, by ))/.exec(text) ?? [];
   if (!label) return item(text);
   const li = item("");
   li.append(Object.assign(document.createElement("b"), { textContent: label }), text.slice(label.length));
@@ -72,9 +76,10 @@ async function run(linkHash = null) {
   let words;
   let tech = [];
   try {
-    const [result, records] = await Promise.all([checkReceipt(text, hash, undefined, { fromLink, keysFor: partnerKeys(), sample: await readSample(),
+    const files = partnerFiles();
+    const [result, records] = await Promise.all([checkReceipt(text, hash, undefined, { fromLink, keysFor: files.keysFor, sample: await readSample(),
       booking: booked ? { text: booked, bookedStatement, wholeBuilding } : null }), lookUp(text)]);
-    words = checkWords(result, text, { fromLink, records });
+    words = checkWords(result, text, { fromLink, records, tradeNames: result.sha256 ? await files.namesOf(JSON.parse(text).decision?.party) : {} });
     tech = result.lines.filter((line) => !PRIVATE.test(line));
   } catch (error) {
     words = { ...NOTHING, verdict: "The receipt does not check out.", tone: "no", lines: [`The check stopped: ${error.message}`] };

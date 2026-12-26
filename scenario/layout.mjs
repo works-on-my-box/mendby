@@ -1,6 +1,6 @@
 // The cases layout-…: where the board stands on the screen, what of it is in sight at each step, where the focus is, and
 // what the list next to it shows. On the site with its trial model, as a first visitor has it.
-import { byHand, plain } from "./by-hand.mjs";
+import { byHand, plain, raiseLimit } from "./by-hand.mjs";
 
 const SIZES = [[1440, 900], [1024, 768], [390, 844], [390, 664]];
 const inSight = (b, h) => Boolean(b) && b.top >= -1 && b.bottom <= h + 1;
@@ -144,7 +144,7 @@ export function layoutCases(h) {
       [`after the first answer: ${mid.answers}`, mid.answers === left(contractors.length - 1)],
       ...(inExample ? lines.slice(2).map((g, i) => [`after ${i + 2} answers: ${g.answers}`, g.answers === left(contractors.length - 2 - i)]) : []),
       [`nothing red yet: "${mid.result}" (${mid.state}), the owner's row "${mid.owner}" (${mid.ownerState})`, mid.state !== "no" && !/No visit fits/.test(mid.result) && mid.ownerState !== "no"],
-      [`at the end: ${end.answers}`, LINE.test(end.answers)],
+      [`at the end: ${end.answers}`, inExample ? end.answers === "3 answered: 2 not usable; 1 declined." : LINE.test(end.answers)],
     ];
   });
   cases["layout-waiting"] = waiting(false);
@@ -232,14 +232,15 @@ export function layoutCases(h) {
     const cards = [];
     const ends = [];
     for (const n of [1, 2, 3]) {
+      if (n === 2) await raiseLimit(page);
       cards.push(...(await step(page, n)).cards);
       ends.push(await where(page));
     }
     return [
       [`the example's band (${span(band)}) and step 1 (${span(start.boxes.step1)}) are in sight of ${start.height}`, inSight(band, start.height) && inSight(start.boxes.step1, start.height) && start.focus === "recorded-run"],
       [`each card is in sight with its buttons: ${cards.map((c) => `${c.party} ${span(c.card)}`).join(", ")}`, cardsInSight(cards)],
-      [`in sight: the line of the answers (${span(ends[0].boxes.answers)}), the visit (${span(ends[1].boxes.result)}), the booking (${span(ends[2].boxes.result)})`,
-        inSight(ends[0].boxes.answers, 664) && inSight(ends[1].boxes.result, 664) && inSight(ends[2].boxes.result, 664) && ends[2].state === "booked"],
+      [`in sight: the line of the answers (${span(ends[0].boxes.answers)}) and the limit that helps (${span(ends[0].boxes.result)}), the visit (${span(ends[1].boxes.result)}), the booking (${span(ends[2].boxes.result)})`,
+        inSight(ends[0].boxes.answers, 664) && inSight(ends[0].boxes.result, 664) && inSight(ends[1].boxes.result, 664) && inSight(ends[2].boxes.result, 664) && ends[2].state === "booked"],
     ];
   });
 

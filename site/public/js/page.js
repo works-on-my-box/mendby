@@ -3,7 +3,7 @@
 
 import { NycCopy } from "./nyc-copy.js";
 import { copyAddress, fetchJson } from "./open-violations.js";
-import { partyKeys } from "./party-file.js";
+import { partyFile } from "./party-file.js";
 import { Repair } from "./repair.js";
 import { COPY_BASE, PARTNERS } from "./site-config.js";
 
@@ -26,14 +26,18 @@ async function licence(number) {
 }
 
 const keysOf = new Map();
+// What each contractor calls the lines of its price list and what belongs to each, { tradeNames, tradeNotes }, by its id: out
+// of the same file as its keys, so there for every offer on the board. Not signed: the offer has the line's code.
+export const priceLists = new Map();
 
 // A partner's public keys, from the file its own site publishes (party-file.js). Read when the
 // partner's first answer comes, not before: no partner site is contacted until the visitor allows
 // it. Kept for the page; fresh: read again, the site may have a new key. A read that failed is not kept.
 function keys(partner, { fresh = false } = {}) {
   if (fresh || !keysOf.has(partner.id)) {
-    const reading = partyKeys(partner.page).then((list) => {
+    const reading = partyFile(partner.page).then(({ keys: list, ...priceList }) => {
       if (!list.length) throw new Error(`No keys in the party file of ${partner.id}.`);
+      priceLists.set(partner.id, priceList);
       return list;
     });
     reading.catch(() => { if (keysOf.get(partner.id) === reading) keysOf.delete(partner.id); });

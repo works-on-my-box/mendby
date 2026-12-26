@@ -21,11 +21,11 @@
 // receipt compares the two.
 //
 // party: the public profile (party.json), with its price list, the names of its own for the kinds of work
-// (trades), what its site's assistant answers for a job that is on none of them (decline), and the hours
-// one visit takes. terms: the private terms; a
+// (trades, and tradeNames for people), what its site's assistant answers for a job that is on none of them
+// (decline), and the hours one visit takes. terms: the private terms; a
 // trade there may have hours of its own, and finishDays when its work goes on after the visit: it is
 // finished so many days after the day of the visit. today: "YYYY-MM-DD" in New York.
-// key: the private signing key (private/key.json); with it a new offer comes signed, and
+// key: the private signing key (private/key.json); with it a new offer for a city order comes signed, and
 // next to it the list of its times alone, signed for the tenant's page (offered-times.js). An offer
 // that is looked up again gets neither: they carry the day they are made on, and only a new offer is
 // of today. A booking comes signed too. known: the public keys of the tenant's page this contractor
@@ -42,30 +42,36 @@ const QUOTE_EPOCH = dayNumber("2020-01-01");
 const DUE_EPOCH = dayNumber("2000-01-01");
 const OFFER_COUNT = 3;
 const HASH = /^[0-9a-f]{64}$/;
+const NOT_SIGNED = "Not signed: a signed offer is for a city order, which the asking site's code sends with the request.";
 
 // input: { trade, borough, correctBy, order }. trade: a line of the price list (party.trades), which the
 // site's assistant finds for the job, or declineOf(party) when the job is on none of them. order: the text
 // of the city's order that the job is of, which goes from the code of the site that asks straight to this
-// server and is signed with the offer; with none, or with a text that is no order, the offer is the same and
-// its signature names no order. The price does not depend on it.
+// server and is signed with the offer. With none, or with a text that is no order, the offer is the same and
+// nothing in it is signed, the list of its times neither: this server cannot tell whether the trade is the right
+// line for a job, so what it signs has to say which order was priced. The price does not depend on the order.
 export async function makeOffer(input, party, terms, today, key = null) {
   if (input?.trade === declineOf(party)) return { ok: false, declined: true, reason: `We do not do this kind of work. ${ourWork(party)}` };
   const problem = requestProblem(input, party);
   if (problem) return { ok: false, reason: problem };
   const offer = await workOut({ quoteDay: today, trade: input.trade, borough: input.borough, correctBy: input.correctBy }, party, terms);
   if (!key || !offer.ok) return offer;
-  const order = isOrder(input.order) ? { order: input.order } : {};
-  return { ...offer, signed: await signStatement(offerStatement(party, { ...offer, ...order }, today), key),
+  if (!isOrder(input.order)) return { ...offer, note: NOT_SIGNED };
+  return { ...offer, signed: await signStatement(offerStatement(party, { ...offer, order: input.order }, today), key),
     times: await signStatement(timesStatement(party, offer, today), key) };
 }
 
 // What the site's assistant gives in place of a line of the price list when the job is on none of them.
 export const declineOf = (party) => party.decline ?? "none_of_these";
 
-const ourWork = (party) => `Our price list: ${party.trades.map(tradeWords).join(", ")}.`;
+const ourWork = (party) => `Our price list: ${party.trades.map((trade) => tradeName(party, trade)).join(", ")}.`;
 
 // "walls_ceilings" -> "walls ceilings".
 export const tradeWords = (trade) => trade.replaceAll("_", " ");
+
+// A line of the price list as people read it: the name that tradeNames of the profile gives it, or else its
+// own words with a capital letter. Nobody signs a name: what a contractor signs is the line itself.
+export const tradeName = (party, trade) => party.tradeNames?.[trade] ?? tradeWords(trade).replace(/^./, (c) => c.toUpperCase());
 
 export async function lookUpOffer(offerId, party, terms, today) {
   const key = decodeOfferId(party, offerId);

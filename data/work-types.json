@@ -1,7 +1,7 @@
 {
-  "version": 4,
+  "version": 5,
   "source_field": "novdescription",
-  "how_to_match": "Upper-case the description and replace the control character U+001A with a space. Walk the rules in order; the first rule with a pattern that matches wins, and a rule with order_numbers also wins when the record's order number (ordernumber) is one of them. Patterns are regular expressions that read the same in JavaScript and Python. A rule with type null marks a job that is not a repair (a notice, a filing, a record request, cleaning, removal of rubbish or stored items); it is shown as not in the repair list. No match also means not in the repair list. titles: for a record of the type named there, the name of its work, from the first entry whose pattern matches the text in the same way; its type and verdict stay.",
+  "how_to_match": "Upper-case the description and replace the control character U+001A with a space. Walk the rules in order; the first rule with a pattern that matches wins, and a rule with order_numbers also wins when the record's order number (ordernumber) is one of them. Patterns are regular expressions that read the same in JavaScript and Python. A rule with type null marks a job that is not a repair (a notice, a filing, a record request, cleaning, removal of rubbish or stored items); it is shown as not in the repair list. No match also means not in the repair list. titles: for a record of the type named there, the name of its work, from the first entry that matches; its type and verdict stay. An entry matches when a pattern of its any matches the text, read as above, or a pattern of its work matches what the text names before it says where: the part before the first of the words of work_ends_at. So a cabinet at a door is a cabinet, and a lock at a door is the door's. The last entry names what no other does.",
   "types": {
     "vacate_order": {"verdict": "order", "label": "Vacate order"},
     "general_repair": {"verdict": "assign", "label": "General repair", "licence_register": "DCWP home improvement license"},
@@ -16,15 +16,28 @@
     "sprinkler": {"verdict": "specialist", "label": "Sprinkler system"},
     "intercom": {"verdict": "specialist", "label": "Intercom or bells"},
     "steam_boiler": {"verdict": "specialist", "label": "Steam or boiler"},
-    "appliance": {"verdict": "specialist", "label": "Refrigerator or stove"}
+    "appliance": {"verdict": "specialist", "label": "Refrigerator or stove"},
+    "fire_damage": {"verdict": "specialist", "label": "Fire damage"}
   },
   "titles": {
     "general_repair": [
       {"title": "Smoke and CO detectors", "any": ["\\bSMOKE DETECT", "\\bCARBON MONOXIDE"]},
       {"title": "Window guards", "any": ["\\bWINDOW GUARD"]},
-      {"title": "Self-closing door", "any": ["\\bSELF[- ]?CLOSING"]}
+      {"title": "Self-closing door", "any": ["\\bSELF[- ]?CLOSING"]},
+      {"title": "Roof leak", "any": ["\\bROOF SO THAT IT WILL NOT LEAK", "\\bROOF LEAK", "\\bLEAK(Y|ING)? ROOF"]},
+      {"title": "Plaster and paint", "any": ["PLASTER", "PAINT"]},
+      {"title": "Cabinet or counter", "any": ["\\bCABINETS?( [A-Z]+)? (DOOR|DRAWER)", "\\b(DOOR|HINGE)S? (AT|OF|TO|ON|FOR) ([A-Z]+ ){0,3}CABINET", "\\bDRAWERS?\\b"], "work": ["CABINETS?\\b", "\\bCOUNTER ?TOPS?\\b", "\\bVANITY\\b"]},
+      {"title": "Door", "any": ["\\bPANIC BAR"]},
+      {"title": "Handrail or stairs", "work": ["\\bHAND ?RAIL", "\\bBANN?ISTER", "\\bBALUST", "\\bRAILINGS?\\b", "\\bNEWEL", "\\bTREADS?\\b", "\\bSTAIRS?\\b", "\\bSTEPS?\\b", "\\bSTRINGER", "\\bNOSING"]},
+      {"title": "Floor or tiles", "work": ["FLOOR", "\\bTILE[SD]?\\b"]},
+      {"title": "Door", "work": ["DOORS?\\b", "\\bSADDLES?\\b", "\\bTHRESHOLD"]},
+      {"title": "Window", "any": ["\\bGATES? FROM\\b.*\\bWINDOW"], "work": ["WINDOWS?\\b", "\\bSASH", "\\bBAL?LANC"]},
+      {"title": "Door", "any": ["\\b(LATCH|LOCK|KEY|KNOB|HANDLE|HINGE|(SLIDE|DEAD)? ?BOLT|HOOK|HASP|CHAIN|CLOSER|PEEP|HARDWARE|CYLINDER|STRIC?KE|PANIC|PUSH ?BAR|FASTENING|GUILLOTINE|TRANSOM|GLASS|PLEXI|PANE|FRAME|JAMB|MOU?LDING|TRIM|SCREEN)((?!\\b(WINDOW|SASH)).)*\\bDOORS?\\b"]},
+      {"title": "Window", "any": ["\\b(LATCH|LOCK|KEY|KNOB|HANDLE|HINGE|GLASS|PLEXI|PANE|FRAME|MOU?LDING|TRIM|SCREEN|STOOL|SILL|CASING)((?!\\bDOOR).)*\\b(WINDOW|SASH)"]},
+      {"title": "General repair", "any": [""]}
     ]
   },
+  "work_ends_at": ["AT", "IN", "ON", "OVER", "ABOVE", "AROUND", "NEAR", "BEHIND", "UNDER", "BELOW", "BY", "FROM", "LEADING", "LOCATED"],
   "verdicts": {"assign": "a visit can be planned", "order": "about an order to vacate; no visit is planned for this record nor for any other of the same place", "licensed": "needs a licensed trade that no contractor here has; no visit is planned", "specialist": "needs a different kind of specialist; no visit is planned", "unmatched": "not in the repair list; no visit is planned"},
   "rules": [
     {
@@ -37,6 +50,11 @@
       "type": null,
       "note": "not a repair job: notices, signs, filings, records, cleaning, removal of rubbish or stored items",
       "any": ["\\bPOST(ED)?\\b", "\\bFILE (PLANS|WITH)\\b", "\\bRECORDS?\\b", "CERTIFICATE OF (INSPECTION|OCCUPANCY)", "\\bREGISTRATION\\b", "MAINTAIN ON THE PREMISES A COPY", "\\bLEGALIZE\\b", "TELEPHONE NUMBER", "\\bCLEANSE\\b", "\\bDISINFECT", "ACCUMULATION OF (REFUSE|RUBBISH|GARBAGE)", "\\bENCUMBRANC", "RECEPTACLES FOR THE DEPOSIT OF GARBAGE", "EXCESSIVE STORAGE", "\\bDISCONTINUE\\b"]
+    },
+    {
+      "type": "fire_damage",
+      "note": "a place that has burned, whatever else its text names: walls, ceilings, floors and windows at once, which is no single repair visit",
+      "any": ["\\bFIRE DAMAGE"]
     },
     {
       "type": "lead",
@@ -88,8 +106,8 @@
     },
     {
       "type": "appliance",
-      "note": "a refrigerator or a stove, not something near or behind one",
-      "any": ["(?<!\\bNEAR )(?<!\\bBEHIND )(?<!\\bBEHIND THE )(?<!\\bTO )\\b(REFRIGERATOR|FREEZER|STOVE|RANGE|OVEN)S?\\b"]
+      "note": "a refrigerator, which the city spells in many ways, or a stove, not something near or behind one; the gasket of a refrigerator's door is the refrigerator's",
+      "any": ["(?<!\\bNEAR )(?<!\\bBEHIND )(?<!\\bBEHIND THE )(?<!\\bTO )\\b(REFRIG\\w*|R\\w{1,4}ID?GER\\w*|(FRIDGE|FREEZER|STOVE|RANGE|OVEN)S?)\\b", "\\bGASKET\\b.*\\bREFRIG"]
     },
     {
       "type": "intercom",

@@ -8,6 +8,27 @@
 //   smallCopy({ visits: false }) the copy of version 2, which names no examples of the day
 //   smallCopy({ fields: false }) the copy of version 1, without the two fields either
 
+// withStreets(streets): an opened copy with these streets only, and no violation in it, for the tests of
+//                       typed addresses: { street: [[borough-ZIP, house number, city's number of the
+//                       building, violations, low and high house number], …] }, the first two needed.
+import { readFileSync } from "node:fs";
+import { NycCopy } from "../public/js/nyc-copy.js";
+
+export async function withStreets(streets) {
+  const names = Object.keys(streets), files = [...new Set(Object.values(streets).flat().map(([file]) => file))];
+  const all = names.flatMap((name, s) => streets[name].map(([file, number, bin = "", violations = 1, lo = number, hi = number], i) => ({ id: 1000 * (s + 1) + i, s, name, file, number, bin, violations, lo, hi })));
+  const copied = {
+    "meta.json": { dataset_modified: "Fri, 25 Dec 2026 15:57:53 GMT", copied_at_new_york: "2026-12-26T00:37-05:00", scope_cutoff: "2026-11-26", rows: all.length, buildings: all.length, examples: [] },
+    "buildings.json": { files, streets: names, rows: all.map((x) => [x.id, x.s, files.indexOf(x.file), x.violations, x.number, ...(x.lo === x.hi ? [] : [x.lo, x.hi])]) },
+    ...Object.fromEntries(files.map((name) => [`violations/${name}.json`, { building_fields: ["housenumber", "lowhousenumber", "highhousenumber", "streetname", "boroid", "zip", "bin"], violation_fields: [],
+      buildings: Object.fromEntries(all.filter((x) => x.file === name).map((x) => [x.id, { address: [x.number, x.lo, x.hi, x.name, ...name.split("-").slice(0, 2), x.bin], violations: [] }])) }])),
+  };
+  const fetchJson = async (url) => ({ bytes: 0, data: url.startsWith("data/") ? JSON.parse(readFileSync(new URL(`../../${url}`, import.meta.url), "utf8")) : copied[url.slice(5)] });
+  const copy = await new NycCopy({ copyBase: "copy/", dictBase: "data/", fetchJson, now: () => new Date("2026-12-26T17:00:00Z") }).open();
+  await copy.loadBuildings();
+  return copy;
+}
+
 export const TODAY = "2026-12-24";
 export const BUILDINGS = { many: "900001", vacated: "900002" };
 export const EXAMPLES = { door: "900003", hall: "900004", overdue: "900005" };

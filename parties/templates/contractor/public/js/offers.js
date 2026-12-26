@@ -2,6 +2,8 @@
 // terms that never reach the browser; the browser only ever sees the sealed offer.
 // TRADES: this site's own names for the kinds of work it prices, and last the word for a job of none of them.
 export const TRADES = {{tradesJson}};
+// What people read in place of each of these names: { plaster_paint: "Plaster and paint", ... }.
+export const TRADE_NAMES = {{tradeNamesJson}};
 export const BOROUGHS = {{boroughsJson}};
 
 const API = new URL("../api/", import.meta.url);
@@ -19,7 +21,8 @@ async function post(name, body) {
 // The action that gives an offer, by this site's own names for it and for what it asks (offerAction in
 // party.json). This site's server has one way to be asked, trade, borough and correctBy, and answers the
 // same whatever the action is called here. The city's order that the job is of comes next to them from the
-// code of the site that asks: the server signs the offer for it, and no assistant has to copy it.
+// code of the site that asks: the server signs the offer for it, and no assistant has to copy it. This site's own
+// chat sends none, and gets the price unsigned.
 export const OFFER_ACTION = "{{offerAction}}";
 const ASKS = {
   trade: ["{{offerTrade}}", { type: "string", enum: TRADES, description: {{tradeHelpJson}} }],

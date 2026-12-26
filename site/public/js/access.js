@@ -12,10 +12,10 @@ import { trustedHtml } from "./trusted-html.js";
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const NAME = esc(SITE_NAME);
 const EXAMPLE = '<p class="kp-example">No AI account at hand? <a class="button-link" href="#recorded-run">See an example run</a></p>';
-const STATUS = {
-  trial: `Assistant connected on ${SITE_NAME}'s trial model.`,
-  needed: "The assistant needs your AI provider key. Add it in AI model settings below.",
-};
+const CONNECTED = `Assistant connected on ${SITE_NAME}'s trial model.`;
+// With no model to run on, why, and two ways on: nothing is wrong, and on the first screen nobody has pressed anything yet.
+const NO_MODEL = { "used-up": "Today's trial allowance is used up.", visitor: "This internet address has used its share of the trial model for today.", off: "The trial model is switched off." };
+const WAYS_ON = " Add your AI provider's key in AI model settings below, or ";
 // Whose key it is: with one of several saved setups deleted, the page runs on the next.
 const savedFor = (provider) => `Key saved for ${provider}. It is checked when you press a step.`;
 const NOTE = {
@@ -89,7 +89,10 @@ export const Access = {
       box.innerHTML = trustedHtml(state === "set" ? "" : panel(state, this.reason, this.limit).replace("%ACTIONS%", actions()));
     }
     const status = document.querySelector("#assistant-status");
-    if (status) status.textContent = STATUS[state] ?? savedFor(this.provider);
+    if (status && state === "needed") {
+      status.replaceChildren((NO_MODEL[this.limit] ?? NO_MODEL[this.reason] ?? "The assistant runs on your own AI model.") + WAYS_ON,
+        Object.assign(document.createElement("a"), { href: "#recorded-run", textContent: "see an example run" }), ".");
+    } else if (status) status.textContent = state === "trial" ? CONNECTED : savedFor(this.provider);
     const note = document.querySelector("#assistant-note-text");
     if (note) note.textContent = state === "trial" ? NOTE.trial : NOTE.own;
     // Used up or off, the trial model is not in use, though the runtime still says so in the settings.

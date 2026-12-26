@@ -48,13 +48,18 @@ const ADDRESS = { [BUILDINGS.many]: "1 SAMPLE STREET, Bronx 10451", [EXAMPLES.do
 // The job, which the contractors sign: by default in the borough and to the date that the city's record gives.
 const JOB = { 1005: ["BRONX", "2026-12-17"], 3004: ["BROOKLYN", "2027-01-04"],
   4001: ["QUEENS", "2027-01-06", "REPLACE OR REPAIR THE SELF-CLOSING DOORS THAT IS MISSING OR DEFECTIVE HINGES AT DOOR TO STAIRS AT PUBLIC HALL"] };
+// The city's record of a violation, as the page writes it on a receipt; nothing of one that the copy does not have.
+const RECORDS = new Map(Object.entries(smallCopy()).filter(([name]) => name.startsWith("violations/")).flatMap(([, { violation_fields: fields, buildings }]) => Object.values(buildings).flatMap((b) => b.violations.map((row) => {
+  const v = Object.fromEntries(fields.map((field, i) => [field, row[i]]));
+  return [v.violationid, { class: v.class, text: v.novdescription, status: v.currentstatus, certifyBy: v.originalcertifybydate }];
+}))));
 const jobs = new Map();
 const receiptOf = async (building, id, apartment, { name = "H0", licenses = {}, address = ADDRESS[building] ?? "100 SAMPLE STREET, Brooklyn 11201", borough = (JOB[id] ?? [])[0], correctBy = (JOB[id] ?? [])[1], order = (JOB[id] ?? [])[2] } = {}) => {
   const job = { ...(borough && { borough }), ...(correctBy && { correctBy }), ...(order && { order }) };
   const made = jobs.get(JSON.stringify(job)) ?? await receipts(job);
   jobs.set(JSON.stringify(job), made);
   const receipt = JSON.parse(made.cases.find((c) => c.name.startsWith(`${name} `)).text);
-  Object.assign(receipt.subject, { building: { id: building, address }, violation: { ...receipt.subject.violation, id, apartment } });
+  Object.assign(receipt.subject, { building: { id: building, address }, violation: { ...receipt.subject.violation, id, apartment, ...RECORDS.get(id) } });
   for (const p of receipt.parties) {
     if (p.role === "contractor") p.terms[0].credential = { number: p.terms[0].credential.number, ...{ larkspur: { status: "Active", expires: "2027-09-30" }, thriftwell: { status: "Expired", expires: "2026-11-15" } }[p.id], ...licenses[p.id] };
   }
@@ -79,7 +84,8 @@ const page = async ({ text, sha256, keys }, { fromLink = false, booking = null }
 };
 const GOOD = "The receipt checks out.";
 const about = ({ lines }, re) => lines.filter((l) => re.test(l));
-const PLACE = /city's record|this site's copy of/i;
+// What is said of the place and the date; the city's order, class, status and last day have lines of their own, on every receipt.
+const PLACE = /^(?!The city's order, by |The city's record has violation \d+ as class ).*(city's record|this site's copy of)/i;
 const LICENSE = /^The license/;
 
 test("the city has the violation in the place the receipt says: the verdict stays, and a line says so with the copy's date", async () => {
@@ -157,7 +163,7 @@ test("the lines for the place and the date say whose they are: the city's when i
   const found = await page(own);
   assert.deepEqual(two(found), [`${WHERE}, as in the city's record (copy of Dec 23, 2026).`, "Visit: Wed Dec 9, 2026, 1 PM to 5 PM, 8 days before the city's date to correct, Dec 17, 2026."]);
   // The city's record and the registers have it all so: that is said in full under Details only.
-  assert.deepEqual([about({ lines: found.shown.slice(4) }, /city's record|register/), about({ lines: found.more }, /city's record|registers/).length], [[], 2]);
+  assert.deepEqual([about({ lines: found.shown.slice(5) }, /city's record|register/), about({ lines: found.more }, /city's record|registers/).length], [[], 3]);
   // Another date, another place, no such violation any more, and a copy that cannot be read.
   const later = await page(await receiptOf(BUILDINGS.many, "1005", "3A", { correctBy: "2027-06-30" }));
   assert.deepEqual(two(later), [`${WHERE}, as in the city's record (copy of Dec 23, 2026).`, "Visit: Wed Dec 9, 2026, 1 PM to 5 PM, 203 days before the date to correct on this receipt, Jun 30, 2027."]);
@@ -239,8 +245,37 @@ test("a receipt whose contractors priced another order than the city's for its v
   // The city's text of the hall names a story after the work; the order on a receipt does not.
   for (const [building, id, apartment, name] of [[BUILDINGS.many, "1005", "3A", "H0"], [EXAMPLES.hall, "4001", "", "H1"], [BUILDINGS.many, "1005", "3A", "H6"]]) {
     const said = await page(await receiptOf(building, id, apartment, { name }));
-    assert.deepEqual([said.tone, said.records.place.order], ["yes", null], `${id} ${name}: ${said.verdict}`);
+    assert.deepEqual([said.tone, said.records.place.order], [name === "H6" ? "" : "yes", null], `${id} ${name}: ${said.verdict}`);
   }
+  // Signed when more of the place was left at the end of the order: the city's own words after it are no other order.
+  const file = "copy/violations/2-10451.json";
+  const changed = structuredClone(smallCopy()[file.slice(5)]);
+  const at = changed.violation_fields.indexOf("novdescription");
+  const START = "REPLACE OR REPAIR THE SELF-CLOSING DOORS THAT IS MISSING OR DEFECTIVE LATCH SET AT FIRE DOOR";
+  Object.values(changed.buildings).flatMap((b) => b.violations).find((v) => v[0] === "1005")[at] = `§ 27-2005 HMC: ${START} LEADING TO BUILDING 57 LOCATED AT PUBLIC PARTS, 1st STORY`;
+  other.set(file, changed);
+  for (const [order, tone] of [[START, "yes"], [`${START} LEADING TO BUILDING 57`, "yes"], [`${START} LEADING TO BUILDING 58`, "no"], ["LATCH SET AT FIRE DOOR", "no"]]) {
+    const { records, ...said } = await page(await receiptOf(BUILDINGS.many, "1005", "3A", { order }));
+    assert.deepEqual([said.tone, records.place.city.order], [tone, START], `${order}: ${said.verdict}`);
+  }
+  other.clear();
+});
+
+test("the city's order, class, status and last day for the owner's report come from the copy, whatever the receipt writes: another class is red, another text is said, and an honest receipt has neither", async () => {
+  const own = await receiptOf(BUILDINGS.many, "1005", "3A");
+  const ORDER = "The city's order, by this site's copy of Dec 23, 2026: “REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR THE CEILING IN THE BATHROOM”";
+  const RECORD = "The city's record has violation 1005 as class B, with the status “NOV SENT OUT” and Dec 31, 2026 as the last day to report the correction.";
+  const honest = await page(own, { fromLink: true, booking: await own.sign() });
+  assert.deepEqual([honest.tone, honest.shown.includes(ORDER), honest.more.includes(RECORD), honest.lines.some((l) => /otherwise than|may have changed/.test(l))], ["yes", true, true, false], honest.lines.join("\n"));
+  // Class, text, status and last day written anew, and the booking signed for just that receipt.
+  const forged = await own.edited((r) => { Object.assign(r.subject.violation, { class: "A", certifyBy: "2027-12-31", status: "VIOLATION CLOSED", text: "REPLACE ONE DOOR KNOB" }); });
+  const said = await page(forged, { fromLink: true, booking: await forged.sign() });
+  assert.deepEqual([said.verdict, said.tone], ["This receipt does not match the city's record: the city has violation 1005 as class B, and the receipt says class A.", "no"]);
+  assert.ok(said.shown.includes(ORDER) && said.shown.includes("The receipt writes the city's text otherwise than the city's record; the record's text is shown.") && said.shown.some((l) => l.startsWith(RECORD) && /VIOLATION CLOSED/.test(l)), said.shown.join("\n"));
+  // The copy without the violation: what the receipt says is said as such.
+  const gone = await page(await receiptOf(BUILDINGS.many, "999", "3A", { borough: "BRONX", correctBy: "2026-12-17" }));
+  assert.equal(gone.records.place.city, undefined);
+  assert.equal(gone.shown.filter((l) => /^The receipt says: “REPAIR THE BROKEN /.test(l)).length, 1);
 });
 
 test("a receipt whose contractors priced the work in another borough than the one its address is in is red by itself, with the city's record and without it", async () => {

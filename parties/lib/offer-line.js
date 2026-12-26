@@ -66,8 +66,8 @@ export const isOrder = (text) => typeof text === "string" && ORDER.test(text) &&
 // What a contractor signs for an offer (accord/signed.js): its terms as a deal takes them, with the
 // work by its own name, the day it made the offer, its last day, the licence number it declares and the
 // job, in the fields a receipt's subject names it with. The site that asked builds the same from the
-// offer's line and its own order. offer.order: left out when none came with the request, and then the
-// statement names none.
+// offer's line and its own order. offer.order: with none the statement names none, and no contractor's
+// server signs such a one (makeOffer in contractor.js).
 // party: { id, sample? }.
 export function offerStatement(party, offer, day) {
   return { format: "accord-signed/1", party: party.id, ...(party.sample ? { sample: true } : {}), day, validUntil: offer.validUntil,

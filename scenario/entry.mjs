@@ -200,7 +200,7 @@ try {
     return given;
   }, requestText);
   const row = () => page.locator('[data-party="larkspur"] .party-note').textContent();
-  const REWORDED = "The assistant reworded this request. The site sent its own text instead.";
+  const REWORDED = "Sent word for word as this site wrote it: the assistant's own wording was not used.";
   // The assistant changed the step's request, and it was allowed: Larkspur gets the site's own.
   const replaced = async (r) => {
     assert.notEqual(r.requestText, r.written);
@@ -293,6 +293,13 @@ try {
       }
     },
     "after Allow all 3, step 1's own request from the open chat goes nowhere with the city's order whole; cut to fit a card, it still gets one": async () => {
+      // Today's first example may have a short order, a request that a card shows whole.
+      await page.evaluate(async () => {
+        const { Board } = await import("/js/board.js");
+        const { repair } = await import("/js/page.js");
+        Board.plan(repair.building, { ...repair.violation, text: "ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR AT CEILING AND ALL WALLS IN THE KITCHEN" });
+      });
+      await giveLimit();
       await allowAll();
       const r = await ask(false);
       assert.ok(r.written.length > 140 && r.written.length <= 400);

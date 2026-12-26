@@ -3,8 +3,9 @@
 // words after a Decline (one to three seconds on a real model, tailMs and slow of the scripted one here). Such a press is kept, the page
 // says so at once, and the step goes out by itself when the message has ended: the next step (next-answers, next-words), the same one
 // after a Decline (next-declined), step 1 under a question of the open chat (next-chat), and in the example run (next-example). A second
-// press of the same step asks nobody twice (next-twice), and what is kept goes to no other board (next-elsewhere, next-locked).
-import { byHand, idle } from "./by-hand.mjs";
+// press of the same step asks nobody twice (next-twice), nor answers the card that has come meanwhile (next-same-spot), and what is
+// kept goes to no other board (next-elsewhere, next-locked).
+import { byHand, idle, raiseLimit } from "./by-hand.mjs";
 import { pressPlan } from "./press-plan.mjs";
 
 const CARD = "[data-party] .consent";
@@ -46,8 +47,8 @@ const atOnce = (page, n) => page.evaluate((step) => new Promise((done, fail) => 
 }), n);
 
 export function nextStepCases(h) {
-  const { ORIGINS, BROWSER, router, target, wholeBuilding, contractors } = h;
-  const { made } = byHand(h);
+  const { ORIGINS, BROWSER, EXAMPLE, router, target, wholeBuilding, contractors } = h;
+  const { give, made } = byHand(h);
   const phone = { width: 390, height: 844, device: { hasTouch: true, ...(BROWSER === "firefox" ? {} : { isMobile: true }) } };
   const button = (page, n) => page.locator(`#board [data-step="${n}"]`);
   // The next card, whose it is, answered; "none" when none comes.
@@ -194,6 +195,48 @@ export function nextStepCases(h) {
     ];
   });
 
+  // The same spot of the screen pressed again, at once and a moment later, when the step's card has come: no button of the card is there, so
+  // nobody is answered for the visitor (a no to the tenant's page least of all), and the card is whole in the window.
+  for (const [name, device, live] of [["1366", { width: 1366, height: 768 }, true], ["390", phone, true], ["example", phone, false]]) {
+    cases[`next-same-spot-${name}`] = made(async (open) => {
+      const { page } = await open(live ? target : null, device);
+      if (!live) {
+        await page.evaluate(() => { location.hash = "#recorded-run"; });
+        await page.waitForSelector("#recorded-run:not([hidden])");
+      }
+      const press = ({ x, y }) => (device.device ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+      const state = () => page.evaluate(async () => {
+        const { repair } = await import("/js/page.js");
+        const cards = [...document.querySelectorAll("[data-party] .consent")];
+        return { asked: JSON.stringify([...repair.asked]), cards: cards.map((el) => el.closest("[data-party]").dataset.party).join(),
+          whole: cards.flatMap((el) => [...el.querySelectorAll("button")]).every((b) => { const { top, bottom } = b.getBoundingClientRect(); return top >= 0 && bottom <= innerHeight; }) };
+      });
+      const out = [];
+      for (const n of [1, 2, 3]) {
+        if (n === 2 && !live) await raiseLimit(page);
+        await button(page, n).scrollIntoViewIfNeeded();
+        const box = await button(page, n).boundingBox();
+        const at = { x: Math.round(box.x + Math.min(box.width / 2, 90)), y: Math.round(box.y + box.height / 2) };
+        await press(at);
+        await page.locator(CARD).first().waitFor({ timeout: 12_000 });
+        const card = await state();
+        const under = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("button, a, summary")?.textContent.trim().slice(0, 30) ?? "", at);
+        await press(at);
+        await page.waitForTimeout(700);
+        await press(at);
+        await page.waitForTimeout(200);
+        const after = await state();
+        out.push([`step ${n} pressed three times on one spot, where nothing of the card is ("${under}"): the card of ${after.cards} waits for its answer`, card.cards !== "" && after.cards === card.cards && after.asked === card.asked && (under === "" || under.startsWith(`${n} · `))],
+          [`step ${n}: the card is whole in the window`, after.whole]);
+        await answer(page, n === 1 ? "all" : "allow");
+        if (n === 3 && live) await openWindow(page);
+        await idle(page);
+      }
+      const { booked } = await look(page);
+      return [...out, [`the path ends in a booking (${booked})`, BOOKED.test(booked)]];
+    });
+  }
+
   // What is kept is for the board it was pressed on: another violation planned, or the example run opened, before the message has ended.
   cases["next-elsewhere"] = made(async (open) => {
     // Step 1, which the new board has as its own next step as well.
@@ -298,13 +341,16 @@ export function nextStepCases(h) {
     ];
   });
 
-  // The example run answers from its recording, a contractor after another: step 2 can be pressed from the first answer on there too.
+  // The example run answers from its recording, a contractor after another: step 2 can be pressed from the first offer within the limit on
+  // there too. That one is the second to come, Tamarack's, once the visitor has given the limit that the recorded visit was booked at.
   cases["next-example"] = made(async (open) => {
     const { page } = await open(null, phone);
     const begin = async () => {
       await page.evaluate(() => { location.hash = "#recorded-run"; });
       await page.waitForSelector("#recorded-run:not([hidden])");
+      await give(page, EXAMPLE.ownerLimitUsd);
       await button(page, 1).click();
+      await answer(page, "allow");
       await Promise.all([atOnce(page, 2), answer(page, "allow")]);
       await page.waitForTimeout(100);
       return look(page);
@@ -320,8 +366,8 @@ export function nextStepCases(h) {
     await page.waitForTimeout(1500);
     const out = await look(page);
     return [
-      [`step 2 pressed with the first answer in: the board says "${kept.said}"`, waits(kept, 2)],
-      [`it starts when step 1 has all its answers: cards ${cards}, next step ${end.next} ${end.said} ${end.result.slice(0, 200)}`, cards.join() === [...contractors.slice(1), "tenant-door"].join() && end.next === "3" && waitsNot(end)],
+      [`step 2 pressed with the first offer that fits in: the board says "${kept.said}"`, waits(kept, 2)],
+      [`it starts when step 1 has all its answers: cards ${cards}, next step ${end.next} ${end.said} ${end.result.slice(0, 200)}`, cards.join() === [...contractors.slice(2), "tenant-door"].join() && end.next === "3" && waitsNot(end)],
       [`Exit while it is kept ("${left.said}", ${left.pressed}): nothing starts (${out.cards.length} cards), no line is left (${out.said})`, waits(left, 2) && !out.cards.length && waitsNot(out)],
     ];
   });

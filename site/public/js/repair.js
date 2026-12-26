@@ -71,7 +71,6 @@ const ANSWER_REFUSED = {
 // Why a contractor's signature was refused, as the assistant reads it; the board has its own words
 // (offerWhy in board-words.js).
 const OFFER_NOT_SIGNED = {
-  unsigned: (name, offerId) => `${name}'s site did not sign offer ${offerId}.`,
   signature: (name, offerId) => `The signature on offer ${offerId} does not fit the key on ${name}'s site.`,
   order: (name, offerId) => `${name}'s site did not sign the city's order that it priced in offer ${offerId}.`,
   "no-key": (name) => `The signing key of ${name}'s site could not be read.`,
@@ -101,37 +100,49 @@ const bookingIn = (returned) => returned?.find((v) => v?.ok === true && typeof v
 // with the place, "… LOCATED AT APT 3H, 3rd STORY, 2nd APARTMENT FROM NORTH AT EAST"; some older ones have the place
 // before the work, or none of these words. So the order starts at the first of the verbs that these texts order with,
 // and ends before the first words that say where: an apartment, a story or a floor with a number, a house, a street, a
-// section of the building, an elevator's number at the city, a tenant by name. Which room and which wall are in it.
+// section of the building or one of its houses by a number, an elevator's number at the city, a tenant by name. Which room and
+// which wall are in it.
 const ORDER_VERB = /\b(?:REPAIR|REPLACE|REFIT|INSTALL|PAINT|PROVIDE|REMOVE|ABATE|SCRAPE|RESTORE|SECURE|MAKE|FURNISH|ARRANGE|PLASTER|FIX|ADJUST|CLEAN|SEAL|RESET|WHITEWASH|SAFEGUARD|CLOSE|PAVE|FIRE RETARD|MAINTAIN)\b/;
 const ORDER_WHERE = new RegExp([
   "LOCATED AT",
-  "(?:APARTMENT|APT|UNIT)S?(?:\\d|\\b[ .]*(?:NO\\b)?[ .(#']*(?:[A-Z]{0,2}\\d|[A-Z]\\b))",
+  "(?:APARTMENT|APT|UNIT)S?(?:\\d|\\b[ .]*(?:NO\\b)?[ .(#']*(?:[A-Z]{0,2}\\d|([A-Z])\\1?\\b))",
   "(?:\\d+ ?(?:ST|ND|RD|TH)?|FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH)[ .-]*(?:STOR(?:Y|IES|EY)|(?:STYS?|FLR?|FLOORS?(?! (?:TILES?|BOARDS?)))\\b)",
   "\\d+(?:-\\d+)?(?:[A-Z]|ST|ND|RD|TH)? (?:(?!FROM|TO|AT|ON|IN|THE)[A-Z0-9]+ ){0,3}(?:STREET|AVENUE|AVE|ROAD|PLACE|BOULEVARD|BLVD|DRIVE|PARKWAY)\\b",
   "AKA\\b",
-  "SECTION '", "(?:SECTION|BUILDING|BLDG)[ (']*(?:(?:AT|S) )?[A-Z]?\\d{3}",
+  "SECTION '", "(?:SECTION|BUILDING|BLDG)[ (']*(?:(?:AT|S) )?[A-Z]?\\d{3}", "(?:BUILDING|BLDG)[ (']*\\d{1,2}[A-Z]?\\b(?! ?ST[YO])",
   "(?:\\d[A-Z]\\d|[A-Z]\\d\\d)\\d\\d",
   "(?:MRS?|MS)\\b",
 ].map((words) => `\\b(?:${words})`).join("|"));
 // What is left open at the end once the place is cut off: "… AT DOOR LEADING TO".
 const LEFT_OPEN = /(?:[ ,;:(#./=&-]|\b(?:AT|TO|BY|IN|OF|ON|FOR|FROM|BETWEEN|THE|AND|NEAR|WITH|LEADING|MARKED|LABELL?ED|NYC|ID))+$/;
 
-// address: the building's, as this site writes it. The few texts that have no such verb, or name the violation's apartment
-// or its house all the same, give no more than that it is a repair.
+// address: the building's, as this site writes it. The few texts that have no such verb, or name the violation's house all
+// the same, give no more than that it is a repair.
 export function orderOf(violation, address = "") {
-  const text = String(violation.text ?? "").toUpperCase().replace(/[^A-Z0-9]/g, (mark) => (isOrder(mark) ? mark : " ")).replace(/ +/g, " ").replace(/ (?=[,.;])/g, "");
+  const text = cityWords(violation.text);
   const from = text.search(ORDER_VERB);
-  let order = from < 0 ? "" : text.slice(from).split(ORDER_WHERE)[0];
+  let order = from < 0 ? "" : withoutApartment(text.slice(from).split(ORDER_WHERE)[0], violation.apartment);
   if (order.length > MAX_ORDER) order = order.slice(0, order.lastIndexOf(" ", MAX_ORDER));
   order = order.replace(LEFT_OPEN, "");
-  if (order.includes(" ") && !namesAddress(order, address) && !namesApartment(order, violation.apartment)) return order;
+  if (order.includes(" ") && !namesAddress(order, address)) return order;
   return `GENERAL REPAIR IN ${wholeBuilding(violation.apartment) ? "A COMMON PART OF THE BUILDING" : "AN APARTMENT"}`;
 }
-// "4D" by itself, and in other spellings. An apartment that is only a number or a letter, and one that the city calls "1ST",
-// are in the text for other things; after a word for an apartment they are cut off with it.
-function namesApartment(order, apartment) {
+// The city's text in the letters and marks that an order has.
+const cityWords = (text) => String(text ?? "").toUpperCase().replace(/[^A-Z0-9]/g, (mark) => (isOrder(mark) ? mark : " ")).replace(/ +/g, " ").replace(/ (?=[,.;])/g, "");
+// "4D" by itself, and in other spellings, with the word that leads to it ("AT ENTRANCE TO 4D"): what the text says after it
+// is of the work. An apartment that is only a number or letters, and one that the city calls "1ST", are in the text for
+// other things; after a word for an apartment they are cut off with it (ORDER_WHERE).
+function withoutApartment(order, apartment) {
   const name = String(apartment ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-  return /\d/.test(name) && /[A-Z]/.test(name) && !/^\d+(?:ST|ND|RD|TH)$/.test(name) && new RegExp(`\\b${[...name].join("[ -]?")}\\b`).test(order);
+  if (!/\d/.test(name) || !/[A-Z]/.test(name) || /^\d+(?:ST|ND|RD|TH)$/.test(name)) return order;
+  return order.replace(new RegExp(`(?:\\b(?:AT|TO|OF|IN|ON|FROM|FOR|BY|NEAR) )?\\b${[...name].join("[ -]?")}\\b`, "g"), "").replace(/ +/g, " ").replace(/ (?=[,.;])/g, "");
+}
+
+// Whether an order that a contractor signed is this violation's: the one orderOf gives, or one that goes on after it in the
+// city's own words, as those of the days when the places after it were not all cut off.
+export function isOrderOf(said, violation, address) {
+  const order = orderOf(violation, address);
+  return said === order || (typeof said === "string" && said.startsWith(order) && !/^[A-Z0-9]/.test(said.slice(order.length)) && cityWords(violation.text).includes(said));
 }
 
 // The kind of work by which the page heads a violation (violationTitle in board-words.js), by the first rule that matches
@@ -754,8 +765,8 @@ export class Repair {
   // with that line. statementOf(day): the statement the line stands for, built as the partner's
   // server builds it. { signed, times } when a key the partner's site publishes signed exactly that
   // statement and it holds today; times is the contractor's list of offered times out of the same
-  // value, as it came, or null. Else { kind }: "unsigned", "signature" (another key, or another
-  // statement than the line's), "order" (a contractor's, for another city order or for none), "no-key" (its
+  // value, as it came, or null. Else { kind }: "unsigned" (the tenant's page), "signature" (another key, or another
+  // statement than the line's), "order" (a contractor's, for another city order or for none, or none at all), "no-key" (its
   // key file could not be read), "day" or "browser" (no Ed25519 here). The keys are read once the partner has answered, never before: until the
   // visitor allows it, no partner site is asked for anything. With no returned values (the tests
   // of other checks, an example run recorded before the sites signed) nothing is known of a
@@ -766,7 +777,8 @@ export class Repair {
   async checkSigned(partner, returned, line, statementOf) {
     if (!returned) return { signed: null };
     const { signed, times } = returned.find((v) => v?.line === line) ?? {};
-    if (!signed) return { kind: "unsigned" };
+    // A contractor's site signs a price for the city's order, and none that it was not given one for.
+    if (!signed) return { kind: partner.role === "contractor" ? "order" : "unsigned" };
     let statement = null;
     let keys = null;
     if (await this.canCheck()) {
@@ -1049,8 +1061,8 @@ export class Repair {
     const visit = this.visit();
     if (!visit?.certifyBy) return null;
     const last = shortDate(visit.certifyBy, this.today());
-    return visit.finishedOn > visit.certifyBy ? `The work is finished on ${withWeekday(visit.finishedOn, visit.finishedOn)}, after the city's last day to report it (${last}).`
-      : `After the work: the owner reports the correction to HPD. The city's record gives ${last} as the last day for that.`;
+    return visit.finishedOn > visit.certifyBy ? `The contractor's site signed that the work is finished on ${withWeekday(visit.finishedOn, visit.finishedOn)}, after the city's last day to report it (${last}).`
+      : `When all that the city ordered is done, the owner reports the correction to HPD. The city's record gives ${last} as the last day for that.`;
   }
 
   // The other offers that fit too, next to the picked visit, for the board: alsoFits, with each contractor's

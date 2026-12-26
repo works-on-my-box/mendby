@@ -19,7 +19,8 @@
   Content-Security-Policy: default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'
 # The site's own pages: a Content-Security-Policy that site/build.mjs writes in (pagePolicy):
 # scripts from this site's files only, with Trusted Types for the HTML they write; the
-# visitor's AI provider at any https: address; frames of this site and its partners only; no
+# visitor's AI provider at any https: address, by which the page also reaches the city's address
+# service when the visitor asks it (js/city-address.js); frames of this site and its partners only; no
 # other site may frame these pages. Pages serves index.html at / and about.html at /about; the
 # local server asks by file name.
 /

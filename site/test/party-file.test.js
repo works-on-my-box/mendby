@@ -1,8 +1,9 @@
 // A partner's party file (public/js/party-file.js): one more try for a read that failed on the way, and
 // none for a file that came, whatever is in it. The same in three browsers: scenario/run.mjs (keys-…).
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { partyKeys } from "../public/js/party-file.js";
+import { lineOf, partyFile, partyKeys } from "../public/js/party-file.js";
 
 const KEYS = [{ kty: "OKP", crv: "Ed25519", x: "A".repeat(43) }];
 const file = (body, status = 200) => () => new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
@@ -40,6 +41,26 @@ test("two reads that failed are the end of it", async (t) => {
     assert.match(String(outcome.message), message, how);
     assert.deepEqual(reads, [first, second], how);
   }
+});
+
+test("next to the keys the names and the notes of a contractor's price list, as texts and nothing else; a line with no name goes by its code", async (t) => {
+  const given = async (body) => {
+    t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify(body)));
+    return partyFile("https://larkspur.example/");
+  };
+  const tradeNames = { roof_leaks: "Roof leaks", detectors: "Smoke and CO detectors" };
+  const tradeNotes = { roof_leaks: "repairing a roof that leaks" };
+  assert.deepEqual(await given({ keys: KEYS, trades: ["roof_leaks", "detectors", "doors_locks"], tradeNames, tradeNotes }), { keys: KEYS, tradeNames, tradeNotes });
+  for (const none of [undefined, null, "Roof leaks", [], 7]) assert.deepEqual(await given({ keys: KEYS, tradeNames: none, tradeNotes: none }), { keys: KEYS, tradeNames: {}, tradeNotes: {} }, String(none));
+  assert.deepEqual(await given({ tradeNames: { a: "A".repeat(40), b: "B".repeat(41), c: " ", d: 5, e: { f: "F" } }, tradeNotes: { a: "a".repeat(200), b: "b".repeat(201) } }),
+    { keys: [], tradeNames: { a: "A".repeat(40) }, tradeNotes: { a: "a".repeat(200) } });
+  // Every note of this site's own contractors is there, whole.
+  for (const id of ["larkspur", "tamarack", "thriftwell"]) {
+    const party = JSON.parse(readFileSync(new URL(`../../parties/sites/${id}/party.json`, import.meta.url), "utf8"));
+    assert.deepEqual([(await given(party)).tradeNotes, (await given(party)).tradeNames], [party.tradeNotes, party.tradeNames ?? {}], id);
+  }
+  assert.deepEqual([lineOf("detectors", tradeNames), lineOf("doors_locks", tradeNames), lineOf("roof_leaks"), lineOf("constructor", {}), lineOf("")],
+    ["Smoke and CO detectors", "Doors locks", "Roof leaks", "Constructor", ""]);
 });
 
 test("a file that came is read once, with keys in it or not", async (t) => {

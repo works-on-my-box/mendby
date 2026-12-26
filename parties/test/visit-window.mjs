@@ -118,6 +118,8 @@ const look = (popup) => popup.evaluate(() => {
     scale: Number(visualViewport.scale.toFixed(2)), top: Math.round(scrollY), smallest: sizes.sort((a, b) => a[0] - b[0])[0],
     rows: Object.fromEntries([...document.querySelectorAll(".visit-window dt")].map((dt) => [dt.textContent, dt.nextElementSibling.textContent])),
     notes: [...document.querySelectorAll(".visit-window form .note")].map((p) => p.textContent),
+    // Its rows, fields and buttons from top to bottom, as a finger, a keyboard and a screen reader meet them.
+    down: [...document.querySelectorAll(".visit-window :is(dt, input, button)")].map((el) => [el.name || el.textContent, el.getBoundingClientRect().top]),
   };
 });
 const readable = (seen, width = 390) => seen.layout === width && seen.over === 0 && seen.scale === 1 && seen.smallest[0] >= 16;
@@ -157,9 +159,9 @@ try {
     ["a private house", { ...apartment, apartment: "PVT" }, { door }, "691 Gerard Avenue, Bronx 10451, private house", YES],
     ["a basement", { ...apartment, apartment: "BASEME" }, { door }, "691 Gerard Avenue, Bronx 10451, basement", YES],
   ]) {
-    let seen;
+    let seen, away;
     const booked = await ask("book_visit", { ...visit, place, ...given }, { inWindow: async (popup) => {
-      seen = await look(popup);
+      [seen, away] = [await look(popup), await outOfSight(popup)];
       if (SHOTS) await popup.screenshot({ path: path.join(SHOTS, `window-${kind.replaceAll(" ", "-")}-${BROWSER}.png`), fullPage: true });
       await popup.fill("input[name=contactName]", "Sample Owner");
       await popup.locator("button[type=submit]").tap({ timeout: 10_000 });
@@ -167,8 +169,12 @@ try {
     check(`${kind}: the window is laid out for the phone's own width, nothing in it is wider, no text is smaller than 16px`, readable(seen), seen);
     check(`${kind}: it opens at its top, where the visit is`, seen.top === 0, seen.top);
     const rows = { Contractor: "Larkspur Repairs", When: `${time(window, { year: true })} to ${window.endsWith("T09:00") ? "1\u00a0PM" : "5\u00a0PM"}. This one visit finishes the work.`, Price: "$310", Where: where,
-      Work: "“plaster paint” on our price list", "What to fix": place.text, "Tenant's door": whose, License: "SAMPLE-HIC-1001 (sample)", Receipt: "01234567…89abcdef" };
+      Work: "“Plaster and paint” on our price list", "What to fix": place.text, "Tenant's door": whose, License: "SAMPLE-HIC-1001 (sample)", Receipt: "01234567…89abcdef" };
     check(`${kind}: it shows the visit, the place, what to fix and the tenant's door`, JSON.stringify(seen.rows) === JSON.stringify(rows), seen.rows);
+    // However long the city's text is, the fields do not wait below it.
+    const order = "Contractor, When, Price, Where, Work, contactName, phone, Book this visit, Do not book, What to fix, Tenant's door, License, Receipt";
+    check(`${kind}: the fields and the buttons stand above the city's text`, seen.down.map(([name]) => name).join(", ") === order && seen.down.every(([, top], i) => !i || top >= seen.down[i - 1][1]), seen.down);
+    check(`${kind}: the visit, its price, the place and both fields are in sight with no scroll`, !away.some((part) => !/^(Book this visit|Do not book):/.test(part)), away);
     check(`${kind}: it says that nothing typed here and no address is stored`, seen.notes.join() === "Sample site: no real contractor gets this booking, and your details and the address are not stored.", seen.notes);
     check(`${kind}: a tap on Book this visit books it`, /^LKB-[0-9A-F]{6}$/.test(booked.result?.reference ?? ""), booked);
     const signed = booked.private?.signed;
@@ -193,7 +199,7 @@ try {
     } });
     check("the first of two visits: the window says how long it takes, when the second is and that it is not booked here",
       when === `${timeRange(at, 2, { year: true })}. First of two visits: the second, 2 days later, is not booked here.`, when);
-    check("each contractor's window names the work as its own price list does", work === "“walls ceilings” on our price list", work);
+    check("each contractor's window names the work as its own price list does", work === "“Walls and ceilings” on our price list", work);
 
     // On a computer: a violation's own text, the longest text there can be, and the longest words on the time; then a
     // server that refuses the booking, whose reason is by the button.

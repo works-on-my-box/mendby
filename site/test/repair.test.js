@@ -30,14 +30,14 @@ const stranger = await newKey(); // nobody's
 const published = Object.fromEntries(Object.entries(key).map(([id, k]) => [id, [publicKey(k)]]));
 const keys = async (partner) => published[partner.id];
 
-let Repair, DOOR_DAYS, orderOf, tradeFor, partners, consentWords, doorWords, linkKept, offerWhy, outcomeWords, ownerYes, placeOf, sandboxTail, tenantWords, textTells, violationTitle, whyThisOne;
+let Repair, DOOR_DAYS, isOrderOf, orderOf, tradeFor, partners, consentWords, doorWords, linkKept, offerWhy, outcomeWords, ownerYes, placeOf, sandboxTail, tenantWords, textTells, violationTitle, whyThisOne;
 const today = todayIn();
 const correctBy = addDays(today, 20);
 
 before(async () => {
   const out = fileURLToPath(new URL("../../dist/test-site/", import.meta.url));
   ({ partners } = await buildSite({ out }));
-  ({ Repair, DOOR_DAYS, orderOf, tradeFor } = await import(pathToFileURL(`${out}public/js/repair.js`).href));
+  ({ Repair, DOOR_DAYS, isOrderOf, orderOf, tradeFor } = await import(pathToFileURL(`${out}public/js/repair.js`).href));
   ({ consentWords, doorWords, linkKept, offerWhy, outcomeWords, ownerYes, sandboxTail, tenantWords, textTells, violationTitle, whyThisOne } = await import(pathToFileURL(`${out}public/js/board-words.js`).href));
   ({ placeOf } = await import(pathToFileURL(`${out}public/js/nyc-copy.js`).href));
 });
@@ -121,6 +121,15 @@ test("the city's order without the place: from its first verb to the first words
     ["§ 27-2005 ADM CODE REPAIR THE PLASTERED SURFACES AT THIRD STORY PUBLIC HALL", "REPAIR THE PLASTERED SURFACES"],
     ["§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE GLASS PANES AT WINDOW AT 1ST STORYAT WEST WALL AT PUBLIC HALL STAIRS", "REPAIR OR REPLACE THE GLASS PANES AT WINDOW"],
     [`§ 27-2013 ADM CODE ${PAINT} 1ST. STY.STAIRS AT WEST WALL`, PAINT],
+    // An apartment of two letters, and one of the houses of a building by its number.
+    ["§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE LATCH AND ITS ASSEMBLY AT APARTMENT ENTRANCE DOOR FROM STREET TO APARTMENT BB AT BASEMENT. LOCATED AT BSMT-APT BB",
+      "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE LATCH AND ITS ASSEMBLY AT APARTMENT ENTRANCE DOOR FROM STREET"],
+    [`${LAW}${DOORS} HINGES AT FIRE DOOR LEADING TO BUILDING 57 LOCATED AT PUBLIC PARTS, 1st STORY`, `${DOORS} HINGES AT FIRE DOOR`],
+    [`${LAW}${DOORS} LATCH SET AT FIRE DOOR LEADING FROM BUILDING 55 LOCATED AT PUBLIC PARTS, 1st STORY`, `${DOORS} LATCH SET AT FIRE DOOR`],
+    [`${LAW}${DOORS} LATCH AT ENTRANCE DOOR (BUILDING 44) , 1st STORY`, `${DOORS} LATCH AT ENTRANCE DOOR`],
+    // A story after the word is none of these.
+    ["D26-10.01 ADM CODE PROPERLY REPAIR THE BROKEN OR DEFECTIVE CRACK NORTHEAST CORNER OF BLDG 2 STY WITH CEMENT.", "REPAIR THE BROKEN OR DEFECTIVE CRACK NORTHEAST CORNER OF BLDG"],
+    ["§ 27-2005 ADM CODE PAINT THE ENTRANCE DOOR TO BLDG 1ST STY PUBLIC HALL , 1st STORY", "PAINT THE ENTRANCE DOOR TO BLDG"],
     // A word of the place with nothing that names one is of the work.
     [`${LAW}${DOORS} HINGES AT DOOR LEADING TO TERRACE APARTMENTS AT THE BUILDING'S FRONT, 1st STORY`, `${DOORS} HINGES AT DOOR LEADING TO TERRACE APARTMENTS AT THE BUILDING'S FRONT`],
     // An elevator's number at the city leads to the building.
@@ -143,12 +152,16 @@ test("the city's order without the place: from its first verb to the first words
   }
 });
 
-test("an order that would still say which apartment or which house gives no more than that it is a repair, and so does a text with no order in it", () => {
+test("the violation's own apartment is cut out of the order, and the work around it stays; an order that would still say which house gives no more than that it is a repair, and so does a text with no order in it", () => {
   const [HERE, HALL] = ["GENERAL REPAIR IN AN APARTMENT", "GENERAL REPAIR IN A COMMON PART OF THE BUILDING"];
   const { label } = building;
   for (const [over, order] of [
-    [{ text: "REPAIR THE LATCHSET AT ENTRANCE TO 11E IN THE ENTRANCE LOCATED AT APT 11E" }, HERE],
-    [{ text: "REPAIR THE LATCHSET AT ENTRANCE TO 11-E" }, HERE],
+    [{ text: "REPAIR THE LATCHSET AT ENTRANCE TO 11E IN THE ENTRANCE LOCATED AT APT 11E" }, "REPAIR THE LATCHSET AT ENTRANCE IN THE ENTRANCE"],
+    [{ text: "REPAIR THE LATCHSET AT ENTRANCE TO 11-E" }, "REPAIR THE LATCHSET AT ENTRANCE"],
+    [{ text: "REPAIR THE DOOR OF 11 E, AND THE WINDOW OF 11E" }, "REPAIR THE DOOR, AND THE WINDOW"],
+    [{ text: "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR AT CEILING 5SQ FT OF UNKEYED PLASTER AT A3N 1ST STORY AT NORTH 2 IN THE BATHROOM LOCATED AT APT A3N, 1st STORY", apartment: "A3N" },
+      "REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR AT CEILING 5SQ FT OF UNKEYED PLASTER"],
+    [{ text: "REPAIR 11E" }, HERE],
     [{ text: "REPAIR THE LATCHSET AT 100 SAMPLE", apartment: "" }, HALL],
     [{ text: "REFIT 3 STY SOUTH APT 11E ENTRANCE DOORS" }, HERE],
     [{ text: "THE CEILING IS BROKEN", apartment: "BLDG" }, HALL],
@@ -164,6 +177,19 @@ test("an order that would still say which apartment or which house gives no more
     assert.equal(r.order, order);
     assert.ok(r.requests(1).requests.every((q) => q.request.endsWith(`, for this city order: ${order}`)));
   }
+});
+
+test("a signed order is the city's when it is the one this code gives, or goes on after it in the city's own words, as those signed before a place was cut off; nothing else is", () => {
+  const start = "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE LATCH SET AT FIRE DOOR";
+  const v = violation({ text: `§ 27-2005 HMC: PROPERLY ${start} LEADING TO BUILDING 57 LOCATED AT PUBLIC PARTS, 1st STORY, SECTION ''55''`, apartment: "" });
+  assert.equal(orderOf(v), start);
+  for (const [said, is] of [[start, true], [`${start} LEADING TO BUILDING 57`, true], [`${start} LEADING TO BUILDING 58`, false], [`${start} AND PAINT IT`, false], [`${start}S`, false],
+    [start.slice(0, -1), false], [`PROPERLY ${start}`, false], ["", false], [undefined, false], [null, false], [{}, false]]) assert.equal(isOrderOf(said, v), is, String(said));
+  const closet = violation({ text: "REPAIR THE LATCH AT CLOSET, BUILDING 57 LOCATED AT PUBLIC PARTS" });
+  assert.deepEqual([orderOf(closet), "REPAIR THE LATCH AT CLOSET, BUILDING 57", "REPAIR THE LATCH AT CLOSET,"].map((said) => [said, isOrderOf(said, closet)]), [["REPAIR THE LATCH AT CLOSET", true], ["REPAIR THE LATCH AT CLOSET, BUILDING 57", true], ["REPAIR THE LATCH AT CLOSET,", true]]);
+  // With no order in the city's text there is only the one that says so.
+  const none = violation({ text: "THE CEILING IS BROKEN" });
+  assert.deepEqual([orderOf(none), "THE CEILING IS BROKEN"].map((said) => isOrderOf(said, none)), [true, false]);
 });
 
 test("step 1: the code writes the same request to each contractor, with the city's order in it and no kind of work of its own, 400 characters at most", () => {
@@ -908,7 +934,7 @@ const failures = (line, id, { other, wrongDay }) => [
 
 test("step 1 counts only an offer the contractor's site signed: no signature, another key, another offer's, no key to read, a day to come", async () => {
   const WORDS = {
-    unsigned: ["Offer refused: the contractor's site did not sign this offer.", (o) => `Sample Larkspur Repairs's site did not sign offer ${o}.`],
+    order: ["Offer refused: its site did not sign the city's order that it priced.", (o) => `Sample Larkspur Repairs's site did not sign the city's order that it priced in offer ${o}.`],
     signature: ["Offer refused: the signature on this offer does not fit the key on the contractor's site.", (o) => `The signature on offer ${o} does not fit the key on Sample Larkspur Repairs's site.`],
     "no-key": ["Offer refused: the contractor's signing key could not be read from its site. Press step 1 again.", () => "The signing key of Sample Larkspur Repairs's site could not be read."],
     day: ["Offer refused: the contractor's site signed this offer on a later day than today on this computer. Check the computer's date.", (o) => `Offer ${o} was signed for a later day than today on this computer.`],
@@ -921,7 +947,8 @@ test("step 1 counts only an offer the contractor's site signed: no signature, an
   const one = fresh();
   assert.equal((await one.takeAnswer("larkspur", cheap, { returned: [{ ok: true, line: cheap, signed: await signed(lark) }] })).ok, false);
   assert.deepEqual(one.problems("larkspur").map((p) => p.kind), ["signature"]);
-  for (const [kind, answer, lookUp = keys] of failures(lark, "larkspur", { other: await lineOf("larkspur", { trade: "cabinets" }), wrongDay: addDays(today, 1) })) {
+  for (const [how, answer, lookUp = keys] of failures(lark, "larkspur", { other: await lineOf("larkspur", { trade: "cabinets" }), wrongDay: addDays(today, 1) })) {
+    const kind = how === "unsigned" ? "order" : how; // a contractor's site signs a price for the city's order, and none without it
     const r = fresh();
     r.lookUpKeys = lookUp;
     assert.equal((await r.takeAnswer("larkspur", lark, { returned: [await answer()] })).ok, false, kind);
@@ -943,13 +970,14 @@ test("each contractor prices the city's order by a kind of work of its own: the 
     assert.equal((await take(r, id, offer)).ok, true, id);
   }
   assert.deepEqual([...r.offers.values()].map((o) => o.trade), ["plaster_paint", "walls_ceilings", "paint_and_patch"]);
-  // Another order than the one this code sent; none, as a site gives it that got none; and the statement of the version
-  // before, with the kind of work among what it is about.
-  const old = async (offer) => {
-    const { terms: [{ work, ...term }], about: { order, ...about }, ...rest } = JSON.parse(offer.signed.statement);
-    return { ...offer, signed: await signStatement({ ...rest, terms: [term], about: { work, ...about } }, key.larkspur) };
-  };
-  for (const offer of [await offerOf("larkspur", 0, { order: `${ORDER} AND THE HALL` }), await offerOf("larkspur", 0, { order: undefined }), await offerOf("larkspur", 0, { order: "no order: lower case" }), await old(await offerOf("larkspur"))]) {
+  // Another order than the one this code sent; one signed with none, and one not signed, as sites give it that got none; and
+  // the statement of the version before, with the kind of work among what it is about.
+  const own = await offerOf("larkspur");
+  const { terms: [{ work, ...term }], about: { order, ...about }, ...rest } = JSON.parse(own.signed.statement);
+  const silent = { ...rest, terms: [{ work, ...term }], about };
+  const { signed: _, times: __, ...unsigned } = own;
+  for (const offer of [await offerOf("larkspur", 0, { order: `${ORDER} AND THE HALL` }), { ...own, signed: await signStatement(silent, key.larkspur) }, unsigned, { ...unsigned, note: "Not signed: …" },
+    { ...own, signed: await signStatement({ ...rest, terms: [term], about: { work, ...about } }, key.larkspur) }]) {
     const b = fresh(400);
     assert.equal((await take(b, "larkspur", offer)).ok, false);
     assert.deepEqual([b.problems("larkspur"), b.offers.size], [[{ kind: "order" }], 0]);
@@ -961,8 +989,7 @@ test("each contractor prices the city's order by a kind of work of its own: the 
   }
   // Signed by nobody the site knows, whatever it says of the order: the signature is what does not fit.
   const b = fresh(400);
-  const theirs = await offerOf("larkspur", 0, { order: undefined });
-  await take(b, "larkspur", { ...theirs, signed: await signStatement(JSON.parse(theirs.signed.statement), stranger) });
+  await take(b, "larkspur", { ...own, signed: await signStatement(silent, stranger) });
   assert.deepEqual(b.problems("larkspur"), [{ kind: "signature" }]);
 });
 
@@ -1801,7 +1828,7 @@ test("the example run in a browser that cannot check signatures: a signature tha
   assert.equal(r.receipt.sha256, (await pickedRepair()).receipt.sha256, "the receipt is the one a browser that checks them writes");
   // What can be seen without a key is still looked at: that it is there, and the statement of this line for today.
   const other = await lineOf("larkspur", { trade: "cabinets" });
-  for (const [kind, answer] of [["unsigned", { ok: true, line: lark }], ["signature", { ok: true, line: lark, signed: await signed(other) }],
+  for (const [kind, answer] of [["order", { ok: true, line: lark }], ["signature", { ok: true, line: lark, signed: await signed(other) }],
     ["signature", { ok: true, line: lark, signed: "a signature" }], ["day", { ok: true, line: lark, signed: await signed(lark, { on: addDays(today, 1) }) }]]) {
     const refused = example();
     await refused.takeAnswer("larkspur", lark, { returned: [answer] });
@@ -1950,17 +1977,17 @@ test("no visit fits: a contractor that did not answer comes first, and with no o
   assert.equal(outcomeWords(none.outcome, none, ["Thriftwell Repairs"]), "Thriftwell Repairs did not answer. No visit fits yet. There is no offer to pick from: the contractors' rows say why.");
 });
 
-test("the owner's yes: the price, the limit, and the day on which the visit finishes the work next to the deadline", async () => {
+test("the owner's yes: the price, the limit, and the day of the visit next to the deadline", async () => {
   const r = await pickedRepair();
   const visit = r.visit();
   const on = visit.window.slice(0, 10);
   const left = (Date.parse(correctBy) - Date.parse(on)) / 86_400_000;
   const YES = "Yes: $310 is within your limit of $350, and ";
-  assert.equal(ownerYes(visit, 350, { today }), `${YES}the visit finishes the work on ${day(on, { today })}, ${left} days before the deadline.`);
-  const with_ = (deadline) => ownerYes({ ...visit, window: "2026-12-28T14:00", deadlines: [deadline] }, 350, { today: "2026-12-25" });
-  assert.equal(with_({ spareDays: 1 }), `${YES}the visit finishes the work on Dec 28, 1 day before the deadline.`);
-  assert.equal(with_({ spareDays: 0 }), `${YES}the visit finishes the work on Dec 28, the day of the deadline.`);
-  assert.equal(with_({ overdueDays: 9 }), `${YES}this is the earliest visit that finishes the work.`);
+  assert.equal(ownerYes(visit, 350), `${YES}the visit is on ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(on).getUTCDay()]}, ${day(on, { today: on })}, ${left} days before the deadline.`);
+  const with_ = (deadline) => ownerYes({ ...visit, window: "2026-12-28T14:00", deadlines: [deadline] }, 350);
+  assert.equal(with_({ spareDays: 1 }), `${YES}the visit is on Mon, Dec 28, 1 day before the deadline.`);
+  assert.equal(with_({ spareDays: 0 }), `${YES}the visit is on Mon, Dec 28, the day of the deadline.`);
+  assert.equal(with_({ overdueDays: 9 }), `${YES}this is the earliest visit.`);
 });
 
 test("the tenant's row after its answer: yes, no, or a yes that is only for shorter visits", async () => {
@@ -1984,17 +2011,17 @@ test("the tenant's row after its answer: yes, no, or a yes that is only for shor
 });
 
 test("why this one: the time, what was signed about its length, and that the site's code picked it", async () => {
-  const why = (r) => whyThisOne(r, r.visit(), "Mendby");
+  const why = (r) => whyThisOne(r, r.visit(), "Mendby", { tradeNames: { plaster_paint: "Plaster and paint" } });
   const TIME = "The earliest time that fits your limit, the deadline, a valid license and the tenant's yes. ";
-  const PICKED = "Picked by Mendby's code from the sites' signed answers, not by an AI model. The assistants carried the questions; they cannot change a price, a time or a license check.";
+  const PICKED = "Picked by Mendby's code from the sites' signed answers, not by an AI model. Each contractor's assistant read the order and chose the line of its price list; its server set and signed the price. No assistant can change a price, a time or a license check.";
   const r = await pickedRepair();
-  assert.equal(why(r), `${TIME}Larkspur Repairs' site signed that this one visit of 4 hours finishes the work, and the tenant's page signed a yes for this time and for visits of up to 4 hours. ${PICKED}`);
+  assert.equal(why(r), `${TIME}Larkspur Repairs' site signed that this one visit of 4 hours finishes its “Plaster and paint” work, and the tenant's page signed a yes for this time and for visits of up to 4 hours. ${PICKED}`);
   // With no apartment door only the contractor has signed anything.
   const hall = fresh();
   hall.start(building, violation({ apartment: "BLDG" }));
   const lark = await lineOf("larkspur");
   await hall.takeAnswer("larkspur", lark, { returned: await given(lark) });
-  assert.equal(why(hall), `The earliest time that fits your limit, the deadline and a valid license. Larkspur Repairs' site signed that this one visit of 4 hours finishes the work. ${PICKED}`);
+  assert.equal(why(hall), `The earliest time that fits your limit, the deadline and a valid license. Larkspur Repairs' site signed that this one visit of 4 hours finishes its “Plaster and paint” work. ${PICKED}`);
   // Nothing is said of a signature that nobody checked: none came, or this browser cannot check one.
   const bare = fresh();
   await bare.acceptOffers([await lineOf("larkspur"), await lineOf("thriftwell")]);
@@ -2012,7 +2039,7 @@ const offerWith = async (id, own, { hours = null, by = correctBy } = {}) => {
   if (hours) Object.assign(its.calendar, { leadDays: 2, closed: [], hours: Object.fromEntries(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => [d, hours])) });
   return makeOffer(jobOf(id, { correctBy: by }), party[id], its, today, key[id]);
 };
-const NO_LENGTH = "Offer refused: the offer does not say how long the visit takes and whether it finishes the work.";
+const NO_LENGTH = "Offer refused: the offer does not say how long the visit takes and whether it needs a second one.";
 
 test("an offer that does not say how long the visit takes, as a contractor's site of the version before gives it, is refused", async () => {
   const r = fresh();
@@ -2539,7 +2566,8 @@ test("the owner takes another offer that fits: the receipt is the one of a limit
 test("the line on the owner's report to the city, under the picked visit: its last day by the city's record, or that the work is finished after it; none with no visit or no such day", async () => {
   // The year stands where it is not this one.
   const dated = (iso) => day(iso, { today });
-  const LINE = (iso) => `After the work: the owner reports the correction to HPD. The city's record gives ${dated(iso)} as the last day for that.`;
+  const LINE = (iso) => `When all that the city ordered is done, the owner reports the correction to HPD. The city's record gives ${dated(iso)} as the last day for that.`;
+  const AFTER = (iso) => `The contractor's site signed that the work is finished on ${by(5)}, after the city's last day to report it (${dated(iso)}).`;
   const r = await dueIn(20, THREE, { limit: 400 });
   assert.deepEqual([r.reportLine(), r.view().reportLine], [null, null], "no visit is picked yet");
   await doorSays(r, () => true);
@@ -2548,8 +2576,7 @@ test("the line on the owner's report to the city, under the picked visit: its la
   assert.equal((await r.takeAnswer("larkspur", "", { step: 3, returned: [await windowGave(r)] })).ok, true);
   assert.equal(r.reportLine(), LINE(last), "under the booking, too");
   // The work is finished on the last day, and then a day after it: by the end of a second visit, not by the first one.
-  for (const [certifyBy, line] of [[addDays(today, 5), LINE(addDays(today, 5))], [addDays(today, 4), `The work is finished on ${by(5)}, after the city's last day to report it (${dated(addDays(today, 4))}).`],
-    [addDays(today, -40), `The work is finished on ${by(5)}, after the city's last day to report it (${dated(addDays(today, -40))}).`], [null, null], [undefined, null]]) {
+  for (const [certifyBy, line] of [[addDays(today, 5), LINE(addDays(today, 5))], [addDays(today, 4), AFTER(addDays(today, 4))], [addDays(today, -40), AFTER(addDays(today, -40))], [null, null], [undefined, null]]) {
     const late = await dueIn(1, [["tamarack", { finishDays: 3 }, "13:00"]], { apartment: "" });
     late.violation.certifyBy = certifyBy;
     await late.takeLate();
@@ -2839,7 +2866,9 @@ test("the about page and the foot: every link of the foot leads to a part of the
   for (const page of [about, index, verify]) {
     assert.doesNotMatch(page, /%[A-Z_]+%/, "every mark of the build is filled in");
     const foot = /<footer class="wrap site-foot">([^]*?)<\/footer>/.exec(page)[1];
-    const parts = [...foot.matchAll(/href="(?:\.\.\/)?about\.html#([a-z-]+)"/g)].map((m) => m[1]);
+    // How it works leads to the top of the page, where it says why there is an AI model.
+    const parts = [...foot.matchAll(/href="(?:\.\.\/)?about\.html(?:#([a-z-]+))?"/g)].map((m) => m[1] ?? "how-it-works");
+    if (page === index) assert.match(foot, /<a href="about\.html">How it works<\/a>/);
     // The check page's foot may do without the part for tenants.
     const all = ["how-it-works", "real-and-sample", "your-home", "privacy", "for-contractors"];
     assert.deepEqual(parts, page === verify ? all.filter((id) => id !== "your-home" || parts.includes(id)) : all);

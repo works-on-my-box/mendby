@@ -184,7 +184,8 @@ test("the city's own words about the status, and where the city gives none", () 
   }
   assert.equal(means("SOMETHING NEW"), null, "of a status it does not know the page says nothing");
   assert.equal(say({ currentstatus: "NOV SENT OUT" }).words.reading,
-    "Mendby's reading of the city's text: general repair. A contractor needs a DCWP home improvement license.");
+    "For this work a contractor needs a DCWP home improvement license (Mendby's reading of the city's text).");
+  assert.equal(say({ currentstatus: "NOV SENT OUT", novdescription: "§ 27-2026 ADM CODE REPAIR THE LEAKY FAUCET AT SINK" }).words.reading, "For this work a contractor needs a DOB license (Mendby's reading of the city's text).");
 });
 
 test("a copy without the city's date never says that the owner has not reported, whatever the status", async () => {
@@ -262,6 +263,16 @@ test("the examples of the day: from meta.json with no other file read; on a copy
       assert.equal((await copy.find(e.address)).hits[0].id, e.id, "the search finds what the field then says");
     }
   }
+});
+
+test("a kitchen cabinet found in the busy buildings of a copy that names no examples: of class B, not the later one of class A", async () => {
+  const copy = await open({ visits: false });
+  const building = copy.building.bind(copy);
+  copy.building = async (x) => {
+    const b = await building(x);
+    return { ...b, violations: b.violations.map((v) => (["3002", "3003"].includes(v.id) ? { ...v, text: "§ 27-2005 HMC: PROPERLY SECURE THE LOOSE UPPER CABINET AT EAST WALL IN THE KITCHEN" } : v)) };
+  };
+  assert.deepEqual((await copy.examples()).map((e) => [e.violation, e.label])[0], ["3002", "12 Sample Ave, Brooklyn · a kitchen cabinet, due Jan 14"]);
 });
 
 const STANDS = "This is not a repair job, and no visit is planned here. Whether the order still stands is on the city's page: open Repair/Vacate Orders on the building's official page.";

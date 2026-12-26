@@ -1,8 +1,9 @@
 // The cases fold-…: the board with a visit picked is folded (Board.foldBoard): the visit and step 3 under the limit, each partner a line
 // that a press opens, and that opens by itself for a card, a refusal, a late visit and an error of the model. And window-closed: step 3
 // pressed at once after the contractor's window was closed.
-import { byHand, idle, plain } from "./by-hand.mjs";
+import { byHand, idle, plain, raiseLimit } from "./by-hand.mjs";
 import { inCopy } from "./in-copy.mjs";
+import { lineName } from "./price-lines.mjs";
 
 const NAMES = { larkspur: "Larkspur Repairs", tamarack: "Tamarack Repairs", thriftwell: "Thriftwell Repairs", "tenant-door": "Tenant's door" };
 const CARD = "[data-party] .consent";
@@ -10,7 +11,7 @@ const DECLINED = "Declined: this request was not sent.";
 const STARTS = "Step 3 starts as soon as the assistant finishes this one.";
 
 export function foldedCases(h) {
-  const { BROWSER, router, copy, target, wholeBuilding, contractors, priced, changedSite, withSitesBack } = h;
+  const { BROWSER, EXAMPLE, router, copy, target, wholeBuilding, contractors, priced, changedSite, withSitesBack } = h;
   const { give, made, reload, step } = byHand(h);
   // A general repair in an apartment due in 1 to 3 days, on every contractor's price list.
   const soon = async () => {
@@ -49,11 +50,11 @@ export function foldedCases(h) {
   const press = async (page, n, options) => { await step(page, n, options); return look(page); };
   const opened = (s) => Object.entries(s.rows).filter(([, r]) => r.open).map(([id]) => id).join();
   // A line's words after the partner's name and the tag of a sample.
-  const words = (s, id) => s.rows[id].line?.replace(`${NAMES[id]} `, "").replace(/^sample( answers)? ?· /, "") ?? "no line";
+  const words = (s, id) => s.rows[id].line?.replace(`${NAMES[id]} `, "").replace(/^(sample( answers)? ?)?· /, "") ?? "no line";
   const told = (s) => Object.keys(s.rows).map((id) => `${NAMES[id]}: ${words(s, id)}`).join("; ");
   // The same after the name of the work in the contractor's own price list, which its line begins with: by it alone the line says how the
   // contractor's assistant read the city's order.
-  const LISTED = { larkspur: "“plaster paint” · ", tamarack: "“walls ceilings” · ", thriftwell: "“paint and patch” · " };
+  const LISTED = { larkspur: `“${lineName("plaster_paint")}” · `, tamarack: `“${lineName("walls_ceilings")}” · `, thriftwell: `“${lineName("paint_and_patch")}” · ` };
   const after = (s, id) => (words(s, id).startsWith(LISTED[id]) ? words(s, id).slice(LISTED[id].length) : `not as ${LISTED[id]}`);
   const ORDER = "limit,owner,result,step3,larkspur,tamarack,thriftwell,tenant,about";
   const cases = {};
@@ -79,8 +80,8 @@ export function foldedCases(h) {
         [`the lines: ${told(two)}`, /^\$\d+ · picked$/.test(after(two, "larkspur")) && /^\$\d+ · also fits$/.test(after(two, "tamarack")) && /^not usable: license expired [A-Z][a-z]{2} \d{1,2}(, \d{4})?$/.test(after(two, "thriftwell")) && /^yes to \d+ of \d+ times$/.test(words(two, "tenant-door"))],
         ["a sample is called one in every line", contractors.every((id) => two.rows[id].line.startsWith(`${NAMES[id]} sample · `)) && two.rows["tenant-door"].line.startsWith("Tenant's door sample answers · ")],
         [`all of them closed (${opened(two)}), a button each with aria-expanded, ${Object.values(two.rows).map((r) => r.height)} px high`, opened(two) === "" && Object.values(two.rows).every((r) => r.tag === "BUTTON" && r.expanded === "false" && r.height >= (w === 390 ? 44 : 40))],
-        [`the done step 2 is not there (${two.step2}); words: ${one.words}, ${two.words}`, !two.step2 && one.words <= 230 && two.words <= 200],
-        [`a press opens one row: ${row.rows.tamarack.body.slice(0, 90)}`, opened(row) === "tamarack" && row.rows.tamarack.expanded === "true" && /Read as its “walls ceilings” · one visit, \d hours?/.test(row.rows.tamarack.body) && /License active until/.test(row.rows.tamarack.body)],
+        [`the done step 2 is not there (${two.step2}); words: ${one.words}, ${two.words}`, !two.step2 && one.words <= 260 && two.words <= 240],
+        [`a press opens one row: ${row.rows.tamarack.body.slice(0, 90)}`, opened(row) === "tamarack" && row.rows.tamarack.expanded === "true" && row.rows.tamarack.body.includes(`Read as its “${lineName("walls_ceilings")}” · one visit, `) && /License active until/.test(row.rows.tamarack.body)],
         ["and closes it", opened(shut) === "" && shut.rows.tamarack.expanded === "false"],
         [`loaded again: folded too, ${told(loaded)}`, loaded.folded && loaded.order === ORDER && told(loaded) === told(two)],
         [`booked: ${told(booked)}`, booked.folded && booked.order === ORDER && /^\$\d+ · booked$/.test(after(booked, "larkspur")) && opened(booked) === ""],
@@ -172,7 +173,7 @@ export function foldedCases(h) {
     await idle(page);
     const two = await press(page, 2);
     return [
-      [`folded, and one row open: ${opened(two)}, ${words(two, "tamarack")}, ${two.rows.tamarack.note}`, two.folded && opened(two) === "tamarack" && words(two, "tamarack") === "declined" && two.rows.tamarack.note === DECLINED],
+      [`folded, and one row open: ${opened(two)}, ${words(two, "tamarack")}, ${two.rows.tamarack.note}`, two.folded && opened(two) === "tamarack" && words(two, "tamarack") === "you declined" && two.rows.tamarack.note === DECLINED],
     ];
   });
 
@@ -205,9 +206,10 @@ export function foldedCases(h) {
     const closed = await look(page);
     return [
       [`no visit in time, and the late one still to be asked about: the rows are whole (${opened(one)})`, !one.folded && !taken.folded && taken.next === "2"],
-      [`the owner's row: ${two.owner}`, /you took the earliest, finished on .+, \d+ days? late\.$/.test(two.owner)],
+      [`the owner's row: ${two.owner}`, /you took the earliest, on .+, \d+ days? late\.$/.test(two.owner)],
       [`the line: ${words(two, "larkspur")}, open: ${opened(two)}`, /· \$\d+ · picked, \d+ days? late$/.test(words(two, "larkspur")) && opened(two) === "larkspur"],
-      [`closed by the visitor: ${opened(closed)}; words ${two.words}`, opened(closed) === "" && two.words <= 200],
+      // More than on a board with a visit in time: why it is late, and the row that this has opened.
+      [`closed by the visitor: ${opened(closed)}; words ${two.words}`, opened(closed) === "" && two.words <= 280],
     ];
   });
   cases["fold-late"] = { ...late, custom: () => withSitesBack(late.custom) };
@@ -225,7 +227,7 @@ export function foldedCases(h) {
     return [
       [`nothing fits: ${low.result.slice(0, 60)}, ${low.gap} px under the owner's row`, low.folded && low.result.startsWith("No visit fits yet. ") && low.gap >= 0 && low.gap <= 40 && low.order === ORDER],
       [`the lines: ${told(low)}`, ["larkspur", "tamarack"].every((id) => /^\$\d+ · over your limit$/.test(after(low, id))) && /^not usable: license expired/.test(after(low, "thriftwell"))],
-      [`no time is left to ask the tenant about: ${words(low, "tenant-door")}`, words(low, "tenant-door") === "no time to ask about"],
+      [`no time is left to ask the tenant about, and the line keeps what the page has answered: ${words(low, "tenant-door")}`, words(low, "tenant-door") === words(two, "tenant-door")],
       [`the limit back: step 2 is to be pressed again, on the whole board (${back.next})`, two.folded && !back.folded && back.next === "2" && back.step2 && back.order.startsWith("limit,owner,larkspur,tamarack,thriftwell,tenant,step3")],
     ];
   });
@@ -281,18 +283,19 @@ export function foldedCases(h) {
       return look(page);
     };
     const one = await press(page, 1);
+    await raiseLimit(page);
     const two = await press(page, 2);
     const low = await slide(50);
-    const back = await slide(400);
+    const back = await slide(EXAMPLE.ownerLimitUsd);
     const booked = await press(page, 3);
     await page.click("[data-example-exit]");
     await page.waitForTimeout(500);
     const left = await page.evaluate(() => document.querySelector("#board").hidden);
     return [
-      [`folded: ${told(two)}`, two.folded && two.order === ORDER && opened(two) === ""],
-      [`words: ${one.words}, ${two.words}`, one.words <= 230 && two.words <= 200],
+      [`folded, with the row of the contractor that declined open (${opened(two)}): ${told(two)}`, two.folded && two.order === ORDER && opened(two) === "thriftwell"],
+      [`words: ${one.words}, ${two.words}`, one.words <= 260 && two.words <= 240],
       [`the slider down: ${low.result.slice(0, 50)}, ${low.gap} px under the owner's row; and back`, low.folded && low.result.startsWith("No visit fits yet. ") && low.gap <= 40 && back.result === two.result],
-      [`booked: the window of the recorded run is in sight in its row (${opened(booked)})`, Boolean(booked.booked) && opened(booked) === "larkspur" && booked.rows.larkspur.window],
+      [`booked: the window of the recorded run is in sight in its row (${opened(booked)})`, Boolean(booked.booked) && opened(booked) === `${EXAMPLE.window.partner},thriftwell` && booked.rows[EXAMPLE.window.partner].window],
       ["the way out leaves no board", left],
     ];
   });

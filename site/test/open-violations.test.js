@@ -58,7 +58,7 @@ test("an address with the apartment in it is the building's: the apartment's rec
   assert.deepEqual(await openViolations(copy, { address: "1 Sample St 2nd Floor, Bronx" }), await openViolations(copy, { address: "1 Sample St, Bronx" }));
   const unknown = await openViolations(copy, { address: "7 Nowhere St, Bronx" });
   assert.deepEqual([unknown.found, unknown.answer], [false, "No street by this name is in this copy. Check the spelling."]);
-  assert.match((await openViolations(copy, { address: "99 Sample St, Bronx" })).answer, /^No building at this address has open violations with a correct-by date in this copy/);
+  assert.match((await openViolations(copy, { address: "99 Sample St, Bronx" })).answer, /^No building is listed under this address in this copy \(violations with a date to correct from Nov 23 on\)\. This does not mean it has none: /);
 });
 
 test("where a visit is planned: this site's own page, opened on the building; nothing where no visit can be", async () => {
@@ -122,7 +122,7 @@ test("where a violation of no apartment is, and the name of its work, as the pag
   // The small copy has no story field: the place alone.
   assert.deepEqual(await said("40-12 Sample Rd, Queens"), { 4001: ["Public hall", "Self-closing door"], 4002: ["Building entrance", "Self-closing door"] });
   const many = await said(ADDRESS);
-  assert.deepEqual([many[1011], many[1002], many[1005]], [["Common parts", "Not a repair job"], ["2E", "Self-closing door"], ["3A", "General repair"]]);
+  assert.deepEqual([many[1011], many[1002], many[1005]], [["Common parts", "Not a repair job"], ["2E", "Self-closing door"], ["3A", "Plaster and paint"]]);
 });
 
 test("the READMEs say of a record what the read and the dictionaries have: a place for no apartment, a name of the work, a report in time, the two messages", () => {

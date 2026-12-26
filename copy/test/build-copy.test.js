@@ -56,7 +56,7 @@ before(async () => {
   // borough, apartment and days left) and so many others that no visit is planned for. 701 to 704, 711, 712,
   // 721 and 722 are examples; each other one misses one thing: a fourth in the borough, no floor and letter
   // in the apartment, class A, four days left, reported, not in the public hall, no plain trade, an apartment in the text.
-  const HALL = "REPAIR THE SELF-CLOSING DOORS AT PUBLIC HALL, 1st STORY";
+  const HALL = "REPAIR THE SELF-CLOSING DOORS AT PUBLIC HALL, 1st STORY", FIX = "§ 27-2005 HMC: PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE", CABINET = "§ 27-2005 HMC: PROPERLY SECURE THE LOOSE UPPER CABINET AT EAST WALL IN THE KITCHEN LOCATED AT APT 4B, 4th STORY";
   const SMALL = [
     ["701", "BRONX", "3F", 30, 0], ["702", "QUEENS", "12A", 20, 0], ["703", "BRONX", "4B", 33, 1], ["704", "BRONX", "1C", 34, 2],
     ["705", "BRONX", "2C", 34, 3], ["706", "BRONX", "1", 31, 0], ["707", "BRONX", "PVT", 31, 0], ["708", "QUEENS", "2B", 31, 0, { class: "A" }], ["709", "QUEENS", "2B", 4, 0],
@@ -66,6 +66,14 @@ before(async () => {
     // With eight others, so that the last building before these keeps two of its nine rows.
     ["715", "BRONX", "", 27, 8, { novdescription: "REPAIR ALL DOOR OPENINGS TO PUBLIC HALL AT 5TH STY ALL APTS." }],
     ["721", "BRONX", "3C", -2, 0, { class: "A" }], ["722", "QUEENS", "3C", -9, 0], ["723", "QUEENS", "3C", -1, 0, { novdescription: "REPAIR THE FLOOR" }],
+    // 731 to 733 are kitchen cabinets, 731 of class A; so is 739, a later one in the building of 733. Each other one misses one thing:
+    // a day of the twenty-five, the kitchen, the cabinet itself, an apartment house.
+    ["739", "BRONX", "4B", 60, 0, { class: "A", novdescription: CABINET, buildingid: "533", housenumber: "533", lowhousenumber: "533", highhousenumber: "533" }],
+    ["731", "QUEENS", "4B", 25, 0, { class: "A", novdescription: CABINET }], ["732", "BRONX", "4B", 40, 1, { novdescription: CABINET }], ["733", "BRONX", "4B", 30, 0, { novdescription: `${FIX} SINK BASE CABINET IN THE KITCHEN LOCATED AT APT 4B` }],
+    ["734", "QUEENS", "4B", 24, 0, { novdescription: CABINET }], ["735", "QUEENS", "4B", 50, 0, { novdescription: `${FIX} BASE CABINET AT WASH BASIN IN THE BATHROOM` }], ["736", "QUEENS", "4B", 50, 0, { novdescription: `${FIX} BASE CABINET DOOR AT WALL CABINET IN THE KITCHEN` }],
+    ["737", "QUEENS", "4B", 50, 0, { novdescription: `${FIX} COUNTERTOP AT SINK CABINET IN THE KITCHEN` }], ["738", "QUEENS", "PVT", 50, 0, { novdescription: CABINET }],
+    // Fire damage and a refrigerator spelled another way get no visit since version 5 of the list.
+    ["741", "QUEENS", "4B", 50, 0, { novdescription: "ABATE THE NUISANCE CONSISTING OF FIRE DAMAGE AT WALLS. PAINTED WINDOWS BROKEN" }], ["742", "QUEENS", "4B", 50, 0, { novdescription: `${FIX} RUBBER GASKET AT REFRIGRATOR DOOR IN THE KITCHEN` }],
   ].flatMap(([id, boro, apartment, left, others, over]) => {
     const house = String(Number(id) - 200);
     const row = { ...rows[0], violationid: id, buildingid: house, boroid: boro === "BRONX" ? "2" : "4", boro, housenumber: house, lowhousenumber: house, highhousenumber: house, streetname: "SMALL STREET",
@@ -105,7 +113,7 @@ async function run(name, { always = null, answers = [], unknown = [], meta = nul
   return { code, stdout, site, built: /^built=(.*)$/m.exec(await readFile(output, "utf8"))?.[1],
     asked: portal.requests.filter((r) => r.path !== "/meta.json") };
 }
-const online = (over = {}) => ({ layout: 5, dataset_modified: "Sun, 20 Dec 2026 15:51:04 GMT", copied_at_new_york: "2026-12-20T15:45-05:00", rows: 105_000, buildings: 11_000, ...over });
+const online = (over = {}) => ({ layout: 6, dataset_modified: "Sun, 20 Dec 2026 15:51:04 GMT", copied_at_new_york: "2026-12-20T15:45-05:00", rows: 105_000, buildings: 11_000, ...over });
 const metaOf = async (r) => JSON.parse(await readFile(path.join(r.site, "meta.json"), "utf8"));
 
 // The copy as the site opens it, on the day of the copy.
@@ -160,7 +168,7 @@ test("a busy portal is asked again, and the copy is whole", { skip }, async () =
 test("the city's date of the owner's report and the order number are kept in that copy, and its numbers are the site's own", { skip }, async () => {
   const r = { site: path.join(temp, "busy", "site") };
   const meta = await metaOf(r);
-  assert.deepEqual([meta.layout, meta.fields_missing], [5, []]);
+  assert.deepEqual([meta.layout, meta.fields_missing], [6, []]);
   assert.deepEqual(meta.status_by_certified["CIV14 MAILED"], { with_date: 59, before_notice: 0, without_date: 0 });
   assert.deepEqual(meta.status_by_certified["NOT COMPLIED WITH"], { with_date: 59, before_notice: 59, without_date: 59 });
   assert.deepEqual(meta.status_by_certified["INVALID CERTIFICATION"], { with_date: 59, before_notice: 0, without_date: 59 });
@@ -191,8 +199,10 @@ test("the examples of the day in meta.json: the smallest buildings first, the fa
   const r = { site: path.join(temp, "busy", "site") };
   const meta = await metaOf(r);
   const today = todayIn();
-  assert.deepEqual(Object.keys(meta.example_visits), ["door", "hall", "overdue"]);
+  assert.deepEqual(Object.keys(meta.example_visits), ["cabinet", "door", "hall", "overdue"]);
   const said = Object.fromEntries(Object.entries(meta.example_visits).map(([kind, list]) => [kind, list.map((e) => [e.boro, e.violationid, e.violations])]));
+  // Of the cabinets those of class B and C come first, in their building too, and one of class A only after all of them.
+  assert.deepEqual(said.cabinet, [["BRONX", "732", 2], ["BRONX", "733", 2], ["QUEENS", "731", 1]]);
   assert.deepEqual(said.door.slice(0, 4), [["BRONX", "701", 1], ["QUEENS", "702", 1], ["BRONX", "703", 2], ["BRONX", "704", 3]]);
   assert.deepEqual(said.hall, [["QUEENS", "712", 1], ["BRONX", "711", 1]]);
   assert.deepEqual(said.overdue.slice(0, 2), [["BRONX", "721", 1], ["QUEENS", "722", 1]]);
@@ -202,7 +212,7 @@ test("the examples of the day in meta.json: the smallest buildings first, the fa
   // The site's own rules on them, as a page that opens the copy has it.
   const copy = await openCopy(r);
   const examples = await copy.examples();
-  assert.deepEqual(examples.map((e) => [e.violation, e.boro]), [["701", "BRONX"], ["712", "QUEENS"], [said.overdue.find((e) => e[0] === "BROOKLYN")[1], "BROOKLYN"]]);
+  assert.deepEqual(examples.map((e) => [e.violation, e.boro]), [["732", "BRONX"], ["712", "QUEENS"], [said.overdue.find((e) => e[0] === "BROOKLYN")[1], "BROOKLYN"]]);
   for (const list of Object.values(meta.example_visits)) {
     for (const e of list) {
       const v = (await copy.building({ id: e.buildingid, file: e.file })).violations.find((x) => x.id === e.violationid);
@@ -241,7 +251,7 @@ test("a run that breaks off with an error leaves no temporary files either", { s
 });
 
 test("a copy online with an earlier layout is built again, although the dataset is the same", { skip }, async () => {
-  for (const layout of [undefined, 4]) {
+  for (const layout of [undefined, 5]) {
     const r = await run(`earlier-layout-${layout}`, { meta: online({ layout, dataset_modified: MODIFIED, copied_at_new_york: `${todayIn()}T00:05-05:00` }) });
     assert.deepEqual([r.code, r.built], [0, "yes"], r.stdout);
   }

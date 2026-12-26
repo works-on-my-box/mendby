@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { startSite } from "../parties/serve.mjs";
 import { buildSite } from "../site/build.mjs";
 import { addDays, NycCopy, pickExamples } from "../site/public/js/nyc-copy.js";
+import { raiseLimit } from "./by-hand.mjs";
 import { textColours } from "./contrast.mjs";
 import { startFaultRouter } from "./fault-router.mjs";
 import { planButton, pressPlan } from "./press-plan.mjs";
@@ -351,6 +352,8 @@ const FLOWS = {
     await page.waitForTimeout(300);
     await shot(page, "example", width, { focus: "#board", board: true });
     await exampleStep(page, 1, () => shot(page, "example-consent", width, { focus: "[data-party] .consent", block: "center", board: true }));
+    await shot(page, "example-offers", width, { focus: "#board-result", block: "center", board: true });
+    await raiseLimit(page);
     await exampleStep(page, 2);
     // Below the price, and back: once the visit is booked, the limit stays.
     const slide = (usd) => page.evaluate((value) => {
@@ -589,6 +592,12 @@ const FLOWS = {
       await tabTo((at) => at.name === "Exit", 3);
       await tabTo((at) => at.name === "Run it live", 3);
       for (const [n, cards] of [[1, await contractorCards(page)], [2, 1], [3, 1]]) {
+        // Every price is over the limit that the run began with: the button of the one that helps comes before step 2.
+        if (n === 2) {
+          if (!(await note("the offers")).text.startsWith("Set limit to $")) await tabTo((at) => at.text.startsWith("Set limit to $"), 15);
+          await page.keyboard.press("Enter");
+          await page.waitForTimeout(500);
+        }
         if ((await note(`before step ${n}`)).name !== `step ${n}`) await tabTo((at) => at.name === `step ${n}`, 15);
         await page.keyboard.press("Enter");
         for (let c = 0; c < cards; c++) {
@@ -645,7 +654,7 @@ const FLOWS = {
 const names = { first: ["first"], steps: ["building", "building-next-step", "board", "consent", "offers", "consent-tenant", "tenant", "consent-book", "window-card", "window", "booked", "receipt", "chat-steps"],
   "not-found": ["not-found-outside", "not-found-none", "not-found-unparsed"], running: ["running", "provider-silent"],
   parties: ["party-larkspur", "party-tamarack", "party-thriftwell", "party-tenant-door"], keyboard: ["keyboard"], trial: ["trial", "trial-step"],
-  example: ["example", "example-consent", "example-window", "example-booked", "verify", "verify-details", "example-no-agreement"], "keyboard-example": ["keyboard-example"] };
+  example: ["example", "example-consent", "example-offers", "example-window", "example-booked", "verify", "verify-details", "example-no-agreement"], "keyboard-example": ["keyboard-example"] };
 for (const [flow, run] of Object.entries(FLOWS)) {
   if (!(names[flow] ?? [flow]).some(want)) continue;
   for (const size of SIZES) {

@@ -124,10 +124,10 @@ test("each contractor's site has an action of its own for the offer, with its ow
         assert.match(description, /sealed offer/);
         assert.deepEqual(await execute({ ...args, order }), JSON.parse(direct));
         assert.equal(said.pop(), direct, `${id}: the same answer, to the byte`);
-        // Asked with no order, as another site asks: the same offer, signed for none.
-        const { signed, ...offer } = JSON.parse(direct);
-        const { signed: bare, ...same } = await execute(args);
-        assert.deepEqual([same, JSON.parse(bare.statement).about], [offer, { borough, correctBy }]);
+        // Asked with no order, as this site's own chat asks: the same offer, price and line, with no signature.
+        const { signed, times, ...offer } = JSON.parse(direct);
+        assert.ok(signed.sig && times.sig, id);
+        assert.deepEqual(await execute(args), { ...offer, note: "Not signed: a signed offer is for a city order, which the asking site's code sends with the request." });
         assert.deepEqual(await execute({ ...args, [fields[0]]: party.decline, order }), JSON.parse(declined));
         assert.deepEqual(Object.keys(JSON.parse(declined)), ["ok", "declined", "reason"]);
       }
@@ -270,8 +270,8 @@ test("each sample page says whose side of a repair visit it is, leads to the lis
     assert.deepEqual(labels, ["It is asked", "It answers", ...(tenant ? [] : ["It books"]), "It keeps"], site.id);
     // A contractor's price list, by its own names and without a price.
     const list = /<section class="price-list in-visit"[^]*?<\/section>/.exec(text)?.[0] ?? "";
-    const { trades = [], tradeNotes } = JSON.parse(await readFile(path.join(site.dir, "party.json"), "utf8"));
-    assert.deepEqual([...list.matchAll(/<dt>([^<]+)<\/dt><dd>([^<]+)<\/dd>/g)].map((m) => [m[1], m[2]]), trades.map((t) => [t.replaceAll("_", " "), tradeNotes[t]]), site.id);
+    const { trades = [], tradeNames, tradeNotes } = JSON.parse(await readFile(path.join(site.dir, "party.json"), "utf8"));
+    assert.deepEqual([...list.matchAll(/<dt>([^<]+)<\/dt><dd>([^<]+)<\/dd>/g)].map((m) => [m[1], m[2]]), trades.map((t) => [tradeNames[t], tradeNotes[t]]), site.id);
     if (tenant) assert.ok(block.includes(`at most ${MAX_WINDOWS} times a request, up to ${HORIZON_DAYS} days ahead`), block);
     assert.equal(text.includes(`<p>This page gives no list of hours. It answers yes or no only for times that a contractor it knows offered today, for the next ${HORIZON_DAYS} days.</p>`), tenant, site.id);
     assert.ok(block.includes(tenant ? "It also says the longest visit its yes covers.</dd>" : "how long a visit takes, when the work is finished"), block);
@@ -303,6 +303,9 @@ test("each party publishes /.well-known/accord-party.json, open to other sites",
     assert.equal(file.role, party.role);
     assert.equal(file.sample, true);
     if (party.role === "contractor") assert.equal(file.licence.number, party.licence.number);
+    // Its price list: the codes it signs, the names people read, and what belongs to each. The tenant's page has none.
+    assert.deepEqual([file.trades, file.tradeNames, file.tradeNotes], [party.trades, party.tradeNames, party.tradeNotes], site.id);
+    assert.deepEqual(Object.keys(file.tradeNames ?? {}), file.trades ?? [], site.id);
     // Its public keys, the one it signs with first: no private part and nothing else in them.
     const { x } = JSON.parse(await readFile(path.join(site.dir, "private", "key.json"), "utf8"));
     assert.deepEqual(file.keys[0], { kty: "OKP", crv: "Ed25519", x });

@@ -8,6 +8,14 @@
   "offerPrefix": "TM",
   "licence": { "label": "Home improvement contractor license", "number": "SAMPLE-HIC-3003" },
   "trades": ["walls_ceilings", "doors", "flooring", "window_guards", "smoke_co_alarms", "small_carpentry"],
+  "tradeNames": {
+    "walls_ceilings": "Walls and ceilings",
+    "doors": "Doors",
+    "flooring": "Flooring",
+    "window_guards": "Window guards",
+    "smoke_co_alarms": "Smoke and CO alarms",
+    "small_carpentry": "Small carpentry"
+  },
   "tradeNotes": {
     "walls_ceilings": "plaster, drywall and tiles on walls and ceilings, and all painting",
     "doors": "doors with their frames, saddles, hinges, closers and locks",

@@ -1,7 +1,8 @@
 // The first screen (index.html): the address search, a building's open violations, the
 // examples of the day and the license check. A script file of its own, not inline: the page's
 // Content-Security-Policy runs scripts from this site's files only (_headers).
-import { addDays, apartmentsOf, CITY_PAGES, CITY_SEARCH_URL, copyLead, countsWords, inApartment, jobForContractor, listOrder, messageToLandlord, missedDateCost, NO_STREET, placeLabel, shortDate, unnamedPlace } from "./js/nyc-copy.js";
+import { addDays, apartmentsOf, CITY_PAGES, CITY_SEARCH_URL, copyLead, countsWords, inApartment, jobForContractor, listOrder, messageToLandlord, missedDateCost, NO_STREET, notListed, placeLabel, shortDate, unnamedPlace } from "./js/nyc-copy.js";
+import { askCity, CITY_BUTTON, CITY_NOTE, cityWords } from "./js/city-address.js";
 import { copy, ready, repair, sources } from "./js/page.js";
 import { Board } from "./js/board.js";
 import { KeptBoard } from "./js/kept-board.js";
@@ -204,11 +205,61 @@ const SLOW_COPY_MS = 15_000;
 
 const NOT_FOUND = {
   outside: (r) => `This address is outside New York City (${esc(r.why)}). The copy covers the five boroughs.`,
-  none: () => `No building at this address has open violations with a correct-by date in this copy
-    (from ${esc(copy.meta.scope_cutoff)} on). It may have none, or only older ones.`,
+  none: () => esc(notListed(copy.meta, copy.today())),
   "no-street": () => NO_STREET,
   unparsed: () => `Type a house number and a street, for example 19 E 109th St or 125-34 Sutphin Blvd, Queens.`,
 };
+
+// Under an address that is not in the copy: the way on. The button asks the city's address service which building the address
+// is (askCity); no address goes there before it is pressed.
+const onCitySite = (words) => `<a href="${CITY_SEARCH_URL}">${words}</a>`;
+const cityLookUp = (typed) => `<p class="city-lookup" data-typed="${esc(typed)}"><button type="button" class="button-link" data-look-up>${CITY_BUTTON}</button> ${onCitySite("Search HPD Online")}</p>
+  <p class="city-note moved">${CITY_NOTE}</p>`;
+
+// What the service said takes the place of the button; a building of the copy is opened in place of the whole answer. Not
+// once the visitor has gone on to another address.
+async function lookUp(button) {
+  const place = button.closest(".city-lookup"), { typed } = place.dataset;
+  const said = (kind, text) => {
+    place.innerHTML = trustedHtml(`<span data-city-says="${kind}" tabindex="-1">${esc(text).replace("Try again", '<button type="button" class="link" data-look-up>Try again</button>')
+      .replace(/search HPD Online|HPD Online(?= lists)/, (words) => onCitySite(words))}</span>`);
+    // The button is gone, and the line about it: the keyboard goes on from here.
+    document.querySelector("#answer .city-note")?.remove();
+    place.firstElementChild.focus({ preventScroll: true });
+  };
+  said("waiting", "Asking New York City's address service…");
+  const answers = await askCity(typed).catch((error) => {
+    console.error("New York City's address service did not answer", error);
+    return null;
+  });
+  if (!place.isConnected) return;
+  if (!answers) return said("silent", cityWords.silent);
+  const found = await copy.atCity(typed, answers).then(async (r) => r && { ...r, building: r.hits.length ? await copy.building(r.hits[0]) : null }).catch((error) => {
+    console.error("The copy of the city's records was not read", error);
+    return { unread: true };
+  });
+  if (!place.isConnected) return;
+  if (!found) return said("unknown", cityWords.unknown);
+  if (found.unread) return void (place.innerHTML = trustedHtml(UNREAD));
+  if (!found.building) return said("known", cityWords.known(found.at, shortDate(copy.meta.scope_cutoff, copy.today())));
+  const { building, hits } = found, { apartment } = copy.read(typed);
+  Board.searched();
+  showFound({ building, hits, apartment, note: cityWords.found(typed, building.label.replace(/ \([^)]*\)/, "")) });
+  document.body.dataset.answered = "found";
+  // The page loaded again opens the building itself, and asks nobody.
+  keepAddress(building.label);
+  // The button has gone with the answer it stood in: the keyboard goes on from the address; not on a phone (see "submit").
+  if (!matchMedia("(pointer: coarse)").matches) $("q").focus({ preventScroll: true });
+}
+
+// The buildings found at an address, the first one open. note: under which other address or number it was found.
+function showFound({ building, hits, apartment, note }) {
+  current = hits.map((hit) => ({ ...hit, apartment }));
+  showBuilding(building, { apartment });
+  const lines = [note && `<p class="also" data-found-as>${esc(note)}</p>`, hits.length > 1 && `<p class="also">Also matching: ${hits.slice(1).map((h, i) =>
+    `<a href="#" data-hit="${i + 1}">${esc(h.label)}</a>`).join(" · ")}</p>`].filter(Boolean);
+  if (lines.length) $("answer").insertAdjacentHTML("afterbegin", trustedHtml(lines.join("")));
+}
 
 async function answer(text) {
   // A search leaves the example run.
@@ -223,16 +274,12 @@ async function answer(text) {
   if (r.kind === "unread") {
     $("answer").innerHTML = trustedHtml(`<div class="not-found" data-kind="unread"><p data-not-found="unread">${UNREAD}</p><p>${citySearch}</p></div>`);
   } else if (r.kind === "found") {
-    current = r.hits.map((hit) => ({ ...hit, apartment: r.apartment }));
-    showBuilding(r.building, { apartment: r.apartment });
-    if (r.hits.length > 1) {
-      $("answer").insertAdjacentHTML("afterbegin", trustedHtml(`<p class="also">Also matching: ${r.hits.slice(1).map((h, i) =>
-        `<a href="#" data-hit="${i + 1}">${esc(h.label)}</a>`).join(" · ")}</p>`));
-    }
+    showFound(r);
   } else {
+    const known = ["none", "no-street"].includes(r.kind); // an address of the city, by its form
     $("answer").innerHTML = trustedHtml(`<div class="not-found" data-kind="${r.kind}"><p data-not-found="${r.kind}">${NOT_FOUND[r.kind](r)}</p>
       ${r.street ? `<p><button type="button" class="chip" data-street="${esc(r.street.address)}">Did you mean ${esc(r.street.name)}?</button></p>` : ""}
-      <p>Try one of these: ${exampleButtons()}</p><p>${citySearch}</p></div>`);
+      ${known ? cityLookUp(text) : ""}<p>Try one of these: ${exampleButtons()}</p>${known ? "" : `<p>${citySearch}</p>`}</div>`);
   }
   stats(t0, r0, copy.bytes - b0);
   document.body.dataset.answered = r.kind;
@@ -261,16 +308,25 @@ function stats(t0, r0, bytes) {
     ...(bytes == null ? {} : { bytes: String(bytes) }) });
 }
 
-// The page's address after a search, so that the building is there again when the page is loaded again or come back to.
-// While a repair is on the board, the address stays that repair's: the page would come back without it. Not when its visit
-// is booked and the search is about another building: the list of its own has the way to that board (planOrBooked).
+// The page's address after a search, so that what was searched for is there again when the page is loaded again or come back
+// to. A repair on the board stays in it, too, or the page would come back without it: next to a search about another
+// building with that building's own address (of). Not when its visit is booked: the list of its building has the way to
+// that board (planOrBooked).
 function keepAddress(text) {
-  if (repair.violation && !(repair.booking && shown?.id !== repair.building.id)) return;
+  const { violation, building, booking } = repair;
+  if (!violation) return setAddress(text);
+  if (document.querySelector("#answer [data-building]")?.dataset.building === building.id) return setAddress(building.label, violation.id);
+  setAddress(text, ...(booking ? [] : [violation.id, building.label]));
+}
+
+function setAddress(q, plan = null, of = null) {
   const url = new URL(location.href);
-  url.searchParams.set("q", text);
-  url.searchParams.delete("plan");
+  for (const [name, value] of Object.entries({ q, plan, of })) {
+    if (value === null) url.searchParams.delete(name);
+    else url.searchParams.set(name, value);
+  }
   history.replaceState(history.state, "", url);
-  opened = `${text}|null`;
+  opened = `${q}|${plan}`;
 }
 
 // Show, or the street offered in place of one typed with a slip (streetMeant in nyc-copy.js).
@@ -286,20 +342,19 @@ async function search(text) {
 
 // A violation of the building in the list, planned on the board: by its button, or as the page's address names it.
 function planRepair(id) {
-  const violation = shown.violations.find((v) => v.id === id);
   select(id);
-  repair.sources = sources();
-  Board.plan(shown, violation);
-  showCost(violation);
+  putOnBoard(shown, shown.violations.find((v) => v.id === id));
   // The address keeps the building and the violation: the page opens on them again when a
   // provider's sign-in brings the visitor back, or from a link.
-  const url = new URL(location.href);
-  url.searchParams.set("q", shown.label);
-  url.searchParams.set("plan", id);
-  history.replaceState(history.state, "", url);
-  opened = `${shown.label}|${id}`;
+  setAddress(shown.label, id);
   // The keyboard goes on from the board, not from the rest of the list.
   $("board-heading").focus({ preventScroll: true });
+}
+
+function putOnBoard(building, violation) {
+  repair.sources = sources();
+  Board.plan(building, violation);
+  showCost(violation);
 }
 
 // The violation on the board, marked in the list and on the page.
@@ -329,6 +384,7 @@ document.addEventListener("click", (ev) => {
     if (!matchMedia("(pointer: coarse)").matches) $("q").focus({ preventScroll: true });
     search(el.dataset.street);
   }
+  if (el.matches("button[data-look-up]")) lookUp(el);
   if (el.id === "show-all") showAll(el);
   if (el.matches("button[data-send], button[data-job]")) sendRecord(el);
   if (el.matches("button[data-plan]")) {
@@ -392,24 +448,30 @@ document.body.dataset.ready = "1";
 // not wait for; also when the copy that is online by now plans no visit for the violation, or does not have it.
 async function fromAddress() {
   const p = new URLSearchParams(location.search);
-  const q = p.get("q");
-  const plan = p.get("plan");
+  const [q, plan, of] = ["q", "plan", "of"].map((name) => p.get(name));
   if (!q || `${q}|${plan}` === opened || Example.on) return;
   opened = `${q}|${plan}`;
   // The example run, opened meanwhile, waits for the list, too (Board.liveBusy).
   await Board.trackLive(answer(q));
   // What the tab has kept stays kept: the page loaded again brings it back.
   if (document.body.dataset.answered === "unread") return;
-  const kept = plan && KeptBoard.read(shown?.label ?? q, plan);
+  // The repair of another building than the one searched for (keepAddress): its board comes back next to the list.
+  const building = plan && of ? await Board.trackLive(copy.find(of).then((r) => r.building, () => null)) : shown;
+  const violation = building?.violations.find((v) => v.id === plan);
+  const kept = plan && KeptBoard.read(building?.label ?? of ?? q, plan);
   const button = [...document.querySelectorAll("button[data-plan]")].find((b) => b.dataset.plan === plan);
   if (button) planRepair(plan);
+  else if (of && violation?.plan.offered) {
+    putOnBoard(building, violation);
+    document.body.dataset.plan = plan;
+  }
   // A violation with no visit to plan, by the link of its record: marked, and in sight.
   else if (plan && !kept) {
     mark(plan);
     document.querySelector("#answer [data-selected]")?.scrollIntoView({ block: "center" });
   }
   if (!kept) return;
-  Board.trackLive(Board.putBack(kept, { building: shown, violation: shown?.violations.find((v) => v.id === plan), sources: sources() }).then(() => {
+  Board.trackLive(Board.putBack(kept, { building, violation, sources: sources() }).then(() => {
     // Only what was kept has the violation: the rest of the page follows the board.
     if (button || repair.violation?.id !== plan) return;
     select(plan);
@@ -440,6 +502,9 @@ document.addEventListener("example-end", () => {
   ({ shown, current } = beforeExample);
   showCost(repair.violation);
   $("answer").innerHTML = trustedHtml(beforeExample.html);
+  // The city was being asked when the example run began: its answer has not been waited for.
+  const waiting = document.querySelector('[data-city-says="waiting"]')?.closest(".city-lookup");
+  if (waiting) waiting.outerHTML = trustedHtml(cityLookUp(waiting.dataset.typed));
   $("q").value = beforeExample.q;
   for (const key of ["answered", "plan"]) {
     if (beforeExample[key] === undefined) delete document.body.dataset[key];

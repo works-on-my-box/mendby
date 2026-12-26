@@ -31,6 +31,15 @@
       <datalist id="suggestions"></datalist>
     </form>
     <p id="examples" class="examples">Examples: </p>
+    <!-- One city order and what three contractors' assistants made of it, before anything is pressed: filled from the recorded run
+         (data/example-run.json) by js/example.js, and moved under the answer once an address has one. -->
+    <section id="first-run" class="first-run" aria-labelledby="first-run-heading" hidden>
+      <h2 id="first-run-heading"></h2>
+      <p class="fr-order"></p>
+      <ul></ul>
+      <p>Each contractor's own AI assistant read the city's words into its own price list. No shared list, no API.</p>
+      <p class="fr-foot"><a class="button-link" href="#recorded-run">See this run</a> <small class="fr-small"></small></p>
+    </section>
     <p id="source" class="source">Loading the copy…</p>
     <p id="stale" class="notice" hidden></p>
   </section>
@@ -55,7 +64,7 @@
         <p id="owner-limit-why"></p></form>
       <label class="limit-range" hidden>Try another limit <input id="owner-limit-range" type="range" min="0" max="800" step="5"></label>
       <p id="owner-status"></p></div>
-    <div class="row" data-row="contractors"><h3>Contractors</h3><div id="contractor-cards"></div><p id="one-order" hidden></p><details id="systems" hidden></details></div>
+    <div class="row" data-row="contractors"><h3>Contractors</h3><p id="city-order" hidden></p><div id="contractor-cards"></div><p id="one-order" hidden></p><details id="systems" hidden></details></div>
     <div class="row" data-row="tenant"><h3>Tenant's door</h3><div id="tenant-card"></div></div>
     <p class="steps"><button type="button" class="step" data-step="2"></button><button type="button" class="step" data-step="3"></button></p>
     <div id="board-now"><p id="board-answers" role="status"></p>
@@ -74,6 +83,7 @@
   <section class="board-empty" aria-label="Repair visit">
     <h2>Repair visit</h2>
     <p class="board-empty-sub">Three yeses needed: your limit, a licensed contractor, the tenant's door.</p>
+    <p class="today"><b>Works today for every address here:</b> the city's order, its date, a message to your landlord, a job sheet for your own contractor. The visit itself runs on sample contractors until real ones connect.</p>
     <p class="board-how">No shared API: each site's own AI assistant reads the request, its server signs the answer, and %NAME%'s code checks it and picks the visit. Nothing is sent until you allow it.</p>
     <ol class="empty-rows">
       <li><b>Owner</b><span>a limit you type for this repair</span></li>
@@ -88,7 +98,7 @@
     <p class="assistant-start">Ask about an address, for example “Which violations are open at 19 E 109th St?”</p>
     <div id="assistant-consents"></div>
     <p id="assistant-status" role="status">Connecting the assistant…</p>
-    <p class="assistant-note"><span id="assistant-note-text">Nothing goes to a partner site until you press Allow on its card. The assistant runs on the AI provider you connect; your messages and this page's data go to that provider.</span> <a href="about.html#how-it-works">How it works</a></p>
+    <p class="assistant-note"><span id="assistant-note-text">Nothing goes to a partner site until you press Allow on its card. The assistant runs on the AI provider you connect; your messages and this page's data go to that provider.</span> <a href="about.html">How it works</a></p>
     <p id="provider-line" role="alert" hidden></p>
     <div id="agent-app">
       <details id="settings-panel" class="drawer">
@@ -118,7 +128,7 @@
 
 <p id="stats" hidden></p>
 <footer class="wrap site-foot">
-  <nav aria-label="About %NAME%"><a href="about.html#how-it-works">How it works</a> · <a href="about.html#real-and-sample">Real and sample</a> · <a href="about.html#your-home">Is this your home?</a> · <a href="about.html#privacy">Privacy</a> · <a href="about.html#for-contractors">For contractors and developers</a>%SOURCE_LINK%%CONTACT_LINK%</nav>
+  <nav aria-label="About %NAME%"><a href="about.html">How it works</a> · <a href="about.html#real-and-sample">Real and sample</a> · <a href="about.html#your-home">Is this your home?</a> · <a href="about.html#privacy">Privacy</a> · <a href="about.html#for-contractors">For contractors and developers</a>%SOURCE_LINK%%CONTACT_LINK%</nav>
   <p>%NAME% is not affiliated with the City of New York, HPD or DCWP. Nothing here is legal advice; check the official building page before acting.</p>
 </footer>
 

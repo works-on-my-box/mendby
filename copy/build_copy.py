@@ -75,8 +75,10 @@ VIOLATIONS, LICENSES = "wvxf-dwi5", "w7w3-xahh"
 USER_AGENT = "nyc-open-violations-build-copy/0.2"
 # Of the site files. 2: certifieddate, ordernumber, counts; 3: example_visits; 4: the same files, counts and
 # example_visits by the rules of a report made in time and of an apartment named in the text only; 5: the same files,
-# in time is by the last day to report, and five more kinds of work have no visit (work-types.json, version 4).
-LAYOUT = 5
+# in time is by the last day to report, and five more kinds of work have no visit (work-types.json, version 4); 6: the
+# same files, a kitchen cabinet among example_visits, and no visit for fire damage nor for a refrigerator in any
+# spelling (version 5).
+LAYOUT = 6
 FIELDS = ("violationid,buildingid,bin,bbl,boroid,boro,housenumber,lowhousenumber,highhousenumber,streetname,"
           "zip,apartment,story,class,inspectiondate,novissueddate,originalcorrectbydate,newcorrectbydate,"
           "originalcertifybydate,newcertifybydate,novdescription,currentstatus,currentstatusdate,"
@@ -90,6 +92,10 @@ MAX_FILES, MAX_FILE_BYTES = 2000, 1000000      # site files: count, bytes each (
 SPLIT_TARGET = 900000                          # a ZIP file larger than this is split into parts
 EXAMPLES, EXAMPLES_PER_BORO = 20, 4            # the busiest buildings
 VISITS_PER_BORO = 3                            # candidates for each kind of the examples of the day
+CABINET_DAYS = 25                              # days left for a kitchen cabinet, the first of them, at the least
+# CABINET in ../site/public/js/nyc-copy.js
+CABINET = re.compile(r"\b(?:SECURE THE LOOSE|REPAIR OR REPLACE THE BROKEN OR DEFECTIVE) (?:(?!(?:AT|OF|TO|ON|IN|UNDER|"
+                     r"AROUND|INSIDE|COUNTER|SHELF)\b)[A-Z]+ ){0,4}CABINETS? (?:AT|IN)\b", re.ASCII)
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")
 STATUS_MAP = json.load(open(os.path.join(DATA, "status-map.json"), encoding="utf-8"))
 WORK_TYPES = json.load(open(os.path.join(DATA, "work-types.json"), encoding="utf-8"))
@@ -367,11 +373,14 @@ def example_kinds(row, today):
     ../site/public/js/nyc-copy.js, and an apartment written as in an apartment house, a floor and a letter."""
     text = (row.get("novdescription") or "").upper()
     ahead = (dt.date.fromisoformat(due(row)) - today).days
-    flat = re.fullmatch("[0-9]{1,2}[A-Z]", place(row)) and re.search("PLASTER|PAINT", text)
-    return {"door": bool(flat) and row.get("class") != "A" and ahead >= 5,
+    flat = bool(re.fullmatch("[0-9]{1,2}[A-Z]", place(row)))
+    paint = flat and bool(re.search("PLASTER|PAINT", text))
+    return {"cabinet": flat and bool(CABINET.search(text)) and "KITCHEN" in text
+                       and not re.search("DOOR|DRAWER", text) and ahead >= CABINET_DAYS,
+            "door": paint and row.get("class") != "A" and ahead >= 5,
             "hall": not place(row) and "PUBLIC HALL" in text and ahead >= 5
                     and bool(re.search("PLASTER|PAINT|DOOR|FLOOR|TILE", text)),
-            "overdue": bool(flat) and ahead < 0}
+            "overdue": paint and ahead < 0}
 
 
 def license_file(number):
@@ -575,17 +584,21 @@ undated = Counter(r.get("currentstatus") for r in rows if not r.get("certifiedda
 
 # The examples of the day: for each kind the best candidates, up to VISITS_PER_BORO in a borough, one in a
 # building; the page takes from them the first that still fits on the day it is shown. The smallest buildings
-# come first, then the farthest deadlines, which last longest (of the overdue ones, the latest).
+# come first, then the farthest deadlines, which last longest (of the overdue ones, the latest). A cabinet of class
+# A, non-hazardous, comes after all the others: it is the first thing a visitor opens.
 example_visits = {}
-for kind in ("door", "hall", "overdue"):
+for kind in ("cabinet", "door", "hall", "overdue"):
     found = []
     for b, (visits, _, _) in of_building.items():
         fit = [r for r in visits if example_kinds(r, ny_today)[kind]]
+        if kind == "cabinet":
+            fit = [r for r in fit if r.get("class") != "A"] or fit
         if fit:
-            found.append((len(by_building[b]), -dt.date.fromisoformat(due(fit[-1])).toordinal(), fit[-1]["violationid"], fit[-1]))
+            found.append((kind == "cabinet" and fit[-1].get("class") == "A", len(by_building[b]),
+                          -dt.date.fromisoformat(due(fit[-1])).toordinal(), fit[-1]["violationid"], fit[-1]))
     seen = Counter()
     example_visits[kind] = []
-    for n, _, _, r in sorted(found, key=lambda x: x[:3]):
+    for _, n, _, _, r in sorted(found, key=lambda x: x[:4]):
         seen[r["boroid"]] += 1
         if seen[r["boroid"]] <= VISITS_PER_BORO:
             example_visits[kind].append({
@@ -624,8 +637,9 @@ meta = {
     "replaced": {"character": "U+001A", "rows": replaced["rows"], "apostrophe": replaced["apostrophe"],
                  "hyphen": replaced["hyphen"], "space": replaced["space"],
                  "rule": "between a letter and S an apostrophe, between two digits a hyphen, otherwise a space"},
-    "example_visits_rule": "for each kind of example (door: paint or plaster in an apartment, class B or C, due in 5 days "
-                           "or more; hall: paint, plaster, a door or a floor of a public hall, due in 5 days or more; "
+    "example_visits_rule": f"for each kind of example (cabinet: a kitchen cabinet in an apartment, due in {CABINET_DAYS} days or "
+                           "more, class A after all others; door, in place of a cabinet: paint or plaster in an apartment, "
+                           "class B or C, due in 5 days or more; hall: paint, plaster, a door or a floor of a public hall, due in 5 days or more; "
                            "overdue: paint or plaster in an apartment), violations that a visit can be planned for, up to "
                            "3 in a borough: the smallest buildings first, then the farthest dates",
     "example_visits": example_visits,

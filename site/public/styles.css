@@ -88,6 +88,18 @@ button.chip {
   background: var(--surface); color: var(--ink); font-size: 15px;
 }
 button.chip:hover { border-color: var(--accent); color: var(--accent); }
+/* The first screen's one order and three price lists, out of the recorded run; gone once a repair is planned. */
+.first-run { margin: 18px 0 0; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; font-size: 14.5px; line-height: 1.4; }
+.first-run h2 { margin: 0; font-size: 19px; }
+.first-run p { margin: 8px 0 0; }
+.first-run .fr-order { overflow-wrap: anywhere; }
+.first-run ul { margin: 8px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.first-run li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.first-run [data-read="declined"] { color: var(--no); }
+.first-run [data-read="declined"] b { color: var(--ink); }
+.first-run .fr-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.first-run .fr-small { font-size: 13px; color: var(--muted); }
+body[data-plan] .first-run { display: none; }
 .source { font-size: 13.5px; color: var(--muted); margin: 14px 0 0; max-width: 72ch; }
 .notice { margin: 12px 0 0; padding: 10px 14px; border-left: 4px solid var(--no); background: var(--no-bg); font-size: 14.5px; }
 
@@ -145,6 +157,9 @@ button.chip:hover { border-color: var(--accent); color: var(--accent); }
 .not-found { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; padding: 14px 16px; }
 .not-found p { margin: 0 0 10px; }
 .not-found p:last-child { margin: 0; }
+.not-found button.chip { margin: 4px 4px 4px 0; }
+/* An address the copy does not list: the button to the city's address service, and the city's own page next to it. */
+.city-lookup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 
 /* The sides of a repair visit, above the board: this site and the sites it asks. */
 .sides { margin-bottom: 12px; font-size: 13.5px; scroll-margin-top: 12px; }
@@ -177,6 +192,7 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 #board-sub:empty { display: none; }
 #board-sub { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
 .board-empty .board-how { margin: 4px 0 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.board-empty .today { margin: 10px 0; padding: 8px 12px; border-radius: 6px; background: var(--accent-weak); font-size: 14px; line-height: 1.4; }
 #board-violation p { margin: 6px 0 0; }
 .bv-address { font-weight: 700; }
 .bv-line { font-size: 14px; }
@@ -243,6 +259,7 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 .windows .answer-no { color: var(--muted); }
 .windows .picked { background: var(--yes-bg); font-weight: 700; }
 .licence, .signed, .verdict, .detail { flex-basis: 100%; font-size: 12.5px; color: var(--muted); }
+.read-as { font-size: 14px; color: var(--ink); }
 /* Under the contractors: what their assistants made of the city's order and, folded, the request they were all sent and what
    each one's assistant ran for it. */
 #one-order { margin: 10px 0 0; font-size: 14px; line-height: 1.4; }
@@ -251,8 +268,13 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 #systems p { margin: 6px 0 0; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
 .ran > span { display: inline-block; max-width: 100%; }
 .verdict { color: var(--no); font-size: 13px; }
-/* An offer that cannot be used is a line: its price, and why. */
-.price + .verdict { flex-basis: auto; }
+/* An offer that cannot be used: its price and the line it was read as, and under them why. */
+.party[data-state="no"] .read-as { flex-basis: auto; }
+/* The city's words, over the rows and under a picked visit, where the line they were read as stands next to them. */
+#city-order { margin: 0 0 10px; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+#board-result .compare { margin: 8px 0; padding: 8px 12px; border-left: 4px solid var(--yes); border-radius: 4px; background: var(--surface); line-height: 1.4; overflow-wrap: anywhere; }
+#board-result .compare p { margin: 0; }
+#board-result .compare * + p { margin-top: 6px; }
 .party-note { margin-top: 6px; font-size: 13px; color: var(--no); overflow-wrap: anywhere; }
 
 /* In the main column a row is a line of the board: whose yes it is on the left, the rest of it next to it. */
@@ -279,7 +301,11 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
   display: block; position: relative; width: 100%; min-height: 40px; padding: 6px 36px 6px 12px;
   border: 0; border-radius: 8px; background: none; color: inherit; font-size: 14.5px; line-height: 1.4; text-align: left;
 }
-.party-line:hover { background: #f6f7f9; }
+/* Under a pointer only: a finger leaves it on. It would cover the edge of a row with a yes. */
+@media (hover: hover) {
+  .party-line:hover { background: #f6f7f9; }
+  .party[data-state="yes"] .party-line:hover { box-shadow: inset 4px 0 0 var(--yes); }
+}
 .party-line .party-tag { margin-left: 2px; white-space: nowrap; }
 .party-line::after {
   content: ""; position: absolute; right: 15px; top: 50%; width: 8px; height: 8px; margin-top: -7px;
@@ -297,7 +323,6 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 #board[data-folded] :is([data-row="contractors"], [data-row="tenant"]) > h3 { display: none; }
 #board[data-folded] [data-row="contractors"] { margin-top: 14px; }
 #board[data-folded] .steps { margin-left: 0; }
-@media (max-width: 1023px), (pointer: coarse) { .party-line { min-height: 44px; } }
 
 /* The consent card, in the row of the partner being asked */
 .consent { margin-top: 10px; padding: 12px; border: 2px solid var(--accent); border-radius: 8px; background: var(--surface); }
@@ -408,6 +433,9 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
   margin-left: 4px; padding: 1px 9px; border: 1px solid var(--accent); border-radius: 4px;
   background: var(--surface); color: var(--accent); font-size: 12.5px; font-weight: 600;
 }
+/* As small as the line it stands in, and for a finger as high as the other buttons. */
+.receipt .copy { position: relative; }
+.receipt .copy::after { content: ""; position: absolute; inset: -12px -6px; }
 .receipt-details { margin-top: 4px; }
 .receipt-details p { margin: 4px 0 0; }
 #board-result summary, .consent-exact summary { cursor: pointer; color: var(--accent); font-weight: 600; }
@@ -452,7 +480,6 @@ body[data-plan="on"] #assistant { margin-top: 0; padding-top: 0; border-top: 0; 
 #assistant-status { margin: 0; font-size: 14px; font-weight: 600; }
 #assistant-status::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: #9aa2ae; }
 body[data-key="set"] #assistant-status::before, body[data-key="trial"] #assistant-status::before { background: var(--yes); }
-body[data-key="needed"] #assistant-status::before { background: var(--no); }
 /* In the example run no model runs: the status is a calm line, never a call to connect one. */
 body[data-example] #assistant-status::before { background: #9aa2ae; }
 .assistant-note { margin: 6px 0 10px; font-size: 13px; color: var(--muted); }
@@ -474,6 +501,8 @@ body[data-example] #assistant-status::before { background: #9aa2ae; }
 #agent-app .ns-chat { border: 0; border-radius: 0; }
 #agent-app .ns-agents { border: 0; border-top: 1px solid var(--line); border-radius: 0; }
 #agent-app .ns-aicon { display: none; }
+/* A whole web address in the chat stays in its bubble. */
+#agent-app .ns-msg { overflow-wrap: anywhere; }
 
 .licence-check { margin-top: 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
 .licence-check h2 { font-size: 17px; margin: 0 0 10px; }
@@ -537,11 +566,23 @@ body[data-example] #assistant-status::before { background: #9aa2ae; }
 @media (max-width: 1023px) {
   .layout { grid-template-columns: minmax(0, 1fr); gap: 20px; padding-top: 18px; }
 }
+/* What a finger presses: the examples, the recorded run, an address looked up, and all that the board asks. */
+@media (max-width: 1023px), (pointer: coarse) {
+  button.chip, .button-link, #owner-limit, .step, .party-line, .choice, :is(.consent, .window-card, .example-band) button { min-height: 44px; }
+}
 @media (max-width: 600px) {
   .wrap { padding-left: 16px; padding-right: 16px; }
   .tagline { font-size: 13px; }
-  .page-title { font-size: 24px; margin-bottom: -4px; }
+  .page-title { font-size: 24px; margin-bottom: -8px; }
+  .copy-lead { margin-bottom: -10px; font-size: 16px; }
   #search button { padding: 0 16px; }
+  .examples { gap: 6px; margin-top: 10px; }
+  button.chip { padding: 4px 10px; font-size: 14.5px; line-height: 1.35; }
+  /* The one order and what came of it, the no too, on the first screen. */
+  .first-run { margin-top: 12px; padding: 10px 12px; font-size: 13.5px; line-height: 1.35; }
+  .first-run h2 { font-size: 17px; }
+  .first-run :is(p, ul) { margin-top: 6px; }
+  .first-run li { padding: 4px 0; }
   .counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .violation { padding: 12px; }
   .due { margin-left: 0; flex-basis: 100%; }

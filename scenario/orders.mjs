@@ -6,10 +6,14 @@
 import { byHand, plain } from "./by-hand.mjs";
 import { textColours } from "./contrast.mjs";
 import { inCopy } from "./in-copy.mjs";
+import { lineName } from "./price-lines.mjs";
 import { workFor } from "./scripted-router.mjs";
 
 const NAMES = { larkspur: "Larkspur Repairs", tamarack: "Tamarack Repairs", thriftwell: "Thriftwell Repairs" };
 const NO_SUCH_WORK = "Declined: its assistant read the city's order, and this site does not do this kind of work.";
+const THROUGH = "Each through its site's own action: get_offer, price_job, quote.";
+// Under a picked visit, after the city's words and the line they were read as.
+const CHECK_THE_LINE = "An assistant can read an order wrong or only in part. If the city's order asks for more than this line, the visit does not finish it: ask the contractor before you confirm.";
 const ALL_DECLINED = "No visit fits yet. All three contractors declined this kind of work. Press step 1 to ask them again, or send the job to a contractor of your own.";
 const COPY_JOB = "Copy this job for your contractor";
 const NOT_ITS_ORDER = "Offer refused: its site did not sign the city's order that it priced.";
@@ -108,7 +112,7 @@ export function orderCases(h) {
   // Larkspur's site signs its offer for another order, and Tamarack's for none, as a site did before the orders. Both prices are for
   // work that is not the city's by any signature: neither offer counts, and nobody is asked about a door.
   const notSigned = made(async (open) => {
-    const instead = (about) => (text) => text.replace("const order = isOrder(input.order) ? { order: input.order } : {};", `const order = ${about};`);
+    const instead = (about) => (text) => text.replace("{ ...offer, order: input.order }", `{ ...offer, ...${about} }`);
     await changedSite("larkspur", "parties-other-order", "lib/contractor.js", instead('{ order: "PAINT ONE DOOR" }'));
     await changedSite("tamarack", "parties-no-order", "lib/contractor.js", instead("{}"));
     const { page } = await open(target);
@@ -144,7 +148,7 @@ export function orderCases(h) {
       [`each assistant chose its site's word for that: ${contractors.map((id) => sent[id]?.[0].trade).join(", ")}`, contractors.map((id) => sent[id]?.[0].trade).join() === "none_of_these,not_our_work,no_quote"],
       [`the result: ${one.result}`, one.result === `${ALL_DECLINED} ${COPY_JOB}` && !one.visit && !one.receipt],
       [`the button takes the job along: ${copied.slice(0, 90)}…${said}`, copied.startsWith("A repair job at ") && copied.includes(at.violation.id) && said === " · Copied. Paste it into a message to your contractor."],
-      [`under the contractors: ${one.oneOrder}`, one.oneOrder === "One city order, read by three assistants; all three declined."],
+      [`under the contractors: ${one.oneOrder}`, one.oneOrder === `One city order, read by three assistants; all three declined. ${THROUGH}`],
       [`only step 1 can be pressed (${one.steps})`, one.next === "1" && one.steps.join() === "true,false,false"],
       [`loaded again: ${told(loaded)}`, all(loaded) && loaded.result === one.result && loaded.steps.join() === one.steps.join()],
       [`step 1 again asks the three (${cards})`, cards.join() === contractors.join() && all(again)],
@@ -195,7 +199,7 @@ export function orderCases(h) {
       [`the order: ${one.order}`, one.order.startsWith("REPAIR THE ROOF SO THAT IT WILL NOT LEAK")],
       [`Larkspur has a price for it: ${one.rows.larkspur.offer.slice(0, 60)}`, one.offers.larkspur?.trade === "roof_leaks" && one.rows.larkspur.status === "Offer received"],
       [`and it alone: ${told(one)}`, Object.keys(one.offers).join() === "larkspur" && ["tamarack", "thriftwell"].every((id) => one.rows[id].status === "Declined" && one.rows[id].offer === NO_SUCH_WORK)],
-      [`under the contractors: ${one.oneOrder} ${one.answers}`, one.oneOrder === "One city order, read by three assistants into one price list; two declined." && one.answers === `3 answered: 1 usable, $${one.offers.larkspur?.usd}; 2 declined.`],
+      [`under the contractors: ${one.oneOrder} ${one.answers}`, one.oneOrder === `One city order, read by three assistants into one price list; two declined. ${THROUGH}` && one.answers === `3 answered: 1 usable, $${one.offers.larkspur?.usd}; 2 declined.`],
       [`the visit, with no other that fits: ${two.result.slice(0, 80)}`, two.visit === "larkspur" && !/Also fits/.test(two.result)],
       [`booked: ${three.booked}`, /^LKB-[0-9A-F]{6}$/.test(three.booked)],
     ];
@@ -208,12 +212,19 @@ export function orderCases(h) {
     const sent = sentFor(context);
     const one = await press(page, 1);
     const two = await press(page, 2);
+    const compared = (await page.locator("#board-result .compare p").allTextContents()).map(plain);
+    // Every word of the board, the folded ones too, a sentence at a time.
+    const board = plain(await page.locator("#board").textContent());
+    const claims = board.split(/(?<=[.:;]) |(?<=[.:;])(?=[A-Z])/).filter((words) => /finishes the work|the work is finished/.test(words) && !/signed that/.test(words));
     return [
       [`the order: ${one.order}`, one.order === TWO_KINDS],
       [`each priced the door, by a name of its own: ${contractors.map((id) => one.offers[id]?.trade).join(", ")}`, contractors.map((id) => one.offers[id]?.trade).join() === "doors_locks,doors,door_repair"],
-      [`with one call each, and one price in its row: ${one.rows.larkspur.offer.slice(0, 60)}`, contractors.every((id) => sent[id]?.length === 1 && one.rows[id].offer.match(/\$\d+/g)?.length === 1) && one.rows.larkspur.offer.includes("Read as its “doors locks” · one visit, ")],
+      [`with one call each, and one price in its row: ${one.rows.larkspur.offer.slice(0, 60)}`, contractors.every((id) => sent[id]?.length === 1 && one.rows[id].offer.match(/\$\d+/g)?.length === 1) && one.rows.larkspur.offer.includes(`Read as its “${lineName("doors_locks")}” · one visit, `)],
       ["each signed the whole order, the paint too", contractors.every((id) => one.offers[id]?.signed.about.order === one.order && one.offers[id].signed.terms.length === 1)],
       [`a visit is picked: ${two.result.slice(0, 60)}`, two.visit === "larkspur" || two.visit === "tamarack"],
+      [`under it the whole order, the line that it was read as and what to do with the two: ${compared.join(" | ")}`, compared.length === 3 && compared[0] === `The city ordered: “${TWO_KINDS}”`
+        && compared[1].includes(`' assistant read this as its “${lineName(one.offers[two.visit]?.trade ?? "")}”`) && compared[2] === CHECK_THE_LINE],
+      [`the board says of no work that it is finished, but for what the contractor's site signed of its own line: ${claims.join(" | ")}`, !claims.length && !/After the work/.test(board)],
     ];
   });
   return cases;

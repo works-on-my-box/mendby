@@ -2,7 +2,7 @@
 // from the same dated copy the page shows. It runs on the page for this site's assistant and
 // in the action bridge (a hidden frame on this site's origin, with no page) for any caller.
 
-import { inApartment, namesFloor, NO_STREET, NycCopy, placeLabel, wholeBuilding } from "./nyc-copy.js";
+import { inApartment, namesFloor, NO_STREET, notListed, NycCopy, placeLabel, wholeBuilding } from "./nyc-copy.js";
 
 export const MAX_ROWS = 25;
 
@@ -48,7 +48,7 @@ export async function openViolations(copy, { address, apartment: asked = "" }) {
   if (r.kind === "outside") return { ...base, found: false, answer: `Outside New York City: ${r.why}.` };
   if (r.kind === "unparsed") return { ...base, found: false, answer: "Not an address yet: give a house number and a street." };
   if (r.kind !== "found") return { ...base, found: false, ifThisIsYourHome: YOUR_HOME,
-    answer: r.kind === "no-street" ? NO_STREET : `No building at this address has open violations with a correct-by date in this copy (from ${copy.meta.scope_cutoff} on).` };
+    answer: r.kind === "no-street" ? NO_STREET : notListed(copy.meta, copy.today()) };
   const b = r.building;
   const of = apartment ? b.violations.filter(inApartment(apartment)) : b.violations;
   const rows = [...of].sort((x, y) => (x.correctBy < y.correctBy ? -1 : x.correctBy > y.correctBy ? 1 : 0));
@@ -57,6 +57,7 @@ export async function openViolations(copy, { address, apartment: asked = "" }) {
     ...base,
     found: true,
     building: b.label,
+    ...(r.note ? { addressNote: r.note } : {}),
     officialPage: b.officialUrl,
     // Of one apartment: its own counts, and in words, which a model cannot take for another number, the rest.
     ...(apartment ? { apartment,

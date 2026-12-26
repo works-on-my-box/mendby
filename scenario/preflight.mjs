@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { startSite } from "../parties/serve.mjs";
+import { raiseLimit } from "./by-hand.mjs";
 import { MODEL, startRouter } from "./scripted-router.mjs";
 
 const playwright = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || "playwright-core");
@@ -14,6 +15,7 @@ const site = await startSite(build, {
   host: "127.0.0.1", port: 18080,
   env: { SITE_MODEL_UPSTREAM: router.url, SITE_MODEL_KEY: "scripted-model-needs-no-key" },
 });
+const recording = JSON.parse(await readFile(new URL("../data/example-run.json", import.meta.url), "utf8"));
 let browser;
 
 try {
@@ -76,7 +78,7 @@ try {
   const approvals = () => page.evaluate(async () => {
     const { Board } = await import("/js/board.js");
     const { repair } = await import("/js/page.js");
-    return { runtime: [...Board.engine.consent.keys()], page: Board.allowAll !== null && Board.allowAll === repair.plans };
+    return { runtime: [...Board.engine.consent.keys()], page: Board.allowAll !== null && Board.allowAll.plan === repair.plans };
   });
   const testMode = async () => {
     try {
@@ -139,7 +141,8 @@ try {
     await entry();
     await shown();
     await page.evaluate(async () => { window.playback = (await import("/js/example.js")).Example; });
-    for (const [step, partners] of [[1, ["larkspur", "tamarack", "thriftwell"]], [2, ["tenant-door"]], [3, ["larkspur"]]]) {
+    for (const [step, partners] of [[1, ["larkspur", "tamarack", "thriftwell"]], [2, ["tenant-door"]], [3, [recording.window.partner]]]) {
+      if (step === 2) await raiseLimit(page);
       await page.locator(`[data-step="${step}"]`).click();
       for (const partner of partners) {
         try {
@@ -172,7 +175,6 @@ try {
   }
 
   // The recorded building and violation, opened from today's copy.
-  const recording = JSON.parse(await readFile(new URL("../data/example-run.json", import.meta.url), "utf8"));
   const plan = new URL(site.origin);
   plan.searchParams.set("q", recording.building.label);
   plan.searchParams.set("plan", recording.violationId);

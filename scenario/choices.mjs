@@ -2,16 +2,21 @@
 // that no visit can meet (too-late-…), the lines of the board and its length (board-lines-…), the example run with an offer
 // that was not booked in it, a contractor's assistant that asks back, a model that fails once (one-off-…) and the table of
 // the model calls. On the sites' own signatures and the scripted model, with the visitor's own key.
-import { byHand, idle, plain } from "./by-hand.mjs";
+import { readFile } from "node:fs/promises";
+import { byHand, idle, plain, raiseLimit } from "./by-hand.mjs";
 import { textColours } from "./contrast.mjs";
 import { inCopy } from "./in-copy.mjs";
 import { pressPlan } from "./press-plan.mjs";
+import { byCode } from "./price-lines.mjs";
+import { workFor } from "./scripted-router.mjs";
 
 const NAMES = { larkspur: "Larkspur Repairs", tamarack: "Tamarack Repairs", thriftwell: "Thriftwell Repairs" };
 const TAKE = "Take this one";
 const BACK = "Back to the earliest visit";
 const LATE = "Take the earliest visit";
-const ONE_ORDER = "One city order, read by three assistants into three price lists.";
+const READ_IT = "One city order, read by three assistants into three price lists.";
+// Once the action of each of them is known.
+const ONE_ORDER = `${READ_IT} Each through its site's own action: get_offer, price_job, quote.`;
 const SYSTEMS = "The order and the three calls";
 const TURNED = "Each site's own assistant turned it into that site's own action, and Mendby's code added the order's text to it:";
 export const HOW = "You decide. Code writes each question and checks every answer.";
@@ -25,7 +30,7 @@ const honest = (s) => ["the words on a second visit, on a late one and on a choi
   /Second visit:/.test(s.result) === Boolean(s.visit?.finishDays) && / late[.,]/.test(s.owner) === Boolean(s.visit?.late) && /picked by you|passed over/.test(s.result) === Boolean(s.visit?.taken && !s.booked)];
 // The owner's yes to a visit after the deadline; the day that hangs on a second visit is the contractor's word.
 const lateYes = (s, why, took) => says(`Yes: $<n> is within your limit of $400. ${why}; you took ${took}${
-  s.visit.finishDays ? `. ${s.visit.contractor.replace("Sample ", "")} says the work is finished on <day>, <n> day<s> late, on a second visit that is not agreed here.` : ", finished on <day>, <n> day<s> late."}`).test(s.owner);
+  s.visit.finishDays ? `. ${s.visit.contractor.replace("Sample ", "")}' site signed that the work is finished on <day>, <n> day<s> late, on a second visit that is not agreed here.` : ", on <day>, <n> day<s> late."}`).test(s.owner);
 
 // The board as the visitor reads it, and the visit the page has worked out.
 const look = async (page) => {
@@ -68,7 +73,7 @@ const choose = async (page, text) => {
 };
 
 export function choiceCases(h) {
-  const { MODEL, router, copy, target, wholeBuilding, contractors, priced, orderOf, EXAMPLE, lengthOf, boardReceipt, BOOKED_TOO, changedSite, inTwoVisits, twoVisits, withSitesBack, addDays } = h;
+  const { MODEL, ORIGINS, router, copy, target, truth, trades, wholeBuilding, contractors, priced, orderOf, EXAMPLE, lengthOf, boardReceipt, BOOKED_TOO, changedSite, inTwoVisits, twoVisits, withSitesBack, addDays } = h;
   const { give, made, reload, step } = byHand(h);
   const TODAY = copy.today();
   // A general repair in an apartment, or with whole of the whole building, that every sample contractor has on its price list, due when the case needs it.
@@ -122,12 +127,12 @@ export function choiceCases(h) {
       const secondVisit = `Second visit: not booked here, and the tenant was not asked about it. ${NAMES.tamarack} agrees its time with the tenant at the first visit.`;
       return [
         [`the row of an offer that can be used says how long its visit is and whether another follows: ${one.rows.larkspur.offer} | ${one.rows.tamarack.offer}`, ["larkspur", "tamarack"].every((id) => one.rows[id].offer.includes(lengthOf(one.terms[id]))) && tamarack.finishDays > 0],
-        [`next to the picked visit: ${two.fits.join(" | ")}`, two.fits.length === 1 && says(`Also fits: ${NAMES.tamarack}, <day>, <n> AM, $${tamarack.usd} — needs a second visit, finished <n> day<s> later, $${larkspur.usd - tamarack.usd} less. ${TAKE}`).test(two.fits[0]) && !/Set your limit/.test(two.result)],
+        [`next to the picked visit: ${two.fits.join(" | ")}`, two.fits.length === 1 && says(`Also fits: ${NAMES.tamarack}, <day>, <n> AM, $${tamarack.usd} — needs a second visit, done <n> day<s> later by its offer, $${larkspur.usd - tamarack.usd} less. ${TAKE}`).test(two.fits[0]) && !/Set your limit/.test(two.result)],
         honest(two),
-        [`taken: ${taken.result.slice(0, 80)}`, taken.state === "picked" && picked.test(taken.result.split(" You passed")[0])],
+        [`taken: ${taken.result.slice(0, 80)}`, taken.state === "picked" && picked.test(taken.result.split(" The city ordered: ")[0])],
         [`passed over: ${taken.over}`, says(`You passed over ${NAMES.larkspur}, <day>, $${larkspur.usd}. ${BACK}`).test(taken.over)],
         [`its second visit: ${taken.second}`, taken.second === secondVisit],
-        [`the owner's yes, with the contractor's word for the day that hangs on the second visit: ${taken.owner}`, says(`Yes: $${tamarack.usd} is within your limit of $400. ${NAMES.tamarack} says the work is finished on <day>, on a second visit that is not agreed here.`).test(taken.owner)],
+        [`the owner's yes, with the contractor's word for the day that hangs on the second visit: ${taken.owner}`, says(`Yes: $${tamarack.usd} is within your limit of $400. ${NAMES.tamarack}' site signed that the work is finished on <day>, on a second visit that is not agreed here.`).test(taken.owner)],
         [`why this one: ${taken.why}`, taken.why === `You took this offer. On the receipt it is the earliest visit at $${tamarack.usd} or less that fits the deadline, a valid license and the tenant's yes; dearer offers are left out, as with any limit.`],
         [`the limit is as it was (${taken.limit}), and so is the row of the passed-over contractor (${taken.rows.larkspur.status}), who is not on the receipt (${taken.onReceipt})`, taken.limit === "400" && taken.rows.larkspur.status === "Offer received" && taken.rows.tamarack.status === "Picked" && !taken.onReceipt.includes("larkspur")],
         [`the focus is on the result (${taken.focus}), and it is in sight`, taken.focus === "board-result" && taken.resultInSight],
@@ -177,7 +182,7 @@ export function choiceCases(h) {
       const check = w === 1440 ? (await boardReceipt(page)).link : null;
       const n = Number(/, (\d+) days? late\./.exec(one.result)?.[1]);
       return [
-        [`the result: ${one.result}`, one.state === "no" && says("No usable offer has a time by the deadline (<day>). The earliest finishes the work on <day>, <n> day<s> late.").test(untilLate(one.result)) && one.result.includes(`${NAMES.thriftwell}: its license expired on `) && !/No visit fits yet/.test(one.result)],
+        [`the result: ${one.result}`, one.state === "no" && says("No usable offer has a time by the deadline (<day>). By its offer the earliest is done on <day>, <n> day<s> late.").test(untilLate(one.result)) && one.result.includes(`${NAMES.thriftwell}: its license expired on `) && !/No visit fits yet/.test(one.result)],
         [`the button: ${JSON.stringify(one.buttons)}`, one.buttons.length === 1 && one.buttons[0][0] === `${LATE}, ${n} day${n === 1 ? "" : "s"} late` && !one.buttons[0][1]],
         [`what a missed date can cost: ${one.cost.slice(0, 90)}`, /^If a violation is not corrected and reported in time, Housing Court may set a civil penalty\. For class [ABC]: .+\(HPD, Penalties and Fees, read on /.test(one.cost)],
         ["loaded again before the choice", same(one, loaded)],
@@ -228,14 +233,14 @@ export function choiceCases(h) {
         [`it, the samples and the model are folded at the foot of the board: ${seen.plan.about}; ${seen.one.about}`, seen.plan.about === "About this run: sample partners, your AI provider" && /^About this run: sample partners, your AI provider, \d+ model calls$/.test(seen.one.about)],
         [`the way to the example run until step 1 is on its way: ${at((s) => /See an example run$/.test(s.sub))}; what is needed until a visit is picked: ${at((s) => s.sub !== "")}`, at((s) => /See an example run$/.test(s.sub)) === "plan" && at((s) => s.sub === "") === "two,loaded,booked"],
         [`the times of an offer stand in its row until the tenant's page has answered for all of them: ${JSON.stringify([seen.one.chips, seen.two.chips])}`, seen.one.chips.larkspur === 3 && seen.one.chips.thriftwell === 0 && Object.values(seen.two.chips).every((n) => !n)],
-        [`right under the contractors, once step 1 waits for none of them, what their assistants made of the one order: ${seen.allButOne.oneOrder} ${seen.one.oneOrder}`, at((s) => s.oneOrder === ONE_ORDER) === "one,opened,two"
-          && at((s) => s.oneOrder) === "allButOne,one,opened,two" && seen.allButOne.oneOrder === "One city order, read by two assistants into two price lists."],
+        [`right under the contractors, once step 1 waits for none of them, what their assistants made of the one order: ${seen.allButOne.oneOrder} ${seen.one.oneOrder}`, at((s) => s.oneOrder === ONE_ORDER) === "one,opened"
+          && at((s) => s.oneOrder) === "allButOne,one,opened" && seen.allButOne.oneOrder === "One city order, read by two assistants into two price lists. Each through its site's own action: price_job, quote."],
         ["no line says that a price is by the kind of work", !all.some(([, s]) => s.byKind)],
         [`under that line, folded, the calls, and not on a page loaded again: ${at((s) => s.systems.shown)}`, at((s) => s.systems.shown) === "allButOne,one,opened,two" && seen.one.systems.title === SYSTEMS && !seen.one.systems.open && seen.one.systems.under],
         [`inside it: ${seen.opened.systems.inside.join(" | ")}`, seen.opened.systems.open && seen.opened.systems.inside.join("|") === inside.join("|")],
         ["opened, it stays open after step 2", seen.two.systems.open],
         ["no contractor's row says what its assistant ran", all.every(([, s]) => Object.values(s.rows).every((row) => !/own action/.test(row.offer)))],
-        [`after step 1 the board has ${seen.one.words} words, 230 at most, after step 2 ${seen.two.words}, 200 at most; it is ${seen.one.height} px high${w < 500 ? ", 1500 at most" : ""}`, seen.one.words <= 230 && seen.two.words <= 200 && (w > 500 || seen.one.height <= 1500)],
+        [`after step 1 the board has ${seen.one.words} words, 260 at most, after step 2 ${seen.two.words}, 240 at most; it is ${seen.one.height} px high${w < 500 ? ", 1650 at most" : ""}`, seen.one.words <= 260 && seen.two.words <= 240 && (w > 500 || seen.one.height <= 1650)],
         [`no sideways scroll (${all.map(([, s]) => s.sideways)})`, all.every(([, s]) => s.sideways <= 0)],
       ];
     });
@@ -251,7 +256,7 @@ export function choiceCases(h) {
     const loaded = await again(page);
     const back = await choose(page, BACK);
     return [
-      [`the result: ${one.result.slice(0, 150)}`, says("No offered time is by the deadline (<day>). The earliest finishes the work on <day>, <n> day<s> late.").test(untilLate(one.result))],
+      [`the result: ${one.result.slice(0, 150)}`, says("No offered time is by the deadline (<day>). By its offer the earliest is done on <day>, <n> day<s> late.").test(untilLate(one.result))],
       [`the owner's yes: ${two.owner}`, lateYes(two, "No offered time was by the deadline", "the earliest")],
       [`late and chosen: ${other.owner}`, lateYes(other, "No offered time was by the deadline", "this one") && !/deadline/.test(other.why) && Boolean(other.visit.late) && other.visit.taken],
       ["loaded again: both", same(other, loaded)],
@@ -267,7 +272,7 @@ export function choiceCases(h) {
     const late = await choose(page, LATE);
     const done = await press(page, 2);
     return [
-      [`the result: ${two.result.slice(0, 170)}`, says("The tenant's door is not open at any offered time by the deadline (<day>). The earliest other visit finishes the work on <day>, <n> day<s> late.").test(untilLate(two.result)) && !/said no to/.test(two.result)],
+      [`the result: ${two.result.slice(0, 170)}`, says("The tenant's door is not open at any offered time by the deadline (<day>). By its offer the earliest other visit is done on <day>, <n> day<s> late.").test(untilLate(two.result)) && !/said no to/.test(two.result)],
       ["the button leads to step 2, on the other times", late.next === "2" && late.steps[1]],
       [`the owner's yes: ${done.owner}`, lateYes(done, "No visit within your limit was possible by the deadline", "the earliest")],
       honest(done),
@@ -472,9 +477,28 @@ export function choiceCases(h) {
     ];
   });
 
-  // The example run, which booked one contractor, with another one taken: no window of it was recorded, and the board says so.
+  // A record in which two offers fit, as the one that the site has does not: plaster in an apartment, priced here and now by the sites
+  // themselves, with no action of an assistant and no name of a line in it, and Larkspur's visit booked.
+  const twoThatFit = async () => {
+    const ask = (id, api, body) => fetch(`${ORIGINS[id]}${api}`, body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+    const order = orderOf(target.violation, target.building.label);
+    const { borough, correctBy } = truth.job;
+    const offers = await Promise.all(contractors.map((id) => ask(id, "/api/offer", { trade: workFor(trades[id], order), borough, correctBy, order })));
+    const asked = offers.filter((o) => !o.licence.endsWith("-2002"));
+    const door = await ask("tenant-door", "/api/answer", { windows: [...new Set(asked.flatMap((o) => o.windows))].sort(), offered: asked.map((o) => o.times) });
+    const { licenses } = JSON.parse(await readFile(new URL("../parties/sample-register.json", import.meta.url), "utf8"));
+    const answer = (partner, { line, signed }) => ({ partner, text: line, returned: [{ line, signed }] });
+    const { startLimitUsd, priceLists, ...rest } = EXAMPLE;
+    return { ...rest, asOf: TODAY, ownerLimitUsd: 400, building: target.building, violationId: target.violation.id, window: { ...EXAMPLE.window, partner: "larkspur", contractor: NAMES.larkspur },
+      licences: Object.fromEntries(licenses.map((l) => [l.license_nbr, { number: l.license_nbr, status: l.license_status, expires: l.lic_expir_dd, register: "sample register, not the city register" }])),
+      keys: Object.fromEntries(await Promise.all(Object.keys(ORIGINS).map(async (id) => [id, (await ask(id, "/.well-known/accord-party.json")).keys]))),
+      steps: [{ step: 1, requests: contractors.map((partner) => ({ partner })), answers: offers.map((o, i) => answer(contractors[i], o)) }, { step: 2, requests: [{ partner: "tenant-door" }], answers: [answer("tenant-door", door)] }, { step: 3, requests: [], answers: [] }] };
+  };
+
+  // An example run that booked one contractor, with another one taken: no window of it was recorded, and the board says so.
   cases["example-other"] = made(async (open) => {
-    const { page } = await open(null);
+    const json = await twoThatFit();
+    const { page } = await open(null, { routes: (c) => c.route("**/data/example-run.json", (route) => route.fulfill({ json })) });
     const source = async () => plain(await page.locator("#source").innerText());
     const live = await source();
     await page.evaluate(() => { location.hash = "#recorded-run"; });
@@ -492,8 +516,7 @@ export function choiceCases(h) {
     await give(page, two.terms.larkspur.usd - 1);
     const byLimit = await look(page);
     await give(page, limit);
-    const booked = await press(page, 3);
-    const window = plain(await page.locator('[data-party="larkspur"] .example-window').innerText().catch(() => ""));
+    const again = await look(page);
     await page.click("[data-example-exit]");
     await page.waitForTimeout(400);
     const after = await source();
@@ -513,25 +536,21 @@ export function choiceCases(h) {
       [`step 3 is closed (${taken.steps}), and no window opens when it is pressed (${pressed.cards})`, !taken.steps[2] && pressed.cards === 0 && pressed.rows.tamarack.note === ""],
       ["back: step 3 is open again", back.steps[2] && back.notRecorded === ""],
       [`the same by the limit: ${byLimit.notRecorded}`, byLimit.notRecorded === `${NOT_RECORDED} Set the limit back to $${limit} to go on with that one.` && !byLimit.steps[2] && !byLimit.result.includes(BACK)],
-      [`after step 1 what the assistants made of the one order: ${one.oneOrder}`, one.oneOrder === ONE_ORDER && two.oneOrder === ""],
-      [`the calls under it (${one.systems.shown}): when the run was recorded with the action each assistant ran, and only then; not on the folded board (${two.systems.shown})`, !two.systems.shown && one.systems.shown === EXAMPLE.steps[0].answers.every((a) => Boolean(a.action))],
-      [`at the recorded limit it is booked: ${booked.result.slice(0, 40)}; the window: ${window.slice(0, 90)}`, booked.state === "booked" && window.includes(`Contractor ${NAMES.larkspur}`)],
-      [`no word of the model in the example (${taken.stepsNote}); after it, with no Allow pressed yet, the line is there`, [taken, back, booked].every((s) => s.stepsNote === "" && s.how.join() === HOW) && planned.stepsNote === FIRST],
+      [`after step 1 what the assistants made of the one order, and no word on actions, which this run was recorded without: ${one.oneOrder}`, one.oneOrder === READ_IT && !one.systems.shown && two.oneOrder === ""],
+      [`the line of a price list that has no name in the record is called by its code: ${one.rows.tamarack.offer.slice(0, 50)}`, one.rows.tamarack.offer.includes(`Read as its “${byCode(one.terms.tamarack.trade)}” · `)],
+      ["at the recorded limit step 3 is open again", again.steps[2] && again.notRecorded === "" && again.receipt === two.receipt],
+      [`no word of the model in the example (${taken.stepsNote}); after it, with no Allow pressed yet, the line is there`, [taken, back, again].every((s) => s.stepsNote === "" && s.how.join() === HOW) && planned.stepsNote === FIRST],
     ];
   });
 
-  // The example run on a recording that has the action each contractor's assistant ran: after step 1 the line on their systems, with
-  // the recorded actions inside. With one of them not recorded there is no such line.
+  // The example run, recorded with the action that each contractor's assistant ran, the one that declined too: after step 1 the line on
+  // their systems, with these actions inside, and under the picked visit the line of the price list by its recorded name and note. With one
+  // of the actions not recorded there is no such line on the systems.
   cases["example-systems"] = made(async (open) => {
     const { text: request } = EXAMPLE.steps[0].requests[0];
-    const [, borough, by] = /^Sealed offer in (.+), correct by (\S+), for this city order: [A-Z]/.exec(request);
-    // Each site's own word for the work, as its offer has it.
-    const word = (id) => /; trade=([a-z_]+);/.exec(EXAMPLE.steps[0].answers.find((a) => a.partner === id).text)[1];
-    const ran = { larkspur: ["get_offer", { trade: word("larkspur"), borough, correctBy: by }], tamarack: ["price_job", { job: word("tamarack"), boro: borough, finish_before: by }], thriftwell: ["quote", { work: word("thriftwell"), area: borough, due: by }] };
-    const recorded = (ids) => ({ ...EXAMPLE, steps: EXAMPLE.steps.map((s) => (s.step !== 1 ? s : { ...s, answers: s.answers.map(({ action, ...answer }) => {
-      const [name, args] = ran[answer.partner];
-      return ids.includes(answer.partner) ? { ...answer, action: { name, args } } : answer;
-    }) })) });
+    const [, order] = /^Sealed offer in .+, correct by \S+, for this city order: ([A-Z].+)$/.exec(request);
+    const answered = (id) => EXAMPLE.steps[0].answers.find((a) => a.partner === id);
+    const recorded = (ids) => ({ ...EXAMPLE, steps: EXAMPLE.steps.map((s) => (s.step !== 1 ? s : { ...s, answers: s.answers.map(({ action, ...answer }) => (ids.includes(answer.partner) ? { ...answer, action } : answer)) })) });
     const played = async (ids) => {
       const { page } = await open(null, { routes: (c) => c.route("**/data/example-run.json", (route) => route.fulfill({ json: recorded(ids) })) });
       await page.evaluate(() => { location.hash = "#recorded-run"; });
@@ -540,17 +559,24 @@ export function choiceCases(h) {
       const one = await press(page, 1);
       if (one.systems.shown) await page.click("#systems summary");
       const opened = await look(page);
-      return { start, one, opened, two: await press(page, 2) };
+      await raiseLimit(page);
+      const two = await press(page, 2);
+      return { start, one, opened, two, compared: (await page.locator("#board-result .compare p").allTextContents()).map(plain) };
     };
     const all = await played(contractors);
     const less = await played(contractors.slice(1));
     const inside = [`Mendby sent each site the same sentence: “${request}”`, TURNED,
-      ...contractors.map((id) => `${NAMES[id]}: ${ran[id][0]}(${Object.entries(ran[id][1]).map(([key, value]) => `${key}: "${value}"`).join(", ")})`)];
+      ...contractors.map((id) => `${NAMES[id]}: ${answered(id).action.name}(${Object.entries(answered(id).action.args).map(([key, value]) => `${key}: "${value}"`).join(", ")})`)];
+    const read = (id) => EXAMPLE.priceLists[id].tradeNames[/; trade=([a-z_]+);/.exec(answered(id).text)[1]];
+    const note = EXAMPLE.priceLists.tamarack.tradeNotes[/; trade=([a-z_]+);/.exec(answered("tamarack").text)[1]];
+    const ONE_DECLINED = "One city order, read by three assistants into two price lists; one declined.";
     return [
+      [`three readings of one order: ${contractors.map((id) => `${all.one.rows[id].status} ${all.one.rows[id].offer.slice(0, 60)}`).join(" | ")}`, ["larkspur", "tamarack"].every((id) => all.one.rows[id].offer.includes(`Read as its “${read(id)}” Not usable: `)) && all.one.rows.thriftwell.status === "Declined"],
+      [`under the visit the city's words next to the line that they were read as: ${all.compared.join(" | ")}`, all.compared.length === 3 && all.compared[0] === `The city ordered: “${order}”` && all.compared[1] === `Tamarack Repairs' assistant read this as its “${read("tamarack")}”: ${note}.`],
       [`after step 1 the line is there, folded (${all.one.systems.title})`, !all.start.systems.shown && all.one.systems.shown && all.one.systems.title === SYSTEMS && !all.one.systems.open && all.one.systems.under],
       [`inside it: ${all.opened.systems.inside.join(" | ")}`, all.opened.systems.open && all.opened.systems.inside.join("|") === inside.join("|")],
       ["it stays after step 2", all.two.systems.shown && all.two.state === "picked"],
-      ["with one action not recorded there is no such line, and the one over it is there", !less.one.systems.shown && !less.two.systems.shown && less.two.state === "picked" && [all, less].every((s) => s.one.oneOrder === ONE_ORDER)],
+      ["with one action not recorded there is no such line, and the one over it is there", !less.one.systems.shown && !less.two.systems.shown && less.two.state === "picked" && all.one.oneOrder === `${ONE_DECLINED} Each through its site's own action: get_offer, price_job, quote.` && less.one.oneOrder === ONE_DECLINED],
     ];
   });
 
@@ -569,7 +595,7 @@ export function choiceCases(h) {
     return [
       [`its row: ${row.status} · ${row.offer}`, row.status === "Asked a question" && row.offer === `Its assistant asked instead of offering: “${QUESTION}”. This board takes offers only.` && row.note === ""],
       [`the other offers: ${one.answers}`, new RegExp(`^${contractors.length - 1} answered: ${contractors.length - 1} usable, \\$\\d+–\\$\\d+\\.$`).test(one.answers)],
-      [`under the contractors, of the two that have read the order: ${one.oneOrder} ${one.systems.title}`, one.oneOrder === "One city order, read by two assistants into two price lists." && one.systems.title === "The order and the two calls" && !two.systems.shown],
+      [`under the contractors, of the two that have read the order: ${one.oneOrder} ${one.systems.title}`, one.oneOrder === "One city order, read by two assistants into two price lists. Each through its site's own action: get_offer, price_job." && one.systems.title === "The order and the two calls" && !two.systems.shown],
       ["the path goes on", two.state === "picked"],
     ];
   });

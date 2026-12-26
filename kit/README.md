@@ -125,7 +125,7 @@ The receipt checks out.
   On the receipt: sample-glazier, offer sample-glazier-2027-01-11, 2027-01-13T14:00, $180.
 ```
 
-It exits with 0 when the receipt checks out and 1 when it does not. The check shows that the receipt was not changed and that its choice follows from the terms on it. It shows who gave those terms only when the parties signed them (see "Signed terms" below). The template's answer is not signed, and the check says so. The hash is of the receipt's canonical JSON: keys sorted, no whitespace, no newline at the end. `agree.mjs` writes exactly that text, so `sha256sum my-receipt.json` prints the same hash. A copy that was pretty-printed, or saved with a newline at the end, is still the same receipt, but its bytes differ, and so does `sha256sum` of the file. `kit/check.mjs` and the check page always hash the canonical form, whatever the layout of the file.
+It exits with 0 when the receipt checks out and 1 when it does not; a receipt of a repair visit whose signed offers name no order of the city's does not (see "Signed terms" below). The check shows that the receipt was not changed and that its choice follows from the terms on it. It shows who gave those terms only when the parties signed them (see "Signed terms" below). The template's answer is not signed, and the check says so. The hash is of the receipt's canonical JSON: keys sorted, no whitespace, no newline at the end. `agree.mjs` writes exactly that text, so `sha256sum my-receipt.json` prints the same hash. A copy that was pretty-printed, or saved with a newline at the end, is still the same receipt, but its bytes differ, and so does `sha256sum` of the file. `kit/check.mjs` and the check page always hash the canonical form, whatever the layout of the file.
 
 The same check runs in a browser. Build the check page and serve it. The second command keeps running:
 
@@ -214,6 +214,8 @@ node kit/check.mjs receipt.json --booking booking.json --party larkspur=https://
 
 The check works out what the contractor would sign for this receipt and compares it whole. It passes, "The receipt checks out, and the contractor's site signed the booking for it.", when they are the same, one of that site's keys made the signature and the rest of the receipt checks out. The receipt's hash is in the booking, so you need no other to compare with. A booking of another receipt, time, price or address fails it, and a line names the fields that differ; so does one that another key signed. The contractor signs the address it was given: it does not look up whether the violation is there.
 
+A receipt of a repair visit, one that names a violation or a job in a borough, also has to show what was priced: its contractors' signed offers name the city's order in `about`. With an offer that names none `kit/check.mjs` exits with 1, with keys and without: "This receipt does not show what was priced: the signed offer of larkspur names no city order." One with a kind of work in its place (`about.work`) is of an earlier form: a line says so, and the exit code stays what it was. The main site's check page goes by the same rule. That page also compares the receipt with the city's record, such as the violation's class and the text of its order, which the terminal does not have. The page that `kit/build.mjs` builds does neither. Receipts of other trades are checked as before.
+
 With no keys the check does not look at who signed, and says so. It still fails a receipt whose terms differ from the statement that lies next to them, and one with a booking that is not for it.
 
 A good signature shows that whoever holds that site's key stated these terms, with that date on them. It does not show that the site is a real business, that the key was not taken, that the date is the day it signed, or that the party would say the same now. The sample receipt is signed with the example keys of this repository (`parties/sites/*/private/key.json`). Anyone can read them, so those signatures show how the check works and nothing else. The sites online sign with other keys.
@@ -230,7 +232,8 @@ Every party publishes one open file about itself at this path, served with `Acce
 - `licence`: `{ label, number, register }`, a credential the party declares. It is a claim. A city register has no column for a company's website, so this file is how a site says "this license is mine". A reader looks the number up in the register its own rules name, and treats the result as a claim that the party made.
 - `keys`: the public keys the party signs its terms with (see "Signed terms" above). A party that does not sign leaves it out.
 - `sample: true` marks a demonstration party that is not a real business.
-- A role may add its own fields, such as the boroughs of a contractor and its price list: `trades`, its own names for the kinds of work it does, and `tradeNotes`, what belongs to each. Nothing private goes in this file.
+- A role may add its own fields, such as the boroughs of a contractor and its price list: `trades`, its own codes for the kinds of work it does, `tradeNames`, what people read in place of each code, and `tradeNotes`, what belongs to each. Nothing private goes in this file.
+- `tradeNames` is optional, and so is each name in it, a text of 1 to 40 characters: a code with no name is read by its own words with a capital letter, `small_carpentry` as "Small carpentry". A name is for people only. An offer carries the code in `work`, and that is what its signature covers.
 
 The sample contractor site in this repository publishes:
 
@@ -245,10 +248,19 @@ The sample contractor site in this repository publishes:
   "keys": [{ "kty": "OKP", "crv": "Ed25519", "x": "..." }],
   "licence": { "label": "Home improvement contractor license", "number": "SAMPLE-HIC-1001", "register": "sample register, not the city register" },
   "trades": ["plaster_paint", "doors_locks", "floors_tiles", "windows", "cabinets", "detectors", "roof_leaks"],
+  "tradeNames": {
+    "plaster_paint": "Plaster and paint",
+    "doors_locks": "Doors and locks",
+    "floors_tiles": "Floors and tiles",
+    "windows": "Windows",
+    "cabinets": "Cabinets",
+    "detectors": "Smoke and CO detectors",
+    "roof_leaks": "Roof leaks"
+  },
   "tradeNotes": {
     "plaster_paint": "walls and ceilings of plaster or drywall, and painting of any surface",
-    "doors_locks": "doors of every kind, with their frames, saddles, hinges, closers and locks",
-    "floors_tiles": "floors and floor coverings, and tiles on a floor or a wall",
+    "doors_locks": "doors of every kind, with their frames, saddles, hinges, closers and locks; not the door of a cabinet, an appliance or a mailbox",
+    "floors_tiles": "floors and floor coverings, and tiles on a floor or a wall; not caulking around a bathtub or a sink",
     "windows": "window sashes, panes, frames and sills, and window guards",
     "cabinets": "cabinets, counters and shelves in a kitchen or a bathroom",
     "detectors": "devices that detect smoke or carbon monoxide",
@@ -259,6 +271,14 @@ The sample contractor site in this repository publishes:
 ```
 
 For a party that agents talk to through the agent-network browser runtime, with an assistant on its page, shared actions and its own booking window, start from the full templates in `parties/templates/` instead of the three-file one. The repair board takes a contractor only from such a site: [Connect a contractor](../parties/README.md#connect-a-contractor) goes through it step by step.
+
+### If your party is already up
+
+The changes of late December 2026 ask nothing of a party made from this kit:
+
+- The party format, the receipts and the solver are the same. A party file without `tradeNames` and an answer from the three-file template keep passing as they did, and so do the receipts you have, but for one kind: the terminal check now turns down a receipt of a repair visit whose signed offers name neither the city's order nor a kind of work.
+- `kit/accord-party.schema.json` knows one more optional field, `tradeNames`. Add it when your party has a price list and you want people to read "Doors and locks" instead of `doors_locks`.
+- If your code asks the sample contractors for offers, send the city's order with each request, in `order`. With none they still give the price and the times, but the answer has no `signed`, so a receipt with it fails a check that names them in `--party`. [What changed for a site that is already running](../parties/README.md#what-changed-for-a-site-that-is-already-running) says more.
 
 ## Open read: violations by address
 

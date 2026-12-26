@@ -21,7 +21,7 @@ const SITES = path.join(ROOT, "parties", "sites");
 const CONTRACTORS = ["larkspur", "tamarack", "thriftwell"];
 const FILES = { ...Object.fromEntries(CONTRACTORS.map((id) => [id, ["key.json", "terms.json"]])), "tenant-door": ["door.json", "key.json"] };
 const read = async (...parts) => JSON.parse(await readFile(path.join(...parts), "utf8"));
-const job = () => ({ trade: "plaster_paint", borough: "BROOKLYN", correctBy: addDays(todayIn(), 20) });
+const job = () => ({ trade: "plaster_paint", borough: "BROOKLYN", correctBy: addDays(todayIn(), 20), order: "PAINT THE PLASTERED SURFACES" });
 const run = promisify(execFile);
 const makeKey = (folder) => run(process.execPath, [path.join(ROOT, "parties", "make-key.mjs"), folder]);
 

@@ -13,6 +13,12 @@ export async function idle(page, { timeout = 45_000 } = {}) {
     await page.waitForTimeout(100);
   }
 }
+// Every offer is over the owner's limit, as at the start of the example run: the board has said which limit helps, and its
+// button gives that one. Then the tenant's door can be asked about.
+export async function raiseLimit(page) {
+  await page.locator("#board-result .choice", { hasText: "Set limit to $" }).first().click();
+  await page.waitForFunction(() => !document.querySelector('#board [data-step="2"]').disabled, null, { timeout: 15_000 });
+}
 export const noError = (errors) => [`no page error (${errors.join("; ")})`, !errors.length];
 
 // h: what run.mjs has: the main site's address, the browser, the scripted model, its watch on the pages' policy.
@@ -89,7 +95,7 @@ export function byHand({ MAIN, MODEL, router, browser, watchPolicy }) {
             focused: el.contains(document.activeElement) };
         });
         await onCard?.(seen);
-        await card.locator(`button[data-d="${answer}"], [data-open-window]`).first().click();
+        await card.locator(`button[data-d="${typeof answer === "function" ? answer(seen) : answer}"], [data-open-window]`).first().click();
         cards.push({ ...seen, after: await page.evaluate(() => ({ focus: document.activeElement.id || document.activeElement.className || document.activeElement.tagName, chat: Boolean(document.activeElement.closest?.("#agent-app")) })) });
         continue;
       }

@@ -195,8 +195,8 @@ test("the copy's age: plain at 1 and 3 days, a warning at 10; counters keep goin
   });
 });
 
-test("three examples of the day, a door, a public hall and an overdue one, in three boroughs: picked with no request when meta.json names them, open with one each", { skip }, async (t) => {
-  for (const offset of [0, 1, 10, 20]) {
+test("three examples of the day, a kitchen cabinet (plaster in a copy built before there was such a kind), a public hall and an overdue one, in three boroughs: picked with no request when meta.json names them, open with one each", { skip }, async (t) => {
+  for (const offset of [0, 1, 10, 20, 25]) {
     const c = await openCopy(atNoon(copyDay, offset));
     const start = c.requests;
     const examples = await c.examples();
@@ -213,7 +213,16 @@ test("three examples of the day, a door, a public hall and an overdue one, in th
     }
     assert.ok(visits.every((v) => v.plan.offered));
     const [door, hall, overdue] = visits;
-    assert.ok(!wholeBuilding(door.apartment) && door.class !== "A" && door.daysLeft >= 5, door.id);
+    // A cabinet of class A only on a day when none of class B or C is among the candidates.
+    if (c.meta.layout >= 6 && door.class === "A") {
+      for (const e of c.meta.example_visits.cabinet) {
+        const v = (await c.building({ id: e.buildingid, file: e.file })).violations.find((x) => x.id === e.violationid);
+        assert.ok(v.class === "A" || v.daysLeft < 5, `${door.id} of class A, and ${v.id} of class ${v.class} fits, too`);
+      }
+    }
+    if (c.meta.layout >= 6) assert.ok(door.work.title === "Cabinet or counter" && /CABINETS? (AT|IN)\b.*KITCHEN/.test(door.text) && / · a kitchen cabinet, due /.test(examples[0].label), door.id);
+    else assert.notEqual(door.class, "A", door.id);
+    assert.ok(!wholeBuilding(door.apartment) && door.daysLeft >= 5, door.id);
     assert.ok(wholeBuilding(hall.apartment) && /PUBLIC HALL/.test(hall.text) && hall.daysLeft >= 5, hall.id);
     assert.ok(!wholeBuilding(overdue.apartment) && overdue.overdue, overdue.id);
     t.diagnostic(`${offset} days on: ${examples.map((e) => e.label).join("; ")}`);
@@ -326,7 +335,7 @@ test("every record of the copy: no word of a report the copy does not have, a vi
     }
   }
   // The build counts by the same rules; a copy of an earlier layout was counted before the last of them.
-  const counted = c.meta.layout >= 5 ? Object.keys(n) : ["owner_reported", "reported_before_notice", "order_to_vacate"];
+  const counted = c.meta.layout >= 6 ? Object.keys(n) : ["owner_reported", "reported_before_notice", "order_to_vacate"];
   if (c.meta.counts) for (const k of counted) assert.equal(n[k], c.meta.counts[k], k);
   t.diagnostic(`the city's date of the owner's report ${dated ? "is in the copy" : "is not in the copy"}; ${JSON.stringify(n)}`);
 });

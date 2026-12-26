@@ -79,6 +79,10 @@ export function copyLead(meta, today) {
     + `from the city's own records of ${shortDate(Number.isNaN(portal.getTime()) ? meta.copied_at_new_york.slice(0, 10) : nyToday(portal), today)}.`;
 }
 
+// An address with no building in the copy: what that says of it, on the page and to an assistant alike.
+export const notListed = (meta, today) => `No building is listed under this address in this copy (violations with a date to correct from ${shortDate(meta.scope_cutoff, today)} on). `
+  + "This does not mean it has none: the city lists some buildings under another street or number, and older violations are only on the city's page.";
+
 // The numbers of a building's list (counts of a building), each with its words. The owner's report in time keeps a
 // violation out of the overdue ones (reportedInTime of describeViolation).
 export const countsWords = ({ total, planable, overdue, ownerReported }) => [
@@ -89,14 +93,21 @@ export const countsWords = ({ total, planable, overdue, ownerReported }) => [
 ];
 
 // The examples of the day are three ways to a repair visit, one violation of each kind:
-//   door     an apartment, class B or C, with time before the deadline: three yeses
+//   cabinet  a kitchen cabinet in an apartment, with time before the deadline: three yeses, and an order that the
+//            contractors' price lists name in different ways or not at all. Class B or C: the build of the copy lists
+//            those of class A, non-hazardous, after all the others, for a day when there is no other
 //   hall     a public hall, with no tenant's door to ask about: two yeses
 //   overdue  an apartment, the deadline has passed: the earliest visit
+// and in place of the cabinet, on a day when the copy has none or was built before there was such a kind:
+//   door     plaster or paint in an apartment, class B or C, with time before the deadline
 // is: whether a violation a visit can be planned for is of the kind, among those whose text names a
 // plain trade; left: whether it still is with so many days left; says: what the button says after the
 // address. copy/build_copy.py picks the candidates by the same rules.
 const PAINT = /PLASTER|PAINT/;
+// The cabinet itself and not its door, nor what is at it or in it ("COUNTERTOP AT SINK CABINET").
+const CABINET = /\b(?:SECURE THE LOOSE|REPAIR OR REPLACE THE BROKEN OR DEFECTIVE) (?:(?!(?:AT|OF|TO|ON|IN|UNDER|AROUND|INSIDE|COUNTER|SHELF)\b)[A-Z]+ ){0,4}CABINETS? (?:AT|IN)\b/;
 const EXAMPLES = {
+  cabinet: { is: (v) => !wholeBuilding(v.apartment) && v.class !== "A" && CABINET.test(v.text) && /KITCHEN/.test(v.text) && !/DOOR|DRAWER/.test(v.text), left: (days) => days >= 5, says: (due) => `a kitchen cabinet, due ${shortDate(due, due)}` },
   door: { is: (v) => !wholeBuilding(v.apartment) && v.class !== "A" && PAINT.test(v.text), left: (days) => days >= 5, says: (due) => `plaster in an apartment, due ${shortDate(due, due)}` },
   hall: { is: (v) => wholeBuilding(v.apartment) && /PUBLIC HALL/.test(v.text) && /PLASTER|PAINT|DOOR|FLOOR|TILE/.test(v.text), left: (days) => days >= 5, says: () => "public hall, no tenant's door" },
   overdue: { is: (v) => !wholeBuilding(v.apartment) && PAINT.test(v.text), left: (days) => days < 0, says: (due, days) => `overdue ${plural(-days, "day")}` },
@@ -107,6 +118,7 @@ const EXAMPLES = {
 export function pickVisits(candidates, today) {
   const picked = [];
   for (const [kind, { left, says }] of Object.entries(EXAMPLES)) {
+    if (kind === "door" && picked.length) continue;
     const e = candidates[kind]?.find((x) => left(daysBetween(today, x.correct_by)) && !picked.some((p) => p.boro === x.boro));
     if (!e) continue;
     const address = `${e.housenumber} ${shortStreet(e.streetname)}, ${titleCase(e.boro)}`;
@@ -348,6 +360,38 @@ function likeness(typed, street) {
   return (n === 1 && name >= 4) || (n === 2 && long) || inStep(shortens) ? 1 : 0;
 }
 
+// ---- an address with more or less in it than the copy has ----
+
+// Whether the words after a street of the copy name a neighborhood ("55-25 98th St Corona") and not another street, as in
+// Riverside Drive and Riverside Drive West, or Bowery and Bowery Bay Boulevard. So the first of them may not be a kind or a side of
+// street, also with a slip in it, a part of one (SR is a service road), a number or a letter, except in these neighborhoods
+// (St Albans is read as "STREET ALBANS"); and after a street with no kind of its own the last may not be a kind.
+const SIDE_PLACES = /^(?:EAST (?:ELMHURST|FLATBUSH|HARLEM|TREMONT|VILLAGE|WILLIAMSBURG)|WEST (?:BRIGHTON|FARMS|HARLEM|VILLAGE)|NORTH (?:CORONA|RIVERDALE)|SOUTH (?:BEACH|BRONX|JAMAICA|OZONE PARK|RICHMOND HILL|SLOPE)|STREET (?:ALBANS|GEORGE)|BROAD CHANNEL)$/;
+const ofStreet = (word) => /^(?:\d.*|[A-Z]|SR|SERVICE|EXT(?:ENSION)?|LANDING|WALK|BRIDGE|TUNNEL|TRANSVERSE)$/.test(word) || KIND_WORDS.has(word) || [...KIND_WORDS].some((kind) => kind.length > 3 && slips(word, kind) === 1);
+const namesPlaceAfter = (street, words) => SIDE_PLACES.test(words.join(" "))
+  || !(ofStreet(words[0]) || (!STREET_TYPES.has(street.at(-1)) && STREET_TYPES.has(words.at(-1))));
+
+// House numbers in Queens have a hyphen before the last two digits, and people leave it out: "5525" is "55-25".
+const withHyphen = (number) => (/^\d{4,5}$/.test(number ?? "") ? `${number.slice(0, -2)}-${number.slice(-2)}` : null);
+
+// Whether an answer of the city's address service, a number and a street, is the address that was typed (read): the kind of
+// street may have been left out, and an apartment or a neighborhood may stand after it.
+function sameAddress(a, { number, street }) {
+  const plain = (n) => String(n).toUpperCase().replace(/[ -]/g, "");
+  if (!number || !street || plain(number) !== plain(a.number)) return false;
+  const whole = normStreet(street).split(" "), typed = a.street.split(" ");
+  const names = STREET_TYPES.has(whole.at(-1)) && whole.length > 1 ? [whole, whole.slice(0, -1)] : [whole];
+  return names.some((name) => typed.some((_, i) => {
+    const after = typed.slice(i + 1);
+    return streetKey(typed.slice(0, i + 1).join(" ")) === streetKey(name.join(" "))
+      && (!after.length || (name === whole && (BARE_APARTMENT.test(after.join(" ")) || namesPlaceAfter(whole, after))));
+  }));
+}
+
+// An address as it was typed, without the apartment or the floor named in it.
+export const withoutApartment = (text) => String(text).replace(new RegExp(APARTMENT, "i"), " ").replace(new RegExp(FLOOR, "gi"), " ")
+  .replace(/\s+/g, " ").replace(/ ?,(?: ?,)*/g, ",").replace(/^[ ,]+|[ ,]+$/g, "");
+
 // ---- violations ----
 
 export function correctBy(v) {
@@ -363,10 +407,11 @@ export function compileDictionaries({ statusMap, workTypes, streetAliases }) {
     aliasNames.set(key, a.name.toUpperCase());
     aliases.get(key).push({ borough: a.borough, key: streetKey(normStreet(a.street)) });
   }
-  const titles = Object.fromEntries(Object.entries(workTypes.titles).map(([type, list]) => [type, list.map((x) => ({ title: x.title, any: x.any.map((p) => new RegExp(p)) }))]));
+  const regExps = (patterns = []) => patterns.map((p) => new RegExp(p));
+  const titles = Object.fromEntries(Object.entries(workTypes.titles).map(([type, list]) => [type, list.map(({ title, any, work }) => ({ title, any: regExps(any), work: regExps(work) }))]));
   const [names, common] = ["any", "unless"].map((k) => workTypes.apartment_in_text[k].map((p) => new RegExp(p)));
   return {
-    statusMap, workTypes, rules, titles, aliases, aliasNames,
+    statusMap, workTypes, rules, titles, workEndsAt: new RegExp(`\\b(?:${workTypes.work_ends_at.join("|")})\\b`), aliases, aliasNames,
     namesApartment: (text) => names.some((re) => re.test(text)) && !common.some((re) => re.test(text)),
     reportedIf: new RegExp(statusMap.unknown_status.reported_if),
     unless: new RegExp(statusMap.unknown_status.unless),
@@ -395,13 +440,14 @@ export function statusOf(status, dicts, certified, issued) {
 const plainText = (description) => String(description || "").toUpperCase().replace(/\u001a/g, " ");
 
 // The kind of work, by the first rule of work-types.json whose pattern matches the text, or
-// whose order numbers have the record's. title: the name of the work, for the few of a kind that have one.
+// whose order numbers have the record's. title: the name of the work, for the kinds that have names in the list.
 export function workTypeOf(description, dicts, orderNumber) {
   const text = plainText(description);
   for (const rule of dicts.rules) {
     if (!rule.any.some((re) => re.test(text)) && !rule.orders.includes(String(orderNumber ?? ""))) continue;
     if (rule.type === null) return { type: null, verdict: "unmatched", label: "Not a repair job", notRepair: true };
-    const title = dicts.titles[rule.type]?.find((x) => x.any.some((re) => re.test(text)))?.title;
+    const [work] = text.split(dicts.workEndsAt, 1);
+    const title = dicts.titles[rule.type]?.find((x) => x.any.some((re) => re.test(text)) || x.work.some((re) => re.test(work)))?.title;
     return { type: rule.type, ...dicts.workTypes.types[rule.type], ...(title ? { title } : {}) };
   }
   return { type: null, verdict: "unmatched", label: "Not in the repair list", notRepair: false };
@@ -605,7 +651,7 @@ export function violationWords(v, { today, dicts, officialUrl }) {
       : st.without_definition ?? "The city's glossary gives no definition of this status." },
     noReport: byDate && v.certified === "" ? { text: "The city's record shows no report from the owner that this is corrected.", links: {} }
       : byDate && v.certified === undefined ? { text: "This copy does not say whether the owner has reported a correction: see the city's page.", links: { "see the city's page": officialUrl } } : null,
-    reading: v.work.licence_register ? `Mendby's reading of the city's text: ${v.work.label.toLowerCase()}. A contractor needs a ${v.work.licence_register}.` : null,
+    reading: v.work.licence_register ? `For this work a contractor needs a ${v.work.licence_register} (Mendby's reading of the city's text).` : null,
   };
 }
 
@@ -703,6 +749,7 @@ export class NycCopy {
     const buildings = [...this.meta.examples].sort((a, b) => a.violations - b.violations);
     const found = {};
     for (const [kind, { is, left }] of Object.entries(EXAMPLES)) {
+      if (kind === "door" && found.cabinet) continue;
       for (const e of buildings.filter((x) => !Object.values(found).some(([f]) => f.boro === x.boro))) {
         const { violations } = await this.building({ id: String(e.buildingid), file: e.file });
         const v = violations.filter((x) => x.plan.offered && is(x) && left(x.daysLeft)).at(-1);
@@ -755,22 +802,47 @@ export class NycCopy {
     // A house behind another one or in front of it has that in its number: "187 REAR" on Hester Street.
     const [, side, street] = a.street.match(/^(REAR|FRONT) (.+)$/) ?? [];
     const readings = a.number && side ? [a, { ...a, number: `${a.number} ${side}`, street: normStreet(street) }] : [a];
-    const has = (name) => this.streetKeys.has(streetKey(name));
     for (const r of readings) {
-      if (has(r.street)) return r;
-      const words = r.street.split(" ");
-      for (const n of [1, 2]) {
-        const before = words.slice(0, -n).join(" "), apartment = words.slice(-n).join(" ");
-        if (BARE_APARTMENT.test(apartment) && has(before)) return { ...r, street: before, apartment: a.apartment ?? apartment };
-      }
+      const known = this.onStreet(r);
+      if (known) return known;
     }
     return a;
+  }
+
+  // The address when its street is one of the copy, with an apartment that stands right after it told apart; else null.
+  onStreet(a) {
+    const has = (name) => this.streetKeys.has(streetKey(name));
+    if (has(a.street)) return a;
+    const words = a.street.split(" ");
+    for (const n of [1, 2]) {
+      const before = words.slice(0, -n).join(" "), apartment = words.slice(-n).join(" ");
+      if (BARE_APARTMENT.test(apartment) && has(before)) return { ...a, street: before, apartment: a.apartment ?? apartment };
+    }
+    return null;
+  }
+
+  // The address without the neighborhood written after its street with no comma, up to three words of it, when the rest is
+  // a street of the copy; else null.
+  withoutPlace(a) {
+    const words = a.street.split(" ");
+    for (let n = 1; n <= 3 && n < words.length; n++) {
+      const known = this.onStreet({ ...a, street: words.slice(0, -n).join(" ") });
+      if (!known) continue;
+      // Of "East New York" the last two words have been read as the city.
+      if (a.boroSoft && n === 1 && words.at(-1) === "EAST") return { ...known, boro: "3", boroSoft: false };
+      return namesPlaceAfter(known.street.split(" "), words.slice(-n)) ? known : null;
+    }
+    return null;
   }
 
   // Buildings of the copy that match the typed text, best first. fit: 2 same number, 1 inside
   // the range, 0 only the start of a number (a suggestion while typing).
   suggest(text, limit = 8) {
-    const a = this.read(text);
+    return this.matching(this.read(text), limit);
+  }
+
+  // The same for an address already read.
+  matching(a, limit = 8) {
     if (!a.street) return [];
     const key = streetKey(a.street);
     const pool = new Set(this.byStreet.get(key) || []);
@@ -803,11 +875,16 @@ export class NycCopy {
     return scored.slice(0, limit).map((p) => ({ ...p.x, fit: p.fit, label: this.label(p.x) }));
   }
 
+  // The borough that a typed address names, or its ZIP code does; undefined when neither says.
+  typedBoro(a) {
+    return (!a.boroSoft && a.boro) || this.fileNames.map((name) => name.split("-")).find(([, zip]) => zip === a.zip)?.[0];
+  }
+
   // The street of the copy that a typed one, not in it, is but for a slip or a shortened word (likeness): { name, address },
   // the address being the typed one with that street. null when there is none, or more than one, in the typed borough or the
   // ZIP code's. a: a typed address, read.
   streetMeant(a) {
-    const boro = (!a.boroSoft && a.boro) || this.fileNames.map((name) => name.split("-")).find(([, zip]) => zip === a.zip)?.[0];
+    const boro = this.typedBoro(a);
     const streets = [...this.byStreet.values()].map((list) => [this.streetNames[list[0].street], this.streetWords[list[0].street], list]);
     for (const [key, to] of this.dicts.aliases) {
       const name = this.dicts.aliasNames.get(key);
@@ -839,24 +916,77 @@ export class NycCopy {
     return { name, address: `${a.number} ${name}${unit ?? ""}${place && `, ${place}`}` };
   }
 
-  // The answer to a typed address: found, with the apartment when the text names one, or one of four
-  // different "not found" answers; with a street that is not in the copy, the one it may be (street: streetMeant).
+  // The buildings of Queens at an address whose house number was typed without its hyphen: { hits, note }, the note for the
+  // visitor; null when there are none. With no borough typed, not where the number may as well be of another one's street
+  // of that name: the copy has that street there with numbers as high.
+  hyphened(a) {
+    const number = withHyphen(a.number), queens = { ...a, number, boro: "4", boroSoft: false };
+    if (!number || (a.boro && a.boro !== "4" && !a.boroSoft)) return null;
+    const hits = this.matching(queens).filter((h) => h.fit > 0);
+    if (!hits.length) return null;
+    const elsewhere = (this.byStreet.get(streetKey(a.street)) ?? []).filter((x) => this.boroOf(x) !== "4" && parseNumber(x.hi)?.[0] >= Number(a.number));
+    if (!a.zip && a.boro !== "4" && elsewhere.length) return null;
+    return { hits, note: `Showing ${number} ${this.streetNames[hits[0].street]}, Queens: house numbers in Queens are written with a hyphen.` };
+  }
+
+  // The answer to a typed address: found, with the apartment when the text names one and a note when the building was
+  // found by another writing of its number, or one of four different "not found" answers; with a street that is not in the
+  // copy, the one it may be (street: streetMeant).
   async find(text) {
     await this.loadBuildings();                            // its ZIP codes count as the city's
-    const a = this.read(text);
+    let a = this.read(text);
     if (a.outside) return { kind: "outside", address: a, why: a.outside };
     if (!a.number || !a.street) return { kind: "unparsed", address: a };
-    const hits = this.suggest(text).filter((h) => h.fit > 0);
-    if (!hits.length) return this.knowsStreet(a.street) ? { kind: "none", address: a } : { kind: "no-street", address: a, street: this.streetMeant(a) };
-    return { kind: "found", hits, apartment: a.apartment, building: await this.building(hits[0]) };
+    let hits = this.matching(a).filter((h) => h.fit > 0), note = null;
+    if (!hits.length && !this.knowsStreet(a.street)) {
+      const street = this.streetMeant(a), known = street ? null : this.withoutPlace(a);
+      if (!known) return { kind: "no-street", address: a, street };
+      a = known;
+      hits = this.matching(a).filter((h) => h.fit > 0);
+    }
+    if (!hits.length) ({ hits, note } = this.hyphened(a) ?? { hits, note });
+    if (!hits.length) return { kind: "none", address: a };
+    return { kind: "found", hits, note, apartment: a.apartment, building: await this.building(hits[0]) };
+  }
+
+  // What the city's address service says of a typed address (answers: askCity in city-address.js). null when none of its
+  // answers is that address; else { at, hits }: the address as the service has it, and the copy's buildings with its
+  // number of the building, the one with the most violations first, or none.
+  async atCity(text, answers) {
+    await this.loadBuildings();
+    const a = this.read(text), boro = this.typedBoro(a);
+    const same = answers.map((x) => ({ ...x, boro: BOROS[x.boro.toUpperCase()] })).filter((x) => sameAddress(a, x) && x.boro && (!boro || x.boro === boro))
+      .sort((x, y) => (y.zip === a.zip) - (x.zip === a.zip));
+    if (!same.length) return null;
+    const at = ({ number, street, boro: b, zip }) => `${(b === "4" && withHyphen(number)) || number} ${street}, ${BORO_NAMES[b]} ${zip}`.trim();
+    for (const x of same) {
+      const hits = await this.byBin(x);
+      if (hits.length) return { at: at(x), hits };
+    }
+    return { at: at(same[0]), hits: [] };
+  }
+
+  // The city's number of a building is in the files of the violations, which are by borough and ZIP code. Some buildings of
+  // the copy have none, or one of zeros: they are found by the same house number on the same street.
+  async byBin({ bin, boro, zip, number, street }) {
+    const ids = new Set();
+    for (const f of /^[1-5](?!0{6})\d{6}$/.test(bin) ? await Promise.all(this.fileNames.filter((name) => `${name}-`.startsWith(`${boro}-${zip}-`)).map((name) => this.file(name))) : []) {
+      const i = f.building_fields.indexOf("bin");
+      for (const [id, b] of Object.entries(f.buildings)) if (b.address[i] === bin) ids.add(id);
+    }
+    const hits = this.list.filter((x) => ids.has(x.id)).sort((x, y) => y.violations - x.violations).map((x) => ({ ...x, fit: 2, label: this.label(x) }));
+    return hits.length ? hits : this.matching({ number, street: normStreet(street), boro, zip: null }).filter((h) => h.fit === 2);
+  }
+
+  async file(name) {
+    if (!this.files.has(name)) this.files.set(name, await this.get(`violations/${name}.json`));
+    return this.files.get(name);
   }
 
   // One building: a hit from suggest(), or an example from examples() (its file is known, so
   // the list of buildings is not needed).
   async building(x) {
-    const name = typeof x.file === "string" ? x.file : this.fileNames[x.file];
-    if (!this.files.has(name)) this.files.set(name, await this.get(`violations/${name}.json`));
-    const f = this.files.get(name);
+    const f = await this.file(typeof x.file === "string" ? x.file : this.fileNames[x.file]);
     const b = f.buildings[x.id];
     if (!b) return null;
     const address = Object.fromEntries(f.building_fields.map((k, i) => [k, b.address[i]]));

@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { newKey, publicKey, signStatement } from "../parties/lib/sign.js";
+import { raiseLimit } from "./by-hand.mjs";
 import { pressPlan } from "./press-plan.mjs";
 import { withSum } from "./scripted-router.mjs";
 
@@ -311,7 +312,7 @@ export function keptCases(h) {
     await start();
     await press(page, 1);
     for (const id of CONTRACTORS) await answer(page, id);
-    await page.waitForFunction(() => !document.querySelector('[data-step="2"]').disabled, null, { timeout: 20_000 });
+    await raiseLimit(page);
     await h.slide(page, 100);
     out.during = await look(page);
     out.keptDuring = await kept(page);
@@ -413,7 +414,7 @@ export function keptCases(h) {
         const named = asked.filter((e) => e.url.startsWith("https://api.otari.ai/"));
         const run = /^mendby-(\w+-\d+)-front$/.exec(named.map((e) => e.conversation).find((id) => /-front$/.test(id)) ?? "")?.[1];
         return [
-          [`the count is of the calls since the page was loaded, and says so: ${lines.join(" | ")}`, /^Model calls so far: 4 — .+ on Qwen3\.8 Flash, the trial model Mendby pays for\. /.test(lines[0])
+          [`the count is of the calls since the page was loaded, and says so: ${lines.join(" | ")}`, /^Model calls for this repair: 4 —.+ on Qwen3\.8 Flash, the trial model Mendby pays for\. /.test(lines[0])
             && lines.slice(1).every((line) => line.startsWith("Model calls since the page was loaded again: 2 — 1 by Mendby's assistant to send the requests, 1 by the other sites' assistants to read them. "))
             && / on alibaba\/qwen3\.8-flash, your Otari key\. /.test(lines[2])],
           [`right after a load there are none, and no line (${[one, two, three].map((x) => x.after.count).join("")})`, [one, two, three].every((x) => x.after.count === "")],
@@ -538,7 +539,7 @@ export function keptCases(h) {
         [`an offer that was refused is not kept (${a.before.rows.larkspur})`, a.before.rows.larkspur.startsWith("Offer refused") && !a.kept?.includes("offer=LK-") && a.kept?.includes("offer=TW-")],
         [`after the page was loaded its contractor waits to be asked, and the rest is there (${a.after.rows.larkspur}; ${a.after.message})`, a.after.rows.larkspur === "Waiting: " && OTHERS.every((id) => a.after.rows[id] === a.before.rows[id])
           && a.after.message === BACK && onlyKeys(a.after, OTHERS)],
-        [`so it is after a card that the visitor declined (${a.declined.rows.larkspur})`, a.declined.rows.larkspur === "Declined: " && a.declinedAfter.rows.larkspur === "Waiting: " && a.declinedAfter.message === BACK],
+        [`so it is after a card that the visitor declined (${a.declined.rows.larkspur})`, a.declined.rows.larkspur === "You declined: " && a.declinedAfter.rows.larkspur === "Waiting: " && a.declinedAfter.message === BACK],
         [`and step 1 asks it, and takes its offer (${a.taken.rows.larkspur})`, a.taken.rows.larkspur.startsWith("Offer received") && a.taken.next === "2"],
       ],
     },

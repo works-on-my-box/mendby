@@ -109,22 +109,22 @@ test("on 2,000 made deals every offer that fits alone is named once, and a limit
   assert.ok(named > 800 && never > 200 && named - never > 200, `${named} named, ${never} of them with no limit`);
 });
 
-test("in words: when, how much later its work is finished and how much less it costs; or why the code never picks it", () => {
+test("in words: when, how much later and how much less it costs; or why the code never picks it", () => {
   const picked = "2026-12-28T13:00";
   const say = (o) => alsoFitsWords({ contractor: "Sample Tamarack Repairs", window: "2026-12-31T09:00", usd: 219, laterDays: 5, lessUsd: 71, limitBelow: 290, behind: null, ...o }, picked).replaceAll("\u00a0", " ");
-  assert.equal(say({}), "Also fits: Tamarack Repairs, Thu, Dec 31, 9 AM, $219 — finished 5 days later, $71 less.");
-  assert.match(say({ laterDays: 1 }), / — finished 1 day later, \$71 less\.$/);
-  assert.match(say({ laterDays: 0 }), / — finished the same day, \$71 less\.$/);
-  assert.equal(say({ window: "2027-01-02T09:00" }), "Also fits: Tamarack Repairs, Sat, Jan 2, 9 AM, $219 — finished 5 days later, $71 less.");
+  assert.equal(say({}), "Also fits: Tamarack Repairs, Thu, Dec 31, 9 AM, $219 — 5 days later, $71 less.");
+  assert.match(say({ laterDays: 1 }), / — 1 day later, \$71 less\.$/);
+  assert.match(say({ laterDays: 0 }), / — the same day, \$71 less\.$/);
+  assert.equal(say({ window: "2027-01-02T09:00" }), "Also fits: Tamarack Repairs, Sat, Jan 2, 9 AM, $219 — 5 days later, $71 less.");
   // No cheaper than the picked one: at any limit that takes it, the picked one or another comes first.
   for (const lessUsd of [0, -15.5]) assert.equal(say({ usd: 290 - lessUsd, lessUsd, limitBelow: null }), `Also fits: Tamarack Repairs, Thu, Dec 31, 9 AM, $${290 - lessUsd} — later and no cheaper, so the code never picks it.`);
   assert.match(say({ window: "2026-12-28T15:00", laterDays: 0, lessUsd: 0, limitBelow: null }), / — later and no cheaper, /);
   assert.match(say({ window: picked, laterDays: 0, lessUsd: 0, limitBelow: null }), / — at the same time and no cheaper, /);
-  // Its first visit is sooner, and its work is finished later, on a second one.
-  assert.match(say({ window: "2026-12-28T09:00", lessUsd: 0, limitBelow: null }), / — finished later and no cheaper, /);
+  // Its first visit is sooner, and its work is done later, on a second one.
+  assert.match(say({ window: "2026-12-28T09:00", finishDays: 6, lessUsd: 0, limitBelow: null }), / — needs a second visit, done later by its offer and no cheaper, /);
   // Cheaper than the picked one, and a third offer that is sooner costs no more.
   assert.equal(say({ usd: 250, lessUsd: 40, limitBelow: null, behind: "Sample Larkspur Repairs" }),
-    "Also fits: Tamarack Repairs, Thu, Dec 31, 9 AM, $250 — finished 5 days later, $40 less. Larkspur Repairs is sooner and costs no more, so the code never picks it.");
+    "Also fits: Tamarack Repairs, Thu, Dec 31, 9 AM, $250 — 5 days later, $40 less. Larkspur Repairs is sooner and costs no more, so the code never picks it.");
 });
 
 // A board on this day with the offers of the three sample contractors as their sites give them, and the

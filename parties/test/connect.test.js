@@ -123,7 +123,8 @@ test("a fourth contractor on your computer, by the README: its offer wins, it bo
 
 test("a contractor that runs its own site: the main site's side builds with its party file, address and public key alone", async () => {
   const [theirs, dir] = [await clone("theirs"), await clone("main")];
-  await addFernhill(theirs, { sample: undefined });
+  // Its price list has no names for people: a profile written before there were any.
+  await addFernhill(theirs, { sample: undefined, tradeNames: undefined });
   // Only so that this day's visit is the same as in the first test; not part of connecting.
   for (const rel of ["parties/sample-register.json", "parties/sites/tenant-door/private/door.json"]) await cp(path.join(theirs, rel), path.join(dir, rel));
   // Step 1 of the contractor's: the other folders go, and of the tenant's page its party file stays.
@@ -140,6 +141,8 @@ test("a contractor that runs its own site: the main site's side builds with its 
   // The line about the sides is only on a sample's page; what the template's functions do is on every page.
   const page = await readFile(path.join(built, "public/index.html"), "utf8");
   assert.ok(!page.includes('class="sides"') && page.includes('<section class="in-visit"') && !page.includes("{{"), page);
+  assert.equal("tradeNames" in file, false);
+  assert.deepEqual([...page.matchAll(/<dt>([^<]+)<\/dt><dd>[^<]*<\/dd>/g)].map((m) => m[1]).slice(0, 3), ["Painting", "Doors", "Odd jobs"], "each line by its own words");
 
   const site = path.join(dir, "parties/sites/fernhill");
   await mkdir(site);
@@ -222,6 +225,11 @@ test("slips that a browser would show only as a contractor that never answers st
     await stops(/tradeNotes says for every one of the trades, and for nothing else, what belongs to it, in up to 200 characters/, { profile: { tradeNotes } });
   }
   await stops(/names may not contain quotes/, { profile: { tradeNotes: { ...party.tradeNotes, doors: "doors & locks" } } });
+  // A name for a line that is not there, or one that nobody could read.
+  for (const tradeNames of [null, ["Doors"], "Doors", { roofs: "Roofs" }, { doors: " " }, { doors: 5 }, { doors: "x".repeat(41) }]) {
+    await stops(/tradeNames gives trades, and nothing else, a name for people, in up to 40 characters/, { profile: { tradeNames } });
+  }
+  await stops(/names may not contain quotes/, { profile: { tradeNames: { doors: "Doors & locks" } } });
   for (const decline of ["doors", "No quote", 5]) await stops(/decline is a word of the same kind that is none of the trades/, { profile: { decline } });
   for (const trades of [["painting", "Doors"], ["painting", "doors", "doors"]]) await stops(/trades are lower case words joined by _, each once/, { profile: { trades } });
   for (const offerAction of [{ name: "book_visit" }, { name: "Price job" }, { trade: "borough" }, { trade: "order" }, { correctBy: "due`" }, { price: "usd" }]) await stops(/offerAction has name, trade, borough and correctBy/, { profile: { offerAction } });

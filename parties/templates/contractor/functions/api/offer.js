@@ -1,5 +1,5 @@
-// POST /api/offer { trade, borough, correctBy } -> this contractor's sealed offer, signed, and the
-// signed list of its times for the tenant's page.
+// POST /api/offer { trade, borough, correctBy, order } -> this contractor's sealed offer, signed for that
+// order of the city, and the signed list of its times for the tenant's page. With no order: the offer, unsigned.
 import party from "../../party.json" with { type: "json" };
 import key from "../../private/key.json" with { type: "json" };
 import terms from "../../private/terms.json" with { type: "json" };

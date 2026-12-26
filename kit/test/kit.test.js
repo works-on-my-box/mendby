@@ -78,7 +78,55 @@ test("a receipt from before the orders, with the kind of work in its subject, ch
   assert.deepEqual([receipt.subject.work, receipt.subject.order, receipt.parties[0].terms[0].work], ["plaster_paint", undefined, undefined]);
   const { code, stdout } = await node("kit/check.mjs", "kit/test/receipt-before-orders.json", "4f4bdd0b25add143371e9bbf8b18908746fd1b53c5c777c449f161083e1cbd21", "--keys", "kit/examples/sample-keys.json");
   assert.equal(code, 0, stdout);
-  assert.match(stdout, /^The receipt checks out\.\n/);
+  assert.match(stdout, /^The receipt checks out\.\n {2}This receipt is of an earlier form: its contractors signed a kind of work, not the city's order\.\n/);
+});
+
+test("the terminal says of a repair receipt what the site's check page does: a signed offer that names no order of the city's does not check out, with keys and without; another trade's receipt has no such rule", async () => {
+  await mkdir(OUT, { recursive: true });
+  const keyOf = async (id) => JSON.parse(await readFile(path.join(ROOT, `parties/sites/${id}/private/key.json`), "utf8"));
+  const deal = await sampleDeal();
+  // The contractors' statements signed anew, with something else about the job in them.
+  const issue = async (change, { ids = ["larkspur", "thriftwell"], subject = (s) => s } = {}) => {
+    const d = structuredClone(deal);
+    d.subject = subject({ ...d.subject, violation: { id: "17000001", apartment: "11E", correctBy: d.subject.correctBy } });
+    for (const p of d.parties.filter((x) => ids.includes(x.id))) {
+      const statement = JSON.parse(p.signed.statement);
+      statement.about = change(statement.about);
+      p.signed = await signStatement(statement, await keyOf(p.id));
+    }
+    const { text, sha256 } = await issueReceipt(d);
+    const file = path.join(OUT, "priced.json");
+    await writeFile(file, text);
+    const said = async (...args) => {
+      const { code, stdout } = await node("kit/check.mjs", file, ...args);
+      const [verdict, ...lines] = stdout.trimEnd().split("\n");
+      return { code, verdict, lines };
+    };
+    return { keys: await said(sha256, "--keys", "kit/examples/sample-keys.json"), bare: await said(sha256), noHash: await said("--keys", "kit/examples/sample-keys.json"), otherHash: await said("0".repeat(64)) };
+  };
+  const NONE = (id) => `This receipt does not show what was priced: the signed offer of ${id} names no city order.`;
+  const EARLIER = "  This receipt is of an earlier form: its contractors signed a kind of work, not the city's order.";
+  const without = ({ order, ...about }) => about;
+  // The city's order on the receipt, and not in what the contractors signed; the picked one is named first.
+  for (const [ids, id] of [[["larkspur", "thriftwell"], "larkspur"], [["larkspur"], "larkspur"], [["thriftwell"], "thriftwell"]]) {
+    const r = await issue(without, { ids });
+    for (const how of ["keys", "bare", "noHash"]) assert.deepEqual([r[how].code, r[how].verdict], [1, NONE(id)], `${ids}, ${how}`);
+    assert.ok(r.keys.lines.some((l) => /^ {2}The choice follows from the receipt's own data: yes$/.test(l)), "the check's own lines stay");
+    // One that does not check out anyway keeps its verdict, and a line says it.
+    assert.deepEqual([r.otherHash.code, r.otherHash.verdict, r.otherHash.lines[0]], [1, "The receipt does not check out.", `  ${NONE(id)}`]);
+  }
+  // Nothing at all said of the job, or something else.
+  for (const change of [() => undefined, () => ({}), (about) => ({ borough: about.borough })]) assert.deepEqual([(await issue(change)).keys.verdict, (await issue(change)).bare.code], [NONE("larkspur"), 1]);
+  // The order signed: as before. A kind of work: a line, and the exit code as before.
+  const own = await issue((about) => about);
+  assert.deepEqual([own.keys, own.bare, own.noHash].map(({ code, lines }) => [code, lines.some((l) => /earlier form|what was priced/.test(l))]), [[0, false], [0, false], [1, false]]);
+  assert.deepEqual([own.keys.verdict, own.bare.verdict], ["The receipt checks out.", "The receipt checks out. Its signatures were not checked."]);
+  const old = await issue((about) => ({ ...without(about), work: "plaster_paint" }), { subject: ({ order, ...s }) => ({ ...s, work: "plaster_paint" }) });
+  assert.deepEqual([old.keys.code, old.keys.verdict, old.keys.lines[0]], [0, "The receipt checks out.", EARLIER]);
+  assert.deepEqual([old.bare.code, old.bare.lines[0], old.noHash.code], [0, EARLIER, 1]);
+  // A receipt of no violation and no job in a borough is of another trade: what its parties sign there is their own matter.
+  const other = await issue(() => ({ load: "PO 4471" }), { subject: () => ({ load: "PO 4471" }) });
+  assert.deepEqual([other.keys.code, other.keys.verdict, other.keys.lines.some((l) => /city/.test(l))], [0, "The receipt checks out.", false]);
 });
 
 test("a party may say it is a demonstration: sample is true or false, nothing else", async () => {
@@ -143,9 +191,31 @@ test("the party file schema accepts what the sample sites publish and the templa
   for (const site of built) {
     const file = JSON.parse(await readFile(path.join(site.dir, "public", ".well-known", "accord-party.json"), "utf8"));
     assert.deepEqual(validate(fileSchema, file), [], site.id);
+    // As a site built before there were names for the lines of a price list publishes it.
+    const { tradeNames, ...before } = file;
+    assert.equal(Boolean(tradeNames), site.role === "contractor", site.id);
+    assert.deepEqual(validate(fileSchema, before), [], `${site.id}, with no names`);
   }
   assert.deepEqual(validate(fileSchema, await readJson("party-template/accord-party.json")), []);
   assert.deepEqual(validate(fileSchema, { role: "provider", name: "X" }), ['$: "format" is missing']);
+});
+
+test("a party file may give the lines of its price list names for people: a text of 1 to 40 characters each, for all of them or for some", async () => {
+  const file = { format: "accord-party/1", role: "contractor", name: "X", trades: ["small_carpentry", "doors"] };
+  for (const tradeNames of [{}, { doors: "Doors" }, { small_carpentry: "Small carpentry", doors: "x".repeat(40) }]) assert.deepEqual(validate(fileSchema, { ...file, tradeNames }), []);
+  for (const [tradeNames, why] of [[["Doors"], "$.tradeNames: expected object, got array"], [{ doors: 5 }, "$.tradeNames.doors: expected string, got integer"],
+    [{ doors: "" }, "$.tradeNames.doors: shorter than 1"], [{ doors: "x".repeat(41) }, "$.tradeNames.doors: longer than 40"]]) {
+    assert.deepEqual(validate(fileSchema, { ...file, tradeNames }), [why]);
+  }
+});
+
+test("the README shows the file that the sample contractor's site publishes, word for word", async () => {
+  const [site] = await buildParties({ out: path.join(ROOT, "dist", "test-kit-parties") });
+  const readme = await readFile(path.join(KIT, "README.md"), "utf8");
+  const shown = JSON.parse(/The sample contractor site in this repository publishes:\n\n```json\n([\s\S]*?)```/.exec(readme)[1]);
+  const file = JSON.parse(await readFile(path.join(site.dir, "public", ".well-known", "accord-party.json"), "utf8"));
+  assert.deepEqual({ ...shown, keys: [] }, { ...file, keys: [] });
+  assert.deepEqual(Object.keys(shown), Object.keys(file));
 });
 
 test("the party template: one command starts it, it answers in the party format, the private terms stay", async () => {

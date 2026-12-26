@@ -75,7 +75,7 @@ const cases = {
     assert.deepEqual(c.lines, ["The owner told the city on Nov 26 that this is corrected. The city plans to inspect again. No visit is suggested.", T]);
     assert.deepEqual(c.links, [["form CIV-14", "https://www.nyc.gov/assets/hpd/downloads/pdfs/services/certification-of-corrections-cy25.pdf"], ["311", "https://portal.311.nyc.gov/article/?kanumber=KA-01074"]]);
     assert.deepEqual([c.button, c.reason], [false, null]);
-    assert.equal(c.reading, "Mendby's reading of the city's text: general repair. A contractor needs a DCWP home improvement license.");
+    assert.equal(c.reading, "For this work a contractor needs a DCWP home improvement license (Mendby's reading of the city's text).");
     const closes = await card(page, 1007);
     assert.equal(closes.lines[2], "Unless the city inspects again, it closes the violation on the owner's word 70 days after that report: on or after Feb 4, 2027.");
     await close();
@@ -95,7 +95,7 @@ const cases = {
     assert.deepEqual(c.city.slice(1), ["Status: NOV SENT OUT",
       'What the city means by this status: “The Notice of Violation was sent to the registered owner or "Owner of the Premises".” (HPD, Violation Status glossary)',
       "The city's record shows no report from the owner that this is corrected.",
-      "Mendby's reading of the city's text: general repair. A contractor needs a DCWP home improvement license."]);
+      "For this work a contractor needs a DCWP home improvement license (Mendby's reading of the city's text)."]);
     assert.equal(await page.locator('[data-violation="1005"] .v-city').evaluate((el) => el.open), false);
     await close();
   },
@@ -228,7 +228,7 @@ const cases = {
     await without("violations/3-11201.json", (file) => { delete file.buildings["900003"]; });
     await page.locator("#examples button").first().click();
     await page.waitForSelector('[data-not-found="none"]');
-    assert.match(await page.locator("#answer").innerText(), /^No building at this address has open violations[\s\S]+Try one of these: 12 Sample Ave, Brooklyn/);
+    assert.match(await page.locator("#answer").innerText(), /^No building is listed under this address in this copy[\s\S]+Try one of these: 12 Sample Ave, Brooklyn/);
     assert.deepEqual(wrong, []);
     await close();
   },

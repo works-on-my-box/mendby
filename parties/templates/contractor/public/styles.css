@@ -72,14 +72,15 @@ footer { max-width: 760px; margin: 0 auto; padding: 0 20px 32px; font-size: 14px
   .visit-window dl { grid-template-columns: 1fr; gap: 0; }
   .visit-window dd + dt { margin-top: 10px; }
 }
-/* On a computer the runtime opens the window at 700 by 650: the visit on the left; the fields and the buttons on the right,
-   in sight however long the city's text is. */
+/* On a computer the runtime opens the window at 700 by 650: the visit on the left, its two lists as one; the fields and the
+   buttons on the right, in sight however long the city's text is. */
 @media (min-width: 640px) {
-  .visit-window:has(form) { display: grid; grid-template-columns: minmax(0, 1fr) 272px; grid-template-rows: auto auto 1fr; gap: 0 18px; align-items: start; max-width: 860px; padding: 14px 18px 24px; }
+  .visit-window:has(form) { display: grid; grid-template-columns: minmax(0, 1fr) 272px; grid-template-rows: auto auto auto 1fr; gap: 0 18px; align-items: start; max-width: 860px; padding: 14px 18px 24px; }
   .visit-window h1 { margin-bottom: 6px; }
   .visit-window .asked { margin: 0; }
-  .visit-window dl { gap: 6px 12px; margin: 12px 0 0; padding: 12px 14px; }
-  .visit-window form { grid-column: 2; grid-row: 1 / 4; padding: 2px 14px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  .visit-window dl { grid-template-columns: 7em 1fr; gap: 6px 12px; margin: 12px 0 0; padding: 12px 14px 0; border-bottom: 0; border-radius: 8px 8px 0 0; }
+  .visit-window form + dl { margin: 0; padding: 6px 14px 12px; border-top: 0; border-bottom: 1px solid var(--line); border-radius: 0 0 8px 8px; }
+  .visit-window form { grid-column: 2; grid-row: 1 / 5; padding: 2px 14px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
   .visit-window form p { margin: 0 0 6px; }
   .visit-window form button { margin-right: 0; }
 }

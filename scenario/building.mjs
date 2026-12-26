@@ -1,10 +1,10 @@
 // The cases building-…: what the list of a building says of itself and keeps. A violation with no apartment is headed by its place in the
-// building, and with a name for its job by that name (building-places); the kinds of work that no contractor here does have no visit
+// building, and with a name for its job by that name (building-places, building-titles); the kinds of work that no contractor here does have no visit
 // (building-specialists); the address stays after a search, and the building comes into sight (building-address); the owner has the job to
 // send to a contractor of their own (building-job). No model and no other site is asked. The buildings are looked for in the copy itself.
 import { byHand, plain } from "./by-hand.mjs";
 import { inCopy } from "./in-copy.mjs";
-import { shortDate } from "../site/public/js/nyc-copy.js";
+import { addDays, shortDate } from "../site/public/js/nyc-copy.js";
 
 const at = (v) => v.apartment?.trim() ?? "";
 const show = async (page, text) => {
@@ -50,11 +50,37 @@ export function buildingCases(h) {
     return out;
   });
 
-  // Five kinds of work that a home improvement contractor does not do: said so, with no visit to plan and no job to send on.
+  // A general repair is headed by the work that the city's text names, and the first example of the day is a kitchen cabinet, on a day when
+  // the copy has one: its violation is marked in its own list, and headed so.
+  cases["building-titles"] = listed(async (open) => {
+    const page = await open();
+    const out = [];
+    for (const [title, text] of [["Roof leak", /\bREPAIR THE ROOF SO THAT IT WILL NOT LEAK/], ["Window", /\bREPAIR OR REPLACE THE BROKEN OR DEFECTIVE (SPRING|COUNTER) BALANCE\b/], ["Cabinet or counter", /\bSECURE THE LOOSE [A-Z ]*CABINETS? (AT|IN)\b/], ["Handrail or stairs", /\bSECURE THE LOOSE HANDRAIL/],
+      ["Floor or tiles", /\bREPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE (WOOD |CERAMIC |TILE )*FLOOR\b/], ["Door", /\bREPAIR OR REPLACE THE BROKEN OR DEFECTIVE DOOR AT\b/]]) {
+      const is = (v) => v.work.type === "general_repair" && text.test(v.text) && !/PLASTER|PAINT|SMOKE|WINDOW GUARD|SELF-CLOSING/.test(v.text);
+      const b = await find(`general repair with the text ${text}`, is);
+      await show(page, b.label);
+      const seen = await rows(page);
+      const own = b.violations.filter(is).map((v) => seen[v.id].title);
+      out.push([`${b.label}, ${b.violations.find(is).text.slice(0, 70)}: ${own[0]}`, own.every((t) => t.startsWith(`${title} · `) || t === title)]);
+    }
+    const first = page.locator("#examples button").first();
+    const label = plain(await first.textContent());
+    const cabinets = copy.meta.example_visits.cabinet?.some((c) => c.correct_by >= addDays(copy.today(), 5));
+    if (cabinets) {
+      await first.click();
+      await page.waitForSelector("#answer [data-selected] .v-title");
+      const marked = plain(await page.locator("#answer [data-selected] .v-title").textContent());
+      out.push([`the first example: ${label}; ${marked}`, / · a kitchen cabinet, due [A-Z][a-z]{2} \d{1,2}$/.test(label) && /^Cabinet or counter · Apartment /.test(marked)]);
+    } else out.push([`the copy has no kitchen cabinet for today: ${label}`, / · plaster in an apartment, due /.test(label)]);
+    return out;
+  });
+
+  // Six kinds of work that a home improvement contractor does not do: said so, with no visit to plan and no job to send on.
   cases["building-specialists"] = listed(async (open) => {
     const page = await open();
     const out = [];
-    for (const label of ["Fire escape", "Sprinkler system", "Intercom or bells", "Steam or boiler", "Refrigerator or stove"]) {
+    for (const label of ["Fire escape", "Fire damage", "Sprinkler system", "Intercom or bells", "Steam or boiler", "Refrigerator or stove"]) {
       const is = (v) => v.work.label === label && !v.reported && !/order to vacate/.test(v.plan.reason);
       const b = await find(`violation of the kind "${label}"`, is);
       await show(page, b.label);
@@ -66,7 +92,7 @@ export function buildingCases(h) {
   });
 
   // The typed address is the page's own after Show: loaded again, the page is on the same building and apartment. The building comes into
-  // sight, and on a phone the keyboard goes. A repair on the board keeps the address that opens it.
+  // sight, and on a phone the keyboard goes. With a repair on the board the page comes back with both, the search and the board.
   cases["building-address"] = listed(async (open) => {
     const out = [];
     const two = (b) => new Set(b.violations.map(at).filter((a) => /^\d{1,2}[A-Z]$/.test(a))).size > 1 && b.violations.some((v) => v.plan.offered && /^\d{1,2}[A-Z]$/.test(at(v)));
@@ -91,9 +117,24 @@ export function buildingCases(h) {
     if (await page.locator("#show-all").count()) await page.click("#show-all");
     await page.locator("#answer button[data-plan]").first().click();
     await page.waitForSelector("#board:not([hidden])");
-    const planned = page.url();
+    const planned = new URL(page.url()).searchParams;
     await show(page, "350 5th Ave, Manhattan");
-    out.push([`with a repair on the board the address stays its (${new URL(page.url()).search})`, page.url() === planned && /plan=\d+/.test(planned)]);
+    const both = new URL(page.url()).searchParams;
+    out.push([`with a repair on the board its address has both (?${both})`, both.get("q") === "350 5th Ave, Manhattan" && /^\d+$/.test(planned.get("plan")) && both.get("plan") === planned.get("plan") && both.get("of") === planned.get("q")]);
+    await page.reload();
+    await page.waitForSelector("#board:not([hidden])");
+    const back = await page.evaluate(() => ({ field: document.querySelector("#q").value, found: document.body.dataset.answered, beside: document.querySelector("#board").closest(".col-side") !== null, board: document.querySelector("#board-violation").textContent }));
+    out.push([`loaded again: the search and its answer (${back.found}), the board beside it`, back.field === "350 5th Ave, Manhattan" && back.found === "none" && back.beside && back.board.includes(b.label)]);
+    // To the board, and on to the list of its own building: the address is that building's, and loaded again the page opens the board in its place.
+    await page.click("#plan-list");
+    await page.waitForSelector('body[data-plan="on"]');
+    await page.click("#plan-list");
+    await page.waitForFunction((id) => document.querySelector("#answer [data-building]")?.dataset.building === id, b.id);
+    const home = new URL(page.url()).searchParams;
+    await page.reload();
+    await page.waitForSelector('body[data-plan="on"] #board:not([hidden])');
+    const own = await page.evaluate(() => ({ building: document.querySelector("#answer [data-building]")?.dataset.building, beside: document.querySelector("#board").closest(".col-side") !== null }));
+    out.push([`back at the building of the board (?${home}), loaded again: the board is under its violation`, home.get("q") === planned.get("q") && home.get("plan") === planned.get("plan") && !home.has("of") && own.building === b.id && !own.beside]);
     return out;
   });
 
