@@ -94,7 +94,8 @@ const cases = {
     assert.equal(c.button, true);
     assert.deepEqual(c.city.slice(1), ["Status: NOV SENT OUT",
       'What the city means by this status: “The Notice of Violation was sent to the registered owner or "Owner of the Premises".” (HPD, Violation Status glossary)',
-      "The city's record shows no report from the owner that this is corrected."]);
+      "The city's record shows no report from the owner that this is corrected.",
+      "Mendby's reading of the city's text: general repair. A contractor needs a DCWP home improvement license."]);
     assert.equal(await page.locator('[data-violation="1005"] .v-city').evaluate((el) => el.open), false);
     await close();
   },
@@ -103,7 +104,7 @@ const cases = {
     const c = await card(page, 1016);
     assert.deepEqual([c.lines, c.links, c.button, c.reason],
       [["The owner told the city on Aug 4, 2014 that this was corrected. The city sent a new notice on Dec 16, 2026."], [], true, null]);
-    assert.equal(c.city.length, 3, "the city's text, the status and what it means: nothing about a missing report");
+    assert.equal(c.city.length, 4, "the city's text, the status and what it means, and the kind of work: nothing about a missing report");
     await page.click('[data-plan="1016"]');
     assert.ok(await page.locator("#board").isVisible());
     await close();
@@ -153,7 +154,6 @@ const cases = {
     await page.click('[data-plan="3004"]');
     assert.equal(await page.locator("#board .bv-title").textContent(), "Plaster and paint · Private house");
     assert.equal(await page.locator('[data-row="tenant"] h3').textContent(), "Tenant's door · Private house");
-    assert.equal(await page.locator('[data-party="tenant-door"] .party-stands').textContent(), "stands in for the private house");
     assert.doesNotMatch(await page.locator("body").innerText(), /\bPVT\b/);
     await shot(page, "private-house-1366");
     await close();
@@ -167,8 +167,11 @@ const cases = {
   "the numbers of the building, and a button for each visit counted": async () => {
     const { page, close, wrong, foreign } = await open();
     assert.deepEqual(await page.locator(".counts li").allInnerTexts().then((all) => all.map((t) => t.replace(/\s+/g, " "))),
-      ["18 open violations due since Nov 23", "6 a visit can be planned for here", "9 overdue", "7 the owner has told the city are corrected"]);
-    assert.ok(await page.getByText("Older open violations are not in this copy: the city's page for this building lists them all.").isVisible());
+      ["18 violations", "6 a visit can be planned for", "8 overdue: past the date, no report in time, or the city found it not corrected", "7 the owner reported corrected"]);
+    assert.equal(await page.locator("#counts-heading").innerText(), "In this copy: violations with a date to correct from Nov 23 on");
+    const older = page.getByText("Older open violations are not here. The city lists every one: Official building page (HPD Online).");
+    assert.ok(await older.isVisible());
+    assert.equal(await older.getByRole("link", { name: "Official building page (HPD Online)" }).getAttribute("href"), "https://hpdonline.nyc.gov/hpdonline/building/900001");
     assert.equal(await page.locator("button[data-plan]").count(), 6);
     await shot(page, "list-1366");
     assert.deepEqual([wrong, foreign], [[], []]);
@@ -177,9 +180,10 @@ const cases = {
   "the first screen: what the page is for, who types the address, and on the empty board who answers and when anything is sent": async () => {
     for (const width of [1366, 390]) {
       const { page, close } = await open({ address: null, width });
-      assert.equal(await page.locator("h1").innerText(), "Agree a repair visit before the city's deadline.");
+      assert.equal(await page.locator("h1").innerText(), "Fix a New York City housing violation before its legal deadline.");
+      assert.match(await page.locator("#copy-lead").innerText(), /^[\d,]+ open violations in [\d,]+ buildings .+, from the city's own records of [A-Z][a-z]{2} \d{1,2}(, \d{4})?\.$/);
       assert.equal(await page.locator('label[for="q"]').innerText(), "Owner or tenant of a New York City rental: type the address.");
-      assert.ok(await page.locator(".board-empty").getByText("Each side answers from its own site, through its own AI assistant. Nothing is sent to them until you allow it.", { exact: true }).isVisible());
+      assert.ok(await page.locator(".board-empty").getByText("No shared API: each site's own AI assistant reads the request, its server signs the answer, and Mendby's code checks it and picks the visit. Nothing is sent until you allow it.", { exact: true }).isVisible());
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
       await shot(page, `first-${width}`);
       await close();
@@ -251,7 +255,7 @@ const cases = {
     assert.doesNotMatch(text, /shows no report|can still report|does not say a fix/);
     const c = await card(page, 1001);
     assert.deepEqual([c.button, c.lines], [true, []]);
-    assert.equal(c.city.at(-1), "This copy does not say whether the owner has reported a correction: see the city's page.");
+    assert.equal(c.city.at(-2), "This copy does not say whether the owner has reported a correction: see the city's page.");
     assert.deepEqual((await card(page, 1007)).lines, ["The owner has told the city that this is corrected (status: CIV14 MAILED). The city's page has the date. The city has not confirmed it. No visit is suggested.", T]);
     assert.equal((await card(page, 1003)).button, false);
     await close();
@@ -271,7 +275,7 @@ const cases = {
     // how many days were left on the day of the run and when its owner reported it.
     const { asOf, sources: [{ copiedAtNewYork }], building: { violations } } = JSON.parse(await readFile(path.join(ROOT, "data/example-run.json"), "utf8"));
     const on = (date) => shortDate(date, asOf);
-    assert.equal((await page.locator(".counts li").first().innerText()).split(" due ")[1], `since ${on(addDays(copiedAtNewYork.slice(0, 10), -30))}`);
+    assert.equal(await page.locator("#counts-heading").innerText(), `In this copy: violations with a date to correct from ${on(addDays(copiedAtNewYork.slice(0, 10), -30))} on`);
     const told = Object.fromEntries(await page.locator("[data-violation]").evaluateAll((all) => all.map((li) => [li.dataset.violation, { due: li.querySelector(".due").textContent, text: li.textContent, button: li.querySelector("button[data-plan]") !== null }])));
     assert.equal(Object.keys(told).length, violations.length);
     for (const v of violations) {

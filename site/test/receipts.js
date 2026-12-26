@@ -21,12 +21,14 @@ import { answerWithLine } from "../../parties/lib/tenant.js";
 
 const read = (rel) => JSON.parse(readFileSync(new URL(`../../parties/sites/${rel}`, import.meta.url), "utf8"));
 const DAY = "2026-12-07";
-const JOB = { trade: "plaster_paint", borough: "BROOKLYN", correctBy: "2026-12-18" };
+const PLASTER_JOB = { trade: "plaster_paint", borough: "BROOKLYN", correctBy: "2026-12-18" };
 export const IDS = ["larkspur", "thriftwell", "tenant-door"];
 const LICENCES = { larkspur: { number: "SAMPLE-HIC-1001", status: "Active", expires: "2027-09-30" }, thriftwell: { number: "SAMPLE-HIC-2002", status: "Active", expires: "2027-09-30" } };
 const clone = (x) => structuredClone(x);
 
-export async function receipts() {
+// job: another borough and deadline, which the contractors then sign.
+export async function receipts(job = {}) {
+  const JOB = { ...PLASTER_JOB, ...job };
   const party = Object.fromEntries(IDS.map((id) => [id, read(`${id}/party.json`)]));
   const key = {};
   for (const id of IDS) key[id] = await newKey();

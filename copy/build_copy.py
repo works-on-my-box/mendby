@@ -74,8 +74,9 @@ TRIES = 6
 VIOLATIONS, LICENSES = "wvxf-dwi5", "w7w3-xahh"
 USER_AGENT = "nyc-open-violations-build-copy/0.2"
 # Of the site files. 2: certifieddate, ordernumber, counts; 3: example_visits; 4: the same files, counts and
-# example_visits by the rules of a report made in time and of an apartment named in the text only.
-LAYOUT = 4
+# example_visits by the rules of a report made in time and of an apartment named in the text only; 5: the same files,
+# in time is by the last day to report, and five more kinds of work have no visit (work-types.json, version 4).
+LAYOUT = 5
 FIELDS = ("violationid,buildingid,bin,bbl,boroid,boro,housenumber,lowhousenumber,highhousenumber,streetname,"
           "zip,apartment,story,class,inspectiondate,novissueddate,originalcorrectbydate,newcorrectbydate,"
           "originalcertifybydate,newcertifybydate,novdescription,currentstatus,currentstatusdate,"
@@ -269,6 +270,11 @@ def due(row):
     return short_date(row.get("newcorrectbydate") or row.get("originalcorrectbydate"))
 
 
+def certify_by(row):
+    """The last day to report the correction to the city: the new date if set, otherwise the original one."""
+    return short_date(row.get("newcertifybydate") or row.get("originalcertifybydate"))
+
+
 def dump(obj):
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
 
@@ -319,11 +325,14 @@ def place(row):
 
 
 def reported_in_time(row):
-    """Whether the owner reported this violation corrected no later than its correct-by date, and the city
-    has not found it still there or reopened it since: past that date it is not overdue."""
+    """Whether the owner reported this violation corrected in time, and the city has not found it still there
+    or reopened it since: past its correct-by date it is not overdue. In time is by the last day to report
+    (without one, by the correct-by date), or by the status itself (in_time in ../data/status-map.json)."""
     reported, found, _ = record_says(row)
     certified, issued = short_date(row.get("certifieddate")), short_date(row.get("novissueddate"))
-    return bool(reported and certified and certified >= issued and certified <= due(row)
+    last_day = certify_by(row) or due(row)
+    says_in_time = STATUS_MAP["statuses"].get(row.get("currentstatus") or "", {}).get("in_time", False)
+    return bool((says_in_time or (reported and certified and issued <= certified <= last_day))
                 and found not in ("still-there", "reopened"))
 
 
@@ -553,8 +562,7 @@ numbers = day["numbers"] = {
     "owner_reported": sum(record_says(r)[0] for r in site_rows),
     "owner_reported_overdue": sum(record_says(r)[0] for r in overdue),
     "reported_before_notice": sum(record_says(r)[2] for r in site_rows),
-    "overdue_report_date_ahead": sum(short_date(r.get("newcertifybydate") or r.get("originalcertifybydate")) >= today
-                                     for r in overdue),
+    "overdue_report_date_ahead": sum(certify_by(r) >= today for r in overdue),
     "reported_in_time": len(past) - len(overdue),
     "visit_can_be_planned": sum(len(visits) for visits, _, _ in of_building.values()),
     "apartment_in_text": sum(unnamed for _, _, unnamed in of_building.values()),

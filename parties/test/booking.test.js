@@ -79,8 +79,8 @@ test("a visit inside an apartment is not booked without the tenant's signed yes 
 });
 
 test("a yes for shorter visits than this one books nothing inside an apartment; one that names no length does, as before", async () => {
-  const TWO = [2, "The tenant's yes covers a visit of up to 1 hour; this visit takes 2 hours."];
-  const visits = { larkspur: [4, "The tenant's yes covers a visit of up to 3 hours; this visit takes 4 hours."], tamarack: TWO, thriftwell: TWO };
+  const visits = { larkspur: [4, "The tenant's yes covers a visit of up to 3 hours; this visit takes 4 hours."],
+    tamarack: [3, "The tenant's yes covers a visit of up to 2 hours; this visit takes 3 hours."], thriftwell: [2, "The tenant's yes covers a visit of up to 1 hour; this visit takes 2 hours."] };
   for (const id of CONTRACTORS) {
     const [hours, reason] = visits[id];
     assert.equal(offers[id].hours, hours);

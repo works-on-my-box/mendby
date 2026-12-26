@@ -24,14 +24,17 @@ const SOURCES = [{ name: "the city's data", copiedAtNewYork: "2026-12-24T07:38-0
 const ITEM = "mendby.board/2";
 const BEFORE = "mendby.board/1"; // the version before
 
+const BOOKED = "mendby.booked/1"; // the boards with a booked visit
+
 let KeptBoard;
+let bookedVisits;
 let Repair;
 let partners;
 let stored;
 before(async () => {
   const out = fileURLToPath(new URL("../../dist/test-site-kept/", import.meta.url));
   ({ partners } = await buildSite({ out }));
-  ({ KeptBoard } = await import(pathToFileURL(`${out}public/js/kept-board.js`).href));
+  ({ KeptBoard, bookedVisits } = await import(pathToFileURL(`${out}public/js/kept-board.js`).href));
   ({ Repair } = await import(pathToFileURL(`${out}public/js/repair.js`).href));
 });
 // The storage of the tab: full: it takes nothing more; blocked: the browser gives none.
@@ -48,10 +51,10 @@ beforeEach(() => {
 const kept = () => JSON.parse(stored.get(ITEM));
 
 // A page with a repair planned on it, and what the board does with an answer and with a limit (Board.take, Board.setLimit).
-function open({ apartment = "11E", now = () => today, due = correctBy } = {}) {
+function open({ apartment = "11E", now = () => today, due = correctBy, id = "17000001", before = false } = {}) {
   const page = new Repair({ partners, licence: async (number) => ({ number, status: "Active", expires: "2099-12-31", register: "sample register" }),
     keys: async (partner) => [publicKey(key[partner.id])], today: now, sources: SOURCES });
-  const v = violation({ apartment, correctBy: due });
+  const v = violation({ id, apartment, correctBy: due });
   page.start(building, v);
   KeptBoard.begin(page);
   let booked = null;
@@ -61,10 +64,10 @@ function open({ apartment = "11E", now = () => today, due = correctBy } = {}) {
     if (r.ok) KeptBoard.answer(page, partners.find((p) => p.id === id), r.booking, returned);
     return r;
   };
-  // A new limit or a choice of the owner's: a booking comes back only with the receipt it was made for.
+  // A new limit or a choice of the owner's. before: as on the board of the version before, which took them after a booking,
+  // too, and brought the booking back only with the receipt it was made for.
   const owner = async (act, keep) => {
-    booked = page.booking ?? booked;
-    page.booking = null;
+    if (before) [booked, page.booking] = [page.booking ?? booked, null];
     const r = await act();
     if (booked && page.receipt?.sha256 === booked.receiptSha256) page.booking = booked;
     if (r.ok) keep.call(KeptBoard, page);
@@ -103,8 +106,9 @@ const state = (r) => structuredClone({ view: r.view(), offers: [...r.offers], as
   late: r.late, taken: r.taken, said: r.said?.day === r.today() ? r.said : null, alsoFits: r.alsoFits(), passedOver: r.passedOver(), receipt: r.receipt, booking: r.booking, outcome: r.outcome, limit: r.ownerLimit, sources: r.sources, building: r.building.label, violation: r.violation });
 const again = (page, copy) => KeptBoard.workedOutAgain(KeptBoard.read(building.label, "17000001"), page, copy);
 
-test("after every limit and every answer the kept board gives the same one: offers in their order, the times asked about a second time, a visit picked anew, a booking off and on the board", async () => {
+test("after every limit and every answer the kept board gives the same one: offers in their order, the times asked about a second time, a visit picked anew, a booking that no limit takes off", async () => {
   for (const apartment of ["11E", ""]) {
+    stored = new Map();
     const b = open({ apartment });
     const same = async (what) => {
       const back = await again(b.page, b.copy);
@@ -135,15 +139,31 @@ test("after every limit and every answer the kept board gives the same one: offe
     assert.equal((await b.answer(b.page.receipt.receipt.decision.party, await booking(b.page), { step: 3 })).ok, true);
     await same("the booking");
     assert.equal(b.page.step, "done");
-    await b.limit(330);
-    await same("a limit that gives the same receipt keeps the booking");
-    assert.ok(b.page.booking);
-    await b.limit(100);
-    await same("a limit below the price takes it off");
-    assert.equal(b.page.booking, null);
-    await b.limit(330);
-    await same("and the first one back");
-    assert.equal(Boolean(b.page.booking), !apartment, "with no door to ask about, the same receipt and its booking are back at once");
+    const text = stored.get(ITEM);
+    for (const usd of [330, 100]) assert.equal((await b.limit(usd)).ok, false);
+    await same("the booking stays");
+    assert.deepEqual([b.page.ownerLimit, b.page.step, stored.get(ITEM)], [apartment ? 500 : 400, "done", text]);
+  }
+});
+
+test("a tab open since the version before, whose board took a new limit after a booking: on the same day the board is as it was, on the next one it is none", async () => {
+  for (const apartment of ["11E", ""]) {
+    stored = new Map();
+    const clock = { day: today };
+    const b = open({ apartment, now: () => clock.day, before: true });
+    await b.limit(400);
+    await b.answer("larkspur", await offer("larkspur", 310, [1, 2]), { step: 1 });
+    if (apartment) await b.answer("tenant-door", await door(b.page, () => true), { step: 2 });
+    await b.answer("larkspur", await booking(b.page), { step: 3 });
+    stored.delete(BOOKED); // that version did not keep it
+    for (const [usd, there] of [[330, true], [100, false], [330, !apartment]]) {
+      await b.limit(usd);
+      const back = await again(b.page, b.copy);
+      assert.deepEqual([state(back.repair), back.booked], [state(b.page), b.booked()], `$${usd}`);
+      assert.equal(Boolean(back.repair.booking), there, `$${usd}: with no door to ask about, the same receipt and its booking are back at once`);
+    }
+    clock.day = addDays(today, 1);
+    assert.equal(await again(b.page, b.copy), null);
   }
 });
 
@@ -168,6 +188,7 @@ test("a visit whose work is finished on a second one, and a tenant's answer with
 
 test("a late visit and another offer taken: after every press the page loaded again has the same board, the choice and the way back with it", async () => {
   for (const apartment of ["11E", ""]) {
+    stored = new Map();
     // With a door: times by the deadline are offered, and it is shut at them. Without one: none is offered.
     const due = addDays(today, apartment ? 2 : 0);
     const b = open({ apartment, due });
@@ -195,15 +216,15 @@ test("a late visit and another offer taken: after every press the page loaded ag
     assert.equal((await b.take(other.offer)).ok, true);
     await same("the later and cheaper one taken");
     assert.deepEqual([b.page.visit().contractor, b.page.visit().taken, b.page.visit().late.laterDays], ["Sample Thriftwell Repairs", true, apartment ? 4 : 6]);
+    await b.take(null);
+    await same("back to the earliest");
+    await b.take(other.offer);
     await b.answer("thriftwell", await booking(b.page), { step: 3 });
     await same("and booked");
     assert.equal(b.page.step, "done");
-    await b.take(null);
-    await same("a limit's receipt again: no booking"); // the board has no such button on a booked visit
-    await b.limit(390);
-    await same("a new limit");
-    assert.deepEqual([b.page.late === null, b.page.taken], [false, null]);
-    assert.deepEqual(kept().log.filter((e) => !e.from), [{ limit: 400 }, { late: true }, { take: other.offer }, { take: null }, { limit: 390 }]);
+    for (const r of [await b.take(null), await b.late(), await b.limit(390)]) assert.equal(r.ok, false);
+    await same("the booking stays");
+    assert.deepEqual(kept().log.filter((e) => !e.from), [{ limit: 400 }, { late: true }, { take: other.offer }, { take: null }, { take: other.offer }]);
     // Changed by hand: another offer, one that is not there, a late visit that nobody needed.
     const text = stored.get(ITEM);
     const at = (test) => JSON.parse(text).log.findIndex(test);
@@ -379,6 +400,7 @@ test("what the sites say now decides: another key, a key file that cannot be rea
 
 test("another day: nothing of the day before; a page left open past midnight keeps what counts on the new day", async () => {
   for (const apartment of ["11E", ""]) {
+    stored = new Map();
     const clock = { day: addDays(today, -1) };
     const b = open({ apartment, now: () => clock.day });
     const on = clock.day;
@@ -398,6 +420,135 @@ test("another day: nothing of the day before; a page left open past midnight kee
     assert.deepEqual(state(back.repair), state(b.page));
     assert.ok(back.repair.booking);
   }
+});
+
+// A board with a booked visit, step by step as the visitor gets there. at: the days of the offers and of the booking.
+async function booked({ id, apartment = "11E", limit = 400, clock = { day: today }, bookedOn = clock.day, take = false } = {}) {
+  const b = open({ id, apartment, now: () => clock.day });
+  const on = clock.day;
+  await b.limit(limit);
+  await b.answer("larkspur", await offer("larkspur", 310, [2, 3], { on }), { step: 1 });
+  await b.answer("thriftwell", await offer("thriftwell", 235, [4, 5], { on }), { step: 1 });
+  if (apartment) await b.answer("tenant-door", await door(b.page, () => true, { on }), { step: 2 });
+  if (take) await b.take(b.page.alsoFits()[0].offer);
+  clock.day = bookedOn;
+  const { party: who } = b.page.receipt.receipt.decision;
+  assert.equal((await b.answer(who, await booking(b.page), { step: 3 })).ok, true);
+  return { ...b, clock, line: { violation: b.page.violation.id, reference: b.page.booking.reference, party: who } };
+}
+const readBooked = (id = "17000001") => KeptBoard.read(building.label, id);
+
+test("a booked board is kept by its violation: another repair planned after it, another one booked, the page loaded again, and the next days", async () => {
+  assert.deepEqual(bookedVisits(), []);
+  const a = await booked();
+  const right = state(a.page);
+  assert.deepEqual(bookedVisits(), [a.line]);
+  // Another repair: what the tab keeps of its board is its own.
+  KeptBoard.forget();
+  const b = open({ id: "17000002", apartment: "" });
+  await b.limit(300);
+  assert.equal(KeptBoard.read(building.label, "17000002").log.length, 1);
+  assert.deepEqual(state((await KeptBoard.workedOutAgain(readBooked(), a.page, a.copy)).repair), right);
+  // An earlier number booked after it: in the order of the bookings.
+  const c = await booked({ id: "16000009", apartment: "", take: true });
+  assert.deepEqual(bookedVisits(), [a.line, c.line]);
+  assert.equal(c.line.party, "thriftwell");
+  // The page is on another building by now, or a newer copy writes the address another way: the violation's number is the city's.
+  const elsewhere = KeptBoard.read("1 OTHER STREET, Brooklyn 11201", "17000001");
+  assert.deepEqual(state((await KeptBoard.workedOutAgain(elsewhere, a.page, { building: { ...building, id: "300002" }, violation: undefined, sources: SOURCES })).repair), right);
+  for (const one of [a, c]) {
+    for (const days of [0, 1, 40]) {
+      one.clock.day = addDays(today, days);
+      const back = await KeptBoard.workedOutAgain(readBooked(one.line.violation), one.page, one.copy);
+      assert.ok(back?.repair.booking, `${one.line.violation}, ${days} days later`);
+      assert.deepEqual(state(back.repair), state(one.page), `${one.line.violation}, ${days} days later`);
+      assert.deepEqual([back.repair.step, back.repair.view().todayNewYork, back.repair.booking.reference, (await back.repair.setOwnerLimit(100)).ok], ["done", one.clock.day, one.line.reference, false]);
+      // The board has its own day again: a repair planned on it next is of today.
+      back.repair.start(building, violation());
+      assert.equal(back.repair.today(), one.clock.day);
+    }
+  }
+  // Plan the repair and a new board leave the booked ones.
+  KeptBoard.forget();
+  assert.deepEqual(bookedVisits(), [a.line, c.line]);
+});
+
+test("a visit booked on the day after its receipt, which a violation of the whole building allows, comes back too", async () => {
+  const clock = { day: addDays(today, -1) };
+  const b = await booked({ apartment: "", clock, bookedOn: today });
+  assert.deepEqual([b.page.receipt.receipt.asOf, JSON.parse(b.page.booking.signed.statement).day], [addDays(today, -1), today]);
+  for (const day of [today, addDays(today, 1)]) {
+    clock.day = day;
+    assert.deepEqual(state((await KeptBoard.workedOutAgain(readBooked(), b.page, b.copy)).repair), state(b.page), day);
+  }
+});
+
+test("a booked board when the city's data has moved on: the copy's own violation while the receipt is of it, else the kept one, and no count of days from another day", async () => {
+  const b = await booked();
+  b.clock.day = addDays(today, 3);
+  const newer = [{ name: "the city's data", copiedAtNewYork: "2026-12-28T07:38-05:00" }];
+  const fresh = await KeptBoard.workedOutAgain(readBooked(), b.page, { building, violation: violation({ when: "correct by then · 9 days left" }), sources: newer });
+  assert.deepEqual([fresh.repair.violation.when, fresh.repair.booking.reference, fresh.repair.sources], ["correct by then · 9 days left", b.line.reference, SOURCES]);
+  // Another status, closed, or another building on the page.
+  for (const [when, said] of [["correct by Jan 8 · 14 days left", "correct by Jan 8"], ["correct by Jan 8 · due today", "correct by Jan 8"], ["overdue 1 day · was due Dec 22", "was due Dec 22"], ["correct by Jan 8", "correct by Jan 8"]]) {
+    const k = readBooked();
+    k.violation.when = when;
+    for (const now of [{ building, violation: violation({ status: "VIOLATION CLOSED" }) }, { building, violation: undefined }, { building: null, violation: undefined }]) {
+      const back = await KeptBoard.workedOutAgain(k, b.page, { ...now, sources: newer });
+      assert.deepEqual([back.repair.violation.when, back.repair.booking.reference, back.repair.receipt.sha256], [said, b.line.reference, b.page.receipt.sha256]);
+    }
+  }
+  b.clock.day = today;
+  const sameDay = await KeptBoard.workedOutAgain(readBooked(), b.page, { building, violation: undefined, sources: newer });
+  assert.equal(sameDay.repair.violation.when, `correct by ${correctBy}`);
+});
+
+test("any one value of a booked board changed, on a later day too: the same booking or no board, never another", async () => {
+  const b = await booked();
+  b.clock.day = addDays(today, 2);
+  const right = state(b.page);
+  const text = JSON.stringify(readBooked());
+  const { log, day, receipt } = JSON.parse(text);
+  let none = 0;
+  const judge = async (k, what) => {
+    const back = await KeptBoard.workedOutAgain(k, b.page, b.copy);
+    if (back) assert.deepEqual(state(back.repair), right, what);
+    else none += 1;
+  };
+  const last = log.length - 1;
+  for (const { path, other } of [...changed(log[last], ["log", last]), ...changed(log[2], ["log", 2]), ...changed({ day, receipt })]) await judge(put(text, path, other), `${path.join(".")} = ${JSON.stringify(other)}`);
+  assert.ok(none > 30, `${none} changes leave no board`);
+  // A booking of another visit in the place of this one's.
+  const other = await booked({ id: "17000002", apartment: "" });
+  await judge(put(text, ["log", last], KeptBoard.read(building.label, "17000002").log.at(-1)), "another visit's booking");
+  assert.ok(other.line.reference);
+  // Its violation or building changed by hand: the copy's own come back, or with a newer copy nothing.
+  b.clock.day = today;
+  for (const path of [["violation", "text"], ["building", "label"], ["violation", "apartment"]]) {
+    const k = put(text, path, "BY HAND");
+    assert.equal((await KeptBoard.workedOutAgain(k, b.page, b.copy)).repair.violation.text, b.page.violation.text);
+    assert.equal(await KeptBoard.workedOutAgain(k, b.page, { building: null, violation: undefined, sources: [] }), null, path.join("."));
+  }
+});
+
+test("the booked boards in a storage that is full, blocked or changed by hand: what can be read, and nothing throws", async () => {
+  const a = await booked();
+  storage.full = true;
+  const lost = await booked({ id: "17000002", apartment: "" });
+  assert.equal(lost.page.step, "done");
+  assert.deepEqual(bookedVisits(), [a.line]);
+  storage.full = false;
+  const text = stored.get(BOOKED);
+  for (const broken of ["", "{", "null", "5", "{}", "[null]", "[5]", '[{"log":[]}]', '[{"log":"none"}]', '[{"violation":{"id":"17000001"},"log":[{"step":3}]}]']) {
+    stored.set(BOOKED, broken);
+    assert.deepEqual([bookedVisits(), readBooked()], [[], null], broken);
+  }
+  // Another booking then begins the list anew.
+  const next = await booked({ id: "17000003", apartment: "" });
+  assert.deepEqual(bookedVisits(), [next.line]);
+  stored.set(BOOKED, text);
+  storage.blocked = true;
+  assert.deepEqual([bookedVisits(), readBooked()], [[], null]);
 });
 
 test("a storage that takes nothing: no part of a board is kept as if it were the whole, and nothing throws", async () => {

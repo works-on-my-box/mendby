@@ -18,6 +18,9 @@ const load = async (rel) => JSON.parse(await readFile(new URL(`../sites/${rel}`,
 const larkspur = { party: await load("larkspur/party.json"), terms: await load("larkspur/private/terms.json") };
 const thriftwell = { party: await load("thriftwell/party.json"), terms: await load("thriftwell/private/terms.json") };
 const tamarack = { party: await load("tamarack/party.json"), terms: await load("tamarack/private/terms.json") };
+// A contractor may finish its work on a second visit, and no sample does. Here Tamarack does, two days after a plaster visit.
+const twoVisits = { party: tamarack.party, terms: structuredClone(tamarack.terms) };
+Object.assign(twoVisits.terms.trades.plaster_paint, { hours: 2, finishDays: 2 });
 const tenant = { party: await load("tenant-door/party.json"), door: await load("tenant-door/private/door.json") };
 const register = JSON.parse(await readFile(new URL("../sample-register.json", import.meta.url), "utf8"));
 
@@ -200,10 +203,9 @@ test("Tamarack is cheaper than Larkspur and dearer than Thriftwell, its license 
   assert.ok(days > 360, `${days} days and trades with a choice of two`);
 });
 
-test("the sample contractors do the same work in different ways, and the tenant's page says yes to the longest of their visits", async () => {
-  // [hours, finishDays] of Larkspur, Tamarack and Thriftwell: Larkspur does plaster in one long visit,
-  // Tamarack comes back to finish it.
-  const visits = { carpentry: [[2, 0], [2, 0], [2, 0]], plaster_paint: [[4, 0], [2, 2], [2, 0]], doors_floors: [[2, 0], [1, 0], [1, 0]] };
+test("the sample contractors do the same work in visits of different lengths, each in one visit, and the tenant's page says yes to the longest", async () => {
+  // [hours, finishDays] of Larkspur, Tamarack and Thriftwell.
+  const visits = { carpentry: [[2, 0], [2, 0], [2, 0]], plaster_paint: [[4, 0], [3, 0], [2, 0]], doors_floors: [[2, 0], [1, 0], [1, 0]] };
   for (const trade of larkspur.party.trades) {
     const offers = await Promise.all([larkspur, tamarack, thriftwell].map((c) => ask(c, { ...job, trade })));
     assert.deepEqual(offers.map((o) => [o.hours, o.finishDays]), visits[trade], trade);
@@ -212,15 +214,15 @@ test("the sample contractors do the same work in different ways, and the tenant'
   }
 });
 
-test("a plaster repair due in thirteen days or more has Larkspur's visit whenever the tenant's page opens the door for it, and Tamarack's under a limit below Larkspur's price, finished by the deadline two days after the visit", async () => {
+test("a plaster repair due in thirteen days or more has Larkspur's visit whenever the tenant's page opens the door for it, and Tamarack's under a limit below Larkspur's price, finished by the deadline, also when Tamarack finishes it two days after the visit", async () => {
   const credential = ({ licence }) => {
     const row = register.licenses.find((l) => l.license_nbr === licence);
     return { number: licence, status: row.license_status, expires: row.lic_expir_dd };
   };
   let both = 0;
-  for (let today = "2026-12-25"; today <= "2027-04-30"; today = addDays(today, 1)) for (const due of [13, 14, 30]) {
+  for (const [cheap, days] of [[tamarack, 0], [twoVisits, 2]]) for (let today = "2026-12-25"; today <= "2027-04-30"; today = addDays(today, 1)) for (const due of [13, 14, 30]) {
     const correctBy = addDays(today, due);
-    const offers = await Promise.all([larkspur, tamarack, thriftwell].map((c) => ask(c, { ...job, correctBy }, today)));
+    const offers = await Promise.all([larkspur, cheap, thriftwell].map((c) => ask(c, { ...job, correctBy }, today)));
     const windows = [...new Set(offers.flatMap((o) => o.windows))].sort().filter((w) => w.slice(0, 10) <= addDays(today, 14));
     // The longest list there can be has nine times: a page asks about at most eight at once.
     const said = [await answer(windows.slice(0, 5), { today }), ...windows.length > 5 ? [await answer(windows.slice(5), { today })] : []];
@@ -232,12 +234,12 @@ test("a plaster repair due in thirteen days or more has Larkspur's visit wheneve
     const cheaper = pick(offers[0].usd - 1);
     assert.equal(cheaper.agreed, true, `${today}, due ${correctBy}: ${JSON.stringify(cheaper)}`);
     assert.equal(cheaper.decision.party, tamarack.party.licence.number);
-    assert.equal(cheaper.decision.deadlines[0].spareDays, daysBetween(addDays(cheaper.decision.window.slice(0, 10), 2), correctBy));
+    assert.equal(cheaper.decision.deadlines[0].spareDays, daysBetween(addDays(cheaper.decision.window.slice(0, 10), days), correctBy));
     if (!offers[0].windows.some((w) => answers[w] === "yes")) continue;
     assert.equal(pick(400).decision.party, larkspur.party.licence.number, today);
     both += 1;
   }
-  assert.ok(both > 360, `${both} days and deadlines with a choice of two`);
+  assert.ok(both > 720, `${both} days and deadlines with a choice of two`);
 });
 
 // The federal holidays of a year and, for one that falls on a weekend, the weekday on which it is kept.
@@ -256,7 +258,7 @@ test("whatever the day of the year, the work of an offered visit is finished on 
   const holidays = new Set([2026, 2027, 2028].flatMap(holidaysOf));
   assert.deepEqual(["2027-01-18", "2027-05-31", "2027-06-18", "2027-07-05", "2027-11-25", "2027-12-24", "2027-12-31"].filter((day) => !holidays.has(day)), []);
   for (let today = "2026-12-25"; today <= "2027-12-31"; today = addDays(today, 1)) for (const trade of tamarack.party.trades) {
-    for (const c of [tamarack, larkspur, thriftwell]) {
+    for (const c of [tamarack, twoVisits, larkspur, thriftwell]) {
       const offer = await ask(c, { ...job, trade, correctBy: addDays(today, 30) }, today);
       assert.equal(offer.windows?.length, 3, `${today}: ${JSON.stringify(offer)}`);
       for (const window of offer.windows) {
@@ -264,14 +266,14 @@ test("whatever the day of the year, the work of an offered visit is finished on 
         const { hours, closed } = c.terms.calendar;
         assert.ok(hours[dayName(end)]?.length && !closed.includes(end), `${c.party.id}, ${trade}, ${window}: finished on ${dayName(end)} ${end}`);
         assert.notEqual(dayName(end), "Sun", `${c.party.id}, ${window}`);
-        if (c === tamarack) assert.ok(!holidays.has(end), `${trade}, ${window}: finished on a holiday, ${end}`);
+        if (c.party === tamarack.party) assert.ok(!holidays.has(end), `${trade}, ${window}: finished on a holiday, ${end}`);
       }
     }
   }
 });
 
 test("a contractor offers a first visit only when it works on the day the work is finished; a trade finished in the visit keeps every day", async () => {
-  const terms = structuredClone(tamarack.terms);
+  const terms = structuredClone(twoVisits.terms);
   Object.assign(terms.calendar, { leadDays: 1, hours: { Mon: ["09:00"], Wed: ["09:00"], Fri: ["09:00"], Sat: ["09:00"] }, closed: ["2026-12-16"] });
   const windows = async (trade, own) => {
     const its = structuredClone(terms);

@@ -44,10 +44,12 @@ const keysOf = (keys, down = []) => async (id) => {
   return keys[id] ?? null;
 };
 const states = (signatures) => signatures.filter((s) => s.answers).map((s) => `${s.party}=${s.state}${s.why ? `/${s.why}` : ""}${s.signs ? "/signs" : ""}`).join(" ");
-// The page: the check with the keys of the partner sites, in the page's words.
+// The page: the check with the keys of the partner sites, in the page's words. The city's record has the violation as the
+// receipt says, and no register was read; what the page looks up there, and what it says of that, is in verify-records.test.js.
+const FOUND = { place: { state: "same", date: "2026-12-23", address: "100 SAMPLE STREET, Brooklyn 11201", apartment: "11E", due: null }, licenses: [] };
 const page = async (text, hash, options = {}) => {
   const result = await checkReceipt(text, hash, undefined, options);
-  return { ...checkWords(result, text, options), result };
+  return { ...checkWords(result, text, { records: FOUND, ...options }), result };
 };
 
 test("honest receipts stay as they were, and of the forged ones only those pass that no signature could show: the page, the page from a link, the terminal with keys and without", async () => {
@@ -216,7 +218,7 @@ test("the owner's terms are the first thing the page looks at: with no tenant's 
 });
 
 test("a receipt of a visit after the deadline, which the owner took: the check says that none on it could finish the work in time, under every verdict that is not red", async () => {
-  const LATE = "The owner's terms name no deadline: on this receipt's data no visit could finish the work by Dec 7, 2026, the violation's date, and the owner took the earliest visit after it.";
+  const LATE = "The owner's terms name no deadline: on this receipt's data no visit could finish the work by Dec 7, 2026; the visit on it is the earliest after that date among the offers on this receipt.";
   const receipt = caseOf("30");
   const about = ({ lines }) => lines.filter((l) => /^The owner's terms name no deadline/.test(l));
   const booked = await made.sign(receipt);
@@ -224,6 +226,16 @@ test("a receipt of a visit after the deadline, which the owner took: the check s
     [await page(receipt.text, receipt.sha256, { keysFor: keysOf(made.keys, ["larkspur"]) }), "unread"], [await withBooking(receipt, booked, { fromLink: true }), "booked"]]) {
     isVerdict(said, want, "30");
     assert.deepEqual(about(said), [LATE], want);
+  }
+  // With a second visit on an offer the first to come is not always the first to finish.
+  const second = (window) => edited(receipt, (r) => {
+    const larkspur = r.parties.find((p) => p.id === "larkspur");
+    delete larkspur.signed;
+    Object.assign(larkspur.terms[0], { finishDays: 5, windows: [window] });
+  });
+  for (const [window, words] of [["2026-12-08T08:00", "the one that finishes the work first"], ["2026-12-10T08:00", "the earliest"]]) {
+    const { text, sha256 } = await second(window);
+    assert.deepEqual(about(await page(text, sha256, { keysFor: keysOf(made.keys) })), [LATE.replace("the earliest", words)], window);
   }
   // Where the verdict says it, no line does; a red receipt, one that is not ours and one with a deadline have no word of it.
   for (const name of ["30b", "30c", "30d", "H0", "31", "28"]) {
@@ -257,9 +269,9 @@ test("how long the visit takes, in the visit's line and under each signature; an
   has(other, "The check picks: a visit by Thriftwell Repairs (sample site) on Tue Dec 8, 2026, 1 PM to 3 PM, for $225.");
 });
 
-test("a picked visit that is the first of two: the check says that the second one is not booked and that the tenant's yes is for the first one only", async () => {
-  const SECOND = "Second visit: Thriftwell Repairs agrees its time with the tenant at the first visit. It is not booked here, and the tenant's yes on this receipt is for the first visit only.";
-  const NO_DOOR = "Second visit: Thriftwell Repairs agrees its time at the first visit. It is not booked here.";
+test("a picked visit that is the first of two: the check says that the second one is not booked and that the tenant was not asked about it", async () => {
+  const SECOND = "Second visit: not booked here, and the tenant was not asked about it. Thriftwell Repairs agrees its time with the tenant at the first visit.";
+  const NO_DOOR = "Second visit: not booked here. Thriftwell Repairs agrees its time at the first visit.";
   const DETAIL = "By that offer the work is finished 2 days after the day of that slot. No later visit is on this receipt: a yes on it is for the slot it names only.";
   const about = ({ lines }) => lines.filter((l) => /second visit/i.test(l) && !l.startsWith("Signed: "));
   for (const [name, line, day] of [["41b", SECOND, "Tue Dec 8, 2026, 1\u00a0PM to 3\u00a0PM"], ["41c", NO_DOOR, "Tue Dec 8, 2026, 9\u00a0AM to 11\u00a0AM"]]) {

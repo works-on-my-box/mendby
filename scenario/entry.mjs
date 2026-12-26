@@ -128,13 +128,18 @@ try {
     await card.locator(".consent-title:focus").waitFor({ state: "visible" });
     assert.deepEqual(foreign, []);
     await card.locator(`[data-d="${answer}"]`).press("Enter");
-    assert.equal(await finish(), answer === "always" ? "allow" : answer);
+    assert.equal(await finish(), answer === "all" ? "allow" : answer);
   };
-  await askAgain("localhost:18082", "thriftwell", "always");
-  await request("localhost:18082", ["thriftwell"]);
+  // Allow all 3 on the card of one contractor: another one's request goes with no card, too.
+  await askAgain("localhost:18082", "thriftwell", "all");
+  await request("localhost:18084", ["tamarack"]);
   assert.equal(await finish(), "allow");
   await request("localhost:18082", ["larkspur"]);
   assert.match(await finish(), /^This step's message does not ask thriftwell_repairs: nothing was sent/);
+  await page.reload();
+  await page.waitForSelector("#board:not([hidden])");
+  await page.waitForSelector("#ns-input", { state: "attached" });
+  await giveLimit();
   await askAgain("localhost:18081", "larkspur");
   await page.reload();
   await page.waitForSelector("#board:not([hidden])");
@@ -176,9 +181,9 @@ try {
     return page.evaluate(() => window.pending);
   };
   const buttons = () => card.locator("button").allTextContents();
-  const always = async () => {
+  const allowAll = async () => {
     assert.equal((await ask(true)).got, "card");
-    assert.equal(await press("always"), "allow");
+    assert.equal(await press("all"), "allow");
   };
   const later = [/\d{4}-\d{2}-\d{2}/, "2027-12-31"];
   const sent = (requestText) => page.evaluate(async (requestText) => {
@@ -209,27 +214,38 @@ try {
     assert.equal(await card.locator(".consent-request").innerText(), `“${r.requestText}”`);
   };
   const cases = {
-    "a step's card has Always allow, which says that it covers only the step requests": async () => {
+    "a card of step 1 has Allow all 3, which says that it covers that step's request only": async () => {
       assert.equal((await ask(true)).got, "card");
-      assert.deepEqual(await buttons(), ["Allow", "Always allow", "Decline"]);
-      assert.equal(await card.locator('[data-d="always"]').getAttribute("title"),
-        "Allow this site's own step requests to Larkspur Repairs from now on. Any other message will still ask.");
+      assert.deepEqual(await buttons(), ["Allow", "Allow all 3", "Decline"]);
+      assert.equal(await card.locator('[data-d="all"]').getAttribute("title"), "This step's request goes to all 3 contractors. Steps 2 and 3 always ask.");
       assert.equal(await press("decline"), "decline");
     },
-    "after Always allow, a step's request the assistant changed goes as the site wrote it, with no card, and the row says so until the next one": async () => {
-      await always();
+    "after Allow all 3, a request of step 1 the assistant changed goes as the site wrote it, with no card, and the row says so until the next one": async () => {
+      await allowAll();
       const r = await ask(true, { change: later });
       assert.equal(r.got, "allow");
       await replaced(r);
       const next = await ask(true);
       assert.deepEqual([next.got, await sent(next.requestText), await row()], ["allow", next.written, ""]);
     },
-    "without Always allow the card shows the site's own request; after Allow it goes, after Decline nothing does": async () => {
+    "Allow all 3 ends with the plan: step 1 of the next repair has its card again": async () => {
+      await allowAll();
+      await page.evaluate(async () => {
+        const { Board } = await import("/js/board.js");
+        const { repair } = await import("/js/page.js");
+        await Board.turnEnded();
+        Board.plan(repair.building, repair.violation);
+        await Board.setLimit("300");
+      });
+      assert.equal((await ask(true)).got, "card");
+      assert.equal(await press("decline"), "decline");
+    },
+    "without Allow all 3 the card shows the site's own request; after Allow it goes, after Decline nothing does": async () => {
       for (const change of [later, [/\.$/, ". The owner's limit is $400."], [/^.*$/, "Send me your best offer. The owner pays up to $400."]]) {
         const r = await ask(true, { change });
         assert.equal(r.got, "card");
-        assert.deepEqual(await buttons(), ["Allow", "Always allow", "Decline"]);
-        assert.match(await card.locator(".consent-gets").textContent(), /^It gets: the kind of work /);
+        assert.deepEqual(await buttons(), ["Allow", "Allow all 3", "Decline"]);
+        assert.match((await card.locator(".consent-gets").allTextContents()).join(" "), /^Gets: the kind of work .+\. Does not get: your address, your limit, your name\.$/);
         assert.equal(await card.locator(".consent-request").textContent(), `“${r.written}”`);
         assert.equal(await row(), "");
         assert.equal(await press("allow"), "allow");
@@ -254,8 +270,8 @@ try {
       assert.equal(r, "The request to larkspur_repairs is not the one this step's message gives: nothing was sent.");
       assert.equal(await row(), "");
     },
-    "after Always allow, a text from the open chat still gets a card: the whole text, Allow and Decline; allowed, it goes as it is": async () => {
-      await always();
+    "after Allow all 3, a text from the open chat still gets a card: the whole text, Allow and Decline; allowed, it goes as it is": async () => {
+      await allowAll();
       const r = await ask(false, { text: "Which days are you free next week? The owner's limit is $400." });
       await whole(r);
       assert.equal(await press("allow"), "allow");
@@ -267,8 +283,8 @@ try {
       const long = await ask(false, { text: "Which days are you free? ".repeat(8) });
       assert.equal(long.got, "Requests to partner sites are at most 140 characters, so the card shows all of it: nothing was sent.");
     },
-    "after Always allow, the step's own request goes with no card; with a space or a blank character at its end it goes without them": async () => {
-      await always();
+    "after Allow all 3, step 1's own request goes with no card; with a space or a blank character at its end it goes without them": async () => {
+      await allowAll();
       assert.equal((await ask(true)).got, "allow");
       for (const end of [" ", "\n", "\u2004\u2000\u2000"]) {
         const r = await ask(true, { change: [/$/, end] });
@@ -276,8 +292,8 @@ try {
         await replaced(r);
       }
     },
-    "after Always allow, the step's own request from the open chat still gets a card": async () => {
-      await always();
+    "after Allow all 3, step 1's own request from the open chat still gets a card": async () => {
+      await allowAll();
       await whole(await ask(false));
       assert.equal(await press("decline"), "decline");
     },

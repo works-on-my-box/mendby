@@ -6,6 +6,9 @@
 // and each answer that counted, as that partner's own page returned it, with its signature. An answer that was
 // refused is not kept, nor are the contact details, which the page never gets.
 //
+// A board whose visit is booked is kept apart as well, by its violation and to the end of the tab: another repair
+// planned after it, or another day, does not take it away (bookedVisits, read).
+//
 // Nothing that is kept is believed. The page works the board out again on a repair of its own (workedOutAgain),
 // through the same ways in as live, setOwnerLimit, takeLate, take, backToEarliest and takeAnswer: the signatures,
 // the day, the licenses, the receipt and the booking are checked again, with the keys that the partners' sites
@@ -16,9 +19,29 @@ import { Repair } from "./repair.js";
 const ITEM = "mendby.board/2";
 // The version before had limits and answers only, written the same way: a tab open since then is read as well.
 const BEFORE = "mendby.board/1";
+// The boards with a booked visit, each written as the one above, in the order of the bookings.
+const BOOKED = "mendby.booked/1";
 
 // The signature under what a partner's page returned: next to an answer line, or a booking's.
 const signedOf = (value) => value?.sly_data?.signed ?? value?.signed;
+
+// The booking on a kept board: nothing comes after it, as the limit and the choice stay as they are then (BOOKED_STAYS).
+const bookingOf = ({ log }) => (log.at(-1)?.step === 3 ? log.at(-1) : null);
+function bookedBoards() {
+  try {
+    return JSON.parse(sessionStorage.getItem(BOOKED)).filter((kept) => kept.violation.id && bookingOf(kept).gave.reference);
+  } catch {
+    return [];
+  }
+}
+
+// The visits booked in this tab, for the building's list: [{ violation, reference, party }], the violation's number, the
+// reference of the booking and the contractor's id, in the order of the bookings. As the tab keeps them, unchecked:
+// the board that opens on one checks it (workedOutAgain).
+export const bookedVisits = () => bookedBoards().map((kept) => ({ violation: kept.violation.id, reference: bookingOf(kept).gave.reference, party: bookingOf(kept).from }));
+
+// A violation's date as described on another day: without the days left or gone by then.
+const undated = (violation) => ({ ...violation, when: violation.when.split(" · ").filter((part) => !/\bdays?\b|\btoday\b/.test(part)).join(" · ") });
 
 export const KeptBoard = {
   now: null,     // what the tab keeps of the repair on the board; null when it can keep nothing
@@ -51,6 +74,10 @@ export const KeptBoard = {
     if (!value) return;
     const { ok, reference, window, receiptSha256, usd, line, times } = value;
     this.add(repair, { from: partner.id, step: booking ? 3 : partner.id === repair.tenant.id ? 2 : 1, gave: booking ? { ok, reference, window, receiptSha256, usd, sly_data: { signed } } : { line, signed, times } });
+    if (!booking || !this.now) return;
+    try {
+      sessionStorage.setItem(BOOKED, JSON.stringify([...bookedBoards().filter((kept) => kept.violation.id !== repair.violation.id), this.now]));
+    } catch {} // no room: the board above is kept, for this day and until another repair is planned
   },
 
   add(repair, entry) {
@@ -74,14 +101,17 @@ export const KeptBoard = {
     }
   },
 
-  // Plan the repair pressed: the board before it is over.
+  // Plan the repair pressed: the board before it is over, but for a booked one.
   forget() {
     try { for (const item of [ITEM, BEFORE]) sessionStorage.removeItem(item); } catch {}
   },
 
   // What the tab keeps of the repair of this building and violation, which the page's address names; null when it
-  // keeps nothing of it. What cannot be read is no board either, but something was there: { log: null }.
+  // keeps nothing of it. What cannot be read is no board either, but something was there: { log: null }. A booked visit
+  // comes first, whatever the building is called by now.
   read(label, violationId) {
+    const booked = bookedBoards().find((kept) => kept.violation.id === violationId);
+    if (booked) return booked;
     let text = null;
     try { text = sessionStorage.getItem(ITEM) ?? sessionStorage.getItem(BEFORE); } catch {}
     if (text === null) return null;
@@ -103,30 +133,44 @@ export const KeptBoard = {
   // null when anything of it does not count now as it did then. repair: the page's, for its partners, its licenses, keys and
   // day. copy: { building, violation, sources } as the page has them now: while the copy of the city's data is the
   // same, the building and the violation are taken from there; the kept ones only after a newer one came online.
+  // The answers of another day do not count any more, but a booked visit stands: it is worked out as on its day. The
+  // contractor signed the hash of its receipt and its place in the building, so what the tab keeps of its violation does
+  // when the copy has moved on or the page is on another building; the copy's own comes first, which is told for today.
   async workedOutAgain(kept, page, copy) {
     try {
-      if (kept.day !== page.today()) return null;
-      const repair = new Repair({ partners: page.partners, licence: page.lookUpLicence, keys: page.lookUpKeys, today: page.today, sources: kept.sources });
-      repair.canCheck = page.canCheck;
-      const { building, violation } = JSON.stringify(kept.sources) === JSON.stringify(copy.sources) ? copy : kept;
-      if (!violation) return null;
-      repair.start(building, violation);
-      let booked = null;
-      for (const { limit, late, take, from, step, gave } of kept.log) {
-        let taken;
-        if (from) taken = await repair.takeAnswer(from, "", { step, returned: [gave] });
-        else {
-          // As on the board (Board.setLimit): a booking comes back only with the receipt it was made for.
-          booked = repair.booking ?? booked;
-          repair.booking = null;
-          taken = late ? await repair.takeLate() : take ? await repair.take(take) : take === null ? await repair.backToEarliest() : await repair.setOwnerLimit(limit);
-          if (booked && repair.receipt?.sha256 === booked.receiptSha256) repair.booking = booked;
-        }
-        if (!taken.ok) return null;
-      }
-      return (repair.receipt?.sha256 ?? null) === kept.receipt ? { repair, booked } : null;
+      const today = kept.day === page.today();
+      if (!bookingOf(kept)) return today ? await workOut(kept, page, JSON.stringify(kept.sources) === JSON.stringify(copy.sources) ? copy : kept) : null;
+      return (copy.violation && await workOut(kept, page, copy)) || await workOut(kept, page, today ? kept : { ...kept, violation: undated(kept.violation) });
     } catch {
       return null;
     }
   },
 };
+
+// { repair, booked } as in workedOutAgain, on this building and violation; null when it does not come out as it was.
+async function workOut(kept, page, { building, violation }) {
+  if (!violation) return null;
+  let { day } = kept;
+  const repair = new Repair({ partners: page.partners, licence: page.lookUpLicence, keys: page.lookUpKeys, today: () => day, sources: kept.sources });
+  repair.canCheck = page.canCheck;
+  repair.start(building, violation);
+  let booked = null;
+  for (const { limit, late, take, from, step, gave } of kept.log) {
+    let taken;
+    if (from) {
+      // With no apartment door to ask about, a visit may be booked on a later day than its receipt's.
+      if (step === 3) ({ day } = JSON.parse(gave.sly_data.signed.statement));
+      taken = await repair.takeAnswer(from, "", { step, returned: [gave] });
+    } else {
+      // The version before took a new limit after a booking, too: the booking came back only with the receipt it was made for.
+      booked = repair.booking ?? booked;
+      repair.booking = null;
+      taken = late ? await repair.takeLate() : take ? await repair.take(take) : take === null ? await repair.backToEarliest() : await repair.setOwnerLimit(limit);
+      if (booked && repair.receipt?.sha256 === booked.receiptSha256) repair.booking = booked;
+    }
+    if (!taken.ok) return null;
+  }
+  if ((repair.receipt?.sha256 ?? null) !== kept.receipt) return null;
+  repair.today = page.today;
+  return { repair, booked };
+}

@@ -37,7 +37,7 @@ export const Example = {
   saved: null,           // the page's repair and board as they were, put back on Exit
   run: 0,                // a step still waiting on a card stops once the example is left
   busy: false,
-  always: new Set(),     // partners the visitor allowed with Always allow in this example
+  allowAll: false,       // the visitor let step 1 of this example ask every contractor (Allow all 3 on a card)
   tenantAsked: false,    // the visitor allowed asking the tenant's page in this example
 
   async start() {
@@ -55,15 +55,14 @@ export const Example = {
     if (location.hash !== HASH || Board.liveBusy) return;
     const violation = record.building.violations.find((v) => v.id === record.violationId);
     this.record = record;
-    this.saved = { repair: { ...repair }, booked: Board.booked, notes: new Map(Board.notes), questions: new Map(Board.questions), silent: Board.silent, trouble: Board.trouble,
+    this.saved = { repair: { ...repair }, unopened: Board.unopened, notes: new Map(Board.notes), questions: new Map(Board.questions), silent: Board.silent, trouble: Board.trouble,
       turn: Board.turn, holdUntil: Board.holdUntil, message: $("#board-message")?.textContent ?? "", source: $("#source").textContent, stale: $("#stale").hidden };
     this.on = true;
     this.run += 1;
     this.consentAbort = new AbortController();
     this.busy = false;
-    this.always = new Set();
+    this.allowAll = false;
     this.tenantAsked = false;
-    this.booked = null;
     // The code works on what the recorded run had: its day, its copy and its licenses.
     repair.today = () => record.asOf;
     repair.sources = record.sources;
@@ -79,7 +78,7 @@ export const Example = {
     document.body.dataset.example = "on";
     this.quiet();
     this.clearSlots();
-    this.band();
+    this.band($("#answer [data-building]")?.dataset.building);
     // Its list is of the copy it was recorded on, and the line about the copy says that one's date.
     const { copiedAtNewYork: copied_at_new_york, datasetModified: dataset_modified } = record.sources[0];
     const copy = sourceLine({ copied_at_new_york, dataset_modified, scope_cutoff: record.asOf, rows: 0, buildings: 0 }, record.asOf);
@@ -101,11 +100,13 @@ export const Example = {
     this.focus();
   },
 
-  // The band at the top of the board while the example plays.
-  band() {
+  // The band at the top of the board while the example plays. shownBuilding: the building the list showed before it.
+  band(shownBuilding) {
     const r = this.record;
     const el = $("#recorded-run");
-    el.innerHTML = trustedHtml(`<p class="eb-line"><b>Example run</b> · the partner sites' answers were recorded on ${esc(shortDate(r.asOf))} with ${esc(r.model.label)}`
+    // Not the building that the visitor had on the page: the band says so.
+    const other = shownBuilding && shownBuilding !== r.building.id ? " on another building" : "";
+    el.innerHTML = trustedHtml(`<p class="eb-line"><b>Example run${other}</b> · the partner sites' answers were recorded on ${esc(shortDate(r.asOf))} with ${esc(r.model.label)}`
       + " · the visit and the receipt are computed in your browser now</p>"
       + '<p class="eb-actions"><button type="button" data-example-exit>Exit</button><button type="button" data-example-live>Run it live</button></p>');
     el.hidden = false;
@@ -177,7 +178,7 @@ export const Example = {
     if (range) range.closest("label").hidden = true;
     this.clearSlots();
     Object.assign(repair, saved.repair);
-    Board.booked = saved.booked;
+    Board.unopened = saved.unopened;
     $("#source").textContent = saved.source;
     $("#stale").hidden = saved.stale;
     Board.notes = saved.notes;
@@ -190,6 +191,8 @@ export const Example = {
     Board.asking = null;
     if (saved.holdUntil > Date.now()) Board.hold(saved.holdUntil);
     else Board.holdUntil = saved.holdUntil;
+    // The example's booking has locked the field.
+    Board.lockLimit();
     Board.render();
     if (Board.trouble) Board.showLine();
     else Board.say(saved.message);
@@ -227,7 +230,7 @@ export const Example = {
       for (const q of written.requests) {
         const partner = repair.partnerByTool(q.tool);
         let decision = "allow";
-        if (this.always.has(partner.id)) {
+        if (n === 1 && this.allowAll) {
           repair.noteAsked(partner.id, "allowed");
           Board.notes.delete(partner.id);
         } else {
@@ -235,7 +238,7 @@ export const Example = {
           decision = await Board.consent({ peerOrigin: new URL(partner.url).host, requestText: q.request }, this.consentAbort.signal);
           if (run !== this.run) return;
         }
-        if (decision === "always") this.always.add(partner.id);
+        if (decision === "all") this.allowAll = true;
         if (decision === "decline") continue;
         if (n === 2) this.tenantAsked = true;
         if (n === 3) this.window(partner);
@@ -299,7 +302,7 @@ export const Example = {
 
   // The owner's limit, moved in the example: the code works the visit out again. The tenant's
   // recorded answer is given again when the visitor has already allowed asking the tenant and it
-  // covers the times asked now; a booking stays only while the receipt is the same. A slider
+  // covers the times asked now. Once the visit is booked the limit stays as it is, as in a live run. A slider
   // sends many values: they are taken one at a time, the latest last.
   setLimit(value) {
     if (this.exiting) return;
@@ -317,8 +320,6 @@ export const Example = {
 
   async applyLimit(value) {
     const run = this.run;
-    this.booked = repair.booking ?? this.booked;
-    repair.booking = null;
     const r = await repair.setOwnerLimit(value);
     if (run !== this.run) return;
     if (!r.ok) Board.say(r.reason);
@@ -330,12 +331,6 @@ export const Example = {
         if (run !== this.run) return;
       }
     }
-    // The booking of this example comes back with the receipt it was made for, and its window card.
-    const booked = this.booked;
-    if (booked && repair.receipt?.sha256 === booked.receiptSha256) {
-      repair.booking = booked;
-      this.window(repair.partners.find((p) => p.id === booked.party));
-    } else if (booked) $(`[data-party="${booked.party}"] .consent-slot`).innerHTML = trustedHtml("");
     Board.render();
   },
 };

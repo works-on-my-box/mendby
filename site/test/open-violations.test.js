@@ -69,6 +69,17 @@ test("where a visit is planned: this site's own page, opened on the building; no
   assert.equal((await ask({ apartment: "6C" })).planAVisit, undefined);
 });
 
+test("the link of a building with a range of house numbers is whole: no bracket ends it early, and the search finds the building by it", async () => {
+  const copy = await open();
+  await copy.find(ADDRESS);
+  copy.files.get("2-10451").buildings[900001].address.splice(1, 2, "1", "5");
+  const { building, planAVisit } = await openViolations(copy, { address: ADDRESS });
+  assert.equal(building, "1 (1–5) SAMPLE STREET, Bronx 10451");
+  const [, words, address] = /\[([^\]]+)\]\(([^()\s]+)\)$/.exec(planAVisit);
+  assert.deepEqual([words, new URL(address).searchParams.get("q")], [building, building]);
+  assert.equal((await copy.find(new URL(address).searchParams.get("q"))).building.id, "900001");
+});
+
 test("an apartment with no record: said so, with the day the copy begins and the city's page", async () => {
   const r = await ask({ apartment: "9Z" });
   assert.equal(r.found, true);
@@ -90,6 +101,25 @@ test("next to the reason for no visit, what else the city's record says: the cit
   for (const v of r.violations) assert.ok(!v.record?.includes(v.visit), v.id);
   assert.equal(r.violations.find((v) => v.id === "1006").record, undefined);
   assert.equal(r.violations.find((v) => v.id === "1001").record, undefined);
+});
+
+test("where a violation of no apartment is, and the name of its work, as the page heads them", async () => {
+  const said = async (address) => Object.fromEntries((await openViolations(await open(), { address })).violations.map((v) => [v.id, [v.apartment, v.work]]));
+  // The small copy has no story field: the place alone.
+  assert.deepEqual(await said("40-12 Sample Rd, Queens"), { 4001: ["Public hall", "Self-closing door"], 4002: ["Building entrance", "Self-closing door"] });
+  const many = await said(ADDRESS);
+  assert.deepEqual([many[1011], many[1002], many[1005]], [["Common parts", "Not a repair job"], ["2E", "Self-closing door"], ["3A", "General repair"]]);
+});
+
+test("the READMEs say of a record what the read and the dictionaries have: a place for no apartment, a name of the work, a report in time, the two messages", () => {
+  const readme = (name) => readFileSync(new URL(`../../${name}`, import.meta.url), "utf8");
+  const titles = read("work-types.json").titles.general_repair.map((x) => x.title);
+  for (const line of ["`apartment` (or, when the record names none, the place in the building, such as `Public hall, 3rd story`)", "`when` (days left or overdue, or when the owner reported it corrected in time)",
+    `\`work\` (kind of work, or the name of the work, such as \`${titles[0]}\`)`]) assert.ok(readme("kit/README.md").includes(line), line);
+  assert.deepEqual(Object.entries(read("status-map.json").statuses).filter(([, s]) => s.in_time).map(([name]) => name), ["NOV CERTIFIED ON TIME"]);
+  for (const line of ["unless the owner reported the correction in time, by the city's last day for a report or by its status, and the city has not found otherwise since", '"Public hall, 3rd story"',
+    "a line for the tenant (a message to the landlord to copy or share, 311, HPD's offices) and for the owner (the job to copy for a contractor)", "and which that the report came in time)",
+    `which of them a visit is planned for, names for some of the work, such as "${titles[1]}", and when that text names an apartment`]) assert.ok(readme("site/README.md").includes(line), line);
 });
 
 test("where a tenant can turn is said once, with the 311 link and this site's section about it", async () => {

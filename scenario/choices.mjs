@@ -11,7 +11,7 @@ const NAMES = { larkspur: "Larkspur Repairs", tamarack: "Tamarack Repairs", thri
 const TAKE = "Take this one";
 const BACK = "Back to the earliest visit";
 const LATE = "Take the earliest visit";
-const PRICED = "Priced by kind of work. The contractor you book sees the city's text of the violation in step 3, in its own window, before you confirm.";
+const PRICED = "Prices are for the kind of work, not for this exact job.";
 const SYSTEMS = "One sentence from Mendby, three different systems";
 export const HOW = "You decide. Code writes each question and checks every answer.";
 const FIRST = "A step's request goes to the AI model first; a partner site gets it only after your Allow.";
@@ -21,7 +21,10 @@ const untilLate = (text) => /^.*? late\./.exec(text)?.[0] ?? "";
 const same = (a, b) => ["owner", "result", "receipt", "next", "limit"].every((k) => a[k] === b[k]);
 // No line of the board says of a second visit, of a missed deadline or of a choice what the receipt does not have.
 const honest = (s) => ["the words on a second visit, on a late one and on a choice are there only when the visit is such",
-  /Second visit:/.test(s.result) === Boolean(s.visit?.finishDays) && / late\./.test(s.owner) === Boolean(s.visit?.late) && /picked by you|passed over/.test(s.result) === Boolean(s.visit?.taken && !s.booked)];
+  /Second visit:/.test(s.result) === Boolean(s.visit?.finishDays) && / late[.,]/.test(s.owner) === Boolean(s.visit?.late) && /picked by you|passed over/.test(s.result) === Boolean(s.visit?.taken && !s.booked)];
+// The owner's yes to a visit after the deadline; the day that hangs on a second visit is the contractor's word.
+const lateYes = (s, why, took) => says(`Yes: $<n> is within your limit of $400. ${why}; you took ${took}${
+  s.visit.finishDays ? `. ${s.visit.contractor.replace("Sample ", "")} says the work is finished on <day>, <n> day<s> late, on a second visit that is not agreed here.` : ", finished on <day>, <n> day<s> late."}`).test(s.owner);
 const nextTo = (gaps) => Boolean(gaps) && gaps.every((gap) => gap >= 0 && gap <= 20);
 
 // The board as the visitor reads it, and the visit the page has worked out.
@@ -29,18 +32,22 @@ const look = async (page) => {
   const seen = await page.evaluate(async () => {
     const { repair } = await import("/js/page.js");
     const text = (selector) => document.querySelector(selector)?.innerText ?? "";
-    const shown = (selector) => [...document.querySelectorAll(selector)].filter((el) => el.checkVisibility()).map((el) => el.innerText);
     const box = (selector) => document.querySelector(selector)?.getBoundingClientRect();
+    // The words in sight; of the board without the folded lines on the systems, which a case opens.
+    const count = (el) => (el.innerText.match(/\S+/g) ?? []).length;
     const board = document.querySelector("#board");
     const result = box("#board-result");
     const systems = document.querySelector("#systems");
     const [note, third, answers] = [box("#step-3-note"), box('#board [data-step="3"]'), box("#board-answers")];
     return { owner: text("#owner-status"), result: text("#board-result"), why: document.querySelector("#board-result .why p")?.textContent ?? "", message: text("#board-message"), answers: text("#board-answers"),
       second: text(".second-visit"), over: text(".passed-over"), fits: [...document.querySelectorAll(".also-fits")].map((el) => el.innerText), cost: text(".late-cost"), notRecorded: text(".not-recorded"),
-      note: text("#step-3-note"), noteAt: note?.height ? [Math.round(note.top - third.bottom), Math.round(answers.top - note.bottom)] : null,
+      note: text("#step-3-note"), noteAt: note?.height ? [Math.round(note.top - third.bottom), Math.round((answers.height ? answers : result).top - note.bottom)] : null,
       systems: { shown: Boolean(systems?.checkVisibility()), open: Boolean(systems?.open), title: systems?.querySelector("summary")?.innerText ?? "", under: systems?.previousElementSibling?.id === "contractor-cards",
         inside: [...systems?.querySelectorAll("p") ?? []].map((p) => p.textContent) },
-      how: shown("#board .board-how"), stepsNote: shown(".steps-note").join(""), words: (board.innerText.match(/\S+/g) ?? []).length, height: Math.round(board.getBoundingClientRect().height),
+      // Among the folded lines at the foot of the board: what is there to read once they are opened.
+      about: text("#about-run > summary"), how: [...document.querySelectorAll("#about-run .board-how")].map((el) => el.textContent),
+      stepsNote: [...document.querySelectorAll("#about-run .steps-note")].filter((el) => getComputedStyle(el).display !== "none").map((el) => el.textContent).join(""),
+      sub: text("#board-sub"), chips: Object.fromEntries([...document.querySelectorAll("#contractor-cards [data-party]")].map((el) => [el.dataset.party, el.querySelectorAll(".chip").length])), words: count(board) - (systems?.open ? [...systems.querySelectorAll("p")].reduce((sum, p) => sum + count(p), 0) : 0), height: Math.round(board.getBoundingClientRect().height),
       buttons: [...document.querySelectorAll("#board-result .choice")].map((x) => [x.textContent, x.disabled]), state: document.querySelector("#board-result").dataset.state,
       rows: Object.fromEntries([...document.querySelectorAll("#contractor-cards [data-party]")].map((el) => [el.dataset.party, { status: el.querySelector(".party-status").textContent, offer: el.querySelector(".party-offer").innerText, note: el.querySelector(".party-note").innerText }])),
       limit: document.querySelector("#owner-limit").value, next: board.dataset.next, booked: board.dataset.booked, receipt: board.dataset.receipt, steps: [...document.querySelectorAll("#board [data-step]")].map((x) => !x.disabled),
@@ -61,7 +68,7 @@ const choose = async (page, text) => {
 };
 
 export function choiceCases(h) {
-  const { MODEL, router, copy, target, wholeBuilding, contractors, EXAMPLE, lengthOf, boardReceipt, BOOKED_TOO, changedSite, withSitesBack, addDays } = h;
+  const { MODEL, router, copy, target, wholeBuilding, contractors, EXAMPLE, lengthOf, boardReceipt, BOOKED_TOO, changedSite, inTwoVisits, twoVisits, withSitesBack, addDays } = h;
   const { give, made, reload, step } = byHand(h);
   const TODAY = copy.today();
   // A general repair in an apartment, or with whole of the whole building, that every sample contractor serves, due when the case needs it.
@@ -72,11 +79,12 @@ export function choiceCases(h) {
     return { building, violation: building.violations.find(is) };
   };
   // The sites as the cases of a late visit need them, on whatever day they are played: Thriftwell, whose license has run out, can
-  // come from tomorrow on, Larkspur in four days, Tamarack in eight, and somebody is at the tenant's door every day but on the days away.
+  // come from tomorrow on, Larkspur in four days, Tamarack in eight and with plaster in two visits, and somebody is at the tenant's
+  // door every day but on the days away.
   const sitesFor = async (away = []) => {
     const hours = Object.fromEntries(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => [day, ["09:00", "13:00"]]));
     for (const [id, leadDays] of [["thriftwell", 1], ["larkspur", 4], ["tamarack", 8]]) {
-      await changedSite(id, "parties-soon", "private/terms.json", (text) => { const terms = JSON.parse(text); return JSON.stringify({ ...terms, calendar: { ...terms.calendar, leadDays, hours, closed: [] } }); });
+      await changedSite(id, "parties-soon", "private/terms.json", (text) => { const terms = id === "tamarack" ? inTwoVisits(JSON.parse(text)) : JSON.parse(text); return JSON.stringify({ ...terms, calendar: { ...terms.calendar, leadDays, hours, closed: [] } }); });
     }
     // A folder of its own for each door: a site's files are read once in a run.
     await changedSite("tenant-door", away.length ? `parties-soon-away-${away.length}` : "parties-soon", "private/door.json", (text) => JSON.stringify({ ...JSON.parse(text), hours, away }));
@@ -84,6 +92,10 @@ export function choiceCases(h) {
   const daysAway = (count) => Array.from({ length: count }, (_, i) => addDays(TODAY, i));
   const tooLate = (run, away) => {
     const { custom, checks } = made(async (open) => { await sitesFor(away); return run(open); });
+    return { custom: () => withSitesBack(custom), checks };
+  };
+  const inTwo = (run) => {
+    const { custom, checks } = made(async (open) => { await twoVisits(); return run(open); });
     return { custom: () => withSitesBack(custom), checks };
   };
   const press = async (page, n, options) => { await step(page, n, options); return look(page); };
@@ -94,7 +106,7 @@ export function choiceCases(h) {
     const size = { width: w, height };
     // The owner takes the later and cheaper offer, loads the page again, goes back, takes it again and books it; its second visit is
     // named everywhere, up to the check page, which says who is not on the receipt.
-    cases[`choice-take-${w}`] = made(async (open) => {
+    cases[`choice-take-${w}`] = inTwo(async (open) => {
       const { page } = await open(target, size);
       const one = await press(page, 1);
       const two = await press(page, 2);
@@ -107,15 +119,15 @@ export function choiceCases(h) {
       const check = w === 1440 ? (await boardReceipt(page)).link : null;
       const { larkspur, tamarack } = one.terms;
       const picked = says(`Visit picked by you: ${NAMES.tamarack}, <day>, <n>–<n> AM, $${tamarack.usd}.`);
-      const secondVisit = `Second visit: ${NAMES.tamarack} agrees its time with the tenant at the first visit. It is not booked here, and the tenant's yes on this receipt is for the first visit only.`;
+      const secondVisit = `Second visit: not booked here, and the tenant was not asked about it. ${NAMES.tamarack} agrees its time with the tenant at the first visit.`;
       return [
-        [`each contractor's row says how long its visit is and whether another follows: ${contractors.map((id) => /Its site says: [^.]+\./.exec(one.rows[id].offer)?.[0]).join(" | ")}`, contractors.every((id) => one.rows[id].offer.includes(lengthOf(one.terms[id]))) && tamarack.finishDays > 0],
-        [`next to the picked visit: ${two.fits.join(" | ")}`, two.fits.length === 1 && says(`Also fits: ${NAMES.tamarack}, <day>, <n> AM, $${tamarack.usd} — finished <n> day<s> later, $${larkspur.usd - tamarack.usd} less. ${TAKE}`).test(two.fits[0]) && !/Set your limit/.test(two.result)],
+        [`the row of an offer that can be used says how long its visit is and whether another follows: ${one.rows.larkspur.offer} | ${one.rows.tamarack.offer}`, ["larkspur", "tamarack"].every((id) => one.rows[id].offer.includes(lengthOf(one.terms[id]))) && tamarack.finishDays > 0],
+        [`next to the picked visit: ${two.fits.join(" | ")}`, two.fits.length === 1 && says(`Also fits: ${NAMES.tamarack}, <day>, <n> AM, $${tamarack.usd} — needs a second visit, finished <n> day<s> later, $${larkspur.usd - tamarack.usd} less. ${TAKE}`).test(two.fits[0]) && !/Set your limit/.test(two.result)],
         honest(two),
         [`taken: ${taken.result.slice(0, 80)}`, taken.state === "picked" && picked.test(taken.result.split(" You passed")[0])],
         [`passed over: ${taken.over}`, says(`You passed over ${NAMES.larkspur}, <day>, $${larkspur.usd}. ${BACK}`).test(taken.over)],
         [`its second visit: ${taken.second}`, taken.second === secondVisit],
-        [`the owner's yes: ${taken.owner}`, says(`Yes: $${tamarack.usd} is within your limit of $400, and the work is finished on <day>, <n> day<s> before the deadline.`).test(taken.owner)],
+        [`the owner's yes, with the contractor's word for the day that hangs on the second visit: ${taken.owner}`, says(`Yes: $${tamarack.usd} is within your limit of $400. ${NAMES.tamarack} says the work is finished on <day>, on a second visit that is not agreed here.`).test(taken.owner)],
         [`why this one: ${taken.why}`, taken.why === `You took this offer. On the receipt it is the earliest visit at $${tamarack.usd} or less that fits the deadline, a valid license and the tenant's yes; dearer offers are left out, as with any limit.`],
         [`the limit is as it was (${taken.limit}), and so is the row of the passed-over contractor (${taken.rows.larkspur.status}), who is not on the receipt (${taken.onReceipt})`, taken.limit === "400" && taken.rows.larkspur.status === "Offer received" && taken.rows.tamarack.status === "Picked" && !taken.onReceipt.includes("larkspur")],
         [`the focus is on the result (${taken.focus}), and it is in sight`, taken.focus === "board-result" && taken.resultInSight],
@@ -128,15 +140,15 @@ export function choiceCases(h) {
         ...(check ? [
           [`the check page: ${check.verdict}`, check.verdict === BOOKED_TOO && check.tone === "yes"],
           [`who is not on it: ${check.lines.find((l) => l.startsWith("Not on this receipt"))}`, check.lines.includes(`Not on this receipt: ${NAMES.larkspur}. A receipt names the offers that were taken and were within the owner's limit, or cost no more than the offer the owner chose. An answer left off a receipt leaves no trace on it.`)],
-          [`what the tenant's yes is for: ${check.lines.at(-1)}`, check.lines.at(-1) === secondVisit],
-          [`what the contractor signed: ${check.lines.find((l) => l.includes(`site of ${NAMES.tamarack} signed this offer`))}`, check.lines.some((l) => l.startsWith(`Signed: a key of the site of ${NAMES.tamarack} signed this offer, dated `) && l.endsWith(`: ${lengthOf(tamarack).replace("Its site says: ", "")}`))],
+          [`its second visit: ${check.lines.at(-1)}`, check.lines.at(-1) === `Second visit: not booked here, and the tenant was not asked about it. ${NAMES.tamarack} agrees its time with the tenant at the first visit.`],
+          [`what the contractor signed: ${check.lines.find((l) => l.includes(`site of ${NAMES.tamarack} signed this offer`))}`, check.lines.some((l) => l.startsWith(`Signed: a key of the site of ${NAMES.tamarack} signed this offer, dated `) && l.endsWith(`: a first visit of ${tamarack.hours} hours; the work is finished ${tamarack.finishDays} days later, on a second visit.`))],
           [`under Details: ${check.tech.find((l) => l.startsWith("By that offer"))}`, check.tech.includes(`By that offer the work is finished ${tamarack.finishDays} days after the day of that slot. No later visit is on this receipt: a yes on it is for the slot it names only.`)],
         ] : []),
       ];
     });
 
     // A violation of the whole building: the same choice, with no word of a tenant.
-    cases[`choice-whole-${w}`] = made(async (open) => {
+    cases[`choice-whole-${w}`] = inTwo(async (open) => {
       const { page } = await open(wholeBuilding, size);
       const one = await press(page, 1);
       const taken = await choose(page, TAKE);
@@ -144,7 +156,7 @@ export function choiceCases(h) {
       return [
         [`after step 1 the visit is picked: ${one.result.slice(0, 70)}`, one.state === "picked" && one.result.startsWith(`Visit picked: ${NAMES.larkspur}`)],
         [`step 3 can be pressed at once, with the words on the prices next to it (${one.noteAt}) until the booking`, one.note === PRICED && taken.note === PRICED && booked.note === "" && nextTo(one.noteAt)],
-        [`taken, with its second visit: ${taken.second}`, taken.visit.taken && taken.second === `Second visit: ${NAMES.tamarack} agrees its time at the first visit. It is not booked here.`],
+        [`taken, with its second visit: ${taken.second}`, taken.visit.taken && taken.second === `Second visit: not booked here. ${NAMES.tamarack} agrees its time at the first visit.`],
         [`why this one: ${taken.why}`, / that fits the deadline and a valid license; dearer offers/.test(taken.why)],
         ["no word of a tenant in the result", !/tenant/i.test(taken.result + taken.why)],
         honest(taken),
@@ -171,13 +183,13 @@ export function choiceCases(h) {
         ["loaded again before the choice", same(one, loaded)],
         [`taken: step 2 is next (${late.next}) with the focus on it (${late.focus})`, late.next === "2" && late.focus === "2" && late.steps[1] && late.state === ""],
         ["loaded again after it", same(late, lateLoaded) && lateLoaded.steps[1]],
-        [`the owner's yes: ${two.owner}`, says("Yes: $<n> is within your limit of $400. No visit was possible by the deadline; you took the earliest, finished on <day>, <n> day<s> late.").test(two.owner)],
-        [`why this one: ${two.why.slice(0, 140)}`, /^No visit was possible by the deadline(, so this is the earliest time that fits| *\. Of the visits that fit) your limit, a valid license and the tenant's yes/.test(two.why)],
+        [`the owner's yes: ${two.owner}`, lateYes(two, "No visit within your limit was possible by the deadline", "the earliest")],
+        [`why this one: ${two.why.slice(0, 140)}`, /^No visit within your limit was possible by the deadline(, so this is the earliest time that fits| *\. Of the visits that fit) your limit, a valid license and the tenant's yes/.test(two.why)],
         honest(two),
         ["loaded again after step 2", same(two, twoLoaded)],
         [`booked: ${three.result.slice(0, 60)}`, three.state === "booked" && three.owner === two.owner],
         ...(check ? [[`the check page: ${check.verdict} ${check.lines.find((l) => /name no deadline/.test(l))}`, check.verdict === BOOKED_TOO && check.tone === "yes"
-          && check.lines.some((l) => /^The owner's terms name no deadline: on this receipt's data no visit could finish the work by [A-Z][a-z]{2} \d{1,2}, \d{4}, the violation's date, and the owner took the earliest visit after it\.$/.test(l))]] : []),
+          && check.lines.some((l) => /^The owner's terms name no deadline: on this receipt's data no visit could finish the work by [A-Z][a-z]{2} \d{1,2}, \d{4}; the visit on it is (the earliest|the one that finishes the work first) after that date among the offers on this receipt\.$/.test(l))]] : []),
       ];
     });
 
@@ -213,12 +225,15 @@ export function choiceCases(h) {
       return [
         [`the model is named only until the first Allow, and a refusal leaves the line: ${at((s) => s.stepsNote === FIRST)}`, at((s) => s.stepsNote === FIRST) === "plan,declined" && all.every(([, s]) => ["", FIRST].includes(s.stepsNote))],
         [`one line on who decides, always: ${seen.one.how.join(" | ")}`, all.every(([, s]) => s.how.join("|") === HOW)],
+        [`it, the samples and the model are folded at the foot of the board: ${seen.plan.about}; ${seen.one.about}`, seen.plan.about === "About this run: sample partners, your AI provider" && /^About this run: sample partners, your AI provider, \d+ model calls$/.test(seen.one.about)],
+        [`the way to the example run until step 1 is on its way: ${at((s) => /See an example run$/.test(s.sub))}; what is needed until a visit is picked: ${at((s) => s.sub !== "")}`, at((s) => /See an example run$/.test(s.sub)) === "plan" && at((s) => s.sub === "") === "two,loaded,booked"],
+        [`the times of an offer stand in its row until the tenant's page has answered for all of them: ${JSON.stringify([seen.one.chips, seen.two.chips])}`, seen.one.chips.larkspur === 3 && seen.one.chips.thriftwell === 0 && Object.values(seen.two.chips).every((n) => !n)],
         [`the words on the prices only while step 3 can be pressed, right under it (${seen.two.noteAt}): ${at((s) => s.note === PRICED)}`, at((s) => s.note === PRICED) === "two,loaded" && all.every(([, s]) => ["", PRICED].includes(s.note)) && nextTo(seen.two.noteAt)],
         [`the line on the systems once all of them have answered, and not on a page loaded again: ${at((s) => s.systems.shown)}`, at((s) => s.systems.shown) === "one,opened,two" && seen.one.systems.title === SYSTEMS && !seen.one.systems.open && seen.one.systems.under],
         [`inside it: ${seen.opened.systems.inside.join(" | ")}`, seen.opened.systems.open && seen.opened.systems.inside.join("|") === inside.join("|")],
         ["opened, it stays open after step 2", seen.two.systems.open],
         ["no contractor's row says what its assistant ran", all.every(([, s]) => Object.values(s.rows).every((row) => !/own action/.test(row.offer)))],
-        [`after step 1 the board has ${seen.one.words} words, 318 at most, and is ${seen.one.height} px high${w < 500 ? ", 1800 at most" : ""}`, seen.one.words <= 318 && (w > 500 || seen.one.height <= 1800)],
+        [`after step 1 the board has ${seen.one.words} words, 230 at most, after step 2 ${seen.two.words}, 310 at most; it is ${seen.one.height} px high${w < 500 ? ", 1500 at most" : ""}`, seen.one.words <= 230 && seen.two.words <= 310 && (w > 500 || seen.one.height <= 1500)],
         [`no sideways scroll (${all.map(([, s]) => s.sideways)})`, all.every(([, s]) => s.sideways <= 0)],
       ];
     });
@@ -235,8 +250,8 @@ export function choiceCases(h) {
     const back = await choose(page, BACK);
     return [
       [`the result: ${one.result.slice(0, 150)}`, says("No offered time is by the deadline (<day>). The earliest finishes the work on <day>, <n> day<s> late.").test(untilLate(one.result))],
-      [`the owner's yes: ${two.owner}`, says("Yes: $<n> is within your limit of $400. No offered time was by the deadline; you took the earliest, finished on <day>, <n> day<s> late.").test(two.owner)],
-      [`late and chosen: ${other.owner}`, says("Yes: $<n> is within your limit of $400. No offered time was by the deadline; you took this one, finished on <day>, <n> day<s> late.").test(other.owner) && !/deadline/.test(other.why) && Boolean(other.visit.late) && other.visit.taken],
+      [`the owner's yes: ${two.owner}`, lateYes(two, "No offered time was by the deadline", "the earliest")],
+      [`late and chosen: ${other.owner}`, lateYes(other, "No offered time was by the deadline", "this one") && !/deadline/.test(other.why) && Boolean(other.visit.late) && other.visit.taken],
       ["loaded again: both", same(other, loaded)],
       ["back: the choice is gone, the late visit stays", back.receipt === two.receipt && Boolean(back.visit.late) && !back.visit.taken],
     ];
@@ -252,7 +267,7 @@ export function choiceCases(h) {
     return [
       [`the result: ${two.result.slice(0, 170)}`, says("The tenant's door is not open at any offered time by the deadline (<day>). The earliest other visit finishes the work on <day>, <n> day<s> late.").test(untilLate(two.result)) && !/said no to/.test(two.result)],
       ["the button leads to step 2, on the other times", late.next === "2" && late.steps[1]],
-      [`the owner's yes: ${done.owner}`, says("Yes: $<n> is within your limit of $400. No visit was possible by the deadline; you took the earliest, finished on <day>, <n> day<s> late.").test(done.owner)],
+      [`the owner's yes: ${done.owner}`, lateYes(done, "No visit within your limit was possible by the deadline", "the earliest")],
       honest(done),
     ];
   }, daysAway(8));
@@ -264,6 +279,8 @@ export function choiceCases(h) {
   // The result without the line on Thriftwell's license, which stands last.
   const shut = (s) => ({ ...s, result: s.result.split(` ${EXPIRED}`)[0], licence: s.result.includes(` ${EXPIRED}`) });
   const raise = (from, to) => `Raise your limit by $${to - from} and an offer fits.`;
+  // The one button under such a line: the limit that it tells of.
+  const helps = (s, usd) => s.buttons.length === 1 && s.buttons[0][0] === `Set limit to $${usd}` && !s.buttons[0][1];
   // The limit of the cheaper of the two contractors whose license is valid, after step 1; the dearer one is Larkspur.
   const cheaperOnly = async (page, one) => {
     const { larkspur, tamarack } = one.terms;
@@ -279,17 +296,17 @@ export function choiceCases(h) {
       const loaded = shut(await again(page));
       const one = shut(await press(page, 1));
       const oneLoaded = shut(await again(page));
-      await give(page, high);
-      const raised = shut(await look(page));
+      const raised = shut(await choose(page, `Set limit to $${high}`));
       const more = shut(await press(page, 2));
       const moreLoaded = shut(await again(page));
       return [
         ["the late visit is taken, and step 2 asks about its times", late.next === "2" && late.steps[1]],
-        [`the tenant's page says no to them: ${two.result}`, two.state === "no" && two.result === `${NO_LATER} ${raise(low, high)}` && two.licence && !two.buttons.length && two.owner === "No: nothing fits yet. The reason is below."],
+        [`the tenant's page says no to them: ${two.result}`, two.state === "no" && two.result === `${NO_LATER} ${raise(low, high)}` && two.licence && helps(two, high) && two.owner === "No: nothing fits yet. The reason is below."],
         ["loaded again: the same", same(two, loaded) && loaded.state === "no"],
-        [`step 1 pressed again on the same day: ${one.result}`, one.result === two.result && one.licence && one.state === "no" && !one.buttons.length && one.next === "1"],
+        [`step 1 pressed again on the same day: ${one.result}`, one.result === two.result && one.licence && one.state === "no" && helps(one, high) && one.next === "1"],
         ["loaded again after it: the same", same(one, oneLoaded)],
-        [`the limit raised by what the line says: step 2 is next (${raised.next}), on the times of the dearer offer`, raised.next === "2" && raised.steps[1] && raised.state === "" && raised.result === ""],
+        [`the button raises the limit (${raised.limit}): step 2 is next (${raised.next}) with the focus on it (${raised.focus}), on the times of the dearer offer`, raised.limit === String(high) && raised.next === "2" && raised.focus === "2" && raised.steps[1]
+          && raised.state === "" && raised.result === ""],
         [`no to these too, and the limit is no help any more: ${more.result}`, more.result === NO_LATER && more.licence && more.state === "no" && !more.buttons.length],
         ["loaded again: the same", same(more, moreLoaded)],
         honest(more),
@@ -615,6 +632,7 @@ export function choiceCases(h) {
     const saved = await status();
     const one = await press(page, 1);
     const ready = await status();
+    await page.click("#about-run > summary");
     const line = plain(await page.locator("#board-calls").innerText());
     await page.locator("#see-calls").scrollIntoViewIfNeeded();
     const stands = () => page.evaluate(() => [scrollY, document.querySelector("#board").getBoundingClientRect().top].join());
@@ -628,7 +646,7 @@ export function choiceCases(h) {
     const { host } = new URL(router.url);
     return [
       [`the assistant's status: ${saved} → ${ready}`, saved === `Key saved for ${host}. It is checked when you press a step.` && ready.startsWith("Assistant ready: ") && ready.endsWith(`, on your ${host} key.`)],
-      [`under the steps: ${line}`, /, \$0\.000\d on /.test(line) || /, \$0\.00\d\d, on /.test(line)],
+      [`among the folded lines: ${line}`, /, \$0\.000\d on /.test(line) || /, \$0\.00\d\d, on /.test(line)],
       [`the table: ${table.rows.join(" / ")}`, table.rows[0] === "Whose assistant|What for|Tokens|Price" && table.rows[1] === "Mendby|step 1: send the requests|1,020|$0.0002"
         && contractors.every((id) => table.rows.includes(`${NAMES[id]}|step 1: read the request|1,020|$0.0002`))],
       [`in sight (${Math.round(table.top)}–${Math.round(table.bottom)}), the board has not moved (${before} → ${await stands()}), nothing sticks out (${table.wide})`, table.top >= 0 && table.bottom <= 900 && before === await stands() && table.wide <= 0],

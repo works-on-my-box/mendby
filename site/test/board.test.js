@@ -365,6 +365,38 @@ test("while a message runs a step button sends nothing", async (t) => {
   await turn({ cards: ["larkspur", "thriftwell"] });
 });
 
+test("a step pressed while the limit just given is worked out waits for it, and goes with what came of it; not once another repair is planned", async (t) => {
+  const { Board, repair, sent, fresh, field } = await chatPage(t);
+  // The limit counts at once; the visit and its receipt are there only once done() is called.
+  let done;
+  t.mock.method(repair, "setOwnerLimit", (value) => {
+    repair.ownerLimit = Number(value);
+    repair.receipt = null;
+    return new Promise((resolve) => { done = () => { repair.receipt = { sha256: "a".repeat(64), text: "{}", receipt: { decision: { party: "larkspur", offer: "LK-1", window: "2026-12-28T13:00", usd: 230 } } }; resolve({ ok: true, ownerLimitUsd: repair.ownerLimit }); }; });
+  });
+  const start = () => {
+    fresh();
+    repair.offers.set("larkspur", { partner: "larkspur", offerId: "LK-1", validUntil: "2026-12-31", windows: [], signed: null });
+    field.value = "230";
+    // As the field's change does it, right before the click on the step.
+    const given = Board.setLimit(field.value);
+    return { given, pressed: Board.press(3) };
+  };
+  const live = start();
+  await new Promise((later) => setTimeout(later, 20));
+  assert.deepEqual(sent, [], "nothing goes before the visit is worked out");
+  done();
+  await live.pressed;
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /^Step 3, confirm\. Ask larkspur_repairs: Book window 2026-12-28T13:00 of offer LK-1, receipt hash a{64}\.$/);
+
+  const moved = start();
+  repair.start(building, violation("17000002"));
+  done();
+  await moved.pressed;
+  assert.deepEqual(sent, [], "another repair is on the board by then");
+});
+
 test("a step pressed with no limit in its field sends nothing: the board says what to type, with the focus in the field, until a number is there", async (t) => {
   const { Board, repair, sent, field, message } = await chatPage(t);
   const press = async (typed, given) => {

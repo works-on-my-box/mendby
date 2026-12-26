@@ -17,7 +17,9 @@
 </header>
 
 <div class="wrap layout">
-<h1 id="intro-heading" class="page-title">Agree a repair visit before the city's deadline.</h1>
+<h1 id="intro-heading" class="page-title">Fix a New York City housing violation before its legal deadline.</h1>
+<!-- How many open violations the copy has, in how many buildings and of which day: written by main.js from the copy itself. -->
+<p id="copy-lead" class="copy-lead"></p>
 <main class="col-main">
   <section class="intro" aria-labelledby="intro-heading">
     <form id="search" autocomplete="off" role="search">
@@ -61,18 +63,19 @@
       <div id="board-activity" role="status" tabindex="-1" hidden></div></div>
     <p id="board-message" role="status"></p>
     <p id="board-result"></p>
-    <details class="sandbox-band"><summary><b>Partner sandbox:</b> sample contractors and a sample tenant page</summary>
-      <p>Until real contractors connect their sites, %SAMPLE_CONTRACTORS% and a sample tenant page stand in, so you can run the whole path. The violations, the deadlines and the city's license register are real. <a href="about.html#for-contractors">How a contractor connects</a></p></details>
-    <div id="key-panel" class="key-panel" tabindex="-1" hidden></div>
-    <p class="board-how">You decide. Code writes each question and checks every answer.</p>
-    <p class="steps-note">A step's request goes to the AI model first; a partner site gets it only after your Allow.</p>
-    <p id="board-calls" hidden></p>
+    <!-- What the run is made of, folded: its summary is written by Board.drawAbout. With no model to run on, the panel that leads on to one stands over it, in sight. -->
+    <details id="about-run"><summary></summary>
+      <p><b>Partner sandbox:</b> until real contractors connect their sites, %SAMPLE_CONTRACTORS% and a sample tenant page stand in, so you can run the whole path. The violations, the deadlines and the city's license register are real. <a href="about.html#for-contractors">How a contractor connects</a></p>
+      <p class="board-how">You decide. Code writes each question and checks every answer.</p>
+      <p class="steps-note">A step's request goes to the AI model first; a partner site gets it only after your Allow.</p>
+      <div id="key-panel" class="key-panel" tabindex="-1" hidden></div>
+      <p id="board-calls" hidden></p>
+    </details>
   </section>
   <section class="board-empty" aria-label="Repair visit">
     <h2>Repair visit</h2>
     <p class="board-empty-sub">Three yeses needed: your limit, a licensed contractor, the tenant's door.</p>
-    <p class="board-how">You decide. Code writes each question; each site's own assistant turns it into that site's own action; its server signs the answer. Code checks every answer.</p>
-    <p class="board-how">Each side answers from its own site, through its own AI assistant. Nothing is sent to them until you allow it.</p>
+    <p class="board-how">No shared API: each site's own AI assistant reads the request, its server signs the answer, and %NAME%'s code checks it and picks the visit. Nothing is sent until you allow it.</p>
     <ol class="empty-rows">
       <li><b>Owner</b><span>a limit you type for this repair</span></li>
       <li><b>Contractors</b><span>sealed offers, licenses checked</span></li>

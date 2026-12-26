@@ -28,8 +28,9 @@ export function network({ name, networkName, partners }) {
         grounding_rules: `
 Facts come only from website_* tool results and from this conversation.
 If a result does not contain a fact, say you do not know. Do not guess.
-Never invent prices, availability, times, IDs, order numbers or statuses.
-Offer only what your tools can do. For anything you have no tool for, such as a basket, a booking or an order, say it is done on this site's own page.
+Never invent prices, availability, times, IDs or statuses.
+Give a date only as a tool result writes it, once.
+Offer only what your tools can do. For anything you have no tool for, such as a booking, say it is done on this site's own page.
 Reading tool results:
 - Status "succeeded": it ran. Report the values in the result.
 - Status "succeeded" with result.ok false: the site refused and nothing changed. Tell the visitor result.reason and ask for what is missing.
@@ -71,7 +72,7 @@ How to work:
 {partner_rules}
 Every step message, the third too, starts with its partner calls, whatever your earlier replies look like: they show your words, not your calls, so nothing in a new step has been asked yet. Never reply to a step message before its partners have answered it; then your whole reply is one of the two sentences above: the partner rules on passing facts and links on are for other messages. A booking and its code come only from the partner's answer to this message: never write your own.
 `,
-        tools: ["violation_reader", ...partners.map((p) => p.url), ...WEBSITE_TOOLS],
+        tools: ["violation_reader", ...partners.map((p) => p.url), ...Object.keys(WEBSITE_TOOLS)],
       },
       {
         name: "violation_reader",
@@ -92,15 +93,21 @@ class: A is non-hazardous, B is hazardous, C is immediately hazardous
 `,
         tools: [],
       },
-      ...WEBSITE_TOOLS.map((name) => ({ name, toolbox: name })),
+      ...Object.entries(WEBSITE_TOOLS).map(([name, description]) => ({ name, toolbox: name, function: { description } })),
     ],
   };
 }
 
 // The site's actions (actions.agentTools in the manifest) as the front agent lists them. The
 // network ends with a toolbox agent for each, as the agentic-web build adds it, so an agent gets
-// only the actions it lists: the reader gets none.
-const WEBSITE_TOOLS = ["website_open_violations", "website_get_case", "website_get_request", "website_get_receipt"];
+// only the actions it lists: the reader gets none. The build adds only the name; what the action does is
+// said here for whoever reads or checks the file, and a model reads the action's own description.
+const WEBSITE_TOOLS = {
+  website_open_violations: "Read the open housing code violations at one New York City address, or of one apartment there, each with its correct-by date and whether a repair visit can be planned. Changes nothing.",
+  website_get_case: "Read what the page is on: the building whose violations it lists and the repair being planned. Changes nothing.",
+  website_get_request: "Get the exact request for each partner in one step, as the site's code wrote it. Changes nothing.",
+  website_get_receipt: "Read the receipt of the picked visit and its SHA-256 hash. Changes nothing.",
+};
 
 // The tool name the runtime gives a partner network: its URL's whole path, with / as _.
 export function toolName(url) {

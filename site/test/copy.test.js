@@ -306,7 +306,9 @@ test("every record of the copy: no word of a report the copy does not have, a vi
       n.apartment_in_text += v.plan.reason === UNNAMED_APARTMENT;
       n.order_to_vacate += v.work.verdict === "order";
       assert.equal(/^overdue /.test(v.when), v.overdue, v.id);
-      if (v.reportedInTime) assert.ok(!v.plan.offered && v.certified <= v.correctBy && / · the owner reported it corrected on /.test(v.when), `${v.id}: ${v.when}`);
+      if (v.reportedInTime) assert.ok(!v.plan.offered && (v.certified <= v.certifyBy || v.status === "NOV CERTIFIED ON TIME") && / · the owner reported it corrected on /.test(v.when), `${v.id}: ${v.when}`);
+      // Red only where the city has no report in time, or found it still there after one.
+      if (v.overdue && v.certified && v.certified >= v.issued) assert.ok(v.certified > v.certifyBy || /^(NOT COMPLIED WITH|FALSE CERTIFICATION|VIOLATION REOPEN|CERTIFICATION POSTPONMENT DENIED)$/.test(v.status), `${v.id}: ${v.status}`);
       if (places.size && (places.has("") || places.has(wholeBuilding(v.apartment) ? "" : v.apartment.trim().toUpperCase()))) assert.equal(v.plan.offered, false, v.id);
       const words = c.words(v, b, copyDay);
       const said = [...words.lines, words.noReport].filter(Boolean).map((line) => line.text).join(" ");
@@ -323,8 +325,8 @@ test("every record of the copy: no word of a report the copy does not have, a vi
       assert.doesNotMatch(said, /undefined|NaN|null/, v.id);
     }
   }
-  // The build counts by the same rules; a copy of an earlier layout was counted before two of them.
-  const counted = c.meta.layout >= 4 ? Object.keys(n) : ["owner_reported", "reported_before_notice", "order_to_vacate"];
+  // The build counts by the same rules; a copy of an earlier layout was counted before the last of them.
+  const counted = c.meta.layout >= 5 ? Object.keys(n) : ["owner_reported", "reported_before_notice", "order_to_vacate"];
   if (c.meta.counts) for (const k of counted) assert.equal(n[k], c.meta.counts[k], k);
   t.diagnostic(`the city's date of the owner's report ${dated ? "is in the copy" : "is not in the copy"}; ${JSON.stringify(n)}`);
 });

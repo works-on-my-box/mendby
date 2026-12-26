@@ -6,6 +6,7 @@ import { newKey, publicKey } from "../parties/lib/sign.js";
 import { pressPlan } from "./press-plan.mjs";
 
 const ITEM = "mendby.board/2";
+const BOOKED = "mendby.booked/1";
 const BACK = "The page was loaded again. The board is as you left it: each site's signed answer was checked again.";
 const GONE = "The page was loaded again, and the answers on the board could not be checked again. Run the steps again.";
 const CHECKING = "The page was loaded again. Checking the answers that were on the board.";
@@ -34,6 +35,15 @@ const same = (a, b) => Boolean(a && b) && deal(a) === deal(b);
 const clean = (s) => s.shown && s.limit === "" && !s.locked && s.next === "1" && s.receipt === "" && s.booked === "" && s.result === "" && s.steps.join() === "true,false,false"
   && s.notes === "" && Object.values(s.rows).every((row) => row === "Waiting: ") && s.inList === "Plan the repair";
 
+// A booked visit whose answers could not be checked again: it stays booked in the list, its board says so and shows nothing of
+// it, and there is no step to press and no limit to give, which would lead to a second booking.
+const UNCHECKED = /^Visit booked · (LKB-[0-9A-F]{6})\. Its answers could not be checked again just now: load the page again to see the board\.$/;
+const unopened = (s) => {
+  const [, reference] = UNCHECKED.exec(s.message) ?? [];
+  return Boolean(reference) && s.shown && s.limit === "" && s.locked && s.receipt === "" && s.booked === "" && s.result === "" && s.steps.join() === "false,false,false"
+    && s.owner === `Visit booked · ${reference}` && s.notes === "" && Object.values(s.rows).every((row) => row === ": ") && s.inList === `Visit booked (sample) · ${reference} · Open`;
+};
+
 const press = (page, step) => page.click(`[data-step="${step}"]`);
 const answer = (page, id, d = "allow") => page.click(`[data-party="${id}"] .consent [data-d="${d}"]`, { timeout: 20_000 });
 const status = (page, id, text) => page.waitForFunction(([row, words]) => document.querySelector(`[data-party="${row}"] .party-status`).textContent === words, [id, text], { timeout: 20_000 });
@@ -58,7 +68,7 @@ export function keptCases(h) {
     await act();
     await page.waitForFunction(() => {
       const board = document.querySelector("#board");
-      return !window.before && document.body?.dataset.key && board && !board.hidden && (board.dataset.booked || [...board.querySelectorAll("[data-step]")].some((b) => !b.disabled));
+      return !window.before && document.body?.dataset.key && board && !board.hidden && (board.dataset.booked || [...board.querySelectorAll("[data-step]")].some((b) => !b.disabled) || /^Visit booked · /.test(document.querySelector("#board-message").textContent));
     }, null, { timeout: 40_000 });
     await page.waitForTimeout(150);
     page.off("request", note);
@@ -178,7 +188,8 @@ export function keptCases(h) {
   const byHand = async (page) => {
     const out = { before: await look(page), changed: {} };
     const text = await kept(page);
-    const put = (value) => page.evaluate(([item, v]) => sessionStorage.setItem(item, v), [ITEM, value]);
+    // The board and its place among the booked ones alike.
+    const put = (value) => page.evaluate(([item, booked, v]) => { sessionStorage.setItem(item, v); sessionStorage.setItem(booked, `[${v}]`); }, [ITEM, BOOKED, value]);
     for (const [what, change] of Object.entries(BY_HAND)) {
       const k = JSON.parse(text);
       await put(change(k) ?? JSON.stringify(k));
@@ -380,30 +391,30 @@ export function keptCases(h) {
           [`step 3 on the Otari key books that visit (${three.before.booked})`, REFERENCE.test(three.before.booked) && three.before.receipt === two.after.receipt && three.before.result.includes("Signed by its site")],
           [`Delete setup, and the page is on the trial model again: the same booking, signed, and the same receipt (${three.after.booked})`, three.after.key === "trial" && same(three.before, three.after)
             && three.after.message === BACK && three.after.result.includes("Signed by its site") && three.after.check.includes("&booking=") && onlyKeys(three.after, ALL)],
-          [`the list has the booked visit in the button's place (${three.after.inList})`, three.after.inList === `Visit booked (sample) · ${three.after.booked}`],
+          [`the list has the booked visit in the button's place (${three.after.inList})`, three.after.inList === `Visit booked (sample) · ${three.after.booked} · Open`],
           [`each step was sent once, and no step was run again (${r.cards.map((c) => c.party).join(", ")})`, r.cards.map((c) => c.party).sort().join() === [...ALL, "larkspur", "window prompt"].sort().join()],
         ];
       },
     },
-    // Booked with no tenant's door; then a limit below the price, one more load, and the first limit again.
+    // Booked with no tenant's door; then a repair at another address, and the address of the first one again.
     "kept-whole": {
       run: { on: wholeBuilding, steps: [1, 3], after: async (page) => {
         const out = { before: await look(page), after: await loaded(page) };
-        const limit = async (usd) => {
-          await h.giveLimit(page, usd);
-          await ended(page);
-          return look(page);
-        };
-        out.lowered = await limit(100);
-        out.loweredAfter = await loaded(page);
-        out.raised = await limit(400);
+        const address = page.url();
+        const other = new URL(address);
+        other.searchParams.set("q", target.building.label);
+        other.searchParams.set("plan", target.violation.id);
+        out.other = await loaded(page, () => page.goto(other.href));
+        await h.giveLimit(page, 300);
+        await ended(page);
+        out.otherAfter = await loaded(page);
+        out.back = await loaded(page, () => page.goto(address));
         return out;
       } },
       checks: ({ after: a }) => [
         [`a booked visit with no tenant's door is there again (${a.after.booked}; ${a.after.message})`, REFERENCE.test(a.before.booked) && same(a.before, a.after) && a.after.message === BACK && onlyKeys(a.after, CONTRACTORS)],
-        [`a new limit, and the line about the load goes (${a.lowered.message || "no line"}); the booking is off, also after one more load`, a.lowered.message === "" && a.lowered.booked === "" && same(a.lowered, a.loweredAfter)
-          && a.loweredAfter.message === BACK],
-        [`the first limit again: the receipt and its booking are back, as with no load between (${a.raised.booked})`, a.raised.booked === a.before.booked && a.raised.receipt === a.before.receipt && a.raised.message === ""],
+        [`a repair at another address has a board of its own (${a.other.address}), and its limit is there after one more load (${a.otherAfter.limit})`, clean(a.other) && a.other.address === target.building.label && a.otherAfter.limit === "300" && a.otherAfter.booked === ""],
+        [`the first address again: the booking is there (${a.back.booked}; ${a.back.message})`, same(a.before, a.back) && a.back.message === BACK],
       ],
     },
     // The visitor confirms in the contractor's window, and the last answer of the contractor's assistant breaks off.
@@ -498,7 +509,9 @@ export function keptCases(h) {
     "kept-by-hand": {
       run: { after: byHand },
       checks: ({ after: a }) => [
-        ...Object.entries(a.changed).map(([what, s]) => [`${what}: a clean board, and the line that says so (${s.message.slice(0, 60)}…)`, clean(s) && s.message === GONE && s.calls === 0 && s.address === target.building.label]),
+        // Of what can still be read as a booked visit the board says that it is booked; else it is a clean one.
+        ...Object.entries(a.changed).map(([what, s]) => [`${what}: nothing of it on the board, and the line that says so (${s.message.slice(0, 60)}…)`, s.calls === 0 && s.address === target.building.label
+          && (["the list of answers taken out", "half of the text", "nothing but null"].includes(what) ? clean(s) && s.message === GONE : unopened(s))]),
         [`the address and the city's text, changed by hand, do not come onto the board (${a.place.address})`, same(a.before, a.place) && !a.place.city.includes("BY HAND")],
         [`with what the tab had kept, the board is back (${a.again.booked})`, REFERENCE.test(a.again.booked) && same(a.before, a.again) && a.again.message === BACK],
       ],
@@ -506,12 +519,12 @@ export function keptCases(h) {
     "kept-key-file": {
       run: { after: keyFile },
       checks: ({ after: a }) => [
-        [`the contractor's key file cannot be read: no booking on the board, and the line says so (${a.error.message})`, clean(a.error) && a.error.message === GONE && a.error.calls === 0],
-        [`its site publishes another key by now: the same (${a["another key"].message})`, clean(a["another key"]) && a["another key"].message === GONE],
+        [`the contractor's key file cannot be read: the visit stays booked, with nothing of it on the board and no step to press, and the line says so (${a.error.message})`, unopened(a.error) && a.error.calls === 0],
+        [`its site publishes another key by now: the same (${a["another key"].message})`, unopened(a["another key"])],
         [`the file can be read again: the next load has the booking (${a.readable.booked})`, REFERENCE.test(a.before.booked) && same(a.before, a.readable) && a.readable.message === BACK],
         [`while the file is on its way the board shows nothing of the visit and takes no press (${a.meanwhile.message})`, a.meanwhile.message === CHECKING && a.meanwhile.locked && a.meanwhile.steps.join() === "false,false,false"
           && a.meanwhile.booked === "" && a.meanwhile.receipt === "" && Object.values(a.meanwhile.rows).every((row) => row === "Waiting: ")],
-        ["and then it is all there", same(a.before, a.late) && !a.late.locked && a.late.message === BACK],
+        ["and then it is all there, the limit locked as with any booking", same(a.before, a.late) && a.late.locked && a.late.message === BACK],
         ...(a.another ? [["another violation planned meanwhile has a clean board at once, and it stays clean", [a.another, a.anotherLater].every((s) => clean(s) && s.message === "")]] : []),
       ],
     },
@@ -541,6 +554,13 @@ export function keptCases(h) {
       custom: () => h.withSitesBack(() => h.play("kept-next-day", { steps: [1, 2], between: { 1: (page) => h.beforeMidnight(page, ALL) },
         after: async (page) => ({ before: await look(page), after: await loaded(page) }) })),
       checks: ({ after: a }) => [[`yesterday's answers do not come onto today's board (${a.after.message})`, HASH.test(a.before.receipt) && clean(a.after) && a.after.message === GONE && a.after.partners.length === 0 && a.after.calls === 0]],
+    },
+    // The same with the visit booked on the day before: a booking stands.
+    "kept-booked-next-day": {
+      custom: () => h.withSitesBack(() => h.play("kept-booked-next-day", { steps: [1, 2, 3], between: { 1: (page) => h.beforeMidnight(page, ALL) },
+        after: async (page) => ({ before: await look(page), after: await loaded(page), day: await page.evaluate(async () => (await import("/js/page.js")).repair.today()) }) })),
+      checks: ({ after: a }) => [[`yesterday's booking is on today's board (${a.after.booked}; ${a.after.message}), and the page's day is today (${a.day})`, REFERENCE.test(a.before.booked) && same(a.before, a.after) && a.after.message === BACK
+        && a.after.calls === 0 && a.day > h.yesterday]],
     },
     // The page left open past midnight, and steps 1 and 2 run again: what is kept is of the new day.
     "kept-past-midnight": {

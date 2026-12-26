@@ -1,12 +1,14 @@
-// The contractor's booking window in a real browser, on a phone's screen: another site's page asks
-// for a visit through the browser runtime, the window opens, and a finger books it. And what a site that
-// the contractor does not know can ask it.
+// The contractor's booking window in a real browser: another site's page asks for a visit through the browser
+// runtime, the window opens, and a finger books it on a phone's screen; on a computer, in a window of the size the
+// runtime opens, the visit, the fields and the button are in sight with no scroll. And what a site that the contractor
+// does not know can ask it.
 //
-//   node parties/test/visit-window.mjs [--browser chromium|firefox|webkit] [--shots DIR]
+//   node parties/test/visit-window.mjs [--browser chromium|firefox|webkit] [--shots DIR] [--out DIR]
 //
+// --out: where the sites are built, dist/test-window unless told otherwise; runs side by side need one each.
 // Needs playwright-core and its browsers, found as scenario/run.mjs finds them. It is not part of
 // npm test. Exits 1 when a check fails.
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,9 +28,19 @@ const ASKS = "http://127.0.0.1:18080";     // the page that asks: a site with th
 const STRANGER = "http://localhost:18080"; // the same page at an address the contractor was not built with
 const HASH = "0123456789abcdef".repeat(4);
 const NO_PLACE = "The booking needs the address and the violation.";
+// How the runtime opens the window on a computer.
+const [POPUP, POPUP_WIDTH, POPUP_HEIGHT] = /popup,width=(\d+),height=(\d+)/.exec(await readFile(path.join(ROOT, "runtime/action-transport.js"), "utf8"));
 
-const out = path.join(ROOT, "dist/test-window");
+const out = path.resolve(option("--out", path.join(ROOT, "dist/test-window")));
 await buildParties({ out, callers: [ASKS], runtime: path.join(ROOT, "runtime") });
+// No sample contractor offers work in two visits. A contractor may all the same: here Tamarack's plaster is finished two
+// days after the first.
+{
+  const file = path.join(out, "tamarack/private/terms.json");
+  const terms = JSON.parse(await readFile(file, "utf8"));
+  Object.assign(terms.trades.plaster_paint, { hours: 2, finishDays: 2 });
+  await writeFile(file, JSON.stringify(terms));
+}
 const asks = await startSite(path.join(out, "thriftwell"), { host: "127.0.0.1", port: 18080 });
 const larkspur = await startSite(path.join(out, "larkspur"), { host: "127.0.0.1" });
 const tamarack = await startSite(path.join(out, "tamarack"), { host: "127.0.0.1" });
@@ -50,15 +62,18 @@ const post = async (site, name, body) => (await fetch(`${site.origin}/api/${name
 // hidden frame, a read runs in one too, and the booking runs in the contractor's own window.
 // inWindow(popup): what the visitor does there. Gives { shared, result, private }: the actions the
 // asking site was shown, what a model there reads of the answer, and what only the page's code gets.
-// to: the contractor's site, Larkspur's unless told otherwise.
-async function ask(name, args, { from = ASKS, to = larkspur, inWindow = null } = {}) {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, ...(BROWSER === "firefox" ? {} : { isMobile: true }) });
+// to: the contractor's site, Larkspur's unless told otherwise. onComputer: a computer's screen, not a phone's, and the window as
+// the runtime opens it there.
+async function ask(name, args, { from = ASKS, to = larkspur, inWindow = null, onComputer = false } = {}) {
+  const context = await browser.newContext(onComputer ? { viewport: { width: 1366, height: 768 } }
+    : { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, ...(BROWSER === "firefox" ? {} : { isMobile: true }) });
   try {
     const page = await context.newPage();
     await page.goto(`${from}/404.html`);
     let shown = false;
     context.on("page", async (popup) => {
       try {
+        if (onComputer) await popup.setViewportSize({ width: Number(POPUP_WIDTH), height: Number(POPUP_HEIGHT) });
         await popup.waitForSelector(".visit-window form", { timeout: 20_000 });
         shown = true;
         await inWindow?.(popup);
@@ -70,10 +85,10 @@ async function ask(name, args, { from = ASKS, to = larkspur, inWindow = null } =
         }
       }
     });
-    const answer = await page.evaluate(async ({ base, network, name, args }) => {
+    const answer = await page.evaluate(async ({ base, network, name, args, popup }) => {
       const { ActionRegistry } = await import("/runtime/actions.js");
       const { registerRemoteActions, setActionWindowPrompt } = await import("/runtime/action-transport.js");
-      setActionWindowPrompt(async ({ url }) => window.open(url, "_blank")); // a phone gives it the whole screen
+      setActionWindowPrompt(async ({ url }) => window.open(url, "_blank", popup)); // a phone gives it the whole screen
       const registry = new ActionRegistry();
       const scope = { base, network };
       await registerRemoteActions(registry, scope, { brand: "Contractor", actions: { version: 1, bridge: "./bridge/action-bridge.html" } });
@@ -81,7 +96,7 @@ async function ask(name, args, { from = ASKS, to = larkspur, inWindow = null } =
       const entry = entries.find((e) => e.name === name);
       const receipt = entry && (await registry.execute([{ entry, args }], async () => true, "visit"))[0];
       return { shared: entries.map((e) => e.name), result: receipt?.result ?? receipt?.error ?? null, private: receipt?.slyData ?? null };
-    }, { base: to.origin, network: to === larkspur ? "larkspur_repairs" : "tamarack_repairs", name, args });
+    }, { base: to.origin, network: to === larkspur ? "larkspur_repairs" : "tamarack_repairs", name, args, popup: onComputer ? POPUP : "" });
     return { ...answer, shown };
   } finally {
     await context.close();
@@ -104,7 +119,21 @@ const look = (popup) => popup.evaluate(() => {
     notes: [...document.querySelectorAll(".visit-window form .note")].map((p) => p.textContent),
   };
 });
-const readable = (seen) => seen.layout === 390 && seen.over === 0 && seen.scale === 1 && seen.smallest[0] >= 16;
+const readable = (seen, width = 390) => seen.layout === width && seen.over === 0 && seen.scale === 1 && seen.smallest[0] >= 16;
+// What is not whole in the window as it is scrolled now, or is covered: the two fields, the two buttons, the reason of a
+// refusal, and the rows that the visitor decides by.
+const outOfSight = (popup) => popup.evaluate(() => {
+  const rows = ["Contractor", "When", "Price", "Where"].map((label) => [label, [...document.querySelectorAll(".visit-window dt")].find((dt) => dt.textContent === label)?.nextElementSibling]);
+  const parts = [["Contact name", "input[name=contactName]"], ["Phone", "input[name=phone]"], ["Book this visit", "button[type=submit]"], ["Do not book", "button.cancel"]]
+    .map(([name, selector]) => [name, document.querySelector(selector)]);
+  const error = document.querySelector(".visit-window .error");
+  return [...rows, ...parts, ...(error.hidden ? [] : [["the reason", error]])].flatMap(([name, el]) => {
+    const { left, right, top, bottom } = el?.getBoundingClientRect() ?? {};
+    const whole = el && left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight
+      && [[left + 3, top + 3], [right - 3, bottom - 3]].every(([x, y]) => el.contains(document.elementFromPoint(x, y)));
+    return whole ? [] : [`${name}: ${Math.round(top)} to ${Math.round(bottom)} of ${innerHeight}`];
+  });
+});
 
 try {
   const offer = await post(larkspur, "offer", { trade: "plaster_paint", borough: "BRONX", correctBy: addDays(todayIn(), 20) });
@@ -136,8 +165,8 @@ try {
     } });
     check(`${kind}: the window is laid out for the phone's own width, nothing in it is wider, no text is smaller than 16px`, readable(seen), seen);
     check(`${kind}: it opens at its top, where the visit is`, seen.top === 0, seen.top);
-    const rows = { Contractor: "Larkspur Repairs", Work: "plaster and paint", "What to fix": place.text, Where: where, When: `${time(window, { year: true })} to ${window.endsWith("T09:00") ? "1\u00a0PM" : "5\u00a0PM"}. This one visit finishes the work.`, "Tenant's door": whose,
-      Price: "$310", License: "SAMPLE-HIC-1001 (sample)", Receipt: "01234567…89abcdef" };
+    const rows = { Contractor: "Larkspur Repairs", When: `${time(window, { year: true })} to ${window.endsWith("T09:00") ? "1\u00a0PM" : "5\u00a0PM"}. This one visit finishes the work.`, Price: "$310", Where: where,
+      Work: "general repair", "What to fix": place.text, "Tenant's door": whose, License: "SAMPLE-HIC-1001 (sample)", Receipt: "01234567…89abcdef" };
     check(`${kind}: it shows the visit, the place, what to fix and the tenant's door`, JSON.stringify(seen.rows) === JSON.stringify(rows), seen.rows);
     check(`${kind}: it says that nothing typed here and no address is stored`, seen.notes.join() === "Sample site: no real contractor gets this booking, and your details and the address are not stored.", seen.notes);
     check(`${kind}: a tap on Book this visit books it`, /^LKB-[0-9A-F]{6}$/.test(booked.result?.reference ?? ""), booked);
@@ -148,19 +177,49 @@ try {
     check(`${kind}: what a model reads of the answer has no address and no signature`, !/Gerard|2E|statement/.test(JSON.stringify(booked.result)), booked.result);
   }
 
-  // The first of two visits, Tamarack's for plaster: the window books this one and says when the work is finished.
+  // The first of two visits, Tamarack's for plaster: the window books this one and says that it does not book the second.
   {
     const first = await post(tamarack, "offer", { trade: "plaster_paint", borough: "BRONX", correctBy: addDays(todayIn(), 20) });
     const at = first.windows[1];
+    const visitOne = { offerId: first.offerId, window: at, receiptSha256: HASH, place: apartment, door: await doorTo(first) };
     let when;
-    const booked = await ask("book_visit", { offerId: first.offerId, window: at, receiptSha256: HASH, place: apartment, door: await doorTo(first) }, { to: tamarack, inWindow: async (popup) => {
+    const booked = await ask("book_visit", visitOne, { to: tamarack, inWindow: async (popup) => {
       when = (await look(popup)).rows.When;
       if (SHOTS) await popup.screenshot({ path: path.join(SHOTS, `window-two-visits-${BROWSER}.png`), fullPage: true });
       await popup.fill("input[name=contactName]", "Sample Owner");
       await popup.locator("button[type=submit]").tap({ timeout: 10_000 });
     } });
-    check("the first of two visits: the window says how long it takes and that the work is finished two days after it",
-      when === `${timeRange(at, 2, { year: true })}. The work is finished 2 days after this visit.`, when);
+    check("the first of two visits: the window says how long it takes, when the second is and that it is not booked here",
+      when === `${timeRange(at, 2, { year: true })}. First of two visits: the second, 2 days later, is not booked here.`, when);
+
+    // On a computer: a violation's own text, the longest text there can be, and the longest words on the time; then a
+    // server that refuses the booking, whose reason is by the button.
+    const long = "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR AT CEILING IN THE 1st ROOM FROM EAST AT SOUTH LOCATED AT APT 4B, 4th STORY, 2nd APARTMENT FROM EAST AT SOUTH";
+    for (const [kind, asked, to] of [["an apartment", { ...visit, place: { ...apartment, address: "921 ST MARKS AVENUE, Brooklyn 11213", apartment: "4B", text: long }, door }, larkspur],
+      ["the longest text", { ...visit, place: hall }, larkspur], ["the first of two visits", { ...visitOne, place: { ...apartment, text: long } }, tamarack]]) {
+      let seen, away, refused, below;
+      const done = await ask("book_visit", asked, { to, onComputer: true, inWindow: async (popup) => {
+        [seen, away] = [await look(popup), await outOfSight(popup)];
+        if (SHOTS) await popup.screenshot({ path: path.join(SHOTS, `window-${POPUP_WIDTH}x${POPUP_HEIGHT}-${kind.replaceAll(" ", "-")}-${BROWSER}.png`) });
+        await popup.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+        below = (await outOfSight(popup)).filter((part) => /^(Contact name|Phone|Book this visit|Do not book):/.test(part));
+        await popup.evaluate(() => scrollTo(0, 0));
+        await popup.fill("input[name=contactName]", "Sample Owner");
+        await popup.route("**/api/book", (route) => route.fulfill({ contentType: "application/json",
+          body: JSON.stringify({ ok: false, reason: "This site has no such offer now. If it was made earlier, the price or the free times have changed since: ask for a new offer." }) }), { times: 1 });
+        await popup.click("button[type=submit]");
+        await popup.waitForSelector(".error:not([hidden])");
+        refused = await outOfSight(popup);
+        if (SHOTS) await popup.screenshot({ path: path.join(SHOTS, `window-${POPUP_WIDTH}x${POPUP_HEIGHT}-${kind.replaceAll(" ", "-")}-refused-${BROWSER}.png`) });
+        await popup.click("button[type=submit]");
+      } });
+      const at = `${POPUP_WIDTH}×${POPUP_HEIGHT}, ${kind}`;
+      check(`${at}: the contractor, the time, the price, the address, both fields and both buttons are in sight with no scroll`, away?.length === 0 && seen.top === 0, away);
+      check(`${at}: nothing is wider than the window, no text is smaller than 16px`, readable(seen, Number(POPUP_WIDTH)), seen);
+      check(`${at}: scrolled to the end of the visit, the fields and the buttons are still in sight`, below?.length === 0, below);
+      check(`${at}: a refusal is read by the button, which is still in sight`, refused?.length === 0, refused);
+      check(`${at}: a click on Book this visit books it`, /^(LK|TM)B-[0-9A-F]{6}$/.test(done.result?.reference ?? ""), done);
+    }
     check("the first of two visits: a tap on Book this visit books it", /^TMB-[0-9A-F]{6}$/.test(booked.result?.reference ?? "") && booked.result.window === at, booked);
     // This contractor's action for an offer has names of its own; the answer is its server's.
     const own = await ask("price_job", { job: "plaster_paint", boro: "BRONX", finish_before: addDays(todayIn(), 20) }, { to: tamarack });

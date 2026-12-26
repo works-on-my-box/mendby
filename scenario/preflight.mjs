@@ -62,6 +62,7 @@ try {
       Board.named = ["larkspur", "thriftwell"];
     }
     if (newTurn) Board.turnStarted();
+    else Board.turnPlan = repair.plans;
     window.pending = Board.engine.requestConsent({ peerOrigin, requestText: inStep ? repair.requests(1).requests[0].request : "Check the consent card." })
       .catch(error => error.message)
       .finally(() => newTurn && Board.trackLive(Board.turnEnded()));
@@ -74,7 +75,8 @@ try {
   const decision = () => page.evaluate(() => window.pending);
   const approvals = () => page.evaluate(async () => {
     const { Board } = await import("/js/board.js");
-    return { runtime: [...Board.engine.consent.keys()], page: [...Board.always] };
+    const { repair } = await import("/js/page.js");
+    return { runtime: [...Board.engine.consent.keys()], page: Board.allowAll !== null && Board.allowAll === repair.plans };
   });
   const testMode = async () => {
     try {
@@ -118,13 +120,12 @@ try {
     assert.equal(await decision(), "decline");
     await page.locator("[data-step='1']").press("Enter");
     await card.locator(".consent-title:focus").waitFor({ state: "visible" });
-    await card.locator('[data-d="always"]').press("Enter");
-    const second = page.locator('[data-party="tamarack"] .consent');
-    await second.waitFor({ state: "visible" });
+    await card.locator('[data-d="all"]').press("Enter");
+    await page.locator('[data-party="tamarack"][data-asking]').waitFor({ state: "visible" });
     await page.locator("[data-example-exit]").press("Enter");
     await hidden();
     assert.equal(await card.count(), 0);
-    assert.deepEqual(await approvals(), { runtime: [], page: [] });
+    assert.deepEqual(await approvals(), { runtime: [], page: false });
     assert.equal(router.calls().length, snapshot.models);
     assert.ok(requests.slice(snapshot.requests).every(path => !/\/api\/model\/|\/api\/book|\/v1\//.test(path)));
     assert.equal(await draft.inputValue(), "Local preflight message");
@@ -195,23 +196,34 @@ try {
     await page.waitForURL(/#recorded-run$/);
     assert.equal(await active(), null);
     await card.locator(".consent-title").waitFor({ state: "visible" });
-    await card.locator('[data-d="always"]').press("Enter");
+    await card.locator('[data-d="all"]').press("Enter");
     assert.equal(await decision(), "allow");
     await shown();
-    assert.deepEqual(await approvals(), { runtime: [], page: ["larkspur"] });
+    assert.equal((await approvals()).page, false, "not for the example's own plan");
     await page.locator("[data-example-exit]").press("Enter");
     await hidden();
-    await ask("localhost:18081");
-    assert.equal(await decision(), "allow");
-    assert.equal(await card.count(), 0);
+    assert.deepEqual(await approvals(), { runtime: [], page: true });
+    for (const host of ["localhost:18081", "localhost:18082"]) {
+      await ask(host);
+      assert.equal(await decision(), "allow");
+      assert.equal(await card.count(), 0);
+    }
+    // The repair planned anew: every contractor has its card again, and an Allow is for once.
+    await page.evaluate(async () => {
+      const { Board } = await import("/js/board.js");
+      const { repair } = await import("/js/page.js");
+      Board.plan(repair.building, repair.violation);
+    });
+    await giveLimit();
+    assert.deepEqual(await approvals(), { runtime: [], page: false });
     await ask("localhost:18082");
     await card.locator('[data-d="allow"]').press("Enter");
     assert.equal(await decision(), "allow");
     await ask("localhost:18082");
     await card.locator('[data-d="decline"]').press("Enter");
     assert.equal(await decision(), "decline");
-    assert.deepEqual(await approvals(), { runtime: [], page: ["larkspur"] });
-    console.log("PASS: live card stays actionable until answered, Always allow stays with its partner, and one-time Allow is not retained");
+    assert.deepEqual(await approvals(), { runtime: [], page: false });
+    console.log("PASS: live card stays actionable until answered, Allow all 3 is for step 1 of its plan and not of the next one, and one-time Allow is not retained");
 
     // Complete the same flow with a real step, starting while its entry data is loading.
     let releaseRecording;
@@ -245,7 +257,7 @@ try {
     assert.equal(await page.locator(".ns-inputbar").getAttribute("data-turn-active"), "false");
     assert.ok(router.calls().length > beforeStep);
     assert.equal(await page.locator("#board").getAttribute("data-booked"), "");
-    assert.deepEqual(await approvals(), { runtime: [], page: [] });
+    assert.deepEqual(await approvals(), { runtime: [], page: false });
     await page.locator("[data-example-exit]").press("Enter");
     await hidden();
     assert.match(await page.locator('[data-party="larkspur"] .party-note').innerText(), /Declined/);
@@ -300,7 +312,7 @@ try {
     await page.locator(".ns-msg.user").waitFor();
     await page.locator(".ns-inputbar[data-turn-active=false]").waitFor({ state: "attached" });
     assert.equal(router.calls().length, beforeCatalog + 1);
-    assert.deepEqual(await approvals(), { runtime: [], page: [] });
+    assert.deepEqual(await approvals(), { runtime: [], page: false });
     console.log("PASS: Send and Save do not overlap, a catalog refusal unblocks the example, and live chat can send again");
 
     // Keep the solver open across the hash change and check what Exit restores.

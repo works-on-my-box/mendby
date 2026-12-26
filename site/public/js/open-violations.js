@@ -2,7 +2,7 @@
 // from the same dated copy the page shows. It runs on the page for this site's assistant and
 // in the action bridge (a hidden frame on this site's origin, with no page) for any caller.
 
-import { inApartment, namesFloor, NO_STREET, NycCopy, wholeBuilding } from "./nyc-copy.js";
+import { inApartment, namesFloor, NO_STREET, NycCopy, placeLabel, wholeBuilding } from "./nyc-copy.js";
 
 export const MAX_ROWS = 25;
 
@@ -24,8 +24,9 @@ const YOUR_HOME = "Not fixed, or a new problem: make a complaint to [311](https:
   + "When the record says the owner reported it corrected and it is not, the tenant can challenge that report, as HPD's letter to the tenant (form CIV-14) says. "
   + `More: [Is this your home?](${new URL("../about.html#your-home", import.meta.url).href})`;
 
-// This site's page opened on a building: a caller's assistant cannot plan a visit there itself.
-const pageOf = (building) => new URL(`../?q=${encodeURIComponent(building.label)}`, import.meta.url).href;
+// This site's page opened on a building: a caller's assistant cannot plan a visit there itself. The brackets of a range
+// of house numbers, "2201 (2201–2205) DAVIDSON AVENUE", would end a Markdown link in the middle of its address.
+const pageOf = (building) => new URL(`../?q=${encodeURIComponent(building.label).replace(/[()]/g, (c) => (c === "(" ? "%28" : "%29"))}`, import.meta.url).href;
 
 export function fetchJson(url) {
   return fetch(url).then(async (r) => {
@@ -71,8 +72,8 @@ export async function openViolations(copy, { address, apartment: asked = "" }) {
       // tenant can do, which is said once above.
       const record = copy.words(v, b).lines.map((line) => line.text).filter((text) => text !== v.plan.reason && !text.startsWith("Not fixed?")).join(" ");
       return {
-        id: v.id, class: `${v.class} (${v.classWord})`, apartment: v.apartment || "building", text: v.text,
-        correctBy: v.correctBy, when: v.when, status: v.status, work: v.work.label,
+        id: v.id, class: `${v.class} (${v.classWord})`, apartment: wholeBuilding(v.apartment) ? placeLabel(v) || "building" : v.apartment, text: v.text,
+        correctBy: v.correctBy, when: v.when, status: v.status, work: v.work.title ?? v.work.label,
         visit: v.plan.offered ? "can be planned" : v.plan.reason,
         ...(record ? { record } : {}),
       };

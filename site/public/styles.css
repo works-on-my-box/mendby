@@ -72,7 +72,9 @@ body[data-plan="on"] #board[data-listed] :is(.bv-title, .bv-line, #board-violati
 }
 
 /* First screen */
-.page-title { grid-column: 1 / -1; font-size: 30px; margin: 0 0 -6px; letter-spacing: -0.015em; }
+.page-title { grid-column: 1 / -1; font-size: 30px; margin: 0 0 -18px; letter-spacing: -0.015em; }
+/* What the copy has, by its own numbers: its line is kept free until main.js has them. */
+.copy-lead { grid-column: 1 / -1; min-height: 1.4em; margin: 0 0 -8px; font-size: 19px; line-height: 1.4; }
 #search label { display: block; font-weight: 600; margin-bottom: 6px; }
 .search-row { display: flex; gap: 8px; }
 #q {
@@ -90,7 +92,7 @@ button.chip:hover { border-color: var(--accent); color: var(--accent); }
 .notice { margin: 12px 0 0; padding: 10px 14px; border-left: 4px solid var(--no); background: var(--no-bg); font-size: 14.5px; }
 
 /* The building and its violations */
-#answer { margin-top: 28px; }
+#answer { margin-top: 28px; scroll-margin-top: 12px; }
 #answer:empty { display: none; }
 .building h2 { font-size: 24px; margin: 0; }
 .official { margin: 4px 0 14px; font-size: 15px; }
@@ -167,11 +169,12 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 #board, .board-empty { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
 #board h2, .board-empty h2 { font-size: 19px; margin: 0; }
 .empty-rows { list-style: none; padding: 0; margin: 14px 0; border-top: 1px solid var(--line); }
-.empty-rows li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.empty-rows li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .empty-rows span { color: var(--muted); font-size: 14px; text-align: right; }
 .board-empty p { margin: 0; }
 .board-empty .board-empty-sub { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
 .board-head { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+#board-sub:empty { display: none; }
 #board-sub { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
 .board-empty .board-how { margin: 4px 0 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
 #board-violation p { margin: 6px 0 0; }
@@ -225,13 +228,13 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
   margin-left: auto; padding: 2px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
   background: var(--wait-bg); color: var(--muted);
 }
+.party-status:empty { display: none; }
 .party-status::first-letter { text-transform: uppercase; }
 .party[data-state="yes"] .party-status { background: var(--yes-bg); color: var(--yes); }
 .party[data-state="no"] .party-status { background: var(--no-bg); color: var(--no); }
 .party[data-state="answer"] .party-status { background: var(--accent-weak); color: var(--accent); }
 .party-offer { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 6px; font-size: 13.5px; }
-.party-stands { margin-top: 2px; font-size: 12.5px; color: var(--muted); }
-.party-stands:empty, .party-offer:empty, .party-note:empty, .consent-slot:empty { display: none; }
+.party-offer:empty, .party-note:empty, .consent-slot:empty { display: none; }
 .party-offer .price { font-size: 20px; font-weight: 800; }
 .windows { display: flex; flex-wrap: wrap; gap: 4px; }
 .windows .chip { padding: 1px 7px; border: 1px solid var(--line); border-radius: 4px; background: #f6f7f9; font-size: 12.5px; white-space: nowrap; }
@@ -246,6 +249,8 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 #systems p { margin: 6px 0 0; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
 .ran > span { display: inline-block; max-width: 100%; }
 .verdict { color: var(--no); font-size: 13px; }
+/* An offer that cannot be used is a line: its price, and why. */
+.price + .verdict { flex-basis: auto; }
 .party-note { margin-top: 6px; font-size: 13px; color: var(--no); overflow-wrap: anywhere; }
 
 /* In the main column a row is a line of the board: whose yes it is on the left, the rest of it next to it. */
@@ -355,7 +360,7 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 #board-result[data-state="booked"], #board-result[data-state="picked"] { border-color: var(--yes); background: var(--yes-bg); }
 #board-result[data-state="no"] { border-color: var(--no); background: var(--no-bg); }
 #board-result .visit { margin: 2px 0 0; }
-#board-result .also-fits, #board-result :is(.passed-over, .second-visit, .not-recorded, .choices, .late-cost) { margin: 6px 0 0; font-size: 13.5px; }
+#board-result .also-fits, #board-result :is(.passed-over, .second-visit, .not-recorded, .choices, .late-cost, .on-the-way, .report) { margin: 6px 0 0; font-size: 13.5px; }
 #board-result .late-cost { color: var(--muted); }
 /* The owner's own choice under the result: another offer, a visit after the deadline, the way back. */
 .choice {
@@ -410,7 +415,10 @@ body[data-example] .steps-note, body[data-example] #assistant-note-text { displa
 #assistant { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
 #assistant h2 { margin: 0 0 6px; font-size: 16px; }
 .assistant-start { margin: 0 0 8px; font-size: 14px; }
-body[data-plan] .assistant-start { display: none; }
+/* With a repair planned the board says all of it: whose sites they are, and that nothing goes to one before Allow. */
+body[data-plan] :is(.assistant-start, .assistant-note, .sides) { display: none; }
+body[data-plan="on"] #assistant { margin-top: 0; padding-top: 0; border-top: 0; }
+@media (max-width: 1023px) { body[data-plan="on"] #assistant { padding-top: 14px; border-top: 1px solid var(--line); } }
 #assistant-status { margin: 0; font-size: 14px; font-weight: 600; }
 #assistant-status::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: #9aa2ae; }
 body[data-key="set"] #assistant-status::before, body[data-key="trial"] #assistant-status::before { background: var(--yes); }
@@ -451,10 +459,10 @@ body[data-example] #assistant-status::before { background: #9aa2ae; }
 .site-foot nav { padding-top: 14px; border-top: 1px solid var(--line); }
 .site-foot p { margin: 6px 0 0; }
 
-/* The partner sandbox: said once on the board, calmly, in a line, with the rest folded under it. */
-.sandbox-band { margin: 14px 0 0; padding: 7px 12px; border: 1px solid #b6c7da; border-radius: 6px; background: var(--accent-weak); font-size: 13px; }
-.sandbox-band summary { cursor: pointer; }
-.sandbox-band p { margin: 6px 0 2px; }
+/* What a run on the board is made of, the samples, the model and its calls: said once, calmly, in a line, the rest folded under it. */
+#about-run { margin: 14px 0 0; padding: 7px 12px; border: 1px solid #b6c7da; border-radius: 6px; background: var(--accent-weak); font-size: 13px; }
+#about-run > summary { cursor: pointer; font-weight: 600; }
+#about-run > p { margin: 8px 0 0; }
 /* The about page */
 .about { max-width: 820px; padding-top: 28px; padding-bottom: 28px; }
 .about h1 { font-size: 30px; margin: 0 0 8px; letter-spacing: -0.015em; }

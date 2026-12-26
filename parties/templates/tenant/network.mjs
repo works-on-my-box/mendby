@@ -54,13 +54,14 @@ How to work:
 - Answer with the answer line exactly as given, on a line of its own, then one short sentence. Never change the line.
 - Asked about this page itself: it answers a repair site, only for times that a contractor has offered today, and it does not show when someone is home.
 `,
-        tools: WEBSITE_TOOLS,
+        tools: [ANSWER_TOOL],
       },
-      ...WEBSITE_TOOLS.map((name) => ({ name, toolbox: name })),
+      { name: ANSWER_TOOL, toolbox: ANSWER_TOOL, function: { description: "Say yes or no for exact visit windows that a contractor offered today: can someone open the apartment door then. Changes nothing." } },
     ],
   };
 }
 
 // The site's action (actions.agentTools in public/agent-manifest.json), with its toolbox agent
-// at the end of the network, as the agentic-web build adds it.
-const WEBSITE_TOOLS = ["website_answer_windows"];
+// at the end of the network, as the agentic-web build adds it. The build adds only the name; what the action does is
+// said there for whoever reads or checks the file, and a model reads the action's own description.
+const ANSWER_TOOL = "website_answer_windows";

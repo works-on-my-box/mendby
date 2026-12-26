@@ -71,6 +71,23 @@ export function sourceLine(meta, today) {
   };
 }
 
+// The line under the page's heading: how much the copy has, from which date to correct on, and the day the city last
+// updated the records it was made from.
+export function copyLead(meta, today) {
+  const portal = new Date(Date.parse(meta.dataset_modified));
+  return `${meta.rows.toLocaleString("en-US")} open violations in ${meta.buildings.toLocaleString("en-US")} buildings with a legal date to correct from ${shortDate(meta.scope_cutoff, today)} on, `
+    + `from the city's own records of ${shortDate(Number.isNaN(portal.getTime()) ? meta.copied_at_new_york.slice(0, 10) : nyToday(portal), today)}.`;
+}
+
+// The numbers of a building's list (counts of a building), each with its words. The owner's report in time keeps a
+// violation out of the overdue ones (reportedInTime of describeViolation).
+export const countsWords = ({ total, planable, overdue, ownerReported }) => [
+  [total, total === 1 ? "violation" : "violations"],
+  [planable, "a visit can be planned for"],
+  [overdue, "overdue: past the date, no report in time, or the city found it not corrected"],
+  [ownerReported, "the owner reported corrected"],
+];
+
 // The examples of the day are three ways to a repair visit, one violation of each kind:
 //   door     an apartment, class B or C, with time before the deadline: three yeses
 //   hall     a public hall, with no tenant's door to ask about: two yeses
@@ -299,9 +316,10 @@ export function compileDictionaries({ statusMap, workTypes, streetAliases }) {
     if (!aliases.has(key)) aliases.set(key, []);
     aliases.get(key).push({ borough: a.borough, key: streetKey(normStreet(a.street)) });
   }
+  const titles = Object.fromEntries(Object.entries(workTypes.titles).map(([type, list]) => [type, list.map((x) => ({ title: x.title, any: x.any.map((p) => new RegExp(p)) }))]));
   const [names, common] = ["any", "unless"].map((k) => workTypes.apartment_in_text[k].map((p) => new RegExp(p)));
   return {
-    statusMap, workTypes, rules, aliases,
+    statusMap, workTypes, rules, titles, aliases,
     namesApartment: (text) => names.some((re) => re.test(text)) && !common.some((re) => re.test(text)),
     reportedIf: new RegExp(statusMap.unknown_status.reported_if),
     unless: new RegExp(statusMap.unknown_status.unless),
@@ -330,13 +348,14 @@ export function statusOf(status, dicts, certified, issued) {
 const plainText = (description) => String(description || "").toUpperCase().replace(/\u001a/g, " ");
 
 // The kind of work, by the first rule of work-types.json whose pattern matches the text, or
-// whose order numbers have the record's.
+// whose order numbers have the record's. title: the name of the work, for the few of a kind that have one.
 export function workTypeOf(description, dicts, orderNumber) {
   const text = plainText(description);
   for (const rule of dicts.rules) {
     if (!rule.any.some((re) => re.test(text)) && !rule.orders.includes(String(orderNumber ?? ""))) continue;
     if (rule.type === null) return { type: null, verdict: "unmatched", label: "Not a repair job", notRepair: true };
-    return { type: rule.type, ...dicts.workTypes.types[rule.type] };
+    const title = dicts.titles[rule.type]?.find((x) => x.any.some((re) => re.test(text)))?.title;
+    return { type: rule.type, ...dicts.workTypes.types[rule.type], ...(title ? { title } : {}) };
   }
   return { type: null, verdict: "unmatched", label: "Not in the repair list", notRepair: false };
 }
@@ -382,12 +401,15 @@ export function describeViolation(v, today, dicts, order = null) {
   const st = statusOf(v.currentstatus, dicts, v.certifieddate, v.novissueddate);
   const certifyBy = v.newcertifybydate || v.originalcertifybydate || null;
   const work = workTypeOf(v.novdescription, dicts, v.ordernumber);
-  // Past its date with the owner's report no later than it, and the city has not found otherwise since: not overdue.
-  const reportedInTime = daysLeft < 0 && Boolean(st.reportDate) && st.reportDate <= due.date && !["still-there", "reopened"].includes(st.city_found);
+  const unnamedApartment = wholeBuilding(v.apartment) && dicts.namesApartment(plainText(v.novdescription));
+  // Past its date, but the owner reported the correction in time: by the last day the city gives for the report, which is
+  // later than the date to correct, or by the city's own word in the status. Not overdue, unless the city has found otherwise since.
+  const reportedInTime = daysLeft < 0 && (Boolean(st.in_time) || (Boolean(st.reportDate) && st.reportDate <= (certifyBy ?? due.date)))
+    && !["still-there", "reopened"].includes(st.city_found);
   let when;
   if (daysLeft > 0) when = `correct by ${shortDate(due.date, today)} · ${plural(daysLeft, "day")} left`;
   else if (daysLeft === 0) when = `correct by ${shortDate(due.date, today)} · due today`;
-  else if (reportedInTime) when = `was due ${shortDate(due.date, today)} · the owner reported it corrected on ${shortDate(st.reportDate, today)}`;
+  else if (reportedInTime) when = `was due ${shortDate(due.date, today)} · the owner reported it corrected${st.reportDate ? ` on ${shortDate(st.reportDate, today)}` : ""}`;
   else when = `overdue ${plural(-daysLeft, "day")} · was due ${shortDate(due.date, today)}`;
   let reason = null;
   if (work.verdict === "order") reason = orderSaid(v.novdescription, v.apartment);
@@ -398,9 +420,9 @@ export function describeViolation(v, today, dicts, order = null) {
     reason = reportSaid(st, { status: v.currentstatus, statusDate: v.currentstatusdate, certified: v.certifieddate, issued: v.novissueddate, certifyBy }, today);
   } else if (work.verdict === "specialist") reason = `${work.label}: needs a different kind of specialist; no visit is planned here.`;
   else if (work.verdict !== "assign") reason = work.reason ?? `${work.notRepair ? "Not a repair job" : "Not in the repair list"}; no visit is planned here.`;
-  else if (wholeBuilding(v.apartment) && dicts.namesApartment(plainText(v.novdescription))) reason = UNNAMED_APARTMENT;
+  else if (unnamedApartment) reason = UNNAMED_APARTMENT;
   return {
-    id: v.violationid, class: v.class, classWord: CLASS_WORDS[v.class] || "", apartment: v.apartment, story: v.story,
+    id: v.violationid, class: v.class, classWord: CLASS_WORDS[v.class] || "", apartment: v.apartment, unnamedApartment, story: v.story,
     text: v.novdescription, issued: v.novissueddate,
     correctBy: due.date, correctByWas: due.was, daysLeft, overdue: daysLeft < 0 && !reportedInTime, reportedInTime, when,
     movedNote: due.was ? `correct-by date moved from ${shortDate(due.was, today)}` : null,
@@ -408,6 +430,25 @@ export function describeViolation(v, today, dicts, order = null) {
     certifyBy,
     work, plan: { offered: reason === null, reason, target: daysLeft < 0 ? "earliest visit" : "visit by the correct-by date" },
   };
+}
+
+// The places a record with no apartment can be of, the halls first: the city ends its text with the place ("… AT DOOR
+// LEADING TO BASEMENT AT PUBLIC HALL, 1st STORY"), and what it names before that is the door, the leak or the way there.
+const COMMON_PLACES = [
+  ["Public hall stairs", /\bPUB(LIC)? HALL(WAY)?S? STAIR/], ["Public hall", /\bPUB(LIC)? HALL/], ["Building entrance", /\bB(UILDING|LDG)( FRONT)? ENTRANCE/],
+  ["Cellar", /\bCELL[AE]R/], ["Basement", /\bBASEMENT|\bBSMT\b/], ["Boiler room", /\bBOILER ROOM/], ["Roof", /\bROOF/], ["Fire escape", /\bFIRE ESCAPE/], ["Yard", /\b(COURT)?YARD/],
+];
+
+// Where a violation is, as the page heads it: "Apartment 4B", "2nd floor" by the record's apartment field; without one,
+// "Public hall, 3rd story" by the city's text and the record's story, or "Common parts". "" when the text puts
+// the work in an apartment that the record does not name: that is neither.
+export function placeLabel(v) {
+  if (!wholeBuilding(v.apartment)) return placeOf(v.apartment).label;
+  if (v.unnamedApartment) return "";
+  const text = plainText(v.text);
+  const place = COMMON_PLACES.find(([, re]) => re.test(text))?.[0] ?? "Common parts";
+  const story = Number(v.story);
+  return story >= 1 && !["Cellar", "Basement"].includes(place) ? `${place}, ${nth(story)} story` : place;
 }
 
 // An apartment in any spelling, the city's own included, which has room for six letters: "6C", "6-c", "Apt. #6C" and
@@ -428,6 +469,17 @@ export const namesFloor = (apartment) => /^(?:\d+FL|BASEMENT|GROUND|TOP|REAR)$/.
 export function inApartment(apartment) {
   const asked = unit(apartment);
   return (v) => asked !== "" && !wholeBuilding(v.apartment) && [v.apartment, placeOf(v.apartment).label].some((name) => unit(name) === asked);
+}
+
+// The place typed with an address, in words, when no violation of the list names it: "apartment 2C", "the 4th floor"; else
+// null. A floor is named by a record's story or by the city's text, too: the apartment on it often has a number of its own.
+const FLOOR_WORDS = { BASEMENT: ["the basement", /\bBASEMENT|\bBSMT\b/], GROUND: ["the ground floor", /\bGROUND\b/], TOP: ["the top floor", /\bTOP\b/], REAR: ["the rear", /\bREAR\b/] };
+export function unnamedPlace(violations, apartment) {
+  if (!apartment || violations.some(inApartment(apartment))) return null;
+  if (!namesFloor(apartment)) return `apartment ${apartment}`;
+  const floor = parseInt(unit(apartment), 10);
+  const [words, written] = floor ? [`the ${nth(floor)} floor`, new RegExp(`\\b${nth(floor).toUpperCase()} (STY|STORY|FLOOR)\\b`)] : FLOOR_WORDS[unit(apartment)];
+  return violations.some((v) => Number(v.story) === floor || written.test(plainText(v.text))) ? null : words;
 }
 
 // The apartments that violations are of, each once, by floor and letter: { key, label }, the key for inApartment.
@@ -508,6 +560,34 @@ export function violationWords(v, { today, dicts, officialUrl }) {
       : byDate && v.certified === undefined ? { text: "This copy does not say whether the owner has reported a correction: see the city's page.", links: { "see the city's page": officialUrl } } : null,
     reading: v.work.licence_register ? `Mendby's reading of the city's text: ${v.work.label.toLowerCase()}. A contractor needs a ${v.work.licence_register}.` : null,
   };
+}
+
+// What the people of a violation (a result of describeViolation) send on, as plain text. address: the building's label.
+//   messageToLandlord  the tenant's: the violation, the city's order and date, and what is asked, by what the city's
+//                      record says of the owner's report
+//   jobForContractor   the owner's, of a violation of general repair, which needs the DCWP license
+const orderWords = (v, { address, today }) => {
+  const place = placeLabel(v);
+  return { where: `${address}${place ? `, ${place[0].toLowerCase()}${place.slice(1)}` : ""}`, which: `violation ${v.id}, class ${v.class} (${v.classWord})`,
+    order: `The city's order: “${v.text.trim().replace(/\.$/, "")}”. The city's date to correct it is ${shortDate(v.correctBy, today)}.` };
+};
+
+export function messageToLandlord(v, { address, today, dicts }) {
+  const { where, which, order } = orderWords(v, { address, today });
+  const st = statusOf(v.status, dicts, v.certified, v.issued);
+  const claimed = st.reported && !["still-there", "reopened"].includes(st.city_found);
+  const ask = `please tell me when ${v.work.type ? "the repair visit will be" : "it will be corrected"}.`;
+  return [`New York City has an open housing violation at ${where}: ${which}.`, order,
+    ...(v.work.verdict === "order" ? [] : [
+      ...(claimed ? [`The city's record says the owner reported it corrected${st.reportDate ? ` on ${shortDate(st.reportDate, today)}` : ""}.`] : []),
+      claimed || st.city_found === "corrected" ? `If it is not corrected, ${ask}` : ask[0].toUpperCase() + ask.slice(1)])].join(" ");
+}
+
+export function jobForContractor(v, { address, today }) {
+  const { where, which, order } = orderWords(v, { address, today });
+  return [`A repair job at ${where}: New York City housing ${which}.`, order,
+    ...(v.certifyBy ? [`The last day to report the correction to the city is ${shortDate(v.certifyBy, today)}.`] : []),
+    "A home improvement contractor license (DCWP) is needed."].join(" ");
 }
 
 // What a missed date can cost, by class: the city's amounts for violations issued since Dec 8, 2023.

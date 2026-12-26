@@ -2,7 +2,7 @@
   "note": "Example private terms of Sample Tamarack Repairs, for a local run and the tests; the site online runs on others. Read only by its server functions; never served.",
   "trades": {
     "carpentry": { "list": 210, "floor": 172.61 },
-    "plaster_paint": { "list": 275, "floor": 234.19, "finishDays": 2 },
+    "plaster_paint": { "list": 275, "floor": 234.19, "hours": 3, "finishDays": 0 },
     "doors_floors": { "list": 195, "floor": 167.83, "hours": 1 }
   },
   "longLeadDays": 14,

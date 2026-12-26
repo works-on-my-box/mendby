@@ -352,6 +352,18 @@ const FLOWS = {
     await shot(page, "example", width, { focus: "#board", board: true });
     await exampleStep(page, 1, () => shot(page, "example-consent", width, { focus: "[data-party] .consent", block: "center", board: true }));
     await exampleStep(page, 2);
+    // Below the price, and back: once the visit is booked, the limit stays.
+    const slide = (usd) => page.evaluate((value) => {
+      const range = document.querySelector("#owner-limit-range");
+      range.value = value;
+      range.dispatchEvent(new Event("input", { bubbles: true }));
+    }, usd);
+    const limit = await page.inputValue("#owner-limit-range");
+    await slide("100");
+    await page.waitForTimeout(500);
+    await shot(page, "example-no-agreement", width, { focus: "#board-result", block: "center", board: true });
+    await slide(limit);
+    await page.waitForTimeout(500);
     await exampleStep(page, 3);
     await shot(page, "example-window", width, { focus: ".example-window", block: "center", board: true });
     await shot(page, "example-booked", width, { focus: "#board-result", block: "center", board: true });
@@ -366,13 +378,6 @@ const FLOWS = {
       await shot(check, "verify-details", width, { focus: "#details" });
       await check.close();
     }
-    await page.evaluate(() => {
-      const range = document.querySelector("#owner-limit-range");
-      range.value = "100";
-      range.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await page.waitForTimeout(500);
-    await shot(page, "example-no-agreement", width, { focus: "#board-result", block: "center", board: true });
     await context.close();
   },
   // No key saved, on the site with its trial model: the trial band, and step 1 on the trial model.

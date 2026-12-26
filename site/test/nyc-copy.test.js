@@ -4,8 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  normStreet, streetKey, parseAddress, sourceLine, pickExamples, pickVisits, describeViolation, compileDictionaries,
-  workTypeOf, licenseOnDay, nyToday, shortDate, shortStreet,
+  copyLead, countsWords, jobForContractor, messageToLandlord, normStreet, streetKey, parseAddress, sourceLine, pickExamples, pickVisits, describeViolation, compileDictionaries,
+  workTypeOf, licenseOnDay, nyToday, placeLabel, shortDate, shortStreet, unnamedPlace,
 } from "../public/js/nyc-copy.js";
 
 const read = (name) => JSON.parse(readFileSync(new URL(`../../data/${name}`, import.meta.url), "utf8"));
@@ -159,6 +159,19 @@ test("the source line names both dates; a copy older than three days gets a warn
   assert.equal(ten.warning, "This copy is 10 days old; statuses may have changed. Check the official building page.");
 });
 
+test("the line under the heading: the copy's own numbers, its first date to correct and the day the city last updated its records", () => {
+  assert.equal(copyLead({ ...meta, rows: 162242, buildings: 18258, scope_cutoff: "2026-11-25", dataset_modified: "Fri, 25 Dec 2026 15:52:31 GMT" }, "2026-12-28"),
+    "162,242 open violations in 18,258 buildings with a legal date to correct from Nov 25 on, from the city's own records of Dec 25.");
+  // Late evening in New York is still that day, and the year is said once it is another one.
+  assert.match(copyLead({ ...meta, dataset_modified: "Sat, 26 Dec 2026 02:10:00 GMT" }, "2027-01-03"), / from Oct 31, 2026 on, from the city's own records of Dec 25, 2026\.$/);
+});
+
+test("the numbers of a building, in words: what is counted as overdue, and one violation is one", () => {
+  const PLANNED = "a visit can be planned for", LATE = "overdue: past the date, no report in time, or the city found it not corrected", REPORTED = "the owner reported corrected";
+  assert.deepEqual(countsWords({ total: 1, planable: 1, overdue: 0, ownerReported: 0 }), [[1, "violation"], [1, PLANNED], [0, LATE], [0, REPORTED]]);
+  assert.deepEqual(countsWords({ total: 24, planable: 9, overdue: 3, ownerReported: 5 }), [[24, "violations"], [9, PLANNED], [3, LATE], [5, REPORTED]]);
+});
+
 test("New York's date, not the visitor's: late evening in New York is still that day", () => {
   assert.equal(nyToday(new Date("2026-12-02T04:30:00Z")), "2026-12-01");
   assert.equal(nyToday(new Date("2026-12-02T05:30:00Z")), "2026-12-02");
@@ -231,7 +244,7 @@ test("deadline: the new date when there is one, days left by today's date, overd
   assert.equal(describeViolation(violation(), "2026-12-20", dicts).when, "correct by Dec 20 · due today");
 });
 
-test("past its date with the owner's report no later than it: said so and not counted as overdue, unless the city then found it still there", () => {
+test("past its date with the owner's report no later than the last day to report: said so and not counted as overdue, unless the city then found it still there", () => {
   const on = (fields, today = "2026-12-24") => {
     const v = describeViolation(violation({ currentstatus: "CIV14 MAILED", ...fields }), today, dicts);
     return [v.when, v.overdue, v.reportedInTime];
@@ -239,13 +252,20 @@ test("past its date with the owner's report no later than it: said so and not co
   const inTime = (day) => [`was due Dec 20 · the owner reported it corrected on ${day}`, false, true];
   const late = ["overdue 4 days · was due Dec 20", true, false];
   assert.deepEqual(on({ certifieddate: "2026-12-17" }), inTime("Dec 17"));
-  assert.deepEqual(on({ certifieddate: "2026-12-20" }), inTime("Dec 20"), "on the last day");
-  assert.deepEqual(on({ certifieddate: "2026-12-21" }), late, "a day after it");
+  assert.deepEqual(on({ certifieddate: "2026-12-20" }), inTime("Dec 20"), "on the date to correct");
+  assert.deepEqual(on({ certifieddate: "2026-12-21" }), inTime("Dec 21"), "a day after it: the owner has until Dec 30 to report");
+  assert.deepEqual(on({ certifieddate: "2026-12-30" }, "2026-12-31"), inTime("Dec 30"), "on the last day to report");
+  assert.deepEqual(on({ certifieddate: "2026-12-31" }, "2026-12-31"), ["overdue 11 days · was due Dec 20", true, false], "a day after it");
+  assert.deepEqual(on({ certifieddate: "2026-12-21", originalcertifybydate: "" }), late, "no last day to report in the record: the date to correct is the last");
   assert.deepEqual(on({ certifieddate: "" }), late, "the record has no date of the report");
   assert.deepEqual(on({ certifieddate: undefined }), late, "a copy without that field");
   assert.deepEqual(on({ certifieddate: "2026-12-17" }, "2026-12-20"), ["correct by Dec 20 · due today", false, false]);
-  // The date the correction was moved to counts, as for the deadline itself.
-  assert.deepEqual(on({ certifieddate: "2026-12-22", newcorrectbydate: "2026-12-23" }), ["was due Dec 23 · the owner reported it corrected on Dec 22", false, true]);
+  // The dates the correction and the report were moved to count, as for the deadline itself.
+  assert.deepEqual(on({ certifieddate: "2026-12-22", newcorrectbydate: "2026-12-21", newcertifybydate: "2026-12-22" }), ["was due Dec 21 · the owner reported it corrected on Dec 22", false, true]);
+  assert.deepEqual(on({ certifieddate: "2026-12-23", newcorrectbydate: "2026-12-21", newcertifybydate: "2026-12-22" }), ["overdue 3 days · was due Dec 21", true, false]);
+  // The city's own word that the report came in time counts whatever the dates, also in a copy without the date of the report.
+  assert.deepEqual(on({ certifieddate: "2026-12-31", currentstatus: "NOV CERTIFIED ON TIME" }, "2026-12-31"), inTime("Dec 31"));
+  for (const certifieddate of [undefined, "", "2026-11-01"]) assert.deepEqual(on({ certifieddate, currentstatus: "NOV CERTIFIED ON TIME" }), ["was due Dec 20 · the owner reported it corrected", false, true]);
   // By the date of the report alone, where the status does not speak of one; not a report about an earlier notice.
   assert.deepEqual(on({ certifieddate: "2026-12-17", currentstatus: "VIOLATION WILL BE REINSPECTED" }), inTime("Dec 17"));
   assert.deepEqual(on({ certifieddate: "2026-11-01", currentstatus: "NOV SENT OUT" }), late);
@@ -321,6 +341,110 @@ test("kind of work: general repair is offered, other trades and non-repairs say 
   assert.equal(unknown.plan.reason, "Not in the repair list; no visit is planned here.");
   // a section number written with a hyphen in place of U+001A matches the plumbing rule
   assert.equal(workTypeOf("HMC- §27-2024 PROVIDE AND MAINTAIN A PURE AND WHOLESOME WATER SUPPLY", dicts).type, "plumbing");
+});
+
+// Texts as the city writes them, the start of each ("§ 27-2005 HMC: ") left out.
+test("kinds no contractor here does: the fire escape, sprinklers, the intercom, steam and boilers, a refrigerator or a stove; a job that only names one of them as its place stays what it is", () => {
+  const seen = (novdescription) => {
+    const { work, plan } = describeViolation(violation({ novdescription }), "2026-12-01", dicts);
+    return [work.label, plan.reason];
+  };
+  const none = (label) => [label, `${label}: needs a different kind of specialist; no visit is planned here.`];
+  for (const [label, texts] of [
+    ["Fire escape", ["SCRAPE AND REMOVE RUST SCALES AND PAINT WITH 2 COATS OF PAINT ALL PARTS, MEMBERS, AND BALCONIES AT FIRE ESCAPE AT NORTH", "PROVIDE A SHOE PROPERLY SECURED TO BOTTOM OF STRING OF DROPLADDER AT BUILDING FRONT", "FIRE ESCAPE DEFECTIVE. REPLACE WITH NEW THE BROKEN TREAD AT 2ND STORY BALCONY",
+      "PROPERLY SECURE THE LOOSE GOOSENECK LADDER AT ROOF AT REAR"]],
+    ["Sprinkler system", ["ABATE THE NUISANCE CONSISTING OF PAINTED SPRINKLER HEAD AT CEILING IN THE 3rd ROOM FROM NORTH LOCATED AT APT 2D, 2nd STORY", "ABATE THE NUISANCE CONSISTING OF PAINTED SPRINKLERHEADS ALL STYS PUBLIC HALL.", "PROVIDE A PIECE OF GARDEN HOSE TO TEST SPRINKLER SYSTEM."]],
+    ["Intercom or bells", ["PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE INTERCOMMUNICATION SYSTEM FROM BUILDING FRONT TO THE WEST WALL PANEL IN THE KITCHEN", "PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE BELL RETURN BUZZER FROM BUILDING ENTRANCE", "PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE DOOR BELL IN THE ENTRANCE"]],
+    ["Steam or boiler", ["PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE STEAM VALVE IN THE 1st ROOM FROM NORTH LOCATED AT APT 2C, 2nd STORY", "PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE BOILER AT BOILER ROOM AT CELLAR"]],
+    ["Refrigerator or stove", ["PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE RUBBER GASKET AT REFRIGERATOR DOOR IN THE KITCHEN LOCATED AT APT 4N, 4th STORY", "REPLACE WITH NEW THE MISSING KNOBS AT STOVE IN THE KITCHEN", "PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE PILOT LIGHT AT GAS RANGE IN THE KITCHEN"]],
+  ]) for (const text of texts) assert.deepEqual(seen(text), none(label), text);
+  for (const text of [
+    // A door, a window or a gate on the way to the fire escape, and a window of a room that has one.
+    "ABATE THE NUISANCE CONSISTING OF KEY OPERATED LOCK AT DOOR LEADING TO FIRE ESCAPE IN THE 1st ROOM FROM EAST LOCATED AT APT 4C, 4th STORY", "REMOVE OBSTRUCTING BARS OR UNLAWFUL GATES FROM WINDOW TO FIRE ESCAPE OR PROVIDE APPROVED TYPE GATE IN THE KITCHEN",
+    "PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE SPRING BALANCE AT LOWER SASH AT FIRE ESCAPE WINDOW IN THE KITCHEN", "PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE SPRING BALANCE AT LOWER WINDOW SASH AT FIRE ESCAPE IN THE 2nd ROOM FROM NORTH LOCATED AT APT 4B, 4th STORY",
+    "PAINT WITH LIGHT COLORED PAINT THE CEILING AT SPRINKLER ROOM AT BASEMENT", "PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE DOOR HANDLE AT SPRINKLER CONTROL ROOM AT CELLAR",
+    "PAINT METAL IN ACCORDANCE WITH DEPT. REGULATION THE STEAM RISER IN THE BATHROOM", "PROVIDE UPPER ESCUTCHEON PLATE AT STEAM RISER IN THE BATHROOM", "REPLACE OR REPAIR THE SELF-CLOSING DOORS THAT IS MISSING OR DEFECTIVE HINGES AT BOILER ROOM DOOR AT CELLAR",
+    "REPLACE OR REPAIR THE SELF-CLOSING DOORS THAT IS MISSING OR DEFECTIVE 2nd DOOR LEADING TO BOILER AND LAUNDRY ROOMS",
+    "REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR AT WEST WALL BEHIND STOVE IN THE KITCHEN", "PROPERLY REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE WOODEN BASEBOARD AT SOUTH WALL BEHIND THE REFRIGERATOR", "PROPERLY REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE WOOD SUBFLOOR NEAR STOVE",
+    "REPAIR THE ROOF SO THAT IT WILL NOT LEAK OVER THE CEILING AT PUBLIC HALL, 4th STORY", "PROPERLY REPAIR OR REPLACE THE BROKEN OR DEFECTIVE ELEVATOR CAB FLOOR",
+  ]) assert.deepEqual(seen(text), ["General repair", null], text);
+  // Another licensed trade named by the text comes before them.
+  assert.equal(seen("PROPERLY REPAIR THE SOURCE AND ABATE THE EVIDENCE OF A WATER LEAK AT CEILING OVER STOVE")[0], "Plumbing");
+});
+
+test("general repair with a name of its own: detectors, window guards, a self-closing door; the kind of work and the visit stay the same", () => {
+  const work = (novdescription) => describeViolation(violation({ novdescription }), "2026-12-01", dicts).work;
+  const plain = work("REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES");
+  assert.equal(plain.title, undefined);
+  for (const [title, text] of [["Smoke and CO detectors", "REPAIR, REPLACE OR PROVIDE AN APPROVED AND OPERATIONAL SMOKE DETECTING DEVICE"], ["Smoke and CO detectors", "PROVIDE AN APPROVED AND OPERATIONAL CARBON MONOXIDE DETECTING DEVICE"], ["Smoke and CO detectors", "REPAIR OR REPLACE THE SMOKE DETECTOR MISSING"],
+    ["Window guards", "INSTALL THE MISSING OR REPAIR/REPLACE THE DEFECTIVE WINDOW GUARD(S)"], ["Self-closing door", "REPLACE OR REPAIR THE SELF-CLOSING DOORS THAT IS MISSING OR DEFECTIVE HINGES"], ["Self-closing door", "PROVIDE APPROVED FIRE PROOF SELF CLOSING DOOR"]]) {
+    assert.deepEqual(work(text), { ...plain, title }, text);
+  }
+  // Only general repair is named so: a visit is planned for none of the others.
+  assert.equal(work("POST AND MAINTAIN A NOTICE OF SMOKE DETECTOR REQUIREMENTS").title, undefined);
+});
+
+test("where a violation with no apartment is: the first of the city's places that its text names, the halls before the places on the way to them, and the story", () => {
+  const place = (novdescription, fields = {}) => placeLabel(describeViolation(violation({ apartment: "", story: "", novdescription, ...fields }), "2026-12-01", dicts));
+  const PLASTER = "REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR";
+  for (const [label, text, story = ""] of [
+    ["Public hall, 3rd story", `${PLASTER} AT WEST WALL AT PUBLIC HALL, 3rd STORY`, "3"], ["Public hall stairs, 2nd story", `${PLASTER} AT CEILING AT PUBLIC HALL STAIRS, 2nd STORY`, "2"], ["Public hall, 11th story", `${PLASTER} AT PUBLIC HALLWAY, 11th STORY`, "11"], ["Public hall", `${PLASTER} AT PUBLIC HALL`, "0"],
+    ["Building entrance, 1st story", "REPAIR THE LATCH AT BUILDING ENTRANCE DOOR , 1st STORY", "1"], ["Building entrance, 1st story", "REPAIR THE LATCH AT BUILDING FRONT ENTRANCE DOOR , 1st STORY", "1"], ["Boiler room, 1st story", "REPAIR THE LATCH AT BOILER ROOM, 1st STORY", "1"],
+    ["Roof, 6th story", "REPAIR THE LATCH SET AT ROOF DOOR , 6th STORY", "6"], ["Fire escape", "PROVIDE A SHOE TO BOTTOM OF STRING OF DROPLADDER AT EAST YARD AT FIRE ESCAPE", "0"], ["Yard", "PROPERLY SECURE THE LOOSE METAL HAND RAIL AT STAIRS AT EAST YARD", "0"],
+    ["Common parts, 1st story", "REPAIR THE HINGES AT VESTIBULE DOOR , 1st STORY", "1"], ["Common parts", "REPAIR THE BRICK AND MORTAR AT BUILDING FRONT", "0"],
+    // The city writes the place last: what stands before it is the door or the leak, not where the visitor finds it.
+    ["Public hall, 1st story", "REPAIR THE LATCH AT DOOR LEADING TO BASEMENT AT PUBLIC HALL, 1st STORY", "1"], ["Public hall, 6th story", "REPAIR THE ROOF SO THAT IT WILL NOT LEAK OVER THE CEILING AT PUBLIC HALL, 6th STORY", "6"],
+    // A cellar and a basement are on no story, whatever the record's field says.
+    ["Cellar", "REPAIR THE STEPS LEADING TO CELLAR , 1st STORY", "1"], ["Basement", "PAINT THE CEILING OF STAIRS AT BASEMENT, 1st STORY", "1"],
+  ]) for (const apartment of ["", "BLDG", "ENTIRE"]) assert.equal(place(text, { apartment, story }), label, text);
+  // The record's own field comes first, and the text is not read then.
+  assert.equal(place(`${PLASTER} AT PUBLIC HALL`, { apartment: "4B", story: "4" }), "Apartment 4B");
+  assert.equal(place(PLASTER, { apartment: "2NDFLO" }), "2nd floor");
+  // An apartment that only the text names is neither the whole building nor its common parts: no place is said.
+  assert.equal(place(`${PLASTER} CEILING OF KITCHEN 2ND STY REAR APT.`, { story: "2" }), "");
+  assert.equal(place("REPAIR THE LEAKY FAUCET AT SINK KITCHEN 2ND STY REAR APT."), "", "also of a kind no visit is planned for");
+});
+
+test("a place typed with the address that no violation of the list names: an apartment, a floor, the basement; a floor that a record's story or text names is not said to be missing", () => {
+  const list = [{ apartment: "2B", story: "2", text: "PAINT THE WALL LOCATED AT APT 2B, 2nd STORY" }, { apartment: "", story: "0", text: "PAINT THE CEILING 3RD STORY AT PUBLIC HALL AT CELLAR" }];
+  const said = (typed) => unnamedPlace(list, typed);
+  for (const [typed, words] of [["2C", "apartment 2C"], ["4TH FLOOR", "the 4th floor"], ["FL 11", "the 11th floor"], ["BSMT", "the basement"], ["GROUND FLOOR", "the ground floor"], ["REAR", "the rear"]]) assert.equal(said(typed), words, typed);
+  for (const typed of ["2B", "2ND FLOOR", "3RD FLOOR", "", null]) assert.equal(said(typed), null, typed);
+  assert.equal(unnamedPlace([{ apartment: "BASEME", story: "", text: "" }], "BASEMENT"), null);
+  assert.equal(unnamedPlace([{ apartment: "", story: "0", text: "PAINT THE CEILING AT BASEMENT" }], "BSMT"), null);
+});
+
+const ORDER = "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR AT CEILING IN THE KITCHEN LOCATED AT APT 4B, 4th STORY";
+const at = { address: "921 ST MARKS AVENUE, Brooklyn 11213", today: "2026-12-26", dicts };
+const messageOf = (say, fields = {}) => say(describeViolation(violation({ violationid: "19547461", apartment: "4B", story: "4", novdescription: ORDER, originalcorrectbydate: "2027-01-27",
+  originalcertifybydate: "2027-02-10", certifieddate: "", ...fields }), at.today, dicts), at);
+
+test("the tenant's message to the landlord: where, which violation, the city's order and date, and what is asked", () => {
+  const says = (fields) => messageOf(messageToLandlord, fields);
+  const start = `New York City has an open housing violation at 921 ST MARKS AVENUE, Brooklyn 11213, apartment 4B: violation 19547461, class B (hazardous). The city's order: “${ORDER}”. The city's date to correct it is `;
+  assert.equal(says(), `${start}Jan 27, 2027. Please tell me when the repair visit will be.`);
+  assert.equal(says({ originalcorrectbydate: "2026-12-02" }), `${start}Dec 2. Please tell me when the repair visit will be.`);
+  // The owner's report, with its date when the record has one of this notice.
+  const claimed = { originalcorrectbydate: "2026-12-20", currentstatus: "CIV14 MAILED", certifieddate: "2026-12-10" };
+  assert.equal(says(claimed), `${start}Dec 20. The city's record says the owner reported it corrected on Dec 10. If it is not corrected, please tell me when the repair visit will be.`);
+  assert.match(says({ ...claimed, certifieddate: "" }), /\. The city's record says the owner reported it corrected\. If it is not corrected, please tell me when the repair visit will be\.$/);
+  // The city looked after the report: still there, open again, or corrected with papers missing.
+  for (const currentstatus of ["NOT COMPLIED WITH", "FALSE CERTIFICATION", "VIOLATION REOPEN"]) assert.match(says({ ...claimed, currentstatus }), /is Dec 20\. Please tell me when the repair visit will be\.$/, currentstatus);
+  assert.match(says({ currentstatus: "DEFECT LETTER ISSUED" }), /is Jan 27, 2027\. If it is not corrected, please tell me when the repair visit will be\.$/);
+  // Without an apartment: the place as the page heads it, or none when only the city's text names an apartment.
+  assert.match(says({ apartment: "", story: "3", novdescription: "PAINT THE WALL AT PUBLIC HALL, 3rd STORY." }), /Brooklyn 11213, public hall, 3rd story: violation 19547461, class B \(hazardous\)\. The city's order: “PAINT THE WALL AT PUBLIC HALL, 3rd STORY”\. /);
+  assert.match(says({ apartment: "", novdescription: "PAINT THE CEILING OF KITCHEN 2ND STY REAR APT." }), /Brooklyn 11213: violation /);
+  // Not a repair: no repair visit is asked for, and of an order to vacate nothing is asked.
+  assert.match(says({ novdescription: "POST AND MAINTAIN A PROPER SIGN" }), /is Jan 27, 2027\. Please tell me when it will be corrected\.$/);
+  assert.match(says({ ordernumber: "631" }), /is Jan 27, 2027\.$/);
+});
+
+test("the owner's job for a contractor: the address, the apartment, the city's order, both last days and the license", () => {
+  const says = (fields) => messageOf(jobForContractor, fields);
+  const start = `A repair job at 921 ST MARKS AVENUE, Brooklyn 11213, apartment 4B: New York City housing violation 19547461, class B (hazardous). The city's order: “${ORDER}”. The city's date to correct it is `;
+  const end = " A home improvement contractor license (DCWP) is needed.";
+  assert.equal(says(), `${start}Jan 27, 2027. The last day to report the correction to the city is Feb 10, 2027.${end}`);
+  assert.equal(says({ originalcertifybydate: "" }), `${start}Jan 27, 2027.${end}`);
 });
 
 test("license: Active or Ready for Renewal, and not expiring before the day of the visit", () => {

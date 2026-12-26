@@ -8,8 +8,12 @@ export const offerAction = (party) => ({ name: "get_offer", trade: "trade", boro
 export function network(party) {
   const { name: offer, trade, borough, correctBy } = offerAction(party);
   // The site's actions (actions.agentTools in public/agent-manifest.json), each with a toolbox
-  // agent at the end of the network, as the agentic-web build adds it.
-  const websiteTools = [`website_${offer}`, "website_book_visit"];
+  // agent at the end of the network, as the agentic-web build adds it. The build adds only the name; what the action
+  // does is said here for whoever reads or checks the file, and a model reads the action's own description.
+  const websiteTools = {
+    [`website_${offer}`]: "Get this contractor's sealed offer for one job: the price, three visit windows, how long a visit takes and the license number. Changes nothing.",
+    website_book_visit: "Book one visit window from an offer. A window opens on this site, where the visitor checks the visit and confirms it.",
+  };
   return {
     metadata: {
       description: "Get a sealed offer for a small apartment repair, and book a visit window.",
@@ -61,9 +65,9 @@ How to work:
 - For an offer, map the job to one kind of work and call website_${offer} once, with ${trade} (the kind of work), ${borough} (the borough) and ${correctBy} (the correct-by date) from the request. Reply with the offer's line exactly as given, on a line of its own, then one short sentence with the price, the three windows and how long the offer is valid. Never change the line.
 - Book only when the request asks to book a given window of a given offer and gives the receipt hash. Call website_book_visit with the offerId, the window and the receipt hash exactly as given, and nothing else: the code of the site that asks adds the place and the tenant's answer to the call, and you do not see them. The visitor confirms in this site's window. Answer with the reference, the window and the receipt hash.
 `,
-        tools: websiteTools,
+        tools: Object.keys(websiteTools),
       },
-      ...websiteTools.map((name) => ({ name, toolbox: name })),
+      ...Object.entries(websiteTools).map(([name, description]) => ({ name, toolbox: name, function: { description } })),
     ],
   };
 }

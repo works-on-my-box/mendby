@@ -7,19 +7,19 @@ import { before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildSite } from "../build.mjs";
 
-let index, answeredWords, listLink, waitingWords;
+let index, aboutRunWords, answeredWords, listLink, waitingWords;
 before(async () => {
   const out = fileURLToPath(new URL("../../dist/test-site-layout/", import.meta.url));
   await buildSite({ out });
   index = await readFile(`${out}public/index.html`, "utf8");
-  ({ answeredWords, listLink, waitingWords } = await import(pathToFileURL(`${out}public/js/board-words.js`).href));
+  ({ aboutRunWords, answeredWords, listLink, waitingWords } = await import(pathToFileURL(`${out}public/js/board-words.js`).href));
 });
 
-test("the board from its top: the limit and step 1 in one form, the contractors, the tenant, steps 2 and 3, what they came to, then the lines about the sandbox and the model", () => {
+test("the board from its top: the limit and step 1 in one form, the contractors, the tenant, steps 2 and 3, what they came to, then, folded, what the run is made of", () => {
   const board = /<section id="board"[^]*?<\/section>/.exec(index)[0];
   const parts = ['id="board-violation"', 'id="recorded-run"', 'id="owner-limit"', 'data-step="1"', 'id="contractor-cards"', 'id="systems"', 'id="tenant-card"', 'data-step="2"', 'data-step="3"',
-    'id="step-3-note"', 'id="board-answers"', 'id="board-activity"', 'id="board-message"', 'id="board-result"', 'class="sandbox-band"', 'id="key-panel"', 'class="board-how"', 'class="steps-note"', 'id="board-calls"'];
-  const at = parts.map((part) => board.indexOf(part));
+    'id="step-3-note"', 'id="board-answers"', 'id="board-activity"', 'id="board-message"', 'id="board-result"', '<details id="about-run"><summary>', "<b>Partner sandbox:</b>", 'class="board-how"', 'class="steps-note"', 'id="key-panel"', 'id="board-calls"', "</details>\n  </section>"];
+  const at = parts.map((part) => board.lastIndexOf(part));
   assert.ok(at.every((place) => place > 0), parts.filter((part, i) => at[i] < 0).join());
   assert.deepEqual(at, [...at].sort((a, b) => a - b));
   for (const step of [1, 2, 3]) assert.equal(index.match(new RegExp(`data-step="${step}"`, "g")).length, 1);
@@ -31,9 +31,20 @@ test("how it works is told on the board with no repair on it; under the steps of
   const lines = (part) => [...part.matchAll(/<p class="board-how">([^<]*)<\/p>/g)].map((m) => m[1]);
   const board = /<section id="board"[^]*?<\/section>/.exec(index)[0];
   const empty = /<section class="board-empty"[^]*?<\/section>/.exec(index)[0];
-  assert.deepEqual(lines(empty), ["You decide. Code writes each question; each site's own assistant turns it into that site's own action; its server signs the answer. Code checks every answer.",
-    "Each side answers from its own site, through its own AI assistant. Nothing is sent to them until you allow it."]);
+  assert.deepEqual(lines(empty), ["No shared API: each site's own AI assistant reads the request, its server signs the answer, and Mendby's code checks it and picks the visit. Nothing is sent until you allow it."]);
   assert.deepEqual(lines(board), ["You decide. Code writes each question and checks every answer."]);
+});
+
+test("the first screen: what the site is for, and right under it a line for the copy's own numbers, which the page has none of", () => {
+  assert.match(index, /<h1 id="intro-heading" class="page-title">Fix a New York City housing violation before its legal deadline\.<\/h1>\s*<!--[^>]*-->\s*<p id="copy-lead" class="copy-lead"><\/p>\s*<main /);
+  assert.doesNotMatch(index, /open violations in/);
+});
+
+test("the summary of the folded lines: samples, whose model, how many calls the steps have made", () => {
+  assert.equal(aboutRunWords({ samples: true, on: "trial model", calls: 7 }), "About this run: sample partners, trial model, 7 model calls");
+  assert.equal(aboutRunWords({ samples: true, on: "your AI provider", calls: 1 }), "About this run: sample partners, your AI provider, 1 model call");
+  assert.equal(aboutRunWords({ samples: true, on: "trial model", calls: 0 }), "About this run: sample partners, trial model");
+  assert.equal(aboutRunWords({ samples: true, on: "", calls: 0 }), "About this run: sample partners");
 });
 
 test("the main column ends with the building's list, and the board comes after it there; the chat and the license check are in the side column", () => {
@@ -43,8 +54,8 @@ test("the main column ends with the building's list, and the board comes after i
 });
 
 test("the link over the violation: the whole list and how long it is, or the way back", () => {
-  assert.equal(listLink(137, false), "← All 137 violations of this building");
-  for (const count of [1, undefined]) assert.equal(listLink(count, false), "← All violations of this building");
+  assert.equal(listLink(137, false), "← All 137 in this list");
+  for (const count of [1, undefined]) assert.equal(listLink(count, false), "← This building's list");
   assert.equal(listLink(137, true), "Back to the repair visit →");
 });
 

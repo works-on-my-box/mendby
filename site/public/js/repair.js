@@ -36,6 +36,8 @@ export const LICENCE_LABEL = "Home improvement contractor license";
 // Step 1 with no limit yet, and what is no limit (setOwnerLimit).
 export const LIMIT_FIRST = "Type your limit first: the most you would pay for this repair. The contractors do not get it.";
 export const NOT_A_LIMIT = "The limit must be a number of dollars, 0 or more.";
+// Once a visit is booked: another limit or another choice would give another receipt, and a second booking.
+export const BOOKED_STAYS = "This visit is booked, so the limit and the choice stay as they are.";
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 // What the page looks for in a partner's answer.
 const OFFER_START = /offer=[A-Z0-9-]{4,24}; /;
@@ -106,7 +108,8 @@ export function tradeFor(violation) {
   return TRADE_RULES.find(([, re]) => re.test(text))?.[0] ?? DEFAULT_TRADE;
 }
 
-export const withWeekday = (date) => `${DAY_NAMES[new Date(`${date}T00:00:00Z`).getUTCDay()]}, ${shortDate(date)}`;
+// "Sat, Jan 2, 2027"; today: a day whose year is not named.
+export const withWeekday = (date, today) => `${DAY_NAMES[new Date(`${date}T00:00:00Z`).getUTCDay()]}, ${shortDate(date, today)}`;
 
 const addDays = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 // The day on which the work of a visit is finished: its own, or so many days later on a second visit.
@@ -191,8 +194,9 @@ export class Repair {
   }
 
   // A new limit changes what the code accepts: the offers stay, and the visit is worked out again.
-  // An empty field is not a limit of 0: the limit stays as it was.
+  // An empty field is not a limit of 0: the limit stays as it was. So it does once the visit is booked.
   async setOwnerLimit(usd) {
+    if (this.booking) return { ok: false, reason: BOOKED_STAYS };
     const value = usd === "" ? NaN : Number(usd);
     if (!Number.isFinite(value) || value < 0) return { ok: false, reason: NOT_A_LIMIT };
     this.ownerLimit = Math.round(value * 100) / 100;
@@ -205,14 +209,16 @@ export class Repair {
   // limit, a new offer or a new plan the deal is as with a limit at its price (cap), on the same answers.
   // So its receipt is the one of such a limit, and the check follows it. The owner's limit stays as it is.
   async take(offerId) {
-    const other = this.booking ? null : this.alsoFits().find((o) => o.offer === offerId && o.limitBelow !== null);
+    if (this.booking) return { ok: false, reason: BOOKED_STAYS };
+    const other = this.alsoFits().find((o) => o.offer === offerId && o.limitBelow !== null);
     if (other) await this.choose({ offerId, usd: other.usd });
     return other && this.taken ? { ok: true } : { ok: false, reason: "That offer cannot be taken now." };
   }
 
   // Back to the visit the code picks, the one whose work is finished first.
   async backToEarliest() {
-    if (this.booking || !this.taken) return { ok: false, reason: "No other offer has been taken." };
+    if (this.booking) return { ok: false, reason: BOOKED_STAYS };
+    if (!this.taken) return { ok: false, reason: "No other offer has been taken." };
     await this.choose(null);
     return { ok: true };
   }
@@ -233,7 +239,8 @@ export class Repair {
   // (outcome.late): the owner then names no deadline, and the steps go on as usual. It is over with a new
   // plan, and as soon as a visit by the deadline is possible again (checkOffers).
   async takeLate() {
-    if (this.booking || !this.outcome?.late) return { ok: false, reason: "No visit after the deadline to take now." };
+    if (this.booking) return { ok: false, reason: BOOKED_STAYS };
+    if (!this.outcome?.late) return { ok: false, reason: "No visit after the deadline to take now." };
     this.late = this.outcome.late.reason;
     await this.workAgain();
     return { ok: true };
@@ -273,8 +280,10 @@ export class Repair {
       && [...this.offers.values()].some((o) => this.usableWindows(o.partner).includes(w) && (this.doorMaxHours === null || o.hours <= this.doorMaxHours)));
     return shut && this.later.length ? this.later.slice(0, MAX_ASKED).sort() : this.askedWindows;
   }
+  // The day on which the offers and their times are judged: today, and once a visit is booked the day of its receipt.
+  get dealDay() { return this.booking ? this.receipt.receipt.asOf : this.today(); }
   // The tenant's page refuses a whole request for one window further ahead than it answers.
-  inReach(window) { return !this.doorNeeded || window.slice(0, 10) <= addDays(this.today(), DOOR_DAYS); }
+  inReach(window) { return !this.doorNeeded || window.slice(0, 10) <= addDays(this.dealDay, DOOR_DAYS); }
 
   // The next step: 1, 2, 3 or "done"; null when no violation is chosen.
   get step() {
@@ -591,12 +600,17 @@ export class Repair {
     this.doorMaxHours = null;
     this.doorSigned = null;
     this.receipt = null;
-    // With no window left, the solver says why and what would change it. A late visit is looked for on the
-    // answers that the tenant's page gave before it, too.
-    const { answers = null, maxHours = null } = (this.late && this.said) || {};
+    // With no window left, the solver says why and what would change it, on the answers that the tenant's page gave
+    // before, too: of a late visit on these alone, else with the times it was not asked about today as open.
+    const { answers = null, maxHours = null } = (this.late ? this.said : this.said?.day === this.today() && { ...this.said, answers: this.unrefused() }) || {};
     const result = this.askedWindows.length ? null : solve(this.deal(answers, { maxHours }));
     const far = `No offered slot is within ${DOOR_DAYS} days, as far ahead as the tenant's page answers.`;
-    this.outcome = result?.agreed ? { agreed: false, gaps: [], facts: [{ kind: "far", text: far }], text: `No agreement. ${far}`, late: this.lateVisit() } : result && this.explain(result);
+    this.outcome = result?.agreed ? { agreed: false, gaps: [], facts: [{ kind: "far", text: far }], text: `No agreement. ${far}`, late: this.lateVisit(), over: null } : result && this.explain(result);
+  }
+
+  // The tenant's page's answers of today, with a yes for the offered times that it was not asked about.
+  unrefused(windows = [...this.offers.values()].flatMap((o) => o.windows)) {
+    return Object.fromEntries(windows.map((w) => [w, this.said.answers[w] ?? "yes"]));
   }
 
   // What the tenant's page said of a time today: whether it leaves the door open for this offer's visit. A
@@ -622,15 +636,45 @@ export class Repair {
     return offers.some((o) => o.windows.some((w) => w.slice(0, 10) >= today && finishDay(w, o.finishDays) <= date)) ? "unusable" : "offers";
   }
 
-  // The visit after the deadline that the owner can take, for the board: { reason, date, finishedOn, laterDays }: why
+  // The visit after the deadline that the owner can take, for the board: { reason, date, finishedOn, laterDays, over }: why
   // none is by the deadline (lateReason), the deadline, the day on which the earliest other visit finishes the
-  // work, and how many days late that is. Null when a visit by the deadline is still possible, also with later
-  // times by it left to ask about; when none is left after it either; and once the owner has taken it.
+  // work, how many days late that is, and what a higher limit may still bring by the deadline (overLimit). Null when a
+  // visit by the deadline is still possible, also with later times by it left to ask about; when none is left after it
+  // either; and once the owner has taken it.
   lateVisit() {
     const reason = this.late || this.later.length ? null : this.lateReason();
     const [first] = reason ? this.windowsOf([...this.offers.values()], { late: true }) : [];
     const date = this.violation.correctBy;
-    return first ? { reason, date, finishedOn: first.day, laterDays: daysBetween(date, first.day) } : null;
+    return first ? { reason, date, finishedOn: first.day, laterDays: daysBetween(date, first.day), over: this.overLimit() } : null;
+  }
+
+  // The tenant's page has said no to the times by the deadline within the owner's limit, and an offer over the limit has
+  // others by it that nobody has asked about: the cheapest such offer, { party, usd, raiseUsd, refused }: how much over the
+  // limit it is, and how many times were refused, null when some of them were not: a yes only for shorter visits. Null when
+  // there is none, and when the page has said yes to one of its times today: the solver's gap on the limit says that.
+  overLimit() {
+    if (this.later.length || this.lateReason() !== "door") return null;
+    const { answers } = this.said;
+    const offers = [...this.offers.values()];
+    const times = (o, limit) => this.timesOf(o, { late: false, limit });
+    const over = offers.filter((o) => o.usd > this.ownerLimit).map((o) => ({ ...o, open: times(o, o.usd).filter((w) => this.opens(o, w)) })).filter((o) => o.open.length);
+    const usd = Math.min(...over.map((o) => o.usd));
+    const cheapest = over.filter((o) => o.usd === usd);
+    if (!cheapest.length || cheapest.some((o) => o.open.some((w) => answers[w] === "yes"))) return null;
+    const within = [...new Set(offers.flatMap((o) => times(o)))];
+    return { party: cheapest[0].partner, usd, raiseUsd: Math.round((usd - this.ownerLimit) * 100) / 100, refused: within.every((w) => answers[w] === "no") ? within.length : null };
+  }
+
+  // The deadline has passed, and the tenant's page has said no to the times it was asked about: the gap on the limit, as the
+  // solver writes it, to the cheapest dearer offer with a time that it has not said no to, whose work is finished sooner
+  // than at the times within the limit that are left to ask about (later), if there are any. Null when there is none.
+  overdueRaise() {
+    if (this.violation.correctBy >= this.today() || this.said?.day !== this.today()) return null;
+    const offers = [...this.offers.values()];
+    const rank = (o, window) => `${finishDay(window, o.finishDays)} ${window}`;
+    const next = offers.filter((o) => o.usd <= this.cap).flatMap((o) => this.timesOf(o).filter((w) => this.later.includes(w)).map((w) => rank(o, w))).sort()[0];
+    const dearer = offers.filter((o) => o.usd > this.ownerLimit && this.timesOf(o, { limit: o.usd }).some((w) => this.opens(o, w) && (!next || rank(o, w) < next)));
+    return dearer.length ? { party: "owner", kind: "maxPrice", ...KINDS.maxPrice.gap({ usd: this.ownerLimit }, dearer) } : null;
   }
 
   // No visit by the deadline is possible (lateReason), and the tenant's page has said no today to every later time within the
@@ -646,8 +690,7 @@ export class Repair {
     if (!times.some((t) => t.answer === "no") || times.some((t) => t.answer === "yes")) return null;
     const open = times.filter(({ o, window }) => this.opens(o, window));
     if (open.some(({ o }) => o.usd <= this.ownerLimit)) return null;
-    const unasked = Object.fromEntries(offers.flatMap((o) => o.windows).filter((w) => this.inReach(w)).map((w) => [w, answers[w] ?? "yes"]));
-    const { gaps } = solve(this.deal(unasked, { maxHours, limit: this.ownerLimit }));
+    const { gaps } = solve(this.deal(this.unrefused(offers.flatMap((o) => o.windows).filter((w) => this.inReach(w))), { maxHours, limit: this.ownerLimit }));
     return open.length && !gaps.length ? null : gaps;
   }
 
@@ -885,7 +928,7 @@ export class Repair {
     if (answers) parties.push({ id: this.tenant.id, role: "tenant", ...mark(this.tenant.id), ...(this.doorSigned ? { signed: this.doorSigned } : {}),
       terms: [{ kind: "access", answers, ...(maxHours === null ? {} : { maxHours }) }] });
     return {
-      asOf: this.today(),
+      asOf: this.dealDay,
       subject: {
         building: { id: this.building.id, address: this.building.label, officialPage: this.building.officialUrl },
         violation: { id: v.id, class: v.class, apartment: v.apartment ?? null, text: v.text, correctBy: v.correctBy,
@@ -903,15 +946,21 @@ export class Repair {
   // The solver's "no agreement" in words: each gap on its own, and the refusals as facts.
   explain(result) {
     if (result.agreed) return { agreed: true };
-    // With later windows left, the solver's count of the offered ones is not what the tenant was asked.
-    const words = (f) => (f.kind !== "access" || !this.later.length ? f.text
-      : f.reason === "too-long" ? f.text.replace(/\.$/, "; step 2 again asks about later ones.")
-        : `${f.party} said no to all ${this.askedWindows.length} slots it was asked about; step 2 again asks about later ones.`);
     const shut = this.shutLate();
-    const gaps = shut ?? result.gaps;
-    const lines = [...gaps.map((g) => g.text), ...result.facts.map(words)];
+    const over = this.overLimit();
+    const raise = this.overdueRaise();
+    // With later windows left, or with some over the limit (over, raise), the solver's count of the offered ones is not what the tenant was asked.
+    const words = (f) => (f.kind !== "access" || !(this.later.length || over || raise) ? f.text
+      : f.reason === "too-long" ? f.text.replace(/\.$/, this.later.length ? "; step 2 again asks about later ones." : ".")
+        : this.later.length ? `${f.party} said no to all ${this.askedWindows.length} slots it was asked about; step 2 again asks about later ones.` : `${f.party} said no to every slot it was asked about.`);
+    // over is said apart: the tenant has yet to be asked. Of two hints on the limit the smaller raise stands.
+    const solved = shut ?? result.gaps;
+    const gaps = raise && !solved.some((g) => g.kind === "maxPrice" && g.raiseUsd <= raise.raiseUsd) ? [raise, ...solved.filter((g) => g.kind !== "maxPrice")]
+      : solved.filter((g) => g.kind !== "maxPrice" || g.raiseUsd !== over?.raiseUsd);
+    const lines = [...(over ? [`${this.nameOf(over.party)} has times by the deadline at $${over.usd}, $${over.raiseUsd} over the limit; the tenant has not been asked about them.`] : []),
+      ...gaps.map((g) => g.text), ...result.facts.map(words)];
     return { agreed: false, gaps, facts: result.facts,
-      text: `No agreement. ${lines.length ? lines.join(" ") : "No offered window works."}`, late: this.lateVisit(), shut: Boolean(shut) };
+      text: `No agreement. ${lines.length ? lines.join(" ") : "No offered window works."}`, late: this.lateVisit(), shut: Boolean(shut), over };
   }
 
   visit() {
@@ -925,6 +974,16 @@ export class Repair {
     return { contractor: partner.name, offerId: d.offer, window: d.window, when: `${withWeekday(d.window.slice(0, 10))} at ${d.window.slice(11)}`,
       hours, finishDays, finishedOn, priceUsd: d.usd, deadlines: d.deadlines, late: this.late && { reason: this.late, date, laterDays: daysBetween(date, finishedOn) },
       taken: Boolean(this.taken), certifyBy: this.violation.certifyBy ?? null };
+  }
+
+  // Under the picked visit, for the board and the assistant alike: until when the owner can report the correction to the
+  // city, by the city's record, or that the work is finished after that day. Null with no visit, or no such day.
+  reportLine() {
+    const visit = this.visit();
+    if (!visit?.certifyBy) return null;
+    const last = shortDate(visit.certifyBy, this.today());
+    return visit.finishedOn > visit.certifyBy ? `The work is finished on ${withWeekday(visit.finishedOn, visit.finishedOn)}, after the city's last day to report it (${last}).`
+      : `After the work: the owner reports the correction to HPD. The city's record gives ${last} as the last day for that.`;
   }
 
   // The other offers that fit too, next to the picked visit, for the board: alsoFits, with each contractor's
@@ -987,13 +1046,13 @@ export class Repair {
     if (o.usd > this.ownerLimit) out.push({ kind: "price", usd: o.usd, limit: this.ownerLimit });
     if (!out.length) {
       const deadline = this.ownerTerms().find((term) => term.kind === "deadline");
-      const byDeadline = !deadline || o.windows.some((window) => KINDS.deadline.passes(deadline, { ...o, window }, this.today()));
+      const byDeadline = !deadline || o.windows.some((window) => KINDS.deadline.passes(deadline, { ...o, window }, this.dealDay));
       out.push(byDeadline ? { kind: "far" } : { kind: "deadline", date: this.violation.correctBy, ...second });
     }
     return out;
   }
 
-  // The windows of a contractor's offer that the owner's terms allow, from today on: the deadline and the license
+  // The windows of a contractor's offer that the owner's terms allow, from today (dealDay) on: the deadline and the license
   // are compared with the day on which the work of each is finished, as the solver does it.
   usableWindows(partnerId) {
     const o = this.offers.get(partnerId);
@@ -1003,7 +1062,7 @@ export class Repair {
   // late, limit: as in ownerTerms.
   timesOf(o, { late = this.late, limit } = {}) {
     if (this.past(o)) return [];
-    const asOf = this.today();
+    const asOf = this.dealDay;
     const owner = this.ownerTerms({ late, limit });
     return o.windows.filter((window) => window.slice(0, 10) >= asOf && this.inReach(window)
       && owner.every((term) => KINDS[term.kind].passes(term, { ...o, window }, asOf)));
@@ -1049,6 +1108,7 @@ export class Repair {
       outcome: this.outcome?.agreed === false ? this.outcome.text : null,
       lateVisit: this.outcome?.late ?? null,
       visit: this.visit(),
+      reportLine: this.reportLine(),
       receiptSha256: this.receipt?.sha256 ?? null,
       booking: this.booking && booking,
       partnerPages: this.partners.map((p) => ({ name: p.name, page: p.page })),

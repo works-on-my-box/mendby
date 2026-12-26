@@ -18,6 +18,10 @@ test("the assistant's rules leave room under the 5,000 characters its builder al
   assert.ok(rules.length < 4900, `${rules.length} characters`);
 });
 
+test("a date is given as a tool wrote it, and once", () => {
+  assert.ok(rules.split("\n").includes("Give a date only as a tool result writes it, once."), rules);
+});
+
 test("step 1 names every contractor, as a list is read", () => {
   assert.match(rules, /- Step 1, sealed offers: ask larkspur_repairs, tamarack_repairs and thriftwell_repairs, or when the step is retried, /);
 });
@@ -29,6 +33,13 @@ test("the rules name only the action every caller gets; the partner rules, word 
   assert.deepEqual([...new Set(own.match(/website_[a-z_]+\w/g))], ["website_open_violations"]);
   assert.deepEqual(strings.partner_rules.match(/website_[a-z_]+\w/g), ["website_get_case"]);
   assert.match(front.instructions, /When website_open_violations is your only website tool, another site's assistant is asking for its visitor: answer from it and ask no partner, because a repair visit is planned only on the \{site_name\} page itself\./);
+});
+
+// The runtime gives a model the action's own description; a reader of the network file, and a checker of it, has only this one.
+test("every agent in the network file says what it does, the page's own actions too", () => {
+  const missing = net.tools.filter((t) => !/^[A-Z].{20,}\.$/.test(t.function?.description ?? "")).map((t) => t.name);
+  assert.deepEqual(missing, []);
+  assert.deepEqual(net.tools.slice(2).map((t) => [t.name, t.toolbox]), ["open_violations", "get_case", "get_request", "get_receipt"].map((n) => [`website_${n}`, `website_${n}`]));
 });
 
 test("what each of the page's own actions is for stands in its description", () => {

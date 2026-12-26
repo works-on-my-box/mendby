@@ -1,19 +1,23 @@
 // What this site's copies of the city's record and of the license registers have now of what a receipt says and
-// nobody signs: at which address and where in the building the violation is, and each contractor's license. Read
+// nobody signs: at which address, where in the building and to be corrected by when the violation is, and each contractor's license. Read
 // again for the receipt check page (verify.js), which says it in words (words.js).
 //
-//   place     { state, date, address, apartment }: where the city has the violation, the building's address as the copy
+//   place     { state, date, address, apartment, due }: where the city has the violation, the building's address as the copy
 //             writes it and the city's apartment field: "same", as on the receipt; "elsewhere": at another address than
-//             the receipt's; "other": in another place of that building. "gone": the copy, made on date, does not have
-//             the violation in the building the receipt names, by its number or by its address. It has open
-//             violations up to 30 days past their deadline, so a good receipt's comes to that in time;
-//             "unread": the copy could not be read. null when the receipt names no building or no violation.
+//             the receipt's, or in another borough than its contractors were told; "other": in another place of that
+//             building. "gone": the copy, made on date, does not have the violation in the building the receipt names, by
+//             its number or by its address. It has open violations up to 30 days past their deadline, so a good
+//             receipt's comes to that in time; "unread": the copy could not be read. null when the receipt names no
+//             building or no violation. due: { now, said } when the receipt has another date to correct than the city's,
+//             with moved: true when it is the one the city had before the present one, and renewed, a day, when the city
+//             sent a new notice of the violation after the day of the receipt: it has its own date then, and the copy
+//             does not have the one before; else null.
 //   licenses  [{ party, number, state, now, said }], one for each contractor of this site with an offer on the receipt:
 //             "same"; "refuted": the register has the license expired before the day of the receipt, which says
 //             that it is valid; "changed": anything else, as a license may be renewed, expire or be suspended after
 //             that day; "unread". now, said: { status, expires } in the register and on the receipt, now.status
 //             null when the register does not have the number.
-import { VALID_LICENSE_STATUSES, normStreet, numberFits, parseAddress, streetKey, wholeBuilding } from "../js/nyc-copy.js";
+import { BORO_NAMES, VALID_LICENSE_STATUSES, normStreet, numberFits, parseAddress, streetKey, wholeBuilding } from "../js/nyc-copy.js";
 import { fetchJson, openCopy } from "../js/open-violations.js";
 import { COPY_BASE, PARTNERS } from "../js/site-config.js";
 
@@ -62,7 +66,24 @@ export function sameHouse(address, { housenumber, lowhousenumber, highhousenumbe
 }
 const written = (text) => text.toUpperCase().replace(/\([^)]*\)/g, " ").replace(/[^A-Z0-9/]+/g, " ").trim();
 
-async function placeNow({ building, violation }) {
+// The borough that an address names after its street, as this site writes it: "213 EAST 26 STREET, Manhattan 10010". Null
+// when that is none of the five, or two of them.
+export function boroughIn(address) {
+  if (typeof address !== "string") return null;
+  const parts = address.split(",").slice(1).map((part) => part.replace(/\s+/g, " ").trim().toUpperCase().replace(/(^| )NY( |$)/, " ").replace(/ ?\b\d{5}$/, "").trim());
+  const named = Object.values(BORO_NAMES).filter((name) => parts.includes(name.toUpperCase()));
+  return named.length === 1 ? named[0] : null;
+}
+
+// The receipt has the date to correct twice: the violation's own, and the one that the contractors signed.
+function dueOf({ violation, correctBy }, asOf, { correctBy: now, correctByWas: was, issued }) {
+  const other = [violation.correctBy, correctBy].filter((said) => said != null && said !== now);
+  if (!other.length) return null;
+  const said = other.find((date) => date !== was);
+  return said === undefined ? { now, said: was, moved: true } : { now, said, ...(issued > asOf ? { renewed: issued } : {}) };
+}
+
+async function placeNow({ building, violation, borough, correctBy }, asOf) {
   try {
     const copy = await cityCopy();
     const date = copy.meta.copied_at_new_york.slice(0, 10);
@@ -74,8 +95,10 @@ async function placeNow({ building, violation }) {
       const house = b && await within(copy.building(b));
       const found = house?.violations.find((v) => v.id === String(violation.id));
       if (!found) continue;
-      const state = address && !sameHouse(address, house.address) ? "elsewhere" : samePlace(found.apartment, violation.apartment) ? "same" : "other";
-      return { state, date, address: house.label, apartment: found.apartment };
+      // An address that names a borough is held against the receipt's other one without the city's record (words.js).
+      const elsewhere = (address && !sameHouse(address, house.address)) || (borough != null && !boroughIn(address) && borough !== BORO_NAMES[house.address.boroid].toUpperCase());
+      const state = elsewhere ? "elsewhere" : samePlace(found.apartment, violation.apartment) ? "same" : "other";
+      return { state, date, address: house.label, apartment: found.apartment, due: dueOf({ violation, correctBy }, asOf, found) };
     }
     return { state: "gone", date };
   } catch {
@@ -109,7 +132,7 @@ export async function lookUp(text) {
   try { receipt = JSON.parse(text); } catch {}
   if (!Array.isArray(receipt?.parties)) return null;
   const { building, violation } = receipt.subject ?? {};
-  const [place, ...licenses] = await Promise.all([(building?.id || building?.address) && violation?.id ? placeNow({ building, violation }) : null,
+  const [place, ...licenses] = await Promise.all([(building?.id || building?.address) && violation?.id ? placeNow(receipt.subject, receipt.asOf) : null,
     ...licensesOn(receipt).map((license) => licenseNow(license, receipt.asOf))]);
   return { place, licenses };
 }

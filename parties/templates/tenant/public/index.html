@@ -14,12 +14,13 @@
     {{sides}}
     <h1>When can someone open the door?</h1>
     <p>This sample page stands in for the tenant of the apartment being repaired.</p>
+    <p>This page gives no list of hours. It answers yes or no only for times that a contractor it knows offered today, for the next {{horizonDays}} days.</p>
     <section class="in-visit" aria-labelledby="in-visit-heading">
       <h2 id="in-visit-heading">This page in a repair visit</h2>
       <dl>
-        <dt>It is asked</dt><dd>by a repair site, about exact visit times. The request must bring the contractors' signed lists of the times they offered today; without one, or for any other time, this page gives no answer.</dd>
+        <dt>It is asked</dt><dd>by a repair site, about exact visit times. The request must bring the contractors' signed lists of the times they offered today.</dd>
         <dt>It answers</dt><dd>yes or no for each time: at most {{maxWindows}} times a request, up to {{horizonDays}} days ahead, signed with this page's key. It also says the longest visit its yes covers.</dd>
-        <dt>It keeps</dt><dd>the door times themselves: they never leave as a list, and the contractors' lists carry no price. Asked day after day, the answers still add up to the usual hours.</dd>
+        <dt>It keeps</dt><dd>the door times themselves. The contractors' lists carry no price. Asked day after day, the answers still add up to the usual hours.</dd>
       </dl>
     </section>
     <section id="assistant" aria-labelledby="assistant-heading">

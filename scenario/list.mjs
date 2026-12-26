@@ -3,7 +3,7 @@
 // buildings and violations are looked for in the copy itself, so another day's copy gives other ones.
 import { byHand, plain } from "./by-hand.mjs";
 import { inCopy } from "./in-copy.mjs";
-import { UNNAMED_APARTMENT } from "../site/public/js/nyc-copy.js";
+import { shortDate, UNNAMED_APARTMENT } from "../site/public/js/nyc-copy.js";
 
 const UNIT = /^\d{1,2}[A-Z]$/; // an apartment such as 4B
 const FIRST_ROWS = 10;
@@ -80,10 +80,11 @@ export function listCases(h) {
     const missing = ["4B", "9Z", "8Y", "7X"].find((a) => !numbered.violations.some((v) => at(v) === a));
     await show(page, `${typed(numbered)} ${missing}`);
     const l = await list(page);
+    const since = shortDate(copy.meta.scope_cutoff, copy.today());
     return [
       [`${b.label}: ${whole.all.length} violations`, whole.building === b.id && whole.all.length === b.violations.length],
       ...seen.map(([text, ok]) => [`"${text}": the same building, ${name} picked and its violations first, the text left as typed`, ok]),
-      [`"${typed(numbered)} ${missing}": ${l.choice.value}, "${l.none}"`, l.building === numbered.id && l.choice.value === "All apartments" && l.none === `No violation in this list names apartment ${missing}.`],
+      [`"${typed(numbered)} ${missing}": ${l.choice.value}, "${l.none}"`, l.building === numbered.id && l.choice.value === "All apartments" && l.none === `No violation in this list names apartment ${missing}. Violations due before ${since} are only on the city's page.`],
     ];
   });
 
@@ -250,7 +251,15 @@ export function listCases(h) {
       const text = `${typed(b)}${form.startsWith(",") ? "" : " "}${form}`;
       await show(page, text);
       const l = await list(page);
-      out.push([`"${text}": ${l.heading}`, l.building === b.id && (form.startsWith("Ste") || (l.none === null && l.choice.value === "All apartments"))]);
+      out.push([`"${text}": ${l.heading}`, l.building === b.id && (form.startsWith("Ste") || l.choice.value === "All apartments")]);
+    }
+    // A floor that no record of the building is on is said not to be in the list, as an apartment is; one that has a record is not.
+    const floors = (x) => new Set(x.violations.map((v) => Number(v.story)));
+    const [missing, there] = [40, Math.max(...floors(b))];
+    for (const [floor, said] of [[missing, `No violation in this list names the ${missing}th floor. Violations due before ${shortDate(copy.meta.scope_cutoff, copy.today())} are only on the city's page.`], [there, null]]) {
+      await show(page, `${typed(b)} Floor ${floor}`);
+      const { none } = await list(page);
+      out.push([`"Floor ${floor}": ${none}`, none === said]);
     }
     const odd = copy.list.filter((x) => / 1\/2$| REAR$|-[A-Z]\d+$/.test(x.hn)).slice(0, 12);
     const missed = [];
@@ -305,7 +314,7 @@ export function listCases(h) {
     for (const b of [await inTime(), await long(), await unnamed()]) {
       await show(page, b.label);
       const all = await page.evaluate(() => [...document.querySelectorAll("#answer [data-violation]")].map((li) => ({ id: li.dataset.violation, line: li.querySelector(".v-tenant")?.textContent.replace(/\s+/g, " ").trim() ?? "", links: [...li.querySelectorAll("a")].map((a) => a.href) })));
-      const wrong = all.filter((c) => !c.line.startsWith("Tenant? Send this record to your landlord") || c.links.filter((l) => l.startsWith(C311)).length !== 1 || c.links.filter((l) => l === OFFICES).length !== 1 || /\d{3}-\d{3}-\d{4}/.test(c.line));
+      const wrong = all.filter((c) => !c.line.startsWith("Tenant? Copy a message to your landlord") || c.links.filter((l) => l.startsWith(C311)).length !== 1 || c.links.filter((l) => l === OFFICES).length !== 1 || /\d{3}-\d{3}-\d{4}/.test(c.line));
       out.push([`${b.label}, ${all.length} violations${wrong.length ? `, not so: ${JSON.stringify(wrong[0])}` : ""}`, all.length === b.violations.length && !wrong.length]);
     }
     return out;
@@ -354,7 +363,8 @@ export function listCases(h) {
     const c = await card(page, none.id);
     const link = (id) => `${MAIN}/?${new URLSearchParams({ q: b.label, plan: id })}`;
     return [
-      [`the text: ${one.text[0]}`, one.text[0].startsWith(`New York City housing violation ${visit.id} at ${b.label} (`) && /\): the city's date to correct it is [A-Z][a-z]{2} \d{1,2}, \d{4}\.$/.test(one.text[0])],
+      [`the text: ${one.text[0]}`, one.text[0].startsWith(`New York City has an open housing violation at ${b.label}, `) && one.text[0].includes(`: violation ${visit.id}, class ${visit.class} (${visit.classWord}). The city's order: “`)
+        && /”\. The city's date to correct it is [A-Z][a-z]{2} \d{1,2}(, \d{4})?\. Please tell me when the repair visit will be\.$/.test(one.text[0])],
       [`the link: ${one.text[1]}`, one.text[1] === link(visit.id) && two.text[1] === link(none.id)],
       ["pressed twice, it is said once", one.said === 1 && two.said === 1],
       [`the link opens the board on the violation (${onBoard})`, onBoard === visit.id],
@@ -379,7 +389,7 @@ export function listCases(h) {
         return { sent: window.sent, line: p.textContent, href: [...p.querySelectorAll("a")].at(-1).href, width: document.documentElement.scrollWidth };
       }, id);
       const said = plain(line);
-      const ok = { shared: () => sent[0].shared.text.startsWith(`New York City housing violation ${id} at ${b.label}`) && sent[0].shared.url.endsWith(`&plan=${id}`) && !/Copied/.test(said),
+      const ok = { shared: () => sent[0].shared.text.startsWith(`New York City has an open housing violation at ${b.label}`) && / If it is not corrected, please tell me when /.test(sent[0].shared.text) && said.startsWith("Tenant? Send this record to your landlord") && sent[0].shared.url.endsWith(`&plan=${id}`) && !/Copied/.test(said),
         nothing: () => !sent.length && !/Copied|Copy this/.test(said), copied: () => sent[0].copied.endsWith(`&plan=${id}`) && said.endsWith("Copied. Paste it into a message to your landlord."),
         link: () => said.endsWith("Copy this link: this record") && href.endsWith(`&plan=${id}`) }[expected];
       out.push([`the sheet ${share ?? "is not there"}, the clipboard ${clipboard}: ${said.slice(-60)}`, ok() && width === 390]);

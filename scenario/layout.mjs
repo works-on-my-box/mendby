@@ -17,7 +17,7 @@ const where = async (page) => {
     };
     const text = (selector) => document.querySelector(selector)?.textContent ?? "";
     const boxes = { main: ".col-main", board: "#board", bar: "#plan-bar", limit: "#owner-limit", step1: '[data-step="1"]', contractors: '[data-row="contractors"]', tenant: '[data-row="tenant"]', step2: '[data-step="2"]',
-      sandbox: ".sandbox-band", model: "#key-panel", assistant: "#assistant", license: ".licence-check", result: "#board-result", answers: "#board-answers", log: "#ns-log", heading: "#board-heading" };
+      about: "#about-run", assistant: "#assistant", license: ".licence-check", result: "#board-result", answers: "#board-answers", log: "#ns-log", heading: "#board-heading" };
     return { plan: document.body.dataset.plan ?? null, height: innerHeight, width: innerWidth, page: document.documentElement.scrollWidth, scrollY: Math.round(scrollY),
       boxes: Object.fromEntries(Object.entries(boxes).map(([k, selector]) => [k, box(document.querySelector(selector))])),
       rows: [...document.querySelectorAll("#answer [data-violation]")].filter((el) => el.checkVisibility()).map((el) => ({ id: el.dataset.violation, box: box(el) })),
@@ -33,11 +33,11 @@ export function layoutCases(h) {
   const { give, made, step } = byHand(h);
   const layout = (run) => made((open) => run((width, height, more) => open(target, { width, height, own: false, plan: "press", limit: null, ...more })), { site: "trial" });
   const N = target.building.violations.length;
-  const ALL = `← All ${N} violations of this building`;
+  const ALL = `← All ${N} in this list`;
   // One of the sample contractors has a license that has run out.
   const LINE = new RegExp(`^${contractors.length} answered: ${contractors.length - 1} usable, \\$\\d+–\\$\\d+; 1 not usable\\.$`);
   const example = async (page) => {
-    await page.click('#key-panel a[href="#recorded-run"]');
+    await page.click('#board-sub a[href="#recorded-run"]');
     await page.waitForSelector("#recorded-run:not([hidden])");
     await page.waitForTimeout(300);
   };
@@ -61,7 +61,7 @@ export function layoutCases(h) {
         }));
       }
       const onBoard = tabs.filter((t) => t.on);
-      const order = ["limit", "contractors", "tenant", "step2", "sandbox", "model"].map((k) => b[k]?.top ?? NaN);
+      const order = ["limit", "contractors", "tenant", "step2", "about"].map((k) => b[k]?.top ?? NaN);
       return [
         [`the board is in the main column: ${b.board?.left}–${b.board?.right} of ${b.main?.left}–${b.main?.right}`, g.plan === "on" && b.board?.left === b.main?.left && b.board?.right === b.main?.right && (!wide || b.board.width >= 600)],
         [wide ? `the chat (${b.assistant?.left}) and the license check (${b.license?.left}) are beside the board, which ends at ${b.board?.right}` : `on a narrow screen the chat (${b.assistant?.top}) and the license check (${b.license?.top}) are below the board, which ends at ${b.board?.bottom}`,
@@ -71,8 +71,8 @@ export function layoutCases(h) {
         [`the violation (${span(g.rows[0]?.box)}) is over the limit (${b.limit?.top})`, g.rows[0]?.box.bottom <= b.limit?.top],
         [`the limit (${b.limit?.mid}) and step 1 (${b.step1?.mid}) are in one line`, Math.abs(b.limit?.mid - b.step1?.mid) <= 6 && b.step1.left >= b.limit.right],
         [`and both are in sight: ${span(b.limit)}, ${span(b.step1)} of ${g.height}`, inSight(b.limit, g.height) && inSight(b.step1, g.height)],
-        [`from the top: the limit, the contractors, the tenant, the steps, the sandbox, the model (${order.join(" < ")})`, order.every((y, i) => !i || y > order[i - 1])],
-        [`the sandbox (${b.sandbox?.height} px) and the model (${b.model?.height} px) take a line each`, b.sandbox?.height <= (wide ? 40 : 56) && b.model?.height <= (wide ? 60 : 120)],
+        [`from the top: the limit, the contractors, the tenant, the steps, what the run is made of (${order.join(" < ")})`, order.every((y, i) => !i || y > order[i - 1])],
+        [`the samples and the model take one folded line (${b.about?.height} px)`, b.about?.height <= (wide ? 40 : 60)],
         [`no sideways scroll (${g.page} of ${g.width})`, g.page <= g.width],
         [`the focus goes down the board: ${onBoard.map((t) => t.name).join(" → ")}`, onBoard.length > 8 && onBoard.every((t, i) => !i || t.y >= onBoard[i - 1].y - 12)
           && onBoard.findIndex((t) => t.name === "step 1") === onBoard.findIndex((t) => t.name === "owner-limit") + 1],
@@ -85,6 +85,7 @@ export function layoutCases(h) {
       await page.fill("#owner-limit", "400");
       const one = await step(page, 1, { how: "enter" });
       const first = await where(page);
+      await page.click("#about-run > summary");
       await page.locator("#see-calls").scrollIntoViewIfNeeded();
       const before = await where(page);
       await page.click("#see-calls");
@@ -194,7 +195,7 @@ export function layoutCases(h) {
       [`an example of the day in another building: its list (${other.rows.length}), the board beside it`, off(other) && other.rows.length >= 1 && !other.rows.some((r) => r.id === target.violation.id) && other.limit === "400"],
       [`back to the board with another building in the list: the board names its violation itself (${backFromOther.rows.length} in the list)`, on(backFromOther) && backFromOther.rows.length === 0 && backFromOther.boxes.heading !== null],
       [`the link then opens the list of the board's own building (${ownList.rows.length} of ${N})`, off(ownList) && ownList.rows.length === N && ownList.limit === "400"],
-      [`the example run: the board in the main column, one violation, "${run.link}"`, on(run) && run.rows.length === 1 && /^← All \d+ violations of this building$/.test(run.link)],
+      [`the example run: the board in the main column, one violation, "${run.link}"`, on(run) && run.rows.length === 1 && /^← All \d+ in this list$/.test(run.link)],
       [`the way out of it gives the board back as it was (${exited.plan}, limit ${exited.limit})`, on(exited) && exited.limit === "400"],
     ];
   });

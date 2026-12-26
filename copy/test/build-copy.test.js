@@ -45,7 +45,12 @@ before(async () => {
     // Reported before the city's present notice: of that notice only the status INVALID CERTIFICATION speaks.
     { certifieddate: day(-40) }, { currentstatus: "NOT COMPLIED WITH", certifieddate: day(-40) }, { currentstatus: "INVALID CERTIFICATION", certifieddate: day(-40) },
     // An apartment that only the text names.
-    { novdescription: "PAINT THE CEILING OF KITCHEN 2ND STY REAR APT.", apartment: "" }];
+    { novdescription: "PAINT THE CEILING OF KITCHEN 2ND STY REAR APT.", apartment: "" },
+    // In time by the city's own word, whatever the dates.
+    { currentstatus: "NOV CERTIFIED ON TIME", certifieddate: day(-1) },
+    // Kinds of work with no visit since version 4 of their list, and one that only names a fire escape: a visit.
+    { novdescription: "SCRAPE AND PAINT ALL BALCONIES AT FIRE ESCAPE", apartment: "" }, { novdescription: "REPAIR OR REPLACE THE DEFECTIVE STEAM VALVE" }, { novdescription: "REPAIR THE BROKEN INTERCOM SYSTEM" },
+    { novdescription: "REPAIR THE LOCK AT WINDOW TO FIRE ESCAPE IN THE KITCHEN LOCATED AT APT 2A" }];
   kinds.forEach((kind, k) => { for (let i = k < 16 ? k : 18 + 9 * (k - 16); i < 9000; i += 153) Object.assign(rows[i], kind); });
   // Small buildings for the examples of the day, in the place of the last rows: a violation each (its number,
   // borough, apartment and days left) and so many others that no visit is planned for. 701 to 704, 711, 712,
@@ -89,7 +94,7 @@ async function run(name, { always = null, answers = [], unknown = [], meta = nul
   return { code, stdout, site, built: /^built=(.*)$/m.exec(await readFile(output, "utf8"))?.[1],
     asked: portal.requests.filter((r) => r.path !== "/meta.json") };
 }
-const online = (over = {}) => ({ layout: 4, dataset_modified: "Sun, 20 Dec 2026 15:51:04 GMT", copied_at_new_york: "2026-12-20T15:45-05:00", rows: 105_000, buildings: 11_000, ...over });
+const online = (over = {}) => ({ layout: 5, dataset_modified: "Sun, 20 Dec 2026 15:51:04 GMT", copied_at_new_york: "2026-12-20T15:45-05:00", rows: 105_000, buildings: 11_000, ...over });
 const metaOf = async (r) => JSON.parse(await readFile(path.join(r.site, "meta.json"), "utf8"));
 
 // The copy as the site opens it, on the day of the copy.
@@ -100,15 +105,21 @@ async function openCopy(r) {
   return new NycCopy({ copyBase: "copy:", dictBase: "data:", fetchJson, now: () => new Date(`${meta.counts.date}T17:00:00Z`) }).open();
 }
 
-// The numbers of meta.json as the site counts them, building by building.
-async function countedBySite(r) {
-  const meta = await metaOf(r);
+// Every violation of the copy, as the site describes it.
+async function allOf(r) {
   const copy = await openCopy(r);
   await copy.loadBuildings();
   const all = [];
   for (const b of copy.list) all.push(...(await copy.building(b)).violations);
+  return all;
+}
+
+// The numbers of meta.json as the site counts them, building by building.
+async function countedBySite(r) {
+  const meta = await metaOf(r);
+  const all = await allOf(r);
   const count = (test_) => all.filter(test_).length;
-  return { violations: all.length, buildings: copy.list.length, overdue: count((v) => v.overdue), owner_reported: count((v) => v.reported),
+  return { violations: all.length, buildings: JSON.parse(await readFile(path.join(r.site, "buildings.json"), "utf8")).rows.length, overdue: count((v) => v.overdue), owner_reported: count((v) => v.reported),
     owner_reported_overdue: count((v) => v.reported && v.overdue), reported_before_notice: count((v) => v.beforeNotice), overdue_report_date_ahead: count((v) => v.overdue && v.certifyBy >= meta.counts.date),
     reported_in_time: count((v) => v.reportedInTime), visit_can_be_planned: count((v) => v.plan.offered),
     apartment_in_text: count((v) => v.plan.reason === UNNAMED_APARTMENT), order_to_vacate: count((v) => v.work.verdict === "order") };
@@ -138,7 +149,7 @@ test("a busy portal is asked again, and the copy is whole", { skip }, async () =
 test("the city's date of the owner's report and the order number are kept in that copy, and its numbers are the site's own", { skip }, async () => {
   const r = { site: path.join(temp, "busy", "site") };
   const meta = await metaOf(r);
-  assert.deepEqual([meta.layout, meta.fields_missing], [4, []]);
+  assert.deepEqual([meta.layout, meta.fields_missing], [5, []]);
   assert.deepEqual(meta.status_by_certified["CIV14 MAILED"], { with_date: 59, before_notice: 0, without_date: 0 });
   assert.deepEqual(meta.status_by_certified["NOT COMPLIED WITH"], { with_date: 59, before_notice: 59, without_date: 59 });
   assert.deepEqual(meta.status_by_certified["INVALID CERTIFICATION"], { with_date: 59, before_notice: 0, without_date: 59 });
@@ -150,6 +161,13 @@ test("the city's date of the owner's report and the order number are kept in tha
   assert.equal(numbers.order_to_vacate, 118);
   assert.equal(numbers.apartment_in_text, 60);
   assert.ok(numbers.reported_in_time > 0 && numbers.owner_reported_overdue > 0, `${numbers.reported_in_time} in time, ${numbers.owner_reported_overdue} not`);
+  // The city's word "on time" makes every one of them that is past its date reported in time, the last day to report behind it or not.
+  const all = await allOf(r);
+  const onTime = all.filter((v) => v.status === "NOV CERTIFIED ON TIME" && v.daysLeft < 0);
+  assert.ok(onTime.some((v) => v.certified > v.certifyBy) && onTime.every((v) => v.reportedInTime), `${onTime.length} on time`);
+  const kinds = ["fire_escape", "steam_boiler", "intercom"].map((type) => all.filter((v) => v.work.type === type));
+  assert.ok(kinds.every((list) => list.length === 59 && list.every((v) => !v.plan.offered)));
+  assert.equal(all.filter((v) => /WINDOW TO FIRE ESCAPE/.test(v.text) && v.plan.offered).length, 59);
   // The later fields stand in the site files as the portal has them: a date, and "" where it gives none.
   const file = JSON.parse(await readFile(path.join(r.site, "violations", "3-11201.json"), "utf8"));
   assert.deepEqual(file.violation_fields.slice(-2), ["certifieddate", "ordernumber"]);
@@ -206,7 +224,7 @@ test("a full copy saved before the later fields is rebuilt without them", { skip
 });
 
 test("a copy online with an earlier layout is built again, although the dataset is the same", { skip }, async () => {
-  for (const layout of [undefined, 3]) {
+  for (const layout of [undefined, 4]) {
     const r = await run(`earlier-layout-${layout}`, { meta: online({ layout, dataset_modified: MODIFIED, copied_at_new_york: `${todayIn()}T00:05-05:00` }) });
     assert.deepEqual([r.code, r.built], [0, "yes"], r.stdout);
   }

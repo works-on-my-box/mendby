@@ -1,7 +1,7 @@
 // The first screen (index.html): the address search, a building's open violations, the
 // examples of the day and the license check. A script file of its own, not inline: the page's
 // Content-Security-Policy runs scripts from this site's files only (_headers).
-import { addDays, apartmentsOf, CITY_PAGES, CITY_SEARCH_URL, inApartment, listOrder, missedDateCost, namesFloor, NO_STREET, placeOf, shortDate } from "./js/nyc-copy.js";
+import { addDays, apartmentsOf, CITY_PAGES, CITY_SEARCH_URL, copyLead, countsWords, inApartment, jobForContractor, listOrder, messageToLandlord, missedDateCost, NO_STREET, placeLabel, shortDate, unnamedPlace } from "./js/nyc-copy.js";
 import { copy, ready, repair, sources } from "./js/page.js";
 import { Board } from "./js/board.js";
 import { KeptBoard } from "./js/kept-board.js";
@@ -33,11 +33,15 @@ function linked({ text, links }) {
   return words.length ? esc(text).replace(new RegExp(words.map(esc).join("|"), "g"), (w) => `<a href="${esc(links[w])}">${w}</a>`) : esc(text);
 }
 
-// Under a violation a visit can be planned for: the button, or the visit booked for it on this page. In the
-// example run the list is the recorded building's, and none of its visits was booked by the visitor.
+// The visit booked for a violation in this tab, in the board's words. In the example run the list is the recorded
+// building's, and none of its visits was booked by the visitor.
+const bookedFor = (v) => (Example.on ? undefined : Board.bookings.get(v.id));
+
+// Under a violation a visit can be planned for: the button. Under one with a visit booked, also when the city's record has
+// changed since and no visit would be planned now: that visit, with the way to its board.
 function planOrBooked(v) {
-  const booked = Example.on ? null : Board.bookings.get(v.id);
-  return booked ? `<p class="v-booked">${esc(booked)}</p>` : `<button type="button" data-plan="${esc(v.id)}">Plan the repair</button>`;
+  const booked = bookedFor(v);
+  return booked ? `<p class="v-booked">${esc(booked)} · <button type="button" class="link" data-plan="${esc(v.id)}">Open</button></p>` : `<button type="button" data-plan="${esc(v.id)}">Plan the repair</button>`;
 }
 document.addEventListener("visit-booked", () => {
   for (const v of shown?.violations ?? []) {
@@ -46,27 +50,34 @@ document.addEventListener("visit-booked", () => {
   }
 });
 
-// Under each violation, for the tenant: the record to send on, and where to turn. said311: the card has 311 already.
-// Not in the example run, whose recorded violation may have left the copy since.
+// Whether the phone's own Share takes a message; a computer copies it.
+const shares = () => Boolean(navigator.share) && matchMedia("(pointer: coarse)").matches;
+
+// Under each violation, for the tenant: a message to the landlord, and where to turn. said311: the card has 311 already.
+// For the owner, where a visit can be planned: the same job for a contractor of their own. Neither in the example run,
+// whose recorded violation may have left the copy since.
 function forTenant(v, said311) {
-  return Example.on ? "" : `<p class="v-tenant moved">Tenant? <button type="button" class="link" data-send="${esc(v.id)}">Send this record to your landlord</button>${
-    said311 ? "" : ` · <a href="${CITY_PAGES.complaint}">Complain to 311</a>`} · <a href="${CITY_PAGES.offices}">HPD offices</a></p>`;
+  return Example.on ? "" : `<p class="v-tenant moved">Tenant? <button type="button" class="link" data-send="${esc(v.id)}">${shares() ? "Send this record" : "Copy a message"} to your landlord</button>${
+    said311 ? "" : ` · <a href="${CITY_PAGES.complaint}">Complain to 311</a>`} · <a href="${CITY_PAGES.offices}">HPD offices</a></p>${
+    v.plan.offered ? `<p class="v-tenant moved">Owner? <button type="button" class="link" data-job="${esc(v.id)}">Copy this job for your contractor</button></p>` : ""}`;
 }
 
-// The tenant sends a record on, with a link that opens this page on it: by the phone's own Share, else copied. A Share
-// closed with no choice says nothing; where neither works, the link stands there to be copied by hand.
+// The tenant's message (data-send) or the owner's job for a contractor (data-job), with a link that opens this page on the
+// violation: the message by the phone's own Share, else copied. A Share closed with no choice says nothing; where neither
+// works, the link stands there to be copied by hand.
 async function sendRecord(button) {
-  const v = shown.violations.find(({ id }) => id === button.dataset.send);
+  const { send, job } = button.dataset;
+  const v = shown.violations.find(({ id }) => id === (send ?? job));
   const url = new URL(`./?${new URLSearchParams({ q: shown.label, plan: v.id })}`, location.href).href;
-  const text = `New York City housing violation ${v.id} at ${shown.label} (${violationTitle(v) ?? placeOf(v.apartment).label}): the city's date to correct it is ${shortDate(v.correctBy)}.`;
-  if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+  const text = (send ? messageToLandlord : jobForContractor)(v, { address: shown.label, today: copy.today(), dicts: copy.dicts });
+  if (send && shares()) {
     try {
       return await navigator.share({ text, url });
     } catch (error) {
       if (error.name === "AbortError") return;
     }
   }
-  const said = await navigator.clipboard.writeText(`${text}\n${url}`).then(() => ["Copied. Paste it into a message to your landlord."],
+  const said = await navigator.clipboard.writeText(`${text}\n${url}`).then(() => [`Copied. Paste it into a message to your ${send ? "landlord" : "contractor"}.`],
     () => ["Copy this link: ", Object.assign(document.createElement("a"), { href: url, textContent: "this record" })]);
   const line = button.parentElement;
   line.querySelector(".v-sent")?.remove();
@@ -82,10 +93,13 @@ async function sendRecord(button) {
 // is a recorded one. apartment: the one typed with the address, whose violations stand first.
 function showBuilding(b, { today = copy.today(), since = copy.meta.scope_cutoff, apartment = "" } = {}) {
   shown = b;
+  const from = shortDate(since, today);
   const apartments = apartmentsOf(b.violations);
   const own = apartments.find(({ key }) => inApartment(apartment)({ apartment: key }));
+  const unnamed = unnamedPlace(b.violations, apartment);
   const rows = listOrder(b.violations, apartment).map((v) => {
     const title = violationTitle(v);
+    const place = placeLabel(v);
     const words = copy.words(v, b, today);
     const status = [words.means, words.noReport].filter(Boolean).map(linked);
     // Why no visit is planned, unless the lines above say it already.
@@ -95,7 +109,7 @@ function showBuilding(b, { today = copy.today(), since = copy.meta.scope_cutoff,
     <li class="violation" data-violation="${esc(v.id)}" data-class="${esc(v.class)}"${v.overdue ? " data-overdue" : ""}>
       <div class="v-head">
         <span class="cls"><b>${esc(v.class)}</b> ${esc(v.classWord)}</span>
-        ${title ? "" : `<span class="apt">${esc(placeOf(v.apartment).label)}</span>`}
+        ${title || !place ? "" : `<span class="apt">${esc(place)}</span>`}
         <span class="due${v.reportedInTime ? " label" : ""}">${esc(v.when)}</span>
       </div>
       ${title ? `<p class="v-title">${esc(title)}</p>` : ""}
@@ -103,14 +117,13 @@ function showBuilding(b, { today = copy.today(), since = copy.meta.scope_cutoff,
       ${v.movedNote ? `<p class="moved">${esc(v.movedNote)}</p>` : ""}
       ${words.lines.length ? `<div class="v-said bv-city">${words.lines.map((line) => `<p>${linked(line)}</p>`).join("")}</div>` : ""}
       ${title ? `<details class="v-city"><summary>As the city wrote it</summary><p class="v-text">${esc(v.text)}</p><p class="v-status">Status: ${esc(v.status)}</p>
-        ${status.map((line) => `<p class="v-status">${line}</p>`).join("")}</details>
-      ${words.reading ? `<p class="v-licence">${esc(words.reading)}</p>` : ""}`
+        ${status.map((line) => `<p class="v-status">${line}</p>`).join("")}${words.reading ? `<p class="v-licence">${esc(words.reading)}</p>` : ""}</details>`
       : `<p class="v-text">${esc(v.text)}</p>
       <dl class="v-meta">
         <div><dt>Status, as the city writes it</dt><dd class="status">${[esc(v.status), ...status.map((line) => `<small>${line}</small>`)].join("<br>")}</dd></div>
         <div><dt>Kind of work</dt><dd>${esc(v.work.label)}</dd></div>
       </dl>`}
-      ${v.plan.offered ? `<div class="v-action">${planOrBooked(v)}</div>` : ""}
+      ${v.plan.offered || bookedFor(v) ? `<div class="v-action">${planOrBooked(v)}</div>` : ""}
       ${reason ? `<div class="v-action"><p class="reason">${linked({ text: reason, links: { "on the city's page": b.officialUrl } })}${reason === v.work.reason ? ` ${HOW_TO_CONNECT}` : ""}</p>
         ${specialist ? `<p class="next-step">${REPORT_311}</p>` : ""}</div>` : ""}
       ${forTenant(v, specialist || words.lines.some((line) => 311 in line.links))}
@@ -119,19 +132,14 @@ function showBuilding(b, { today = copy.today(), since = copy.meta.scope_cutoff,
   $("answer").innerHTML = trustedHtml(`
     <div class="building">
       <h2 data-building="${esc(b.id)}">${esc(b.label)}</h2>
-      <p class="official"><a href="${esc(b.officialUrl)}">Official building page (HPD Online)</a></p>
       <p class="official"><a href="about.html#your-home">Is this your home?</a></p>
-      <ul class="counts" aria-label="In this copy">
-        <li><b>${b.counts.total}</b> open violations due since ${esc(shortDate(since, today))}</li>
-        <li><b>${b.counts.planable}</b> a visit can be planned for here</li>
-        <li><b>${b.counts.overdue}</b> overdue</li>
-        <li><b>${b.counts.ownerReported}</b> the owner has told the city are corrected</li>
-      </ul>
-      <p class="official">Older open violations are not in this copy: the city's page for this building lists them all.</p>
+      <p id="counts-heading" class="official">In this copy: violations with a date to correct from ${esc(from)} on</p>
+      <ul class="counts" aria-labelledby="counts-heading">${countsWords(b.counts).map(([n, words]) => `<li><b>${n}</b> ${esc(words)}</li>`).join("")}</ul>
+      <p class="official">Older open violations are not here. The city lists every one: <a href="${esc(b.officialUrl)}">Official building page (HPD Online)</a>.</p>
     </div>
     ${apartments.length && b.violations.length > 1 ? `<p class="your-apartment"><label>Your apartment <select id="your-apartment"><option value="">All apartments</option>${apartments.map((a) =>
       `<option value="${esc(a.key)}"${a === own ? " selected" : ""}>${esc(a.label)}</option>`).join("")}</select></label></p>` : ""}
-    ${apartment && !own && !namesFloor(apartment) ? `<p id="no-apartment" class="official">No violation in this list names apartment ${esc(apartment)}.</p>` : ""}
+    ${unnamed ? `<p id="no-apartment" class="official">No violation in this list names ${esc(unnamed)}. Violations due before ${esc(from)} are only on <a href="${esc(b.officialUrl)}">the city's page</a>.</p>` : ""}
     <ol class="violations">${rows}</ol>
     ${b.violations.length > FIRST_SHOWN ? `<p class="show-all"><button type="button" id="show-all" class="button-link">Show all ${b.violations.length}</button></p>` : ""}`);
   mark(repair.violation?.id);
@@ -143,11 +151,11 @@ function mark(id) {
   fold();
 }
 
-// A long list shows its first violations, and the marked one wherever it stands, until Show all is pressed: the
-// button is gone then. The others stay in the page, out of sight.
+// A long list shows its first violations, and the marked one and those with a visit booked wherever they stand, until
+// Show all is pressed: the button is gone then. The others stay in the page, out of sight.
 function fold() {
   const short = Boolean($("show-all"));
-  document.querySelectorAll("#answer [data-violation]").forEach((row, i) => { row.hidden = short && i >= FIRST_SHOWN && !row.hasAttribute("data-selected"); });
+  document.querySelectorAll("#answer [data-violation]").forEach((row, i) => { row.hidden = short && i >= FIRST_SHOWN && !row.hasAttribute("data-selected") && !row.querySelector(".v-booked"); });
 }
 
 // The visitor turns the list: a screen reader is not to read all of it out for that.
@@ -227,6 +235,7 @@ async function openExample(i) {
   // A new copy may have come online since this page was opened, without this building.
   if (!b) return answer(e.address);
   showBuilding(b);
+  keepAddress(e.address);
   mark(e.violation);
   document.querySelector(`[data-violation="${CSS.escape(e.violation)}"]`)?.scrollIntoView({ block: "nearest" });
   stats(t0, r0, null);
@@ -237,6 +246,18 @@ async function openExample(i) {
 function stats(t0, r0, bytes) {
   Object.assign($("stats").dataset, { ms: String(Math.round(performance.now() - t0)), requests: String(copy.requests - r0),
     ...(bytes == null ? {} : { bytes: String(bytes) }) });
+}
+
+// The page's address after a search, so that the building is there again when the page is loaded again or come back to.
+// While a repair is on the board, the address stays that repair's: the page would come back without it. Not when its visit
+// is booked and the search is about another building: the list of its own has the way to that board (planOrBooked).
+function keepAddress(text) {
+  if (repair.violation && !(repair.booking && shown?.id !== repair.building.id)) return;
+  const url = new URL(location.href);
+  url.searchParams.set("q", text);
+  url.searchParams.delete("plan");
+  history.replaceState(history.state, "", url);
+  opened = `${text}|null`;
 }
 
 // A violation of the building in the list, planned on the board: by its button, or as the page's address names it.
@@ -274,7 +295,7 @@ document.addEventListener("click", (ev) => {
     copy.building(hit).then((b) => showBuilding(b, { apartment: hit.apartment }));
   }
   if (el.id === "show-all") showAll(el);
-  if (el.matches("button[data-send]")) sendRecord(el);
+  if (el.matches("button[data-send], button[data-job]")) sendRecord(el);
   if (el.matches("button[data-plan]")) {
     // In the example run the list is the recorded building's: a violation planned there is
     // planned live, from today's copy.
@@ -293,7 +314,19 @@ $("q").addEventListener("input", async () => {
   await copy.loadBuildings();
   $("suggestions").innerHTML = trustedHtml(copy.suggest($("q").value).map((x) => `<option value="${esc(x.label)}">`).join(""));
 });
-$("search").addEventListener("submit", (ev) => { ev.preventDefault(); answer($("q").value); });
+$("search").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const text = $("q").value;
+  // On a phone the keyboard goes away: it would cover the answer.
+  if (matchMedia("(pointer: coarse)").matches) $("q").blur();
+  await answer(text);
+  keepAddress(text);
+  // The answer comes into sight when it stands in the lower half of the screen or out of it; with the way back to
+  // the board over it, when a repair is planned.
+  const found = $("plan-bar").hidden ? $("answer") : $("plan-bar");
+  const { top } = found.getBoundingClientRect();
+  if (top < 0 || top > innerHeight / 2) found.scrollIntoView({ block: "start" });
+});
 $("answer").addEventListener("change", (ev) => { if (ev.target.id === "your-apartment") chooseApartment(ev.target); });
 $("license-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -303,6 +336,7 @@ $("license-form").addEventListener("submit", async (ev) => {
 
 await ready;
 const source = copy.source();
+if ($("copy-lead")) $("copy-lead").textContent = copyLead(copy.meta, copy.today());
 $("source").textContent = source.text;
 if (source.stale) { $("stale").hidden = false; $("stale").textContent = source.warning; }
 // Not waited for: a copy whose meta.json names no examples has them read from its files.
@@ -376,8 +410,6 @@ document.addEventListener("example-end", () => {
   beforeExample = null;
 });
 document.addEventListener("example-live", async (ev) => {
-  // Run it live plans this violation anew, also one the visitor has booked a visit for already.
-  Board.bookings.delete(ev.detail.plan);
   await answer(ev.detail.q);
   [...document.querySelectorAll("button[data-plan]")].find((b) => b.dataset.plan === ev.detail.plan)?.click();
 });

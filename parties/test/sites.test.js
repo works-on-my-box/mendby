@@ -120,7 +120,7 @@ test("each contractor's site has an action of its own for the offer, with its ow
       // The assistant is told of this action, and nothing on the site names another contractor's.
       const net = JSON.parse(await text(`${id}_repairs.network.json`));
       assert.deepEqual(net.tools[0].tools, [`website_${name}`, "website_book_visit"]);
-      assert.deepEqual(net.tools.slice(1), net.tools[0].tools.map((tool) => ({ name: tool, toolbox: tool })));
+      assert.deepEqual(net.tools.slice(1).map((t) => [t.name, t.toolbox]), net.tools[0].tools.map((tool) => [tool, tool]));
       assert.ok(net.tools[0].instructions.includes(`call website_${name} once, with ${fields[0]} (the kind of work), ${fields[1]} (the borough) and ${fields[2]} (the correct-by date)`), net.tools[0].instructions);
       assert.deepEqual(JSON.parse(await text("agent-manifest.json")).actions.agentTools, [name, "book_visit"]);
       for (const rel of await readdir(pub, { recursive: true })) {
@@ -130,6 +130,15 @@ test("each contractor's site has an action of its own for the offer, with its ow
     }
   } finally {
     globalThis.fetch = realFetch;
+  }
+});
+
+test("every agent in a site's network file says what it does, the site's own actions too", async () => {
+  for (const site of Object.values(sites)) {
+    const pub = path.join(site.dir, "public");
+    const [file] = (await readdir(pub)).filter((name) => name.endsWith(".network.json"));
+    const { tools } = JSON.parse(await readFile(path.join(pub, file), "utf8"));
+    assert.deepEqual(tools.filter((t) => !/^[A-Z].{20,}\.$/.test(t.function?.description ?? "")).map((t) => t.name), [], site.id);
   }
 });
 
@@ -243,6 +252,7 @@ test("each sample page says whose side of a repair visit it is, leads to the lis
     const labels = [...block.matchAll(/<dt>([^<]+)<\/dt>/g)].map((m) => m[1]);
     assert.deepEqual(labels, ["It is asked", "It answers", ...(tenant ? [] : ["It books"]), "It keeps"], site.id);
     if (tenant) assert.ok(block.includes(`at most ${MAX_WINDOWS} times a request, up to ${HORIZON_DAYS} days ahead`), block);
+    assert.equal(text.includes(`<p>This page gives no list of hours. It answers yes or no only for times that a contractor it knows offered today, for the next ${HORIZON_DAYS} days.</p>`), tenant, site.id);
     assert.ok(block.includes(tenant ? "It also says the longest visit its yes covers.</dd>" : "how long a visit takes, when the work is finished"), block);
     for (const rel of await readdir(path.join(site.dir, "public"), { recursive: true })) {
       if (/\.(html|css)$/.test(rel)) assert.ok(!(await readFile(path.join(site.dir, "public", rel), "utf8")).includes("{{"), `${site.id} ${rel}`);

@@ -296,9 +296,10 @@ test("an order to vacate is known by its number or by its section, not by the wo
 test("a building's counts: a visit is counted only where there is a button for it", async () => {
   const all = await cards();
   const { building } = all[1001];
-  assert.deepEqual(building.counts, { total: 18, planable: 6, overdue: 9, ownerReported: 7 });
-  // One of those past their dates was reported on its last day.
-  assert.deepEqual(building.violations.filter((v) => v.daysLeft < 0 && !v.overdue).map((v) => [v.id, v.when]), [["1007", "was due Nov 26 · the owner reported it corrected on Nov 26"]]);
+  assert.deepEqual(building.counts, { total: 18, planable: 6, overdue: 8, ownerReported: 7 });
+  // Two of those past their dates were reported in time: on the date to correct, and after it, before the last day to report.
+  assert.deepEqual(building.violations.filter((v) => v.daysLeft < 0 && !v.overdue).map((v) => [v.id, v.when]),
+    [["1001", "was due Nov 23 · the owner reported it corrected on Nov 26"], ["1007", "was due Nov 26 · the owner reported it corrected on Nov 26"]]);
   assert.deepEqual(building.violations.filter((v) => v.plan.offered).map((v) => v.id), ["1002", "1005", "1006", "1012", "1014", "1016"]);
 });
 
@@ -309,7 +310,10 @@ test("a recorded building is described again by the same rules, as of the day it
     building.violations.map((v) => [v.id, v.when, v.reported, v.plan]));
   const record = read("example-run.json");
   const again = copy.describedAgain(record.building, record.asOf);
-  assert.deepEqual(again.violations.map((v) => [v.id, v.when, v.movedNote]), record.building.violations.map((v) => [v.id, v.when, v.movedNote]));
+  // A recording made before the last day to report counted has those reported between the two dates as overdue.
+  const between = new Set(again.violations.filter((v) => v.reportedInTime && v.certified > v.correctBy).map((v) => v.id));
+  const said = (list) => list.filter((v) => !between.has(v.id)).map((v) => [v.id, v.when, v.movedNote]);
+  assert.deepEqual(said(again.violations), said(record.building.violations));
   assert.equal(again.violations.find((v) => v.id === record.violationId).plan.offered, true);
 });
 
@@ -319,7 +323,7 @@ test("the assistant's read of an address says why no visit is planned, in the pa
   assert.match(visit[1001], /^The owner told the city on Nov 26 that this is corrected\. The city plans to inspect again\./);
   assert.match(visit[1003], /^The city recorded that this apartment was lived in again while under an order to vacate\./);
   assert.equal(visit[1002], "can be planned");
-  assert.deepEqual(r.counts, { total: 18, planable: 6, overdue: 9, ownerReported: 7 });
+  assert.deepEqual(r.counts, { total: 18, planable: 6, overdue: 8, ownerReported: 7 });
 });
 
 test("what a missed date can cost, by class, with the city's page it is read from", () => {

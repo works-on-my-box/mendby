@@ -12,6 +12,9 @@ import { hoursLong, timeRange } from "../js/when.js";
 
 const SITE_NAME = "{{name}}";
 const DOOR_PAGE = "Door times"; // what the tenant's page calls itself
+// The kind of every violation a visit is booked for. The trade in the offer is a line of the price list, chosen by a word in
+// the city's text, and no name for the job: a smoke detector is priced as "carpentry".
+const WORK = "general repair";
 // "1f56ebdb…739558ed": the receipt's hash, short; the whole hash is in its title.
 const short = (sha256) => `${sha256.slice(0, 8)}…${sha256.slice(-8)}`;
 const showHash = (el, sha256) => Object.assign(el, { textContent: short(sha256), title: sha256 }).setAttribute("data-sha256", sha256);
@@ -87,12 +90,12 @@ export class VisitWindow {
       <p class="note asked"></p>
       <dl>
         <dt>Contractor</dt><dd class="contractor"></dd>
-        <dt>Work</dt><dd class="trade"></dd>
-        <dt>What to fix</dt><dd class="text"></dd>
-        <dt>Where</dt><dd class="where"></dd>
         <dt>When</dt><dd class="when"></dd>
-        <dt>Tenant's door</dt><dd class="door"></dd>
         <dt>Price</dt><dd class="price"></dd>
+        <dt>Where</dt><dd class="where"></dd>
+        <dt>Work</dt><dd>${WORK}</dd>
+        <dt>What to fix</dt><dd class="text"></dd>
+        <dt>Tenant's door</dt><dd class="door"></dd>
         <dt>License</dt><dd class="licence"></dd>
         <dt>Receipt</dt><dd class="hash"></dd>
       </dl>
@@ -106,12 +109,11 @@ export class VisitWindow {
       </form>`;
     main.querySelector(".asked").textContent = `The assistant on ${from} asked us to book this visit. Type your details here, not in the chat. Its chat gets only the booking reference.`;
     main.querySelector(".contractor").textContent = offer.contractor.replace(/^Sample /, "");
-    main.querySelector(".trade").textContent = offer.trade.replace("_", " and ");
     main.querySelector(".text").textContent = place.text;
     main.querySelector(".where").textContent = `${place.address}, ${placeWords(place.apartment)}`;
     const { hours, finishDays } = offer;
     main.querySelector(".when").textContent = `${timeRange(visit.window, hours, { year: true })}. `
-      + (finishDays ? `The work is finished ${finishDays} day${finishDays === 1 ? "" : "s"} after this visit.` : "This one visit finishes the work.");
+      + (finishDays ? `First of two visits: the second, ${finishDays} day${finishDays === 1 ? "" : "s"} later, is not booked here.` : "This one visit finishes the work.");
     const said = place.apartment ? JSON.parse(door.statement) : null;
     const upTo = said?.terms[0].maxHours;
     main.querySelector(".door").textContent = said

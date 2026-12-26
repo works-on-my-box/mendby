@@ -30,7 +30,7 @@ test("Is this your home?: whose records these are, 311, a record sent to the lan
   const said = text(home);
   for (const line of ["These records are the city's, not Mendby's. Mendby shows a copy of NYC Open Data and adds the days left and the kind of work.",
     "Not fixed, or a new problem: make a complaint to 311.",
-    "A button under each violation here sends or copies its record for your landlord.",
+    "A button under each violation here copies or shares a message to your landlord.",
     "The tenant can challenge it by phone, e-mail or mail, as the letter says. Unless the city inspects again, it closes the violation 70 days after the owner's report. Lead paint, and mold of class B or C, are exceptions.",
     "The record is wrong: only HPD can change it. Its Code Enforcement offices are listed by borough on HPD's page.",
     "A sample page answers for the tenant on this site. Nobody who lives at an address shown here was asked anything, and nothing was sent to them.",
@@ -47,7 +47,7 @@ test("Real and sample says what the data does not say", () => {
   const said = text(section("real-and-sample"));
   assert.match(said, /What the data does not say/);
   for (const line of ["Anything older. Violations more than 30 days past their correct-by date when the copy was made are not in it",
-    "A correction that the owner has reported is the owner's word. Mendby shows it, plans no visit, and does not call the violation overdue if the report came by the deadline, "
+    "A correction that the owner has reported is the owner's word. Mendby shows it, plans no visit, and does not call the violation overdue if the report came by the city's last day for it or the city's status says it was on time, "
       + "unless the record also says that the city found the violation still there, returned it to open or sent a new notice.",
     "Which apartment, in a few records. Where only the city's text names one, Mendby plans no visit.",
     "Orders to vacate. The copy holds violations, not orders. Where the city wrote that a vacated apartment was lived in again, Mendby says so and plans no visit there. "
@@ -67,7 +67,7 @@ test("How it works says why there is an AI model, what each sample site names it
   assert.ok(said.includes("A full run usually makes eight to ten model calls, and none of them decides anything: three to five send the requests the code wrote, five read them on the other side."), said);
   assert.match(text(section("real-and-sample")), /Sample: three sample contractors and the tenant's page: /);
   assert.match(text(index), /three sample contractors and a sample tenant page stand in/);
-  assert.ok(said.includes("See every call, under the steps, lists every model call and every message between the assistants since the page was loaded, with Export JSON."), said);
+  assert.ok(said.includes("See every call lists every model call and every message between the assistants since the page was loaded, with Export JSON."), said);
 });
 
 test("the length of a visit: what a contractor says and signs of it, what the tenant's yes covers, that the first visit is booked, and the owner's choices", async () => {
@@ -78,18 +78,21 @@ test("the length of a visit: what a contractor says and signs of it, what the te
       "Get the visit that finishes the work first. It is within your limit, the tenant said yes to that time and to a visit of that length, and the work is finished by the deadline "
         + "(or as soon as possible when the deadline has passed), on a day when the contractor's license is valid. You can take a later, cheaper offer that fits instead. "
         + "When no visit can meet the deadline, you can take the earliest one after it. If nothing fits, you see what would help, such as how much higher your limit would need to be.",
-      "One visit. Mendby books the first visit. When an offer says the work is finished on a later day, the deadline and the license are checked against that day, "
-        + "and the contractor agrees the second visit with the tenant, or whoever lets it in, at the first.",
+      "One visit. Mendby books one visit. An offer may say that the work is finished on a later day, on a second visit: Mendby then books the first, "
+        + "checks the deadline and the license against the later day, and says on the board that the second visit is not agreed here.",
+      "Once it is booked, the limit and the choice stay as they are.",
       "for a visit that long and of the same day, and books no visit that names an apartment without it. Whether a visit is inside an apartment it takes from the site that asks; "
-        + "the receipt check compares that, and the address, with the city's record. The sample page stands in for every apartment; a real tenant's page is one household's."]) assert.ok(said.includes(line), line);
+        + "the receipt check compares that, the address and the deadline with the city's record. The sample page stands in for every apartment; a real tenant's page is one household's."]) assert.ok(said.includes(line), line);
     assert.doesNotMatch(said, /single visit|books nothing without|valid on (?:that day|the day of the visit)/);
   }
   // The README says the same of the visits, and what else an owner's choice changes.
   const readme = await readFile(new URL("../../README.md", import.meta.url), "utf8");
-  for (const line of [text(section("real-and-sample")).match(/Mendby books the first visit\.[^]*? at the first\./)[0],
+  for (const line of [text(section("real-and-sample")).match(/Mendby books one visit\.[^]*? is not agreed here\./)[0],
+    "**The tenant's page gives no list of hours.** It answers yes or no only for times that a contractor it knows offered today, for the next 14 days.",
+    "the address, the place and the city's date to correct the violation",
     "The receipt names only the offers within the limit, or no dearer than the one the owner chose, so it shows that the limit is at least the dearest price on it",
     "With more than six times offered, the visit may not be the soonest."]) assert.ok(readme.includes(line), line);
-  assert.doesNotMatch(readme, /single visit/);
+  assert.doesNotMatch(readme, /single visit|agrees the second visit|Always allow/);
 });
 
 test("Privacy says what the AI provider sees in the steps and in the open chat, in both builds", () => {
@@ -118,20 +121,23 @@ test("who gets what: every step by itself, the address only the contractor you b
       "Step 2, the tenant's page: the visit times, with the contractors' signed lists of the times they offered. Not the address, the apartment, a price or how long each contractor needs.",
       "Step 3, the contractor you book and no other: the visit time, its own offer number and the receipt code; and, from this site's code and not through the AI model, the address, the apartment, "
         + "the city's number and text of the violation, and the tenant's signed answer: yes to this time, with its answers for the other times you asked about, and the longest visit its yes covers.",
-      "In step 3 the card that opens the contractor's window then says what it gets.",
+      "Allow all 3 on a step 1 card lets this step's request go to all three contractors. Steps 2 and 3 always ask, and step 3 says what the contractor gets.",
       "No step sends your limit to a partner, or one contractor's price to another. If the assistant rewords a step's request, the site sends its own text instead.",
       "The sample contractors store neither them nor the address.",
       "Only the contractor you book gets the address.",
       "A receipt holds the address, the violation, the offers within your limit, or no dearer than the one you took, the tenant's yes and no, and the picked visit",
       "The contractor you book gets its hash, and of what is on it only what step 3 sends.",
       "The booking that the contractor's site signs holds the visit, the price, the license number, the address, the apartment, the violation's number and the receipt's hash — no names or phone numbers."]) assert.ok(said.includes(line), line);
-    assert.doesNotMatch(said, /nothing is sent\. The three steps|only its hash goes to the contractor|exactly the text on its card/);
+    assert.doesNotMatch(said, /nothing is sent\. The three steps|only its hash goes to the contractor|exactly the text on its card|Always allow/);
   }
 });
 
 test("Privacy says that the board's answers and the owner's choices stay in the tab, and what a page loaded again and the receipt check read", () => {
-  for (const line of ["Your limit, your choices, the violation and the answers on the board stay in this browser tab until you close it or plan another repair, so that changing the AI connection does not lose them. "
-    + "When the page loads again it checks them again and, for that, reads the public key file of each site that had answered.",
+  for (const line of ["Your limit, your choices, the violation and the answers on the board stay in this browser tab until you close it or plan another repair, so that changing the AI connection does not lose them; "
+    + "the board of a booked visit stays there until you close the tab. "
+    + "When the page loads again, or you open a booked visit, it checks them again and, for that, reads the public key file of each site that had answered.",
+  "There is no search server: your browser downloads the building index and the data file of the building you open. The page's own address then keeps what you searched for, so that a page loaded again or a link you send opens it: "
+    + "the hosting provider sees that address when the page loads.",
   "The receipt check page also reads this site's copies of the city's record and of the license register. "
     + "The names of those files give the borough and ZIP code of the building and the last digit of a license number, and nothing else of the receipt."]) assert.ok(text(section("privacy")).includes(line), line);
 });
