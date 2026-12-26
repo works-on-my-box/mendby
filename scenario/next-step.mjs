@@ -1,0 +1,327 @@
+// The cases next-…: a step pressed while the message before it still runs. An answer is on the board as soon as its site has given
+// it, and the next step can be pressed then; the message ends later, when the last contractor has answered or the assistant has said its
+// words after a Decline (one to three seconds on a real model, tailMs and slow of the scripted one here). Such a press is kept, the page
+// says so at once, and the step goes out by itself when the message has ended: the next step (next-answers, next-words), the same one
+// after a Decline (next-declined), step 1 under a question of the open chat (next-chat), and in the example run (next-example). A second
+// press of the same step asks nobody twice (next-twice), and what is kept goes to no other board (next-elsewhere, next-locked).
+import { byHand, idle } from "./by-hand.mjs";
+import { pressPlan } from "./press-plan.mjs";
+
+const CARD = "[data-party] .consent";
+const TAIL_MS = 2500;
+const BOOKED = /^(LK|TM)B-[0-9A-F]{6}$/;
+export const STARTS = (n) => `Step ${n} starts as soon as the assistant finishes this one.`;
+
+const look = (page) => page.evaluate(async () => {
+  const { Board } = await import("/js/board.js");
+  const board = document.querySelector("#board");
+  const steps = [...board.querySelectorAll("[data-step]")];
+  const line = (selector) => [...document.querySelectorAll(selector)].filter((el) => el.checkVisibility()).map((el) => el.innerText).join(" ");
+  const box = [...document.querySelectorAll("#board-activity, #board-message")].find((el) => el.checkVisibility() && el.innerText.includes(" starts as soon as "))?.getBoundingClientRect();
+  return { running: document.querySelector(".ns-inputbar").dataset.turnActive === "true" || Boolean(Board.example?.busy), said: line("#board-activity, #board-message"), inSight: Boolean(box) && box.top >= 0 && box.bottom <= innerHeight + 1,
+    pressed: steps.filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => Number(b.dataset.step)), sent: [...document.querySelectorAll("#ns-msgs .ns-msg.user")].map((m) => Number(m.dataset.stepMessage ?? 0)),
+    cards: [...document.querySelectorAll("[data-party] .consent")].map((el) => el.closest("[data-party]").dataset.party), next: board.dataset.next, booked: board.dataset.booked ?? "", receipt: board.dataset.receipt ?? "", limit: document.querySelector("#owner-limit").value,
+    result: document.querySelector("#board-result").innerText };
+});
+const waits = (s, n) => s.running && s.said.includes(STARTS(n)) && s.pressed.join() === String(n);
+const waitsNot = (s) => !/ starts as soon as /.test(s.said) && !s.pressed.length;
+const ended = async (page) => {
+  await idle(page);
+  return look(page);
+};
+// Presses a step in the moment it can be pressed, as somebody does whose finger is on it already. Resolves to whether a message ran then.
+const atOnce = (page, n) => page.evaluate((step) => new Promise((done) => {
+  const button = document.querySelector(`#board [data-step="${step}"]`);
+  const press = () => {
+    if (button.disabled) return false;
+    done(document.querySelector(".ns-inputbar").dataset.turnActive === "true");
+    button.click();
+    return true;
+  };
+  if (press()) return;
+  const watch = new MutationObserver(() => { if (press()) watch.disconnect(); });
+  watch.observe(button, { attributes: true, attributeFilter: ["disabled"] });
+}), n);
+
+export function nextStepCases(h) {
+  const { ORIGINS, BROWSER, router, target, wholeBuilding, contractors } = h;
+  const { made } = byHand(h);
+  const phone = { width: 390, height: 844, device: { hasTouch: true, ...(BROWSER === "firefox" ? {} : { isMobile: true }) } };
+  const button = (page, n) => page.locator(`#board [data-step="${n}"]`);
+  // The next card, whose it is, answered; "none" when none comes.
+  const answer = async (page, said, { timeout = 12_000, touch = false } = {}) => {
+    const card = page.locator(CARD).first();
+    if (!await card.waitFor({ timeout }).then(() => true, () => false)) return "none";
+    const party = await card.evaluate((el) => el.closest("[data-party]").dataset.party);
+    await card.locator(`button[data-d="${said}"]`)[touch ? "tap" : "click"]();
+    return party;
+  };
+  // Whether the card of a step that was kept comes by itself; when the press was lost, the step is pressed again, for the rest of the case.
+  const cameBy = async (page, n) => {
+    const card = page.locator(CARD).first();
+    if (await card.waitFor({ timeout: 6000 }).then(() => true, () => false)) return true;
+    await idle(page);
+    await button(page, n).click();
+    await card.waitFor({ timeout: 12_000 });
+    return false;
+  };
+  const openWindow = (page) => page.locator("[data-party] [data-open-window]").click({ timeout: 20_000 }).then(() => true, () => false);
+  // How often each site was asked for an offer, an answer or a booking.
+  const asked = (context) => {
+    const n = {};
+    context.on("request", (q) => {
+      const [id] = Object.entries(ORIGINS).find(([, origin]) => q.url().startsWith(`${origin}/api/`)) ?? [];
+      if (id && q.method() === "POST") n[`${id} ${q.url().split("/").at(-1)}`] = (n[`${id} ${q.url().split("/").at(-1)}`] ?? 0) + 1;
+    });
+    return n;
+  };
+  const cases = {};
+
+  // Step 2 pressed with the first offers in while Thriftwell's assistant is still at its own, and step 3 with the tenant's answer.
+  cases["next-answers"] = made(async (open) => {
+    const { page } = await open(target);
+    await router.control({ slow: { Thriftwell: TAIL_MS } });
+    await button(page, 1).click();
+    const [early] = await Promise.all([atOnce(page, 2), answer(page, "all")]);
+    await page.waitForTimeout(100);
+    const kept = await look(page);
+    const two = await cameBy(page, 2);
+    const second = await look(page);
+    const offers = await page.locator('#contractor-cards [data-party]:is([data-state="yes"], [data-state="answer"], [data-state="no"])').count();
+    const [, door] = await Promise.all([atOnce(page, 3), answer(page, "allow")]);
+    const three = await cameBy(page, 3);
+    const asks = await answer(page, "decline");
+    const end = await ended(page);
+    return [
+      [`step 2 pressed while step 1 runs (${early}): the board says "${kept.said}", its button is pressed (${kept.pressed}), and nothing goes out yet (${kept.sent})`, early && waits(kept, 2) && kept.sent.join() === "1"],
+      [`it goes out by itself (${two}), with all ${offers} contractors' answers in: a card for ${second.cards}`, two && second.cards.join() === "tenant-door" && offers === contractors.length && waitsNot(second)],
+      [`step 3 pressed in the moment the tenant's page has answered: a card for ${asks} (${three})`, three && door === "tenant-door" && contractors.includes(asks)],
+      [`one message for each step (${end.sent}), and nothing waits at the end`, end.sent.join() === "1,2,3" && waitsNot(end) && end.next === "3"],
+    ];
+  });
+
+  // Every partner has answered, and the assistant still says its words: step 1, at once step 2; step 2, at once step 3.
+  cases["next-words"] = made(async (open) => {
+    const { page } = await open(target);
+    const out = [];
+    await router.control({ scenario: "own-action-too", tailMs: TAIL_MS });
+    await button(page, 1).click();
+    for (const [n, said] of [[2, "all"], [3, "allow"]]) {
+      const [ran] = await Promise.all([atOnce(page, n), answer(page, said)]);
+      await page.waitForTimeout(n === 2 ? 600 : 100);
+      const kept = await look(page);
+      const came = await cameBy(page, n);
+      const card = await look(page);
+      out.push([`step ${n - 1} has its answers and step ${n} is pressed at once (a message ran: ${ran}): the board says "${kept.said}", its button is pressed (${kept.pressed})`, ran && waits(kept, n) && kept.sent.length === n - 1],
+        [`and it goes out by itself (${came}): a card for ${card.cards}`, came && card.cards.length === 1 && waitsNot(card)]);
+    }
+    await answer(page, "decline");
+    const end = await ended(page);
+    return [...out, [`one message for each step (${end.sent})`, end.sent.join() === "1,2,3" && waitsNot(end)]];
+  });
+
+  // The same step again at once after a Decline, for each step, with the mouse and with a finger.
+  for (const [width, device] of [[1366, { width: 1366, height: 900 }], [390, phone]]) {
+    cases[`next-declined-${width}`] = made(async (open) => {
+      const { context, page } = await open(target, device);
+      const how = { touch: width === 390 };
+      const press = (n) => button(page, n)[how.touch ? "tap" : "click"]();
+      const sent = asked(context);
+      await router.control({ tailMs: TAIL_MS });
+      const out = [];
+      // The step is pressed right after the Decline; its next card is there when this is over.
+      const again = async (n, who) => {
+        await press(n);
+        await page.waitForTimeout(100);
+        const kept = await look(page);
+        const came = await cameBy(page, n);
+        const card = await look(page);
+        out.push([`step ${n} at once after a Decline on ${who}: the board says "${kept.said}" in sight (${kept.inSight}), and its button is pressed (${kept.pressed})`, waits(kept, n) && kept.inSight],
+          [`and it goes out by itself (${came}): a card for ${card.cards}`, came && card.cards.length === 1 && waitsNot(card)]);
+      };
+      await press(1);
+      for (const party of contractors) if (await answer(page, "decline", how) !== party) throw new Error(`no card for ${party}`);
+      await again(1, "each contractor");
+      await answer(page, "all", how);
+      await idle(page);
+      await press(2);
+      await answer(page, "decline", how);
+      await again(2, "the tenant's page");
+      await answer(page, "allow", how);
+      const picked = await ended(page);
+      await press(3);
+      const party = await answer(page, "decline", how);
+      await again(3, party);
+      const second = await answer(page, "decline", how);
+      await again(3, `${second} once more`);
+      const third = await answer(page, "allow", how);
+      await openWindow(page);
+      const end = await ended(page);
+      return [...out,
+        [`booked at the end (${end.booked}) with the contractor asked each time (${[party, second, third]}), on the receipt of step 2`, BOOKED.test(end.booked) && end.receipt === picked.receipt && party === second && second === third],
+        [`one message for each press (${end.sent}), and each site asked once: ${JSON.stringify(sent)}`, end.sent.join() === "1,1,2,2,3,3,3" && Object.values(sent).every((n) => n === 1) && Object.keys(sent).filter((k) => k.endsWith(" book")).length === 1],
+      ];
+    });
+  }
+
+  // Two presses of a step for one, before its card and on it, with no Decline: one message, one card, one booking.
+  cases["next-twice"] = made(async (open) => {
+    const { context, page } = await open(target);
+    const sent = asked(context);
+    await router.control({ tailMs: TAIL_MS, slow: { "Repairs website": 500, "yes or no": 500 } });
+    const lines = [];
+    const cards = [];
+    for (const n of [1, 2, 3]) {
+      await button(page, n).dblclick();
+      await page.locator(CARD).first().waitFor({ timeout: 12_000 });
+      await button(page, n).click();
+      await page.waitForTimeout(100);
+      lines.push(await look(page));
+      cards.push(await answer(page, n === 1 ? "all" : "allow"));
+      if (n === 3) await openWindow(page);
+      // Once more while its answers are waited for; step 1 can always be pressed.
+      if (n === 1) await button(page, n).click();
+      lines.push(await look(page));
+      await idle(page);
+    }
+    const end = await look(page);
+    return [
+      [`no line and no pressed button for a second press (${lines.map((s) => s.pressed.length)})`, lines.every(waitsNot)],
+      [`one message for each step (${end.sent}), a card for each (${cards})`, end.sent.join() === "1,2,3" && cards[0] === contractors[0] && cards[1] === "tenant-door" && contractors.includes(cards[2]) && !end.cards.length],
+      [`each site asked once: ${JSON.stringify(sent)}; one booking (${end.booked})`, Object.keys(sent).filter((k) => / (offer|answer|book)$/.test(k)).length === contractors.length + 2 && Object.values(sent).every((n) => n === 1) && BOOKED.test(end.booked)],
+    ];
+  });
+
+  // What is kept is for the board it was pressed on: another violation planned, or the example run opened, before the message has ended.
+  cases["next-elsewhere"] = made(async (open) => {
+    // Step 1, which the new board has as its own next step as well.
+    const { page } = await open(target);
+    await router.control({ tailMs: 6000 });
+    await button(page, 1).click();
+    for (const party of contractors) if (await answer(page, "decline") !== party) throw new Error(`no card for ${party}`);
+    await button(page, 1).click();
+    await page.waitForTimeout(100);
+    const kept = await look(page);
+    await page.fill("#q", wholeBuilding.building.label);
+    await page.click('#search button[type="submit"]');
+    await page.waitForSelector(`[data-building="${wholeBuilding.building.id}"]`, { state: "attached" });
+    await pressPlan(page, wholeBuilding.violation.id);
+    const at = await look(page);
+    await idle(page);
+    // A limit, without which no step goes out: what was kept would go now.
+    await page.fill("#owner-limit", "400");
+    await page.dispatchEvent("#owner-limit", "change");
+    await page.waitForTimeout(1000);
+    const later = await look(page);
+
+    // The example run, on the repair that it gives back on Exit with step 2 to press.
+    const { page: other } = await open(target);
+    await router.control({ tailMs: TAIL_MS });
+    await button(other, 1).click();
+    await answer(other, "all");
+    await idle(other);
+    await button(other, 2).click();
+    await answer(other, "decline");
+    await button(other, 2).click();
+    await other.waitForTimeout(100);
+    const keptToo = await look(other);
+    await other.evaluate(() => { location.hash = "#recorded-run"; });
+    await other.waitForTimeout(100);
+    const waiting = await look(other);
+    const shown = await other.waitForSelector("#recorded-run:not([hidden])", { timeout: 10_000 }).then(() => true, () => false);
+    await other.waitForTimeout(1000);
+    const example = await look(other);
+    if (shown) await other.click("[data-example-exit]");
+    await other.waitForTimeout(1000);
+    const back = await look(other);
+    return [
+      [`another violation planned while step ${kept.pressed} is kept: the line is gone at once (a message still ran: ${at.running})`, waits(kept, 1) && at.running && waitsNot(at)],
+      [`and nothing goes out for it: messages ${later.sent}, cards ${later.cards.length}, next step ${later.next}`, later.sent.join() === "1" && !later.cards.length && later.next === "1" && waitsNot(later)],
+      [`the example run opened while step ${keptToo.pressed} is kept: the line is gone at once (a message still ran: ${waiting.running})`, waits(keptToo, 2) && waiting.running && waitsNot(waiting)],
+      [`it opens (${shown}), and nothing goes out: messages ${example.sent}, cards ${example.cards.length}`, shown && example.sent.join() === "1,2" && !example.cards.length && waitsNot(example)],
+      [`nor after its Exit: messages ${back.sent}, cards ${back.cards.length}, next step ${back.next}`, back.sent.join() === "1,2" && !back.cards.length && back.next === "2" && waitsNot(back)],
+    ];
+  });
+
+  // The limit and the choice of a visit stay shut until the message has ended, so step 3 goes for the visit it was pressed for.
+  cases["next-locked"] = made(async (open) => {
+    const { page } = await open(target);
+    for (const n of [1, 2]) {
+      await button(page, n).click();
+      await answer(page, n === 1 ? "all" : "allow");
+      await idle(page);
+    }
+    const before = await look(page);
+    await router.control({ tailMs: TAIL_MS });
+    await button(page, 3).click();
+    const first = await answer(page, "decline");
+    await button(page, 3).click();
+    const tried = await page.evaluate(() => {
+      const [field, range] = ["#owner-limit", "#owner-limit-range"].map((id) => document.querySelector(id));
+      const choices = [...document.querySelectorAll("#board-result [data-choice]")];
+      const seen = { readOnly: field.readOnly, range: range.disabled, choices: choices.map((b) => `${b.textContent}${b.disabled ? " (shut)" : ""}`) };
+      field.value = "900";
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      for (const b of choices) b.click();
+      return seen;
+    });
+    await page.waitForTimeout(200);
+    const kept = await look(page);
+    const second = await answer(page, "decline");
+    const end = await ended(page);
+    return [
+      [`with step 3 kept the limit is read only (${tried.readOnly}, ${tried.range}) and a choice cannot be pressed: ${tried.choices.join(", ")}`, tried.readOnly && tried.range && tried.choices.length > 0 && tried.choices.every((text) => text.endsWith("(shut)"))],
+      [`the visit and the limit are as they were (${kept.limit})`, waits(kept, 3) && kept.receipt === before.receipt && kept.limit === before.limit],
+      [`step 3 asks for the same visit (${first}, ${second})`, second === first && end.receipt === before.receipt && end.sent.join() === "1,2,3,3" && waitsNot(end)],
+    ];
+  });
+
+  // A question of the open chat is being answered as step 1 is pressed.
+  cases["next-chat"] = made(async (open) => {
+    const { page } = await open(target);
+    await router.control({ tailMs: TAIL_MS });
+    await page.evaluate(() => { document.querySelector("#chat-panel").open = true; });
+    await page.fill("#ns-input", "What is this violation about?");
+    await page.press("#ns-input", "Enter");
+    await page.waitForFunction(() => document.querySelector(".ns-inputbar").dataset.turnActive === "true", null, { timeout: 10_000 });
+    await button(page, 1).click();
+    await page.waitForTimeout(100);
+    const kept = await look(page);
+    const party = await answer(page, "all");
+    const end = await ended(page);
+    const said = await page.evaluate(() => [...document.querySelectorAll("#ns-msgs .ns-msg.bot")].map((m) => m.textContent));
+    return [
+      [`step 1 pressed while the chat answers: the board says "${kept.said}"`, waits(kept, 1) && kept.sent.join() === "0"],
+      [`its card comes after the answer (${party}); messages ${end.sent}`, party === contractors[0] && end.sent.join() === "0,1" && end.next === "2" && said.some((text) => text.includes("Press a step button on the board."))],
+    ];
+  });
+
+  // The example run answers from its recording, a contractor after another: step 2 can be pressed from the first answer on there too.
+  cases["next-example"] = made(async (open) => {
+    const { page } = await open(null, phone);
+    const begin = async () => {
+      await page.evaluate(() => { location.hash = "#recorded-run"; });
+      await page.waitForSelector("#recorded-run:not([hidden])");
+      await button(page, 1).click();
+      await Promise.all([atOnce(page, 2), answer(page, "allow")]);
+      await page.waitForTimeout(100);
+      return look(page);
+    };
+    const kept = await begin();
+    const cards = [];
+    for (let i = 0; i < 4 && cards.at(-1) !== "tenant-door" && cards.at(-1) !== "none"; i += 1) cards.push(await answer(page, "allow", { timeout: 5000 }));
+    const end = await ended(page);
+    await page.click("[data-example-exit]");
+    await page.waitForTimeout(300);
+    const left = await begin();
+    await page.click("[data-example-exit]");
+    await page.waitForTimeout(1500);
+    const out = await look(page);
+    return [
+      [`step 2 pressed with the first answer in: the board says "${kept.said}"`, waits(kept, 2)],
+      [`it starts when step 1 has all its answers: cards ${cards}, next step ${end.next} ${end.said} ${end.result.slice(0, 200)}`, cards.join() === [...contractors.slice(1), "tenant-door"].join() && end.next === "3" && waitsNot(end)],
+      [`Exit while it is kept ("${left.said}", ${left.pressed}): nothing starts (${out.cards.length} cards), no line is left (${out.said})`, waits(left, 2) && !out.cards.length && waitsNot(out)],
+    ];
+  });
+  return cases;
+}

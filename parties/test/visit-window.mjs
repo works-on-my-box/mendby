@@ -63,11 +63,12 @@ const post = async (site, name, body) => (await fetch(`${site.origin}/api/${name
 // inWindow(popup): what the visitor does there. Gives { shared, result, private }: the actions the
 // asking site was shown, what a model there reads of the answer, and what only the page's code gets.
 // to: the contractor's site, Larkspur's unless told otherwise. onComputer: a computer's screen, not a phone's, and the window as
-// the runtime opens it there.
-async function ask(name, args, { from = ASKS, to = larkspur, inWindow = null, onComputer = false } = {}) {
+// the runtime opens it there. styles: fn(route), what comes of the window's request for its styles.
+async function ask(name, args, { from = ASKS, to = larkspur, inWindow = null, onComputer = false, styles = null } = {}) {
   const context = await browser.newContext(onComputer ? { viewport: { width: 1366, height: 768 } }
     : { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, ...(BROWSER === "firefox" ? {} : { isMobile: true }) });
   try {
+    if (styles) await context.route(`${to.origin}/styles.css`, styles);
     const page = await context.newPage();
     await page.goto(`${from}/404.html`);
     let shown = false;
@@ -224,6 +225,24 @@ try {
     // This contractor's action for an offer has names of its own; the answer is its server's.
     const own = await ask("price_job", { job: "plaster_paint", boro: "BRONX", finish_before: addDays(todayIn(), 20) }, { to: tamarack });
     check("a contractor with names of its own is asked by them, and answers what its server gives", own.shared.join() === "price_job,book_visit" && own.result?.line === first.line, own);
+  }
+
+  // A slow network: the styles come two seconds after all the rest, or not at all.
+  for (const [kind, styles] of [
+    ["the styles come late", async (route) => { await new Promise((done) => { setTimeout(done, 2000); }); await route.continue(); }],
+    ["the styles do not come", (route) => route.abort()],
+    ["nothing comes of the styles", () => {}],
+  ]) {
+    let first;
+    const from = Date.now();
+    const done = await ask("book_visit", { ...visit, place: apartment, door }, { onComputer: true, styles, inWindow: async (popup) => {
+      first = { after: Date.now() - from, away: await outOfSight(popup), dressed: await popup.evaluate(() => getComputedStyle(document.querySelector(".visit-window form")).borderTopStyle === "solid") };
+      await popup.fill("input[name=contactName]", "Sample Owner");
+      await popup.click("button[type=submit]");
+    } });
+    if (kind === "the styles come late") check(`${kind}: the visit is not shown bare first, both fields and the button are in sight from the start`, first?.dressed && first.away.length === 0, first);
+    else check(`${kind}: the visit is shown all the same, in ${Math.round(first?.after / 1000)} s`, first?.after < 9000, first);
+    check(`${kind}: a click on Book this visit books it`, /^LKB-[0-9A-F]{6}$/.test(done.result?.reference ?? ""), done);
   }
 
   // A visit that cannot be booked: the reason comes back at once, and the visitor is asked nothing.

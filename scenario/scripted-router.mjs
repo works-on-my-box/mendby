@@ -15,6 +15,8 @@
 // of them changes what the board shows.
 // one-at-a-time: the main agent asks the partners a step's message names one after another, each in an
 // answer of its own.
+// own-action-too: in every step the main agent runs an action of its own site next to the partners' requests, so
+// it has the last word although every partner has answered.
 // look-first: in step 3 the contractor's agent asks its site for the offer again before the window.
 // own-lists, chat-door: the tenant's agent writes the contractors' lists of offered times itself.
 // window-twice: the contractor's agent asks for its window twice at once; window-and-card: the
@@ -48,6 +50,9 @@
 //                               GET /v1/key says are left on the key (0.15 when not given);
 //                               catalogBodyMs: the next GET /v1/models sends its headers at once
 //                               and the rest of its body this many milliseconds later;
+//                               tailMs: the main agent's words at the end of a message come this many milliseconds
+//                               late, as a real model takes its time over them;
+//                               slow: {"<name of a partner's site>": ms}: so does every answer of its assistant;
 //                               lists: the contractors' signed lists of times, for chat-door
 //   GET  /calls                 every call so far: tag, agent, status, what it answered, and what
 //                               came with it (the model named, max_tokens, the size of the body,
@@ -256,6 +261,7 @@ function main(request, results, scenario, messages = []) {
   if (scenario === "one-at-a-time" && results.length < asks.length) return { calls: [asks[results.length]] };
   if (!results.length) {
     if (scenario === "same-network-twice" && step === "1") return { calls: [...asks, { ...asks[0] }] };
+    if (scenario === "own-action-too") return { calls: [...asks, { name: "website_get_request", args: { step: Number(step) } }] };
     return { calls: asks };
   }
   if (scenario === "own-words" && step === "1") {
@@ -324,7 +330,7 @@ function refusal(state, retold) {
 }
 
 export function startRouter({ port = 18091, host = "127.0.0.1" } = {}) {
-  const state = { scenario: null, tag: null, calls: [], counts: {}, window: null, perMinute: null, fail: null, keyLeft: null, catalogBodyMs: null, held: [] };
+  const state = { scenario: null, tag: null, calls: [], counts: {}, window: null, perMinute: null, fail: null, keyLeft: null, catalogBodyMs: null, tailMs: 0, slow: {}, held: [] };
   const server = http.createServer(async (req, res) => {
     if (req.method === "OPTIONS") return res.writeHead(204, CORS).end();
     let body = "";
@@ -334,7 +340,7 @@ export function startRouter({ port = 18091, host = "127.0.0.1" } = {}) {
       const value = JSON.parse(body);
       // A call that the case before left waiting is over.
       if ("scenario" in value && value.scenario !== state.scenario) for (const held of state.held.splice(0)) held.destroy();
-      if ("scenario" in value && value.scenario !== state.scenario) Object.assign(state, { counts: {}, window: null, perMinute: null, fail: null, keyLeft: null, catalogBodyMs: null });
+      if ("scenario" in value && value.scenario !== state.scenario) Object.assign(state, { counts: {}, window: null, perMinute: null, fail: null, keyLeft: null, catalogBodyMs: null, tailMs: 0, slow: {} });
       Object.assign(state, value);
       if (value.lists) ({ lists } = value);
       return res.writeHead(200, { ...CORS, "Content-Type": "application/json" }).end("{}");
@@ -384,6 +390,8 @@ export function startRouter({ port = 18091, host = "127.0.0.1" } = {}) {
     state.calls.push({ tag: state.tag, scenario: state.scenario, agent, origin: req.headers.origin ?? null, t: Date.now(), status: 200,
       asked: readTurn(messages).request.slice(0, 500), orders: ordersIn(messages), results: readTurn(messages).results.map((r) => ({ tool: r.tool, text: r.text.slice(0, 300) })),
       reply: reply.calls ? reply.calls.map((c) => ({ name: c.name, args: c.args })) : reply.text.slice(0, 500), ...came });
+    const late = agent !== "main" ? Object.entries(state.slow).find(([site]) => String(messages[0]?.content).includes(site))?.[1] : reply.text !== undefined && state.tailMs;
+    if (late) await new Promise((done) => { setTimeout(done, late); });
     res.writeHead(200, { ...CORS, "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
     res.end(stream(reply, parsed, came.bytes));
   });

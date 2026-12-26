@@ -2,7 +2,7 @@
 // that no visit can meet (too-late-…), the lines of the board and its length (board-lines-…), the example run with an offer
 // that was not booked in it, a contractor's assistant that asks back, a model that fails once (one-off-…) and the table of
 // the model calls. On the sites' own signatures and the scripted model, with the visitor's own key.
-import { byHand, plain } from "./by-hand.mjs";
+import { byHand, idle, plain } from "./by-hand.mjs";
 import { textColours } from "./contrast.mjs";
 import { inCopy } from "./in-copy.mjs";
 import { pressPlan } from "./press-plan.mjs";
@@ -207,8 +207,7 @@ export function choiceCases(h) {
       await answer("allow");
       seen.allowed = await look(page);
       for (let i = 2; i < contractors.length; i++) await answer("allow");
-      await page.waitForFunction(async () => !(await import("/js/board.js")).Board.liveBusy, null, { timeout: 30_000 });
-      await page.waitForTimeout(300);
+      await idle(page);
       seen.allButOne = await look(page);
       seen.one = await press(page, 1);
       await page.click("#systems summary");

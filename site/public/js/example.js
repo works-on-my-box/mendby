@@ -42,7 +42,8 @@ export const Example = {
 
   async start() {
     if (this.on) return this.focus();
-    if (Board.liveBusy) return;
+    // It opens once the message that runs has ended; a step pressed meanwhile is not sent before it.
+    if (Board.liveBusy) return Board.forgetPressed();
     let record, canCheck;
     try {
       [record, canCheck] = await Promise.all([load(), repair.canCheck(), ready, Press.over()]);
@@ -157,6 +158,7 @@ export const Example = {
     this.run += 1;
     this.busy = false;
     this.wanted = null;
+    Board.forgetPressed();
     this.consentAbort.abort();
     this.exiting = this.restore(live);
     return this.exiting;
@@ -215,7 +217,8 @@ export const Example = {
   // A step button: each partner the step asks gets the same consent card as in a live run, and
   // after Allow its recorded answer goes to the page's code, as a live answer does.
   async step(n) {
-    if (this.busy || this.exiting || (n === 3 && this.notRecorded())) return;
+    if (this.exiting || (n === 3 && this.notRecorded())) return;
+    if (this.busy) return Board.keepPress(n);
     const run = this.run;
     const written = repair.requests(n);
     if (!written.ok) return Board.say(written.reason);
@@ -268,6 +271,7 @@ export const Example = {
       }
     }
     Press.after("focus", () => Board.goOn(n, { focus: true, asked }));
+    Board.sendPressed();
   },
 
   // The recorded run booked one contractor, and step 3 has its window and booking only: with a visit of another one
@@ -320,6 +324,8 @@ export const Example = {
 
   async applyLimit(value) {
     const run = this.run;
+    // The step pressed meanwhile was for the visit at the limit before.
+    Board.forgetPressed();
     const r = await repair.setOwnerLimit(value);
     if (run !== this.run) return;
     if (!r.ok) Board.say(r.reason);

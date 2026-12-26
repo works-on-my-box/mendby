@@ -15,6 +15,7 @@ const DOOR_PAGE = "Door times"; // what the tenant's page calls itself
 // The kind of every violation a visit is booked for. The trade in the offer is a line of the price list, chosen by a word in
 // the city's text, and no name for the job: a smoke detector is priced as "carpentry".
 const WORK = "general repair";
+const STYLES_MS = 4000;
 // "1f56ebdb…739558ed": the receipt's hash, short; the whole hash is in its title.
 const short = (sha256) => `${sha256.slice(0, 8)}…${sha256.slice(-8)}`;
 const showHash = (el, sha256) => Object.assign(el, { textContent: short(sha256), title: sha256 }).setAttribute("data-sha256", sha256);
@@ -66,20 +67,30 @@ export class VisitWindow {
   // visit: the arguments of book_visit. This site's server has checked all of it, the tenant's
   // signature too, before the window shows it: a visit that cannot be booked asks the visitor nothing.
   static async book(visit, context) {
+    const dressed = VisitWindow.dress();
     const offer = await lookUpVisit(visit);
     if (!offer.ok) return { ok: false, reason: offer.reason };
+    await dressed;
     return new Promise((resolve) => VisitWindow.show(offer, visit, context?.callerOrigin, resolve));
+  }
+
+  // The bridge page has neither a viewport, without which a phone lays the window out for a desktop and shrinks it, nor this
+  // site's styles. Resolves once they are in: the visit is not to be shown bare first, with the fields and the button
+  // somewhere down the page, and then to jump. Styles that do not come hold it for STYLES_MS at most.
+  static dress() {
+    const viewport = Object.assign(document.createElement("meta"), { name: "viewport", content: "width=device-width, initial-scale=1" });
+    const sheet = Object.assign(document.createElement("link"), { rel: "stylesheet", href: new URL("../styles.css", import.meta.url).href });
+    const ready = new Promise((done) => {
+      for (const end of ["load", "error"]) sheet.addEventListener(end, done);
+      setTimeout(done, STYLES_MS);
+    });
+    document.head.append(viewport, sheet);
+    return ready;
   }
 
   static show(offer, visit, caller, resolve) {
     const { place, door } = visit;
     document.title = `Confirm your visit - ${SITE_NAME} (sample)`;
-    // The bridge page has none. Without it a phone lays the window out for a desktop and shrinks it.
-    const viewport = Object.assign(document.createElement("meta"), { name: "viewport", content: "width=device-width, initial-scale=1" });
-    const sheet = document.createElement("link");
-    sheet.rel = "stylesheet";
-    sheet.href = new URL("../styles.css", import.meta.url).href;
-    document.head.append(viewport, sheet);
     const band = Object.assign(document.createElement("div"), { className: "sample-band", textContent: "Sample contractor site in the {{product}} partner sandbox — not a real company." });
     document.body.append(band);
     const main = document.createElement("main");

@@ -4,6 +4,15 @@ import { pressPlan } from "./press-plan.mjs";
 
 const CARD = "[data-party] .consent, [data-party] .window-card";
 export const plain = (text) => String(text ?? "").replaceAll("\u00a0", " ").replace(/\s+/g, " ").trim();
+// Until nothing runs on the board, live or in the example, and nothing starts by itself. Not page.waitForFunction: it takes the
+// promise of an async function for a yes and waits for nothing.
+export async function idle(page, { timeout = 45_000 } = {}) {
+  for (let quiet = 0, from = Date.now(); quiet < 3;) {
+    if (Date.now() > from + timeout) throw new Error(`the board was still busy after ${timeout / 1000} seconds`);
+    quiet = await page.evaluate(async () => { const { Board } = await import("/js/board.js"); return !Board.liveBusy && !Board.example?.busy; }) ? quiet + 1 : 0;
+    await page.waitForTimeout(100);
+  }
+}
 export const noError = (errors) => [`no page error (${errors.join("; ")})`, !errors.length];
 
 // h: what run.mjs has: the main site's address, the browser, the scripted model, its watch on the pages' policy.

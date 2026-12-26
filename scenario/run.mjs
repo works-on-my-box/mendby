@@ -75,6 +75,7 @@ import { keptCases } from "./kept.mjs";
 import { layoutCases } from "./layout.mjs";
 import { limitCases } from "./limits.mjs";
 import { listCases } from "./list.mjs";
+import { nextStepCases } from "./next-step.mjs";
 import { pressPlan } from "./press-plan.mjs";
 import { startProviderRouter } from "./provider-router.mjs";
 import { OPENROUTER_KEY_LIMIT } from "./provider-texts.mjs";
@@ -2055,7 +2056,7 @@ const pressStep = () => {
     await offersIn(page, ["larkspur", "tamarack"]);
     const step = page.locator('[data-step="2"]:enabled');
     await step.waitFor({ timeout: 20_000 });
-    // While step 1's message runs a step button sends nothing: the press ends once that message has ended.
+    // The press ends once step 1's message has ended (one that ends before that is kept: the cases next-…).
     const pressed = await pressWith(page, step, async () => {
       await late.comes(page);
       await page.locator(".ns-inputbar[data-turn-active=false]").waitFor({ state: "attached" });
@@ -5586,7 +5587,7 @@ const CASES = {
 Object.assign(CASES, keptCases({ MAIN, ORIGINS, MODEL, router, target, wholeBuilding, play, giveLimit, slide, yesterday: YESTERDAY, beforeMidnight, afterMidnight, withSitesBack, sitesBack, rekeyLarkspur, bookInChat,
   upstream: TRIAL_UPSTREAM, trialModel: TRIAL_MODEL }));
 const H = { MAIN, ORIGINS, MODEL, BROWSER, EXAMPLE, BOOKED_TOO, router, browser, copy, target, wholeBuilding, counts, contractors: CONTRACTORS, watchPolicy, party, play, playExample, lengthOf, boardReceipt, changedSite, inTwoVisits, twoVisits, withSitesBack, addDays };
-Object.assign(CASES, layoutCases(H), choiceCases(H), limitCases(H), listCases(H), buildingCases(H), visitorCases(H));
+Object.assign(CASES, layoutCases(H), choiceCases(H), limitCases(H), nextStepCases(H), listCases(H), buildingCases(H), visitorCases(H));
 
 const unknown = ONLY?.filter((name) => !Object.hasOwn(CASES, name)) ?? [];
 if (unknown.length) throw new Error(`No such case: ${unknown.join(", ")}`);

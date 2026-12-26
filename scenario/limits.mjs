@@ -2,7 +2,7 @@
 // the only offer whose times the tenant has not refused (limit-times, limit-overdue), a finger that goes from the limit's field straight to step 3
 // (limit-tap), a booked visit that nothing takes off the board (booked-stays), the times of the offers (offer-times), the length of the
 // board in the example run (example-words) and the chat's answer in sight (chat-in-sight). On the sites' own signatures and the scripted model.
-import { byHand, plain } from "./by-hand.mjs";
+import { byHand, idle, plain } from "./by-hand.mjs";
 import { inCopy } from "./in-copy.mjs";
 import { pressPlan } from "./press-plan.mjs";
 
@@ -175,8 +175,7 @@ export function limitCases(h) {
       out.push([`$${usd}, then step 3 at once: ${asked?.title ?? "no card"} ${now.message}`, /to book the visit\?$/.test(asked?.title) && now.limit === String(usd) && now.message === ""]);
       if (!asked) continue;
       await card.locator('button[data-d="decline"]').tap();
-      await page.waitForFunction(async () => { const { Board } = await import("/js/board.js"); return !Board.liveBusy && !Board.example?.busy; }, null, { timeout: 30_000 });
-      await page.waitForTimeout(300);
+      await idle(page);
     }
     return out;
   });

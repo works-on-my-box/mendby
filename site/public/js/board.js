@@ -4,7 +4,7 @@
 // visitor's words (board-words.js); each row's state is set with its words, not read from them.
 import { canCheckSignatures } from "../accord/index.js";
 import { Access } from "./access.js";
-import { aboutRunWords, alsoFitsWords, answeredWords, ASK_AGAIN, askedWords, BY_KIND, callsTable, callsWords, consentWords, doorTerms, doorWords, helpfulLimits, HOW_TO_CERTIFY, isSample, lengthWords, licenseLine, linkKept, listed, listLink, noSiteAsked, offerWhy, onTheWayWords, outcomeWords, ownerYes, passedOverWords, ranWords, sandboxTail, secondVisitWords, sentWords, setLimitWords, shortHash, shownName, systemsWords, takeLateWords, takenWords, tenantWords, textTells, TURNED, violationTitle, waitingWords, whyThisOne, withoutSteps } from "./board-words.js";
+import { aboutRunWords, alsoFitsWords, answeredWords, ASK_AGAIN, askedWords, BY_KIND, callsTable, callsWords, consentWords, doorTerms, doorWords, helpfulLimits, HOW_TO_CERTIFY, isSample, lengthWords, licenseLine, linkKept, listed, listLink, noSiteAsked, offerWhy, onTheWayWords, outcomeWords, ownerYes, passedOverWords, ranWords, sandboxTail, secondVisitWords, sentWords, setLimitWords, shortHash, shownName, startsNext, systemsWords, takeLateWords, takenWords, tenantWords, textTells, TURNED, violationTitle, waitingWords, whyThisOne, withoutSteps } from "./board-words.js";
 import { bookedVisits, KeptBoard } from "./kept-board.js";
 import { missedDateCost, placeOf } from "./nyc-copy.js";
 import { repair } from "./page.js";
@@ -251,7 +251,7 @@ const Activity = {
     }
     if (!el.firstChild) {
       el.innerHTML = trustedHtml(`<span class="activity-bar" aria-hidden="true"></span><p class="activity-title"><b></b> <span class="elapsed" aria-live="off"></span></p>`
-        + `<p class="activity-now"></p><p class="activity-slow" hidden></p>`);
+        + `<p class="activity-now"></p><p class="activity-next" hidden></p><p class="activity-slow" hidden></p>`);
     }
     draw($(".activity-slow", el), Access.trial ? "The trial model can take up to a minute for a step." : "Some AI providers are slow: a step gets 90 seconds, not counting your time on a card or in a window.");
     const s = Math.floor((Date.now() - this.since) / 1000);
@@ -260,6 +260,9 @@ const Activity = {
     // waits for says enough, and a clock at 0:00 reads as stuck.
     $(".elapsed", el).textContent = s < SHOW_TIME_AFTER_S ? "" : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
     draw($(".activity-now", el), this.now);
+    const next = $(".activity-next", el);
+    draw(next, Board.pressed ? startsNext(Board.pressed.step) : "");
+    next.hidden = !Board.pressed;
     $(".activity-slow", el).hidden = s < SLOW_AFTER_S;
     el.hidden = false;
   },
@@ -276,6 +279,7 @@ export const Board = {
   ownAnswers: 0,            // its model calls that came back in the current message
   named: null,              // the partner ids the current step message asks
   asking: null,             // while a step runs, whose answers it still waits for (askedFrom)
+  pressed: null,            // the step pressed while a message runs, { step, plans }: it goes out once that one has ended (sendPressed)
   written: new Map(),       // partner id -> the site's own request to it that was allowed in the current step message
   heard: new Set(),         // the partner ids whose answer reached the page in the current message
   returned: new Map(),      // partner id -> what its own page returned through its bridge in the current message
@@ -335,8 +339,10 @@ export const Board = {
       const watcher = new MutationObserver(() => {
         if (this.chatStarting && $("#ns-input").disabled) this.chatStartFinished(false);
         if (bar.dataset.turnActive === "true") this.turnStarted();
-        else if (this.turnActive) this.trackLive(this.ending = this.turnEnded());
-        else this.onLiveIdle();
+        else if (this.turnActive) {
+          const next = () => this.sendPressed();
+          this.trackLive(this.ending = this.turnEnded()).then(next, next);
+        } else this.onLiveIdle();
       });
       watcher.observe(bar, { attributes: true, attributeFilter: ["data-turn-active"] });
       watcher.observe($("#ns-input"), { attributes: true, attributeFilter: ["disabled"] });
@@ -560,6 +566,7 @@ export const Board = {
       this.asking = null;
       this.sent = null;
       this.again = false;
+      this.pressed = null;
       this.render();
     }
     this.onLiveIdle();
@@ -579,6 +586,7 @@ export const Board = {
     this.limitAsked();
     this.unopened = null;
     this.checking = null;
+    this.forgetPressed();
     this.lockLimit();
     this.notes.clear();
     this.questions.clear();
@@ -802,7 +810,39 @@ export const Board = {
   // A step begins to ask these partners: until each has answered or been declined, the board says how many answers are
   // still to come, and not that nothing fits.
   askedFrom(step, ids) {
-    this.asking = { step, plan: repair.plans, all: ids.length, left: new Set(ids) };
+    this.asking = { step, plan: repair.plans, ids, all: ids.length, left: new Set(ids) };
+  },
+
+  // A step pressed while a message runs: an answer is on the board, and the next step can be pressed, before the message has
+  // ended, by the seconds that another contractor or the assistant's own words after a Decline take. The press is kept, and
+  // the board says so at once. A second press of the step that runs is the same press, unless one of its partners has
+  // been declined or has brought nothing the board can use: then it asks again.
+  keepPress(step) {
+    const { asking } = this;
+    const failed = (id) => !asking.left.has(id) && (this.turn.get(id) === "decline" || repair.rejected.has(id) || (step === 3 && !repair.booking));
+    if (step === this.turnStep && !asking?.ids.some(failed)) return;
+    this.pressed = { step, plans: repair.plans };
+    // The running step's line has it; in the example run there is no such line.
+    if (this.example?.on) this.say(startsNext(step));
+    Activity.draw();
+    this.render();
+  },
+
+  forgetPressed() {
+    if (!this.pressed) return;
+    if ($("#board-message").textContent === startsNext(this.pressed.step)) this.say("");
+    this.pressed = null;
+    Activity.draw();
+    this.render();
+  },
+
+  // The message has ended: the step that was pressed meanwhile goes out as if it were pressed now, when the board is still that of
+  // the same repair and has it as a step to send. Not under a step's message that the page has sent once more by itself.
+  sendPressed() {
+    const { pressed } = this;
+    if (!pressed || this.running) return;
+    this.forgetPressed();
+    if (pressed.plans === repair.plans && (pressed.step === repair.step || (pressed.step === 1 && !repair.booking)) && !this.unopened) this.press(pressed.step);
   },
 
   // A partner's answer to the site's code: what its page returned in this message, and its assistant's words.
@@ -1149,6 +1189,8 @@ export const Board = {
     const stopped = this.holdLeft() > COUNT_MAX_S || (this.trouble?.kind === "trial" && Access.state === "needed")
       || STOPS.has(this.trouble?.kind);
     const who = Access.trial || this.trouble?.kind === "trial" ? "the trial model" : "your AI provider";
+    // A step pressed meanwhile would be refused as well: the line that says why stands, and the visitor presses again.
+    if (stopped || this.holdLeft()) this.pressed = null;
     // Another violation planned while the message ran: what its partners did says nothing about this one.
     const moved = this.turnPlan !== repair.plans;
     for (const [id, decision] of moved ? [] : this.turn) {
@@ -1517,7 +1559,8 @@ export const Board = {
     }
     if (!this.engine || !input || !send) return this.say("The assistant is not connected: add your AI provider key in the settings of the assistant panel.");
     // While a message runs, a step button sends nothing: the runtime would add its text to the running
-    // message as the visitor's guidance, under the new step's name.
+    // message as the visitor's guidance, under the new step's name. The press waits for the end of that message.
+    if (this.running && !again) return this.keepPress(step);
     if (this.chatStarting || this.turnActive || this.applyingProvider || this.holdLeft()) return;
     this.turnStep = step;
     this.again = again;
@@ -1716,6 +1759,8 @@ export const Board = {
       if (button.textContent !== title) button.textContent = title;
       button.disabled = !open || wait > 0 || Boolean(this.checking || this.unopened) || Boolean(step === 3 && notRecorded);
       button.toggleAttribute("data-skip", skip);
+      if (this.pressed?.step === step) button.setAttribute("aria-pressed", "true");
+      else button.removeAttribute("aria-pressed");
     }
     draw($("#step-3-note"), v.step === 3 && !notRecorded ? BY_KIND : "");
     // Where a step's request goes before the visitor's Allow is told until the first one: from then on the cards have shown it.

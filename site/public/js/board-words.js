@@ -249,6 +249,8 @@ export function answeredWords(answered, usable) {
 }
 // The same line while the step still waits for some of them.
 export const waitingWords = (left) => `Waiting for ${left} more ${left === 1 ? "answer" : "answers"}.`;
+// A step pressed while a message runs goes out when that one has ended.
+export const startsNext = (step) => `Step ${step} starts as soon as the assistant finishes this one.`;
 
 // "Larkspur Repairs", "Larkspur Repairs and Thriftwell Repairs", "A, B and C".
 export const listed = (names) => names.map((name, i, all) => (!i ? name : `${i === all.length - 1 ? " and " : ", "}${name}`)).join("");
