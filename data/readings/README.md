@@ -7,11 +7,20 @@ node scenario/readings.mjs                              # word matching
 OPENROUTER_API_KEY=... node scenario/readings.mjs       # the assistants too: 900 model calls or a few more, about $0.30
 ```
 
+| Dec 26, 2026, New York time | All three price lists right | Larkspur | Tamarack | Thriftwell |
+|---|---|---|---|---|
+| Word matching | **215** of 300 | 269 | 259 | 229 |
+| The three assistants, on `qwen/qwen3.8-flash` | **278** of 300 | 287 | 295 | 290 |
+
+One run, each question asked once. The assistants alone got 73 orders right, word matching alone got 10. Of the 22 orders the assistants got wrong, 8 are about fire-retardant material on a wall or a ceiling: the key counts it as plaster or drywall, and at least one assistant turned it down. 254 of the 300 orders differ in their words; counted once each, it is 171 against 233.
+
 | File | What it is |
 |---|---|
 | `sample-300.json` | The orders, in the order they were drawn. |
 | `rules.md` | How the key is marked. |
 | `key-300.json` | The right lines of every order. |
+| `result.json` | Both counts and every wrong answer. |
+| `answers.jsonl` | Every answer of the assistants. |
 
 The files come in this order, each in a commit of its own time: the price lists, the sample and the rules, the key, a run. The script runs nothing before there is a key, word matching neither, and nothing when the sample or a price list has changed since the key was written.
 

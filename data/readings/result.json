@@ -1,0 +1,1571 @@
+{
+  "model": "qwen/qwen3.8-flash",
+  "askedOn": "2026-12-26",
+  "usd": 0.2047,
+  "wordMatching": {
+    "right": 215,
+    "of": 300,
+    "bySide": {
+      "larkspur": 269,
+      "tamarack": 259,
+      "thriftwell": 229
+    },
+    "wrong": [
+      {
+        "id": "19401944",
+        "side": "larkspur",
+        "line": "plaster_paint",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE MACHANICAL VENT AT WEST WALL IN THE BATHROOM"
+      },
+      {
+        "id": "19401944",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE MACHANICAL VENT AT WEST WALL IN THE BATHROOM"
+      },
+      {
+        "id": "19401944",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE MACHANICAL VENT AT WEST WALL IN THE BATHROOM"
+      },
+      {
+        "id": "19366834",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE LAMINATED WOOD FLOOR IN THE 1ST ROOM FROM NORTH"
+      },
+      {
+        "id": "19510878",
+        "side": "larkspur",
+        "line": "plaster_paint",
+        "right": [
+          "decline"
+        ],
+        "order": "REPLACE WITH NEW THE MISSING ESCUTCHEON PLATE AT RISER AT WEST WALL AT CEILING IN THE BATHROOM"
+      },
+      {
+        "id": "19510878",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "decline"
+        ],
+        "order": "REPLACE WITH NEW THE MISSING ESCUTCHEON PLATE AT RISER AT WEST WALL AT CEILING IN THE BATHROOM"
+      },
+      {
+        "id": "19510878",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "handyman",
+          "decline"
+        ],
+        "order": "REPLACE WITH NEW THE MISSING ESCUTCHEON PLATE AT RISER AT WEST WALL AT CEILING IN THE BATHROOM"
+      },
+      {
+        "id": "19370198",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR THE ROOF SO THAT IT WILL NOT LEAK OVER THE CEILING IN THE 5TH ROOM FROM NORTH"
+      },
+      {
+        "id": "19370198",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR THE ROOF SO THAT IT WILL NOT LEAK OVER THE CEILING IN THE 5TH ROOM FROM NORTH"
+      },
+      {
+        "id": "19289126",
+        "side": "larkspur",
+        "line": "floors_tiles",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE ENAMEL PORCELAIN GLAZE AT BATHTUB IN THE BATHROOM"
+      },
+      {
+        "id": "19361293",
+        "side": "tamarack",
+        "line": "window_guards",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE SPRING BALANCE AT LOWER SASH WINDOW IN THE BATHROOM"
+      },
+      {
+        "id": "19361293",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE SPRING BALANCE AT LOWER SASH WINDOW IN THE BATHROOM"
+      },
+      {
+        "id": "19334398",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE CERAMIC FLOOR TILES AT PUBLIC HALL"
+      },
+      {
+        "id": "19356093",
+        "side": "larkspur",
+        "line": "plaster_paint",
+        "right": [
+          "doors_locks"
+        ],
+        "order": "REPLACE WITH NEW THE MISSING CLOSET DOORS AT WEST WALL IN THE 2ND ROOM FROM EAST"
+      },
+      {
+        "id": "19356093",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "doors"
+        ],
+        "order": "REPLACE WITH NEW THE MISSING CLOSET DOORS AT WEST WALL IN THE 2ND ROOM FROM EAST"
+      },
+      {
+        "id": "19356093",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "door_repair"
+        ],
+        "order": "REPLACE WITH NEW THE MISSING CLOSET DOORS AT WEST WALL IN THE 2ND ROOM FROM EAST"
+      },
+      {
+        "id": "19529687",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE BASE CABINET AT SINK IN THE KITCHEN"
+      },
+      {
+        "id": "19321240",
+        "side": "larkspur",
+        "line": "plaster_paint",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE MECHANICAL VENTILATION SYSTEM AT THE NORTH WALL IN THE KITCHENETTE"
+      },
+      {
+        "id": "19321240",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE MECHANICAL VENTILATION SYSTEM AT THE NORTH WALL IN THE KITCHENETTE"
+      },
+      {
+        "id": "19321240",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE MECHANICAL VENTILATION SYSTEM AT THE NORTH WALL IN THE KITCHENETTE"
+      },
+      {
+        "id": "19518767",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE REGROUT CERAMIC WALL TILES AT NORTH, SOUTH AND EAST WALLS IN THE BATHROOM"
+      },
+      {
+        "id": "19497022",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE WOOD FLOOR IN THE 1ST PRIVATE HALLWAY FROM EAST"
+      },
+      {
+        "id": "19400181",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE SPRING BALANCE AT LOWER SASH SOUTH 1 WINDOW AT WEST WALL IN THE 4TH ROOM FROM EAST"
+      },
+      {
+        "id": "19400181",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE SPRING BALANCE AT LOWER SASH SOUTH 1 WINDOW AT WEST WALL IN THE 4TH ROOM FROM EAST"
+      },
+      {
+        "id": "19466395",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE WINDOW FRAME AT EAST WALL IN THE 2ND ROOM FROM NORTH AT EAST"
+      },
+      {
+        "id": "19466395",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE WINDOW FRAME AT EAST WALL IN THE 2ND ROOM FROM NORTH AT EAST"
+      },
+      {
+        "id": "19497115",
+        "side": "thriftwell",
+        "line": "door_repair",
+        "right": [
+          "handyman"
+        ],
+        "order": "REMOVE DEVICE PREVENTING DOOR FROM BEING SELF-CLOSING KICKDOWN STOPPER INSTALLED AT FIRE DOOR SEPARATING SECTION NORTH AND SOUTH AT PUBLIC HALL"
+      },
+      {
+        "id": "19440775",
+        "side": "larkspur",
+        "line": "floors_tiles",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE PORCELAIN ENAMEL FINISH GLAZE AT BATHTUB IN THE BATHROOM"
+      },
+      {
+        "id": "19442186",
+        "side": "larkspur",
+        "line": "plaster_paint",
+        "right": [
+          "doors_locks"
+        ],
+        "order": "REFIT CLOSET DOOR AT 2ND CLOSET FROM NORTH AT WEST WALL IN THE PRIVATE HALLWAY"
+      },
+      {
+        "id": "19442186",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "doors"
+        ],
+        "order": "REFIT CLOSET DOOR AT 2ND CLOSET FROM NORTH AT WEST WALL IN THE PRIVATE HALLWAY"
+      },
+      {
+        "id": "19442186",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "door_repair"
+        ],
+        "order": "REFIT CLOSET DOOR AT 2ND CLOSET FROM NORTH AT WEST WALL IN THE PRIVATE HALLWAY"
+      },
+      {
+        "id": "19379583",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE CERAMIC FLOOR TILE AT PUBLIC HALL"
+      },
+      {
+        "id": "19479900",
+        "side": "larkspur",
+        "line": "plaster_paint",
+        "right": [
+          "cabinets"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE MIRROR AT MEDICINE AT THE WEST WALL IN THE BATHROOM"
+      },
+      {
+        "id": "19479900",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "small_carpentry"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE MIRROR AT MEDICINE AT THE WEST WALL IN THE BATHROOM"
+      },
+      {
+        "id": "19479900",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE MIRROR AT MEDICINE AT THE WEST WALL IN THE BATHROOM"
+      },
+      {
+        "id": "19368561",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE CERAMIC TILES AT FLOOR IN THE KITCHEN"
+      },
+      {
+        "id": "19504033",
+        "side": "larkspur",
+        "line": "plaster_paint",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE BASE BOARD AT EAST, AND NORTH WALLS IN THE 1ST ROOM FROM EAST AT NORTH"
+      },
+      {
+        "id": "19504033",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "small_carpentry"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE BASE BOARD AT EAST, AND NORTH WALLS IN THE 1ST ROOM FROM EAST AT NORTH"
+      },
+      {
+        "id": "19504033",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE BASE BOARD AT EAST, AND NORTH WALLS IN THE 1ST ROOM FROM EAST AT NORTH"
+      },
+      {
+        "id": "19505035",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE CERAMIC TILES AT FLOOR IN THE FOYER"
+      },
+      {
+        "id": "19168206",
+        "side": "larkspur",
+        "line": "floors_tiles",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE ENAMEL FINISH BY METHOD OF REGAZING AT BATHTUB IN THE BATHROOM"
+      },
+      {
+        "id": "19490692",
+        "side": "larkspur",
+        "line": "floors_tiles",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE PORCELAIN ENAMEL FINISH GLAZE AT BATHTUB IN THE BATHROOM"
+      },
+      {
+        "id": "19546100",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE WOOD FLOOR IN THE KITCHEN"
+      },
+      {
+        "id": "19514512",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR THE ROOF SO THAT IT WILL NOT LEAK OVER THE CEILING IN THE 2ND ROOM FROM EAST AT NORTH"
+      },
+      {
+        "id": "19514512",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR THE ROOF SO THAT IT WILL NOT LEAK OVER THE CEILING IN THE 2ND ROOM FROM EAST AT NORTH"
+      },
+      {
+        "id": "19370823",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE BOTOM OF SINK BASE CABINET IN THE KITCHEN"
+      },
+      {
+        "id": "19441806",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE COUNTER BALANCE AT LOWER SASH WINDOW AT 1ST WINDOW AT NORTH WALL IN THE 1ST ROOM FROM NORTH"
+      },
+      {
+        "id": "19441806",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE COUNTER BALANCE AT LOWER SASH WINDOW AT 1ST WINDOW AT NORTH WALL IN THE 1ST ROOM FROM NORTH"
+      },
+      {
+        "id": "19364857",
+        "side": "larkspur",
+        "line": "plaster_paint",
+        "right": [
+          "doors_locks"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE LATCH SET AND ITS ASSEMBLYS AT HOPPER DOOR AT WEST WALL AT PUBLIC HALL"
+      },
+      {
+        "id": "19364857",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "doors"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE LATCH SET AND ITS ASSEMBLYS AT HOPPER DOOR AT WEST WALL AT PUBLIC HALL"
+      },
+      {
+        "id": "19364857",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "door_repair"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE LATCH SET AND ITS ASSEMBLYS AT HOPPER DOOR AT WEST WALL AT PUBLIC HALL"
+      },
+      {
+        "id": "19528928",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE CERAMIC FLOOR TILES IN THE BATHROOM"
+      },
+      {
+        "id": "19429407",
+        "side": "larkspur",
+        "line": "cabinets",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE GLAZE AT TUB/SHOWER IN THE BATHROOM"
+      },
+      {
+        "id": "19366892",
+        "side": "larkspur",
+        "line": "floors_tiles",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE CAULKING AROUND BATHTUB IN THE BATHROOM"
+      },
+      {
+        "id": "19376925",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE VINYL TILES FLOOR IN THE KITCHENETTE"
+      },
+      {
+        "id": "19536922",
+        "side": "tamarack",
+        "line": "window_guards",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE GLASS PANE AT UPPER AND LOWER SASH WINDOW"
+      },
+      {
+        "id": "19536922",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE GLASS PANE AT UPPER AND LOWER SASH WINDOW"
+      },
+      {
+        "id": "19546896",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE SPRING BALANCE AT 1ST AND 2ND WINDOW LOWER SASH FROM SOUTH AT WEST WALL IN THE 4TH ROOM FROM EAST AT NORTH"
+      },
+      {
+        "id": "19546896",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE SPRING BALANCE AT 1ST AND 2ND WINDOW LOWER SASH FROM SOUTH AT WEST WALL IN THE 4TH ROOM FROM EAST AT NORTH"
+      },
+      {
+        "id": "19517578",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "SECURE THE LOOSE VINYL TILES AT FLOOR IN THE 2ND ROOM FROM NORTH"
+      },
+      {
+        "id": "19544179",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR THE ROOF SO THAT IT WILL NOT LEAK AT CEILING AT PUBLIC HALL"
+      },
+      {
+        "id": "19544179",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR THE ROOF SO THAT IT WILL NOT LEAK AT CEILING AT PUBLIC HALL"
+      },
+      {
+        "id": "19512949",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE CERAMIC TILES AT FLOOR IN THE BATHROOM"
+      },
+      {
+        "id": "19550806",
+        "side": "tamarack",
+        "line": "window_guards",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE CRACKED GLASS AT UPPER SASH, 2ND WINDOW FROM NORTH AT EAST IN THE 1ST ROOM FROM EAST"
+      },
+      {
+        "id": "19550806",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE CRACKED GLASS AT UPPER SASH, 2ND WINDOW FROM NORTH AT EAST IN THE 1ST ROOM FROM EAST"
+      },
+      {
+        "id": "19464655",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR THE ROOF SO THAT IT WILL NOT LEAK ABOVE CEILING AT ROOF BULKHEAD"
+      },
+      {
+        "id": "19464655",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR THE ROOF SO THAT IT WILL NOT LEAK ABOVE CEILING AT ROOF BULKHEAD"
+      },
+      {
+        "id": "19347507",
+        "side": "larkspur",
+        "line": "plaster_paint",
+        "right": [
+          "doors_locks",
+          "windows"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE WOOD CASING AT WEST AT SOUTH WALL IN THE 4TH ROOM FROM NORTH"
+      },
+      {
+        "id": "19347507",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "small_carpentry"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE WOOD CASING AT WEST AT SOUTH WALL IN THE 4TH ROOM FROM NORTH"
+      },
+      {
+        "id": "19347507",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "door_repair",
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE WOOD CASING AT WEST AT SOUTH WALL IN THE 4TH ROOM FROM NORTH"
+      },
+      {
+        "id": "19368589",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE SPRING BALANCE AT 2ND UPPER WINDOW SASH AT NORTH WALL IN THE 1ST ROOM FROM NORTH"
+      },
+      {
+        "id": "19368589",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE SPRING BALANCE AT 2ND UPPER WINDOW SASH AT NORTH WALL IN THE 1ST ROOM FROM NORTH"
+      },
+      {
+        "id": "19440838",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE WOOD FLOOR IN THE 1ST ROOM FROM NORTH AT WEST"
+      },
+      {
+        "id": "19335268",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE CERAMIC WALL TILES AT WEST AND NORTH WALLS IN THE BATHROOM"
+      },
+      {
+        "id": "19499201",
+        "side": "larkspur",
+        "line": "plaster_paint",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE ERODED MORTAR JOINTS BRICKS UNDERNEATH 6TH WINDOW FROM NORTH AT WEST EXTERIOR WALL"
+      },
+      {
+        "id": "19499201",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE ERODED MORTAR JOINTS BRICKS UNDERNEATH 6TH WINDOW FROM NORTH AT WEST EXTERIOR WALL"
+      },
+      {
+        "id": "19402566",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE WOOD FLOOR IN THE PRIVATE HALLWAY"
+      },
+      {
+        "id": "19491695",
+        "side": "larkspur",
+        "line": "plaster_paint",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE WOOD BASEBOARD AT SOUTH WALL IN THE KITCHEN"
+      },
+      {
+        "id": "19491695",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "small_carpentry"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE WOOD BASEBOARD AT SOUTH WALL IN THE KITCHEN"
+      },
+      {
+        "id": "19491695",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE WOOD BASEBOARD AT SOUTH WALL IN THE KITCHEN"
+      },
+      {
+        "id": "19494247",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE WOOD FLOOR TILES IN THE PRIVATE HALLWAY"
+      },
+      {
+        "id": "19539064",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "small_carpentry"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE WALL CABINET AT EAST IN THE KITCHEN"
+      },
+      {
+        "id": "19539064",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE WALL CABINET AT EAST IN THE KITCHEN"
+      },
+      {
+        "id": "19359373",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE LINOLEUM FLOORING TILES IN THE 1ST ROOM FROM NORTH"
+      },
+      {
+        "id": "19375699",
+        "side": "larkspur",
+        "line": "decline",
+        "right": [
+          "doors_locks"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE LATCH AT COMPACTOR CLOSET"
+      },
+      {
+        "id": "19375699",
+        "side": "tamarack",
+        "line": "decline",
+        "right": [
+          "doors"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE LATCH AT COMPACTOR CLOSET"
+      },
+      {
+        "id": "19375699",
+        "side": "thriftwell",
+        "line": "decline",
+        "right": [
+          "door_repair"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE LATCH AT COMPACTOR CLOSET"
+      },
+      {
+        "id": "19551611",
+        "side": "larkspur",
+        "line": "floors_tiles",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE PORCELAIN ENAMEL GLAZE AT BATHTUB IN THE 2ND BATHROOM FROM NORTH"
+      },
+      {
+        "id": "19270650",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE VINYL FLOOR TILES IN THE BATHROOM"
+      },
+      {
+        "id": "19415372",
+        "side": "tamarack",
+        "line": "flooring",
+        "right": [
+          "small_carpentry"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE WOOD STOOL AT 1ST WINDOW FROM WEST AT NORTH IN THE 2ND ROOM FROM EAST"
+      },
+      {
+        "id": "19415372",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE WOOD STOOL AT 1ST WINDOW FROM WEST AT NORTH IN THE 2ND ROOM FROM EAST"
+      },
+      {
+        "id": "19402691",
+        "side": "tamarack",
+        "line": "window_guards",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE COUNTER BALANCE AT LOWER SASH AT FIRE ESCAPE WINDOW IN THE 1ST ROOM FROM NORTH AT EAST"
+      },
+      {
+        "id": "19402691",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE COUNTER BALANCE AT LOWER SASH AT FIRE ESCAPE WINDOW IN THE 1ST ROOM FROM NORTH AT EAST"
+      },
+      {
+        "id": "19416072",
+        "side": "larkspur",
+        "line": "cabinets",
+        "right": [
+          "windows",
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE MAKE THE FIRE ESCAPE GATE OPENABLE IN THE BATHROOM"
+      },
+      {
+        "id": "19339672",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE SPRING BALANCE AT LOWER SASH WINDOW AT WEST WALL IN THE 2ND ROOM FROM NORTH"
+      },
+      {
+        "id": "19339672",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE SPRING BALANCE AT LOWER SASH WINDOW AT WEST WALL IN THE 2ND ROOM FROM NORTH"
+      },
+      {
+        "id": "19548913",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE FLOOR TILE IN THE 1ST ROOM FROM EAST"
+      },
+      {
+        "id": "19418346",
+        "side": "tamarack",
+        "line": "window_guards",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE LATCH AT FIRE ESCAPE WINDOW IN THE 1ST ROOM FROM EAST"
+      },
+      {
+        "id": "19418346",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE LATCH AT FIRE ESCAPE WINDOW IN THE 1ST ROOM FROM EAST"
+      },
+      {
+        "id": "19465547",
+        "side": "tamarack",
+        "line": "window_guards",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE COUNTERBALANCE AT UPPER WINDOW SASH, 4TH WINDOW AT WEST IN THE 3RD ROOM FROM NORTH"
+      },
+      {
+        "id": "19465547",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE COUNTERBALANCE AT UPPER WINDOW SASH, 4TH WINDOW AT WEST IN THE 3RD ROOM FROM NORTH"
+      },
+      {
+        "id": "19234589",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE VINYL FLOORING IN THE KITCHEN"
+      },
+      {
+        "id": "19500457",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR THE ROOF SO THAT IT WILL NOT LEAK OVER CEILING IN THE 2ND ROOM FROM EAST"
+      },
+      {
+        "id": "19500457",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR THE ROOF SO THAT IT WILL NOT LEAK OVER CEILING IN THE 2ND ROOM FROM EAST"
+      },
+      {
+        "id": "19466577",
+        "side": "larkspur",
+        "line": "floors_tiles",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE PORCELAIN ENAMEL GLAZE AT BATHTUB IN THE BATHROOM"
+      },
+      {
+        "id": "19534995",
+        "side": "larkspur",
+        "line": "plaster_paint",
+        "right": [
+          "windows"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE SPRING BALANCE AT LOWER SASH 2ND FROM WEST AT NORTH WALL IN THE 4TH ROOM FROM EAST"
+      },
+      {
+        "id": "19534995",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE SPRING BALANCE AT LOWER SASH 2ND FROM WEST AT NORTH WALL IN THE 4TH ROOM FROM EAST"
+      },
+      {
+        "id": "19534995",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE SPRING BALANCE AT LOWER SASH 2ND FROM WEST AT NORTH WALL IN THE 4TH ROOM FROM EAST"
+      },
+      {
+        "id": "19530835",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR THE ROOF SO THAT IT WILL NOT LEAK ABOVE CEILING IN THE PRIVATE HALLWAY"
+      },
+      {
+        "id": "19530835",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR THE ROOF SO THAT IT WILL NOT LEAK ABOVE CEILING IN THE PRIVATE HALLWAY"
+      },
+      {
+        "id": "19556907",
+        "side": "thriftwell",
+        "line": "door_repair",
+        "right": [
+          "handyman"
+        ],
+        "order": "REMOVE DEVICE PREVENTING DOOR FROM BEING SELF-CLOSING KICK STAND IN THE BOILER ROOM"
+      },
+      {
+        "id": "19489431",
+        "side": "larkspur",
+        "line": "decline",
+        "right": [
+          "floors_tiles"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE WOOD SUBFLOOR IN THE FOYER"
+      },
+      {
+        "id": "19345144",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE BASE CABINET AT SINK IN THE KITCHEN"
+      },
+      {
+        "id": "19321827",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE CERAMIC TILE AT EAST WALL AT PUBLIC HALL"
+      },
+      {
+        "id": "19417183",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR THE ROOF SO THAT IT WILL NOT LEAK AT CEILING IN THE 1ST ROOM FROM EAST AT SOUTH"
+      },
+      {
+        "id": "19417183",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR THE ROOF SO THAT IT WILL NOT LEAK AT CEILING IN THE 1ST ROOM FROM EAST AT SOUTH"
+      },
+      {
+        "id": "19466197",
+        "side": "larkspur",
+        "line": "plaster_paint",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE AIR VENTILATION SYSTEM AT WEST WALL IN THE 2ND ROOM FROM NORTH"
+      },
+      {
+        "id": "19466197",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE AIR VENTILATION SYSTEM AT WEST WALL IN THE 2ND ROOM FROM NORTH"
+      },
+      {
+        "id": "19466197",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE AIR VENTILATION SYSTEM AT WEST WALL IN THE 2ND ROOM FROM NORTH"
+      },
+      {
+        "id": "19493761",
+        "side": "tamarack",
+        "line": "window_guards",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE LOWER SASH GLASS PANE AT EAST WINDOW IN THE BATHROOM"
+      },
+      {
+        "id": "19493761",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE LOWER SASH GLASS PANE AT EAST WINDOW IN THE BATHROOM"
+      },
+      {
+        "id": "19489550",
+        "side": "larkspur",
+        "line": "plaster_paint",
+        "right": [
+          "floors_tiles"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE GROUT JOINTS AT THE EAST AND SOUTH WALLS IN THE BATHROOM"
+      },
+      {
+        "id": "19489550",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE GROUT JOINTS AT THE EAST AND SOUTH WALLS IN THE BATHROOM"
+      },
+      {
+        "id": "19439422",
+        "side": "larkspur",
+        "line": "floors_tiles",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE CAULK AROUND BATHTUB IN THE BATHROOM"
+      },
+      {
+        "id": "19338413",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE WOOD FLOOR IN THE 4TH ROOM FROM EAST"
+      },
+      {
+        "id": "19519131",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE WOOD FLOOR IN THE 3RD ROOM FROM NORTH"
+      },
+      {
+        "id": "19361630",
+        "side": "larkspur",
+        "line": "decline",
+        "right": [
+          "doors_locks"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE LATCH AND ITS ASSEMBLY AT COMPACTOR CHUTE AT COMPACTOR CLOSET AT PUBLIC HALL"
+      },
+      {
+        "id": "19361630",
+        "side": "tamarack",
+        "line": "decline",
+        "right": [
+          "doors"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE LATCH AND ITS ASSEMBLY AT COMPACTOR CHUTE AT COMPACTOR CLOSET AT PUBLIC HALL"
+      },
+      {
+        "id": "19361630",
+        "side": "thriftwell",
+        "line": "decline",
+        "right": [
+          "door_repair"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE LATCH AND ITS ASSEMBLY AT COMPACTOR CHUTE AT COMPACTOR CLOSET AT PUBLIC HALL"
+      },
+      {
+        "id": "19329397",
+        "side": "tamarack",
+        "line": "window_guards",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE SPRING BALANCE AT LOWER SASH AT WINDOW IN THE KITCHEN"
+      },
+      {
+        "id": "19329397",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE SPRING BALANCE AT LOWER SASH AT WINDOW IN THE KITCHEN"
+      },
+      {
+        "id": "19464799",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE CERAMIC TILES AT EAST WALL IN THE BATHROOM"
+      },
+      {
+        "id": "19498514",
+        "side": "larkspur",
+        "line": "plaster_paint",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE VENTILATION SYSTEM AT CEILING IN THE KITCHEN"
+      },
+      {
+        "id": "19498514",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE VENTILATION SYSTEM AT CEILING IN THE KITCHEN"
+      },
+      {
+        "id": "19498514",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE VENTILATION SYSTEM AT CEILING IN THE KITCHEN"
+      },
+      {
+        "id": "19397624",
+        "side": "tamarack",
+        "line": "window_guards",
+        "right": [
+          "decline"
+        ],
+        "order": "REFIT UPPER AND LOWER SASH 1ST WINDOW FROM EAST AT SOUTH IN THE 1ST ROOM FROM EAST"
+      },
+      {
+        "id": "19397624",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "REFIT UPPER AND LOWER SASH 1ST WINDOW FROM EAST AT SOUTH IN THE 1ST ROOM FROM EAST"
+      },
+      {
+        "id": "19253935",
+        "side": "larkspur",
+        "line": "floors_tiles",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE PORCELAIN GLAZE BY METHOD OF REGLAING THE BATHTUB, IN THE BATHROOM"
+      },
+      {
+        "id": "19285097",
+        "side": "larkspur",
+        "line": "floors_tiles",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE PORCELAIN ENAMEL FINISH GLAZE AT BATHTUB IN THE BATHROOM"
+      },
+      {
+        "id": "19540448",
+        "side": "thriftwell",
+        "line": "handyman",
+        "right": [
+          "decline"
+        ],
+        "order": "ABATE THE NUISANCE CONSISTING OF CHIPPED VINYL TILE AT FLOOR THAT IS CREATING A POTENTIAL TRIP HAZARD IN THE 3RD ROOM FROM EAST"
+      },
+      {
+        "id": "19516012",
+        "side": "larkspur",
+        "line": "plaster_paint",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE MAILBOX AT EAST WALL AT PUBLIC HALL"
+      },
+      {
+        "id": "19516012",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE MAILBOX AT EAST WALL AT PUBLIC HALL"
+      },
+      {
+        "id": "19516012",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE MAILBOX AT EAST WALL AT PUBLIC HALL"
+      }
+    ]
+  },
+  "assistants": {
+    "right": 278,
+    "of": 300,
+    "bySide": {
+      "larkspur": 287,
+      "tamarack": 295,
+      "thriftwell": 290
+    },
+    "wrong": [
+      {
+        "id": "19289126",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE ENAMEL PORCELAIN GLAZE AT BATHTUB IN THE BATHROOM"
+      },
+      {
+        "id": "19497115",
+        "side": "thriftwell",
+        "line": "door_repair",
+        "right": [
+          "handyman"
+        ],
+        "order": "REMOVE DEVICE PREVENTING DOOR FROM BEING SELF-CLOSING KICKDOWN STOPPER INSTALLED AT FIRE DOOR SEPARATING SECTION NORTH AND SOUTH AT PUBLIC HALL"
+      },
+      {
+        "id": "19439772",
+        "side": "tamarack",
+        "line": "decline",
+        "right": [
+          "walls_ceilings"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE FIRE RETARDANT MATERIAL AT CEILING AT PUBLIC HALL"
+      },
+      {
+        "id": "19358893",
+        "side": "larkspur",
+        "line": "decline",
+        "right": [
+          "plaster_paint"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE FIRE RETARDANT MATERIAL AT CEILING AT EAST SECTION AT PUBLIC HALL"
+      },
+      {
+        "id": "19358893",
+        "side": "thriftwell",
+        "line": "decline",
+        "right": [
+          "paint_and_patch"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE FIRE RETARDANT MATERIAL AT CEILING AT EAST SECTION AT PUBLIC HALL"
+      },
+      {
+        "id": "19328600",
+        "side": "larkspur",
+        "line": "decline",
+        "right": [
+          "plaster_paint"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE FIRE RETARDANT MATERIAL AT NORTH AND WEST WALLS. AT PUBLIC HALL STAIRS"
+      },
+      {
+        "id": "19504033",
+        "side": "larkspur",
+        "line": "floors_tiles",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE BASE BOARD AT EAST, AND NORTH WALLS IN THE 1ST ROOM FROM EAST AT NORTH"
+      },
+      {
+        "id": "19429407",
+        "side": "larkspur",
+        "line": "floors_tiles",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE GLAZE AT TUB/SHOWER IN THE BATHROOM"
+      },
+      {
+        "id": "19429407",
+        "side": "tamarack",
+        "line": "walls_ceilings",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE GLAZE AT TUB/SHOWER IN THE BATHROOM"
+      },
+      {
+        "id": "19501859",
+        "side": "larkspur",
+        "line": "decline",
+        "right": [
+          "plaster_paint"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE FIRE RETARDANT MATERIAL AT CEILING AT CELLAR"
+      },
+      {
+        "id": "19537859",
+        "side": "tamarack",
+        "line": "decline",
+        "right": [
+          "walls_ceilings"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE FIRE RETARDANT MATERIAL AT SOUTH AND EAST WALLS AT PUBLIC HALL STAIRS"
+      },
+      {
+        "id": "19389505",
+        "side": "tamarack",
+        "line": null,
+        "right": [
+          "doors"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE DOOR FRAME AT EAST WALL IN THE KITCHEN"
+      },
+      {
+        "id": "19335268",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE CERAMIC WALL TILES AT WEST AND NORTH WALLS IN THE BATHROOM"
+      },
+      {
+        "id": "19274066",
+        "side": "larkspur",
+        "line": "decline",
+        "right": [
+          "plaster_paint"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE FIRE RETARDING MATERIAL AT CEILING AT BULKHEAD AT PUBLIC HALL"
+      },
+      {
+        "id": "19274066",
+        "side": "thriftwell",
+        "line": "decline",
+        "right": [
+          "paint_and_patch"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE FIRE RETARDING MATERIAL AT CEILING AT BULKHEAD AT PUBLIC HALL"
+      },
+      {
+        "id": "19361879",
+        "side": "larkspur",
+        "line": "floors_tiles",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE 11TH CONCRETE TREAD FROM BOTTOM UP AT STAIRS AT SOUTH YARD"
+      },
+      {
+        "id": "19491695",
+        "side": "larkspur",
+        "line": "floors_tiles",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE WOOD BASEBOARD AT SOUTH WALL IN THE KITCHEN"
+      },
+      {
+        "id": "19416072",
+        "side": "larkspur",
+        "line": null,
+        "right": [
+          "windows",
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE MAKE THE FIRE ESCAPE GATE OPENABLE IN THE BATHROOM"
+      },
+      {
+        "id": "19350779",
+        "side": "larkspur",
+        "line": "decline",
+        "right": [
+          "plaster_paint"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE FIRE RETARDENT MATERIAL AT EAST WALL OF BULKHEAD"
+      },
+      {
+        "id": "19350779",
+        "side": "tamarack",
+        "line": "decline",
+        "right": [
+          "walls_ceilings"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE FIRE RETARDENT MATERIAL AT EAST WALL OF BULKHEAD"
+      },
+      {
+        "id": "19350779",
+        "side": "thriftwell",
+        "line": "decline",
+        "right": [
+          "paint_and_patch"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE FIRE RETARDENT MATERIAL AT EAST WALL OF BULKHEAD"
+      },
+      {
+        "id": "19418346",
+        "side": "larkspur",
+        "line": "doors_locks",
+        "right": [
+          "windows"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE LATCH AT FIRE ESCAPE WINDOW IN THE 1ST ROOM FROM EAST"
+      },
+      {
+        "id": "19556907",
+        "side": "thriftwell",
+        "line": "door_repair",
+        "right": [
+          "handyman"
+        ],
+        "order": "REMOVE DEVICE PREVENTING DOOR FROM BEING SELF-CLOSING KICK STAND IN THE BOILER ROOM"
+      },
+      {
+        "id": "19321827",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE CERAMIC TILE AT EAST WALL AT PUBLIC HALL"
+      },
+      {
+        "id": "19417858",
+        "side": "larkspur",
+        "line": "decline",
+        "right": [
+          "plaster_paint"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE FIRE RETARTENT MATERIAL AT SOUTH WALL AND CEILING AT PUBLIC HALL"
+      },
+      {
+        "id": "19417858",
+        "side": "thriftwell",
+        "line": "decline",
+        "right": [
+          "paint_and_patch"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE FIRE RETARTENT MATERIAL AT SOUTH WALL AND CEILING AT PUBLIC HALL"
+      },
+      {
+        "id": "19253935",
+        "side": "thriftwell",
+        "line": "paint_and_patch",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR OR REPLACE THE BROKEN OR DEFECTIVE PORCELAIN GLAZE BY METHOD OF REGLAING THE BATHTUB, IN THE BATHROOM"
+      },
+      {
+        "id": "19285097",
+        "side": "larkspur",
+        "line": "plaster_paint",
+        "right": [
+          "decline"
+        ],
+        "order": "REPAIR WITH SIMILAR MATERIAL THE BROKEN OR DEFECTIVE PORCELAIN ENAMEL FINISH GLAZE AT BATHTUB IN THE BATHROOM"
+      }
+    ]
+  }
+}
