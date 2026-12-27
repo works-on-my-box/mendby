@@ -1,0 +1,23 @@
+{
+  "readOn": "2026-12-27",
+  "notes": [
+    {
+      "name": "English",
+      "lang": "en",
+      "note": "After 1 on weekdays, never on Friday. Saturday morning is fine.",
+      "answer": "{\"rows\":[{\"quote\":\"After 1 on weekdays, never on Friday.\",\"days\":[\"Mon\",\"Tue\",\"Wed\",\"Thu\"],\"when\":\"after 13:00\",\"open\":true},{\"quote\":\"never on Friday.\",\"days\":[\"Fri\"],\"when\":\"any\",\"open\":false},{\"quote\":\"Saturday morning is fine.\",\"days\":[\"Sat\"],\"when\":\"morning\",\"open\":true}]}"
+    },
+    {
+      "name": "Español",
+      "lang": "es",
+      "note": "Entre semana después de la 1, el viernes no. El sábado por la mañana sí.",
+      "answer": "{\"rows\":[{\"quote\":\"Entre semana después de la 1\",\"days\":[\"Mon\",\"Tue\",\"Wed\",\"Thu\"],\"when\":\"after 13:00\",\"open\":true},{\"quote\":\"el viernes no\",\"days\":[\"Fri\"],\"when\":\"any\",\"open\":false},{\"quote\":\"El sábado por la mañana sí\",\"days\":[\"Sat\"],\"when\":\"morning\",\"open\":true}]}"
+    },
+    {
+      "name": "中文",
+      "lang": "zh",
+      "note": "平日下午一点以后可以，星期五不行。星期六上午可以。",
+      "answer": "{\"rows\":[{\"quote\":\"平日下午一点以后可以\",\"days\":[\"Mon\",\"Tue\",\"Wed\",\"Thu\"],\"when\":\"after 13:00\",\"open\":true},{\"quote\":\"星期五不行\",\"days\":[\"Fri\"],\"when\":\"any\",\"open\":false},{\"quote\":\"星期六上午可以\",\"days\":[\"Sat\"],\"when\":\"morning\",\"open\":true}]}"
+    }
+  ]
+}

@@ -540,7 +540,51 @@ body[data-plan="on"] :is(#assistant, #agent-app .drawer, #ns-log) { scroll-margi
   body[data-plan="on"] #board[data-order="door"] #tenant-card .party { padding-left: 98px; padding-right: 14px; }
   body[data-plan="on"] #board[data-order="door"] #tenant-card .party::before { left: 16px; }
 }
+/* ---- the tenant's turn ----
+   The yes before it was the owner's: what stands behind the tenant's own window, and the card that opens it, have the colour of that page, and
+   a note like the one there. */
+body[data-plan="on"] #dock .window-card[data-door], #board #now[data-tenant] { padding-right: 30px; border-color: #5a3d6b; background: #5a3d6b; color: #fff; }
+body[data-plan="on"][data-scene="door"] #board #now[data-tenant] { padding-right: 176px; }
+body[data-plan="on"][data-scene="door"] #board #now[data-tenant]::before { content: none; }
+#now[data-tenant] .now-line { color: inherit; }
+#board #now[data-tenant] .now-act button { min-height: 44px; padding: 3px 13px 0; border: 1.5px solid var(--edge); border-radius: 8px; background: var(--surface); font-size: 15px; font-weight: 700; box-shadow: none; }
+#board #now[data-tenant] .now-act button:hover { background: var(--soft); }
+body[data-plan="on"] #dock .window-card[data-door] > :is(.consent-title, .consent-gets) { margin-right: 112px; }
+body[data-plan="on"] #dock .window-card[data-door]::after, body[data-plan="on"][data-scene="door"] #board #now[data-tenant]::after { right: 20px; top: 24px; width: 124px; height: 108px; margin-top: 0; pointer-events: none; background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 112'%3E%3Cg transform='rotate(5 64 56)'%3E%3Cpath d='M20 10h88v78l-16 14H20z' fill='%23ffe98a'/%3E%3Cpath d='M108 88H92v14z' fill='%23d9bd4e'/%3E%3Cg stroke='%2314201b' stroke-width='4' stroke-linecap='round'%3E%3Cpath d='M33 32h54M33 52h62M33 72h36'/%3E%3C/g%3E%3Cg stroke='%235a3d6b' stroke-width='5'%3E%3Cpath d='M31 40h42M31 60h52'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E"); }
+#dock .window-card[data-door] .consent-gets { margin-top: 12px; }
+#dock .card-blocked { margin: 14px 0 0; padding: 9px 12px 6px; border-radius: 6px; background: #ffe98a; color: var(--ink); font-size: 15px; font-weight: 600; line-height: 1.4; }
+.card-blocked:empty { display: none; }
+/* The answers come to the door one after the other. */
+@keyframes answer { from { transform: translateY(7px); opacity: 0.3; } }
+body[data-plan="on"][data-scene="door"] #tenant-card .chip:is(.answer-yes, .answer-no) { animation: answer 0.35s ease-out backwards; }
+body[data-plan="on"][data-scene="door"] #tenant-card .chip:nth-child(2) { animation-delay: 0.3s; }
+body[data-plan="on"][data-scene="door"] #tenant-card .chip:nth-child(n + 3) { animation-delay: 0.6s; }
+body[data-plan="on"][data-scene="door"] #tenant-card .answer-yes { border-color: var(--yes); background: var(--yes-bg); font-weight: 700; }
+/* What else there is to the answers stands in the row for good, a moment later. */
+body[data-plan="on"][data-scene="door"] #tenant-card :is(.detail, .s-took) { display: none; }
+.j-by { display: block; margin-top: 3px; font-weight: 600; color: #5a3d6b; }
+/* The recorded run shows what that window had. */
+body[data-plan="on"] #dock .example-window[data-door] { border-color: #5a3d6b; }
+.example-window[data-door] .ew-frame { border-color: #5a3d6b; font-size: 15px; }
+.ew-frame .ew-note { padding: 9px 12px 6px; border-left: 5px solid #5a3d6b; background: #ffe98a; font-size: 17px; font-weight: 600; line-height: 1.4; }
+.ew-note mark { background: linear-gradient(transparent 84%, #5a3d6b 84%); color: inherit; }
+.ew-rows { margin: 0 0 10px; padding: 0; list-style: none; font-size: 15px; line-height: 1.5; }
+.ew-rows i { font-style: normal; color: var(--muted); }
+@media (min-width: 1024px) {
+  /* As high as the owner's card before it and the scene after it, and a little more: the door under it stays where it is. */
+  body[data-plan="on"][data-scene="door"] #board #now:not([hidden]), body[data-plan="on"][data-card="tenant"] #dock :is(.consent, .window-card) { min-height: 262px; }
+}
+@media (max-width: 699px) {
+  body[data-plan="on"] #dock .window-card[data-door] { min-height: calc(var(--card-high) + var(--more)); padding-right: 18px; }
+  body[data-plan="on"] #dock .window-card[data-door] > :is(.consent-title, .consent-gets) { margin-right: 0; }
+  body[data-plan="on"] #dock .window-card[data-door]::after { position: static; flex: 1 1 100%; width: auto; height: 84px; margin: 18px 0 0; }
+  body[data-plan="on"] #dock .window-card[data-door] > button:not([data-main]) { flex: 1 1 100%; margin-top: 12px; }
+  body[data-plan="on"][data-scene="door"] #board #now[data-tenant] { padding-right: 18px; }
+  body[data-plan="on"][data-scene="door"] #board #now[data-tenant]::after { top: auto; right: 50%; bottom: 30px; width: 132px; height: 114px; margin: 0 -66px 0 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  #tenant-card .chip { animation: none !important; }
   .mode[data-mode="live"]::before, body[data-plan] #board #now::before, body[data-plan] #board #now > *, body[data-plan] #dock :is(.consent, .window-card, .example-window) > *, .j-lines li:last-child { animation: none !important; }
   #yeses li, #yeses li::before, body[data-plan="on"] #board .party.sheet::before { transition: none !important; }
 }

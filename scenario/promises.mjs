@@ -175,7 +175,7 @@ export function promiseCases(h) {
       if (live) await page.click("#run-order");
       else await page.evaluate(() => { location.hash = "#recorded-run"; });
       const out = [];
-      const thrice = async (what, selector, then) => {
+      const thrice = async (what, selector, then, later = true) => {
         const button = page.locator(selector).first();
         await button.scrollIntoViewIfNeeded();
         const { x, y, width, height } = await button.boundingBox();
@@ -185,7 +185,7 @@ export function promiseCases(h) {
         await waitsFor(page, then);
         // Later on it is a press of whatever stands there by then, and of a link too; of a decision never.
         pressed = "";
-        await page.touchscreen.tap(...at);
+        if (later) await page.touchscreen.tap(...at);
         await page.waitForTimeout(900);
         const seen = await page.evaluate(async () => {
           const { Board } = await import("/js/board.js");
@@ -198,7 +198,7 @@ export function promiseCases(h) {
       await waitsFor(page, "card");
       const one = await thrice("Allow all 3", '#board .consent [data-d="all"]', "limit");
       const two = await thrice("Set limit", '#board [data-choice="limit"]', "card");
-      const three = await thrice("the tenant's Allow", '#board .consent [data-d="allow"]', "confirm");
+      const three = await thrice("the tenant's Allow", '#board .consent [data-d="allow"]', "confirm", live); // the recording shows the tenant's window for seconds first: a press after that is meant for Book this visit
       const four = await thrice("step 3", '#board [data-step="3"]', "card");
       return [
         ...out.map(([what, seen, ok]) => [`${what} pressed on one spot again and again: ${JSON.stringify(seen)}`, ok]),

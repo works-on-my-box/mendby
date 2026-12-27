@@ -48,9 +48,9 @@ test("the bar of the working screen: live or recorded, never both in words that 
 
 test("the first screen: what the site is for, the one button and the way to the recording, the address and the stage", () => {
   const hero = /<div class="hero">([^]*?)<div class="wrap layout">/.exec(index)[1];
-  const parts = ['class="topbar"', '<h1 id="intro-heading">The city ordered the repair. It still needs three yeses.</h1>',
-    "<p class=\"hero-sub when-open\">Each open violation waits for the owner's budget, a licensed contractor and the tenant's open door. Mendby gets the three yeses from separate websites.</p>",
-    'id="run-order"', '<span class="cta-live">Run this order live</span>', '<span class="cta-recorded">Watch the recorded run</span>', '<span class="cta-live">about a minute · you press Allow · no API key, no account</span>',
+  const parts = ['class="topbar"', '<h1 id="intro-heading">The city ordered the repair. Three yeses book the visit.</h1>',
+    "<p class=\"hero-sub when-open\">One each from the owner, a contractor and the tenant. Each contractor's AI assistant matches the order to its own price list, the tenant's page reads the tenant's note, code picks the time.</p>",
+    'id="run-order"', '<span class="cta-live">Run this order live</span>', '<span class="cta-recorded">Watch the recorded run</span>', '<span class="cta-live">about two minutes · no API key, no account</span>',
     "Today's share of the trial model is used up. ", "No AI model is connected. ", "Connect your own AI provider to run it live.", '<button type="button" id="watch-recording" class="cta-live">or watch the recording play by itself</button>',
     '<label for="q">Owner or tenant of a New York City rental: type the address.</label>', 'id="q"', 'id="run-again"', 'id="stage"'];
   const at = parts.map((part) => hero.indexOf(part));

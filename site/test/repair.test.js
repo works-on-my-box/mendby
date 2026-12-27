@@ -2880,7 +2880,7 @@ test("the about page and the foot: every link of the foot leads to a part of the
     assert.match(foot, /not affiliated with the City of New York, HPD or DCWP\. Nothing here is legal advice/);
   }
   const points = (id) => new RegExp(`<section id="${id}"[^]*?</section>`).exec(about)[0].match(/<li>/g).length;
-  assert.deepEqual(["how-it-works", "real-and-sample", "your-home", "privacy", "for-contractors"].map(points), [5, 10, 5, 13 + 3, 6]);
+  assert.deepEqual(["how-it-works", "real-and-sample", "your-home", "privacy", "for-contractors"].map(points), [5, 10, 5, 14 + 3, 6]);
   assert.ok(about.includes(`<p>Source: <a href="${config.repoUrl}">`) && about.includes(`<p>Contact: <a href="${config.contact}">`));
 });
 

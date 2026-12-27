@@ -697,17 +697,17 @@ test("a receipt too large to check is refused before anything in it is worked ou
   assert.equal((await page(made.cases[0].text.padEnd(65_536), made.cases[0].sha256, { keysFor: keysOf(made.keys) })).tone, "yes");
 });
 
-test("what nobody signs is said in the same words on the check page and in the README, and the README says to record the example run again", async () => {
+test("what nobody signs is said in the same words on the check page and in docs/limits.md, and docs/put-online.md says to record the example run again", async () => {
   const NOBODY = "Nobody signs the address, the violation, the owner's terms or the license status: someone who edits a receipt can change them and the signatures still fit.";
   const html = await readFile(path.join(OUT, "public/verify/index.html"), "utf8");
-  const readme = await readFile(new URL("../../README.md", import.meta.url), "utf8");
+  const [limits, online] = await Promise.all(["limits", "put-online"].map((name) => readFile(new URL(`../../docs/${name}.md`, import.meta.url), "utf8")));
   assert.ok(/<p class="verify-how">([^<]*)<\/p>/.exec(html)[1].includes(NOBODY));
-  assert.ok(readme.includes(NOBODY));
-  assert.match(readme, /With its offer a contractor signs [^.;]+, how long a visit takes and when the work is finished, [^.;]+; it is not told the address\. The tenant's page signs its yes and no for the times and the longest visit its yes covers, and nothing about the apartment or the violation\. Nobody signs /);
-  assert.ok(readme.includes(`${NOBODY} When a visit is booked, the contractor picked gets the address, the apartment and the violation, and signs them in the booking together with the receipt's hash: a receipt edited after that no longer fits its booking.`));
-  for (const text of [html, readme]) assert.doesNotMatch(text, /Nobody signs the license status/);
-  assert.ok(readme.includes("make each site's own signing key with `node parties/make-key.mjs ../mendby-private/<id>`. The example run is signed with the keys of our sites: "
-    + "record it again with `--party-keys` ([site/README.md](site/README.md)), or its receipt does not check out on your copy."));
+  assert.ok(limits.includes(NOBODY));
+  assert.match(limits, /With its offer a contractor signs [^.;]+, how long a visit takes and when the work is finished, [^.;]+; it is not told the address\. The tenant's page signs its yes and no for the times and the longest visit its yes covers, and nothing about the apartment or the violation\. Nobody signs /);
+  assert.ok(limits.includes(`${NOBODY} When a visit is booked, the contractor picked gets the address, the apartment and the violation, and signs them in the booking together with the receipt's hash: a receipt edited after that no longer fits its booking.`));
+  for (const text of [html, limits]) assert.doesNotMatch(text, /Nobody signs the license status/);
+  assert.ok(online.includes("make each site's own signing key with `node parties/make-key.mjs ../mendby-private/<id>`. The example run is signed with the keys of our sites: "
+    + "record it again with `--party-keys` ([site/README.md](../site/README.md)), or its receipt does not check out on your copy."));
 });
 
 test("no hash given, a hash of another receipt, another format, and what is no receipt at all", async () => {

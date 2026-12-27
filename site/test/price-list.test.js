@@ -83,7 +83,7 @@ test("a price is only a number of dollars; a line needs a name; a blank row is n
 test("the saved party.json builds a contractor's site, whose own assistant has the rules and the action that the page gives the model", async () => {
   const { party } = partyOf(lines(STRANGE));
   const temp = await mkdtemp(path.join(os.tmpdir(), "price-list-"));
-  for (const part of ["accord", "parties", "site/public/js", "site.config.json", "package.json"]) await cp(path.join(ROOT, part), path.join(temp, part), { recursive: true });
+  for (const part of ["accord", "parties", "site/lib", "site/public/js", "site.config.json", "package.json"]) await cp(path.join(ROOT, part), path.join(temp, part), { recursive: true });
   const own = path.join(temp, "parties/sites", party.id);
   await mkdir(path.join(own, "private"), { recursive: true });
   await writeFile(path.join(own, "party.json"), `${JSON.stringify(party, null, 2)}\n`);

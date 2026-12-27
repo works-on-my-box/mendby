@@ -160,7 +160,8 @@ try {
           throw error;
         }
       }
-      await page.waitForFunction(() => !window.playback.busy && !document.querySelector("#board .consent"));
+      // In a recording with the tenant's window that stands for five seconds.
+      await page.waitForFunction(() => !window.playback.busy && !document.querySelector("#board .consent"), null, { timeout: 12_000 });
     }
     await page.locator("#now .now-ref", { hasText: " · example" }).waitFor({ state: "visible" });
     assert.match(await page.locator("#board").getAttribute("data-receipt"), /^[a-f0-9]{64}$/);

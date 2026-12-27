@@ -1,0 +1,1050 @@
+{
+  "model": "qwen/qwen3.8-flash",
+  "usd": 0.0126,
+  "mark": {
+    "right": 570,
+    "falseYes": 6
+  },
+  "plainWords": {
+    "right": 325,
+    "of": 600,
+    "falseYes": 24,
+    "falseNo": 251,
+    "wholeNotes": 3,
+    "notes": 120,
+    "byLang": {
+      "en": 75,
+      "es": 50,
+      "zh": 50,
+      "ru": 50,
+      "bn": 50,
+      "ht": 50
+    },
+    "wrong": [
+      {
+        "id": "t01-es",
+        "times": [
+          "2026-12-30T15:00",
+          "2027-01-05T09:00",
+          "2027-01-06T15:00"
+        ],
+        "note": "Buenos días. Se ha atascado la persiana del salón. Los lunes no venga, por favor, que no hay nadie en todo el día. Los martes y los viernes estoy por la mañana, y los miércoles a partir de la una de la tarde. Gracias."
+      },
+      {
+        "id": "t01-zh",
+        "times": [
+          "2026-12-30T15:00",
+          "2027-01-05T09:00",
+          "2027-01-06T15:00"
+        ],
+        "note": "师傅您好，厨房水龙头一直漏水。周二、周五上午家里有人，周三要下午一点以后再来。周一全天没人，千万别跑空。谢谢！"
+      },
+      {
+        "id": "t01-ru",
+        "times": [
+          "2026-12-30T15:00",
+          "2027-01-05T09:00",
+          "2027-01-06T15:00"
+        ],
+        "note": "Здравствуйте! По вторникам и пятницам приходите утром, до двенадцати. По средам — с часу дня и позже, в любое время. А вот по понедельникам не приходите совсем: я отсыпаюсь после ночной смены, дверь никто не откроет."
+      },
+      {
+        "id": "t01-bn",
+        "times": [
+          "2026-12-30T15:00",
+          "2027-01-05T09:00",
+          "2027-01-06T15:00"
+        ],
+        "note": "ভাই, সোমবার একদম আসবেন না, সারাদিন বাসায় কেউ থাকে না। মঙ্গলবার আর শুক্রবার সকালে আসতে পারেন, বারোটার আগে। বুধবার হলে দুপুর একটা থেকে, তারপর যেকোনো সময়।"
+      },
+      {
+        "id": "t01-ht",
+        "times": [
+          "2026-12-30T15:00",
+          "2027-01-05T09:00",
+          "2027-01-06T15:00"
+        ],
+        "note": "Bonjou mesye. Le lendi pa vini ditou, m ap travay tout jounen an. Le madi ak le vandredi, pase nan maten. Le mèkredi, ou ka vini apati inè nan apremidi, nenpòt lè apre sa."
+      },
+      {
+        "id": "t02-en",
+        "times": [
+          "2027-01-04T09:00",
+          "2027-01-05T14:00"
+        ],
+        "note": "I work from home, so any weekday is fine, Monday to Friday, between 10 am and 2 pm. Ring twice, I might have my headphones on."
+      },
+      {
+        "id": "t02-es",
+        "times": [
+          "2026-12-30T12:00",
+          "2027-01-07T11:00"
+        ],
+        "note": "Hola, cualquier día entre semana, de lunes a viernes, me viene bien de 10 de la mañana a 2 de la tarde. Es cuando los niños están en el cole y se puede trabajar tranquilo."
+      },
+      {
+        "id": "t02-zh",
+        "times": [
+          "2026-12-30T12:00",
+          "2027-01-07T11:00"
+        ],
+        "note": "工作日（周一到周五）上午十点到下午两点都可以上门，我在家办公，按门铃就行。"
+      },
+      {
+        "id": "t02-ru",
+        "times": [
+          "2026-12-30T12:00",
+          "2027-01-07T11:00"
+        ],
+        "note": "Кран на кухне всё капает и капает. Мама дома каждый будний день, с понедельника по пятницу, и впустит вас с 10 утра до 2 часов дня. Она вас очень ждёт!"
+      },
+      {
+        "id": "t02-bn",
+        "times": [
+          "2026-12-30T12:00",
+          "2027-01-07T11:00"
+        ],
+        "note": "রান্নাঘরের সিঙ্ক আটকে আছে, পানি নামে না। সোম থেকে শুক্র প্রতিদিন সকাল দশটা থেকে দুপুর দুইটা পর্যন্ত আমি বাসায় থাকি, তখন এলেই দরজা খুলে দেব।"
+      },
+      {
+        "id": "t02-ht",
+        "times": [
+          "2026-12-30T12:00",
+          "2027-01-07T11:00"
+        ],
+        "note": "Soti lendi rive vandredi, manman m lakay la chak jou depi dizè nan maten jiska dezè nan apremidi. Se li k ap louvri pou ou. Twalèt la ap koule, mèsi davans."
+      },
+      {
+        "id": "t03-en",
+        "times": [
+          "2027-01-01T14:00",
+          "2027-01-12T16:00"
+        ],
+        "note": "Come on a Monday, a Wednesday or a Saturday. Someone's home all day long on those days, so pick whatever hour suits you."
+      },
+      {
+        "id": "t03-es",
+        "times": [
+          "2027-01-02T14:00",
+          "2027-01-02T15:00",
+          "2027-01-02T17:00"
+        ],
+        "note": "Los lunes, los miércoles y los sábados, a la hora que quiera: mi madre está en casa todo el día y le abre ella."
+      },
+      {
+        "id": "t03-zh",
+        "times": [
+          "2027-01-02T14:00",
+          "2027-01-02T15:00",
+          "2027-01-02T17:00"
+        ],
+        "note": "周六、周一、周三全天都有人在，您哪个点方便就哪个点来，不用提前打招呼。"
+      },
+      {
+        "id": "t03-ru",
+        "times": [
+          "2027-01-02T14:00",
+          "2027-01-02T15:00",
+          "2027-01-02T17:00"
+        ],
+        "note": "Открою в любое время по понедельникам, средам и субботам. Хоть с утра, хоть вечером: в эти дни я работаю из дома и никуда не выхожу."
+      },
+      {
+        "id": "t03-bn",
+        "times": [
+          "2027-01-02T14:00",
+          "2027-01-02T15:00",
+          "2027-01-02T17:00"
+        ],
+        "note": "সোমবার, বুধবার আর শনিবার আমার কাজ থাকে না, সারাদিন ঘরেই থাকি। এই তিন দিনের যখন খুশি চলে আসুন।"
+      },
+      {
+        "id": "t03-ht",
+        "times": [
+          "2027-01-02T14:00",
+          "2027-01-02T15:00",
+          "2027-01-02T17:00"
+        ],
+        "note": "Mwen pa travay le lendi, le mèkredi ak le samdi, kidonk mwen lakay mwen tout jounen an. Vini lè ou vle nan twa jou sa yo."
+      },
+      {
+        "id": "t04-en",
+        "times": [
+          "2027-01-04T15:00",
+          "2027-01-08T12:00"
+        ],
+        "note": "The bedroom radiator is stone cold. I'm home all day on Tuesdays and Saturdays, come whenever. Mondays, Wednesdays and Fridays I get back from work at 4, so any time from 4 pm on works too."
+      },
+      {
+        "id": "t04-es",
+        "times": [
+          "2027-01-09T17:00",
+          "2027-01-11T16:00"
+        ],
+        "note": "Trabajo en una panadería y los lunes, miércoles y viernes no llego a casa hasta las 4 de la tarde; de esa hora en adelante, venga cuando quiera. Los martes y los sábados libro, así que estoy todo el día."
+      },
+      {
+        "id": "t04-zh",
+        "times": [
+          "2027-01-09T17:00",
+          "2027-01-11T16:00"
+        ],
+        "note": "我周二和周六休息，整天都在家，随时来。周一、周三、周五要上班，下午四点才到家，四点以后几点来都行。暖气片一点都不热，麻烦您了。"
+      },
+      {
+        "id": "t04-ru",
+        "times": [
+          "2027-01-09T17:00",
+          "2027-01-11T16:00"
+        ],
+        "note": "По вторникам и субботам у меня выходной, сижу дома целый день, приходите когда удобно. А по понедельникам, средам и пятницам я только с работы, поэтому жду с четырёх часов дня и позже, можно и вечером."
+      },
+      {
+        "id": "t04-bn",
+        "times": [
+          "2027-01-09T17:00",
+          "2027-01-11T16:00"
+        ],
+        "note": "শনিবার আর মঙ্গলবার করে সারাদিন বাসায় থাকি, যখন ইচ্ছা আসবেন। সোম, বুধ ও শুক্রবার কাজ থেকে ফিরি, তাই বিকেল চারটা থেকে আসুন, তার পরে যত দেরিই হোক অসুবিধা নেই।"
+      },
+      {
+        "id": "t04-ht",
+        "times": [
+          "2027-01-09T17:00",
+          "2027-01-11T16:00"
+        ],
+        "note": "Chak madi ak chak samdi mwen lakay mwen tout jounen an, pase nenpòt lè. Chak lendi, mèkredi ak vandredi, se apre travay mwen: vini apati katrè nan apremidi, menm si li ta."
+      },
+      {
+        "id": "t05-en",
+        "times": [
+          "2027-01-03T11:00"
+        ],
+        "note": "Afternoons are best for us: Wednesday, Thursday, Saturday or Sunday, any time from noon to 5. Fridays are out completely, please don't come then. The dog is loud but harmless."
+      },
+      {
+        "id": "t05-es",
+        "times": [
+          "2026-12-30T13:00",
+          "2026-12-31T14:00",
+          "2027-01-03T14:00"
+        ],
+        "note": "Los viernes, descartados: no abrimos en todo el día. Miércoles, jueves, sábados y domingos sí, por la tarde, entre las 12 y las 5. Es por el enchufe de la cocina, que echa chispas. ¡Cuidado!"
+      },
+      {
+        "id": "t05-zh",
+        "times": [
+          "2026-12-30T13:00",
+          "2026-12-31T14:00",
+          "2027-01-03T14:00"
+        ],
+        "note": "周五不行，一整天都没人开门。周三、周四、周六、周日可以，下午来，十二点到五点之间。家里老人耳朵背，敲门请大声一点。"
+      },
+      {
+        "id": "t05-ru",
+        "times": [
+          "2026-12-30T13:00",
+          "2026-12-31T14:00",
+          "2027-01-03T14:00"
+        ],
+        "note": "Уважаемый мастер! Каждую неделю мы дома днём, с 12 до 5, в среду, четверг и оба выходных. По пятницам, пожалуйста, никого не присылайте: весь день закрыто."
+      },
+      {
+        "id": "t05-bn",
+        "times": [
+          "2026-12-30T13:00",
+          "2026-12-31T14:00",
+          "2027-01-03T14:00"
+        ],
+        "note": "শুক্রবার আমরা সারাদিন মসজিদে আর আত্মীয়ের বাসায় থাকি, ওইদিন আসবেন না। বুধ, বৃহস্পতি, শনি আর রবিবার আসুন, দুপুর বারোটা থেকে বিকেল পাঁচটার মধ্যে।"
+      },
+      {
+        "id": "t05-ht",
+        "times": [
+          "2026-12-30T13:00",
+          "2026-12-31T14:00",
+          "2027-01-03T14:00"
+        ],
+        "note": "Tanpri pa voye pèsonn le vandredi, kay la fèmen tout jounen an. Chak mèkredi, jedi, samdi ak dimanch, n ap tann ou nan apremidi, ant midi ak senkè."
+      },
+      {
+        "id": "t06-en",
+        "times": [
+          "2027-01-10T16:00"
+        ],
+        "note": "I work nights and sleep in, so please not before 11. From 11 am on I'll open the door on a Monday, Tuesday, Thursday or Friday. Wednesday is no good at all, I'm at my mother's all day."
+      },
+      {
+        "id": "t06-es",
+        "times": [
+          "2027-01-04T14:00",
+          "2027-01-04T15:00"
+        ],
+        "note": "Hago turno de noche y duermo hasta tarde. Puede venir de las 11 de la mañana en adelante los lunes, martes, jueves y viernes. Los miércoles no, a ninguna hora, que paso el día entero en el hospital con mi padre."
+      },
+      {
+        "id": "t06-zh",
+        "times": [
+          "2027-01-04T14:00",
+          "2027-01-04T15:00"
+        ],
+        "note": "我是上夜班的，早上要补觉，麻烦上午十一点以后再来。周一、周二、周四、周五都行，十一点往后不管几点我都在。周三一整天都不在家，别来。"
+      },
+      {
+        "id": "t06-ru",
+        "times": [
+          "2027-01-04T14:00",
+          "2027-01-04T15:00"
+        ],
+        "note": "С 11 утра и в любое время позже мы дома все будни, кроме среды. По средам целый день возим бабушку на процедуры, так что не приходите."
+      },
+      {
+        "id": "t06-bn",
+        "times": [
+          "2027-01-04T14:00",
+          "2027-01-04T15:00"
+        ],
+        "note": "বুধবার বাদ দিয়ে সোম থেকে শুক্র যেকোনো দিন সকাল এগারোটা থেকে আসতে পারেন, সন্ধ্যা হয়ে গেলেও সমস্যা নেই। বুধবার সারাদিন আম্মাকে নিয়ে হাসপাতালে থাকি, ঘরে কেউ থাকে না, আসবেন না।"
+      },
+      {
+        "id": "t06-ht",
+        "times": [
+          "2027-01-04T14:00",
+          "2027-01-04T15:00"
+        ],
+        "note": "Lendi, madi, jedi ak vandredi, mwen la apati onzè nan maten, epi ou ka pase nenpòt lè apre sa. Mèkredi menm, pa vini: chak semèn se jou legliz mwen, mwen deyò tout jounen an."
+      },
+      {
+        "id": "t07-en",
+        "times": [
+          "2027-01-12T09:00"
+        ],
+        "note": "Tuesdays and Saturdays, 11 am to 4 pm. That's when I can let you in. The leak is under the bathroom sink, bring a bucket!"
+      },
+      {
+        "id": "t07-es",
+        "times": [
+          "2027-01-05T12:00",
+          "2027-01-09T11:00",
+          "2027-01-09T12:00"
+        ],
+        "note": "Para lo del calentador: los martes o los sábados, entre las 11 de la mañana y las 4 de la tarde. Otro día no puedo, lo siento."
+      },
+      {
+        "id": "t07-zh",
+        "times": [
+          "2027-01-05T12:00",
+          "2027-01-09T11:00",
+          "2027-01-09T12:00"
+        ],
+        "note": "修热水器的师傅：每周二或周六，上午十一点到下午四点之间来，我给您开门。别的日子家里没人。"
+      },
+      {
+        "id": "t07-ru",
+        "times": [
+          "2027-01-05T12:00",
+          "2027-01-09T11:00",
+          "2027-01-09T12:00"
+        ],
+        "note": "Вторник или суббота, с одиннадцати утра до четырёх дня. В эти часы я каждую неделю на месте и открою."
+      },
+      {
+        "id": "t07-bn",
+        "times": [
+          "2027-01-05T12:00",
+          "2027-01-09T11:00",
+          "2027-01-09T12:00"
+        ],
+        "note": "শনিবার অথবা মঙ্গলবার আসেন, সকাল ১১টা থেকে বিকাল ৪টার ভেতরে। প্রতি সপ্তাহেই এই দুই দিন এই সময়টা ফাঁকা রাখি।"
+      },
+      {
+        "id": "t07-ht",
+        "times": [
+          "2027-01-05T12:00",
+          "2027-01-09T11:00",
+          "2027-01-09T12:00"
+        ],
+        "note": "Chofaj la pa mache ditou, timoun yo frèt. M ap louvri pou ou le madi ak le samdi, ant 11è nan maten ak 4è nan apremidi. Tanpri pa bliye nou!"
+      },
+      {
+        "id": "t08-en",
+        "times": [
+          "2027-01-06T16:00"
+        ],
+        "note": "You can catch me until 1 pm on Sundays, Mondays, Wednesdays and Thursdays, as early in the day as you like. At 1 I leave for my shift."
+      },
+      {
+        "id": "t08-es",
+        "times": [
+          "2027-01-07T10:00",
+          "2027-01-11T09:00"
+        ],
+        "note": "Le abro los domingos, lunes, miércoles y jueves hasta la una de la tarde. Venga tempranito si quiere, yo me levanto con las gallinas. A la una salgo a trabajar."
+      },
+      {
+        "id": "t08-zh",
+        "times": [
+          "2027-01-07T10:00",
+          "2027-01-11T09:00"
+        ],
+        "note": "每周一、周三、周四还有周日，下午一点之前我都在家，来得早也没关系，我起得早。一点我就得出门接班了。"
+      },
+      {
+        "id": "t08-ru",
+        "times": [
+          "2027-01-07T10:00",
+          "2027-01-11T09:00"
+        ],
+        "note": "Батарея в спальне еле тёплая, очень вас ждём! Дни у нас всегда одни и те же: воскресенье, понедельник, среда, четверг. Приходите до часу дня, можно хоть с самого раннего утра."
+      },
+      {
+        "id": "t08-bn",
+        "times": [
+          "2027-01-07T10:00",
+          "2027-01-11T09:00"
+        ],
+        "note": "বাথরুমের কল থেকে পানি পড়েই যাচ্ছে! রবি, সোম, বুধ আর বৃহস্পতিবার দুপুর একটা পর্যন্ত বাসায় মানুষ থাকে, একেবারে সকাল সকাল এলেও দরজা খুলবে।"
+      },
+      {
+        "id": "t08-ht",
+        "times": [
+          "2027-01-07T10:00",
+          "2027-01-11T09:00"
+        ],
+        "note": "Dimanch, lendi, mèkredi, jedi: chak semèn, nan kat jou sa yo, gen moun nan kay la jiska inè nan apremidi. Ou mèt vini bonè nan maten, sa pa deranje m."
+      },
+      {
+        "id": "t09-en",
+        "times": [
+          "2027-01-05T17:00",
+          "2027-01-06T17:00"
+        ],
+        "note": "I took two days off for the boiler: Thursday, January 7 and Friday the 8th. Come at any hour on either one. Not on Saturday the 9th though, we're at a wedding all day and the place will be empty."
+      },
+      {
+        "id": "t09-es",
+        "times": [
+          "2027-01-07T17:00",
+          "2027-01-08T09:00",
+          "2027-01-08T16:00"
+        ],
+        "note": "El sábado 9 de enero no venga, por favor: estamos fuera todo el día. En cambio, el jueves 7 y el viernes 8 he pedido fiesta en el trabajo para esperarle, así que esos dos días a cualquier hora."
+      },
+      {
+        "id": "t09-zh",
+        "times": [
+          "2027-01-07T17:00",
+          "2027-01-08T09:00",
+          "2027-01-08T16:00"
+        ],
+        "note": "为了等您修锅炉，我特地请了两天假：1月7号星期四和1月8号星期五，从早到晚都在。9号星期六要带孩子去外地比赛，一整天都没人，请不要来。"
+      },
+      {
+        "id": "t09-ru",
+        "times": [
+          "2027-01-07T17:00",
+          "2027-01-08T09:00",
+          "2027-01-08T16:00"
+        ],
+        "note": "На Рождество никуда не едем: в четверг и пятницу, 7 и 8 января, дома весь день, открою в любое время. А в субботу, 9-го, мы весь день у родни, не приходите, никого не будет."
+      },
+      {
+        "id": "t09-bn",
+        "times": [
+          "2027-01-07T17:00",
+          "2027-01-08T09:00",
+          "2027-01-08T16:00"
+        ],
+        "note": "৭ আর ৮ জানুয়ারি, মানে বৃহস্পতি ও শুক্রবার, ছুটি নিয়েছি। দুই দিনই সারাদিন আছি, যখন পারেন আসুন। ৯ তারিখ শনিবার বিয়েবাড়িতে যাব, সেদিন সারাদিন বাসা বন্ধ, আসবেন না।"
+      },
+      {
+        "id": "t09-ht",
+        "times": [
+          "2027-01-07T17:00",
+          "2027-01-08T09:00",
+          "2027-01-08T16:00"
+        ],
+        "note": "Mwen pran konje jedi 7 ak vandredi 8 janvye. Mwen la tout jounen an toulède jou yo, vini lè ou kapab. Samdi 9 janvye gen yon antèman nan fanmi an, p ap gen pèsonn lakay la tout jounen an, pa vini."
+      },
+      {
+        "id": "t10-en",
+        "times": [
+          "2026-12-30T16:00",
+          "2027-01-06T09:00",
+          "2027-01-11T13:00"
+        ],
+        "note": "Two dates work for me. Wednesday, January 6, from 11 in the morning onwards, or Monday, January 11, but then only in the morning, before noon. The fridge is dead, so the sooner the better."
+      },
+      {
+        "id": "t10-es",
+        "times": [
+          "2027-01-06T11:00",
+          "2027-01-11T09:00"
+        ],
+        "note": "Si no le importa trabajar en Reyes, el miércoles 6 de enero estoy desde las 11 de la mañana en adelante; antes los niños abren los regalos. Si no, el lunes 11 de enero por la mañana, hasta las doce."
+      },
+      {
+        "id": "t10-zh",
+        "times": [
+          "2027-01-06T11:00",
+          "2027-01-11T09:00"
+        ],
+        "note": "两个时间您挑：1月6日（周三）上午十一点以后，几点都行；或者1月11日（周一）上午，中午十二点前。卫生间的灯一闪一闪的，看着吓人。"
+      },
+      {
+        "id": "t10-ru",
+        "times": [
+          "2027-01-06T11:00",
+          "2027-01-11T09:00"
+        ],
+        "note": "Взяла отгулы ради вашего визита. В среду, 6 января, жду с 11 утра и дальше, хоть вечером. Второй вариант — понедельник, 11 января, утром, до полудня. Розетка в коридоре искрит, боюсь трогать."
+      },
+      {
+        "id": "t10-bn",
+        "times": [
+          "2027-01-06T11:00",
+          "2027-01-11T09:00"
+        ],
+        "note": "দুইটা দিন দিচ্ছি, যেটা সুবিধা হয়। ৬ জানুয়ারি বুধবার সকাল ১১টা থেকে, এরপর যখনই আসেন। আর ১১ জানুয়ারি সোমবার সকালে, দুপুর ১২টার আগে।"
+      },
+      {
+        "id": "t10-ht",
+        "times": [
+          "2027-01-06T11:00",
+          "2027-01-11T09:00"
+        ],
+        "note": "Frijidè a pa fè frèt ankò. Mèkredi 6 janvye mwen lib apati onzè nan maten, ou ka rive nenpòt lè apre sa. Lendi 11 janvye bon tou, men se nan maten, anvan midi."
+      },
+      {
+        "id": "t11-en",
+        "times": [
+          "2026-12-31T12:00"
+        ],
+        "note": "Mondays, Thursdays, Saturdays and Sundays I'm around all day, except from 10 am to 1 pm, when I take my dad to his therapy. So before 10 or after 1, please."
+      },
+      {
+        "id": "t11-es",
+        "times": [
+          "2027-01-03T17:00",
+          "2027-01-07T15:00",
+          "2027-01-09T13:00"
+        ],
+        "note": "Los sábados, domingos, lunes y jueves estoy en casa todo el día, salvo de 10 de la mañana a 1 de la tarde, que bajo a la piscina. O antes de las 10 o después de la 1, como prefiera."
+      },
+      {
+        "id": "t11-zh",
+        "times": [
+          "2027-01-03T17:00",
+          "2027-01-07T15:00",
+          "2027-01-09T13:00"
+        ],
+        "note": "周一、周四、周六、周日我整天都在家，只有上午十点到下午一点除外，要去医院给老伴送饭，这段时间敲门没人应。十点以前、一点以后都可以来。"
+      },
+      {
+        "id": "t11-ru",
+        "times": [
+          "2027-01-03T17:00",
+          "2027-01-07T15:00",
+          "2027-01-09T13:00"
+        ],
+        "note": "По понедельникам, четвергам, субботам и воскресеньям мы дома целый день. Одна просьба: с 10 утра до часу дня малыш спит, в это время не приходите. До десяти или после часа — пожалуйста, в любое время."
+      },
+      {
+        "id": "t11-bn",
+        "times": [
+          "2027-01-03T17:00",
+          "2027-01-07T15:00",
+          "2027-01-09T13:00"
+        ],
+        "note": "শনি, রবি, সোম আর বৃহস্পতিবার সারাদিন আসতে পারেন, শুধু সকাল দশটা থেকে দুপুর একটা বাদে। ওই সময় বাচ্চাটা ঘুমায়, তখন দয়া করে আসবেন না।"
+      },
+      {
+        "id": "t11-ht",
+        "times": [
+          "2027-01-03T17:00",
+          "2027-01-07T15:00",
+          "2027-01-09T13:00"
+        ],
+        "note": "Chak samdi, dimanch, lendi ak jedi, nou lakay nou tout jounen an. Sèl bagay, pa vini ant dizè nan maten ak inè nan apremidi, se lè sa a tibebe a dòmi. Anvan oswa apre, pa gen pwoblèm."
+      },
+      {
+        "id": "t12-es",
+        "times": [
+          "2026-12-31T11:00",
+          "2027-01-04T11:00"
+        ],
+        "note": "Por las mañanas, de lunes a jueves, hay alguien para abrirle. Eso sí, el martes 5 de enero no venga: pasamos el día entero en el pueblo, por la cabalgata de Reyes."
+      },
+      {
+        "id": "t12-zh",
+        "times": [
+          "2026-12-31T11:00",
+          "2027-01-04T11:00"
+        ],
+        "note": "周一到周四上午来就行，我中午才去上班。不过1月5号那个周二例外，那天要给孩子办转学，一整天都不在，请别来。"
+      },
+      {
+        "id": "t12-ru",
+        "times": [
+          "2026-12-31T11:00",
+          "2027-01-04T11:00"
+        ],
+        "note": "С понедельника по четверг каждую неделю открываю утром, до 12. Только во вторник, 5 января, не приходите: весь день буду на обследовании."
+      },
+      {
+        "id": "t12-bn",
+        "times": [
+          "2026-12-31T11:00",
+          "2027-01-04T11:00"
+        ],
+        "note": "সোম থেকে বৃহস্পতি রোজ সকালে বাসায় থাকি, দুপুর বারোটা পর্যন্ত দরজা খুলতে পারব। তবে ৫ জানুয়ারি মঙ্গলবার আসবেন না, সেদিন সারাদিন কোর্টে কাজ আছে।"
+      },
+      {
+        "id": "t12-ht",
+        "times": [
+          "2026-12-31T11:00",
+          "2027-01-04T11:00"
+        ],
+        "note": "Vin nan maten, anvan midi: lendi, madi, mèkredi oswa jedi, chak semèn se konsa. Men madi 5 janvye pa bon, m ap deyò tout jounen an, pa gen moun k ap louvri."
+      },
+      {
+        "id": "t13-en",
+        "times": [
+          "2027-01-08T16:00"
+        ],
+        "note": "Monday to Thursday you can turn up at any time of day, my husband is home with the kids. On Fridays, mornings only. And please leave us our weekends, we don't open to anyone on a Saturday or Sunday."
+      },
+      {
+        "id": "t13-es",
+        "times": [
+          "2027-01-01T10:00",
+          "2027-01-04T09:00",
+          "2027-01-04T14:00"
+        ],
+        "note": "La lavadora no desagua. De lunes a jueves venga a la hora que le convenga, estamos todo el día. Los viernes, solamente por la mañana. Sábados y domingos no recibimos a nadie en todo el día, es nuestro descanso."
+      },
+      {
+        "id": "t13-zh",
+        "times": [
+          "2027-01-01T10:00",
+          "2027-01-04T09:00",
+          "2027-01-04T14:00"
+        ],
+        "note": "冰箱不制冷了，挺急的。周一到周四一整天都有人，周五只有上午可以。周六周日全天都请别来，让孩子好好睡两天，谢谢理解。"
+      },
+      {
+        "id": "t13-ru",
+        "times": [
+          "2027-01-01T10:00",
+          "2027-01-04T09:00",
+          "2027-01-04T14:00"
+        ],
+        "note": "Дедушка у нас дома с понедельника по четверг весь день, откроет когда угодно. По пятницам — утром, до полудня. По выходным не приходите, ни в субботу, ни в воскресенье: увозим его на дачу, квартира пустая."
+      },
+      {
+        "id": "t13-bn",
+        "times": [
+          "2027-01-01T10:00",
+          "2027-01-04T09:00",
+          "2027-01-04T14:00"
+        ],
+        "note": "শনি-রবি আমরা থাকি না, ওই দুই দিন আসবেন না। শুক্রবার আসলে সকালে, বারোটার আগে। আর সোম, মঙ্গল, বুধ, বৃহস্পতি সারাদিনই লোক থাকে, যেকোনো সময় আসুন।"
+      },
+      {
+        "id": "t13-ht",
+        "times": [
+          "2027-01-01T10:00",
+          "2027-01-04T09:00",
+          "2027-01-04T14:00"
+        ],
+        "note": "Nan wikenn nou pa janm la, ni samdi ni dimanch, pa vini. Vandredi, se nan maten, anvan midi. Soti lendi rive jedi, grann mwen nan kay la tout jounen an, l ap kontan louvri pou ou."
+      },
+      {
+        "id": "t14-en",
+        "times": [
+          "2026-12-30T17:00"
+        ],
+        "note": "The living room window is stuck. Wednesdays and Thursdays I can let you in between 9 am and noon, and on Saturdays from 2 pm on. Knock hard, I don't always hear the bell."
+      },
+      {
+        "id": "t14-es",
+        "times": [
+          "2026-12-30T10:00",
+          "2027-01-06T09:00"
+        ],
+        "note": "Los sábados, de las 2 de la tarde en adelante; los miércoles y jueves, de 9 a 12 de la mañana. Es el grifo de la ducha. Gracias."
+      },
+      {
+        "id": "t14-zh",
+        "times": [
+          "2026-12-30T10:00",
+          "2027-01-06T09:00"
+        ],
+        "note": "师傅，周三周四早上九点到中午十二点我在，周六的话得下午两点以后。阳台窗户漏风，带点密封条吧。"
+      },
+      {
+        "id": "t14-ru",
+        "times": [
+          "2026-12-30T10:00",
+          "2027-01-06T09:00"
+        ],
+        "note": "По субботам жду вас с двух часов дня и позже. По средам и четвергам могу открыть с девяти утра до полудня, пока дочка в садике. Замок в ванной заедает, посмотрите, пожалуйста."
+      },
+      {
+        "id": "t14-bn",
+        "times": [
+          "2026-12-30T10:00",
+          "2027-01-06T09:00"
+        ],
+        "note": "প্রতি শনিবার দুপুর দুইটা থেকে বাসায় থাকি, তারপর যেকোনো সময় আসতে পারেন। বুধবার বা বৃহস্পতিবার হলে সকাল নয়টা থেকে দুপুর বারোটার মধ্যে আসবেন।"
+      },
+      {
+        "id": "t14-ht",
+        "times": [
+          "2026-12-30T10:00",
+          "2027-01-06T09:00"
+        ],
+        "note": "Se pou fenèt ki kase a. Le mèkredi ak le jedi, ou ka vini ant 9è nan maten ak midi. Le samdi, se apati 2zè nan apremidi, nenpòt lè apre sa."
+      },
+      {
+        "id": "t15-en",
+        "times": [
+          "2027-01-12T13:00"
+        ],
+        "note": "Sorry, my weeks are a mess! Tuesdays between 2 and 5 pm, or Sundays from 10 am to noon. Those are the only two slots I have."
+      },
+      {
+        "id": "t15-es",
+        "times": [
+          "2027-01-05T14:00",
+          "2027-01-12T15:00",
+          "2027-01-12T16:00"
+        ],
+        "note": "Buenas, estudio y trabajo, así que ando justa de tiempo. Puedo recibirle los domingos de 10 a 12 de la mañana y los martes de 2 a 5 de la tarde. La mancha del techo no para de crecer."
+      },
+      {
+        "id": "t15-zh",
+        "times": [
+          "2027-01-05T14:00",
+          "2027-01-12T15:00",
+          "2027-01-12T16:00"
+        ],
+        "note": "平时太忙，每周只有两个空档：星期二下午两点到五点，星期天上午十点到十二点。辛苦您了！"
+      },
+      {
+        "id": "t15-ru",
+        "times": [
+          "2027-01-05T14:00",
+          "2027-01-12T15:00",
+          "2027-01-12T16:00"
+        ],
+        "note": "Соседи сверху нас подтопили, потолок в ванной мокрый. Застать меня можно по воскресеньям с 10 утра до полудня и по вторникам с 14 до 17. Спасибо!"
+      },
+      {
+        "id": "t15-bn",
+        "times": [
+          "2027-01-05T14:00",
+          "2027-01-12T15:00",
+          "2027-01-12T16:00"
+        ],
+        "note": "রবিবার সকাল ১০টা থেকে দুপুর ১২টা, আর মঙ্গলবার দুপুর ২টা থেকে বিকেল ৫টা, প্রতি সপ্তাহে এই সময়ে আমাকে পাবেন। হিটারটা ঠান্ডা হয়ে আছে, একটু দেখবেন প্লিজ।"
+      },
+      {
+        "id": "t15-ht",
+        "times": [
+          "2027-01-05T14:00",
+          "2027-01-12T15:00",
+          "2027-01-12T16:00"
+        ],
+        "note": "Mwen kouri anpil, men gen 2 moman chak semèn mwen toujou lakay mwen: dimanch maten, depi dizè jiska midi, ak madi apremidi, depi dezè jiska senkè. Chwazi sa ki bon pou ou."
+      },
+      {
+        "id": "t16-en",
+        "times": [
+          "2027-01-09T09:00"
+        ],
+        "note": "Any day of the week is good from 1 pm onwards. Only Saturday, January 9 and Sunday, January 10 are off: we're away both days, so nobody can open the door at all."
+      },
+      {
+        "id": "t16-es",
+        "times": [
+          "2026-12-31T17:00",
+          "2027-01-06T16:00"
+        ],
+        "note": "Todos los días desde la 1 de la tarde hay gente en casa y le abrimos, fines de semana incluidos. Las únicas excepciones son el sábado 9 y el domingo 10 de enero: nos vamos a la sierra y la casa queda vacía los dos días enteros."
+      },
+      {
+        "id": "t16-zh",
+        "times": [
+          "2026-12-31T17:00",
+          "2027-01-06T16:00"
+        ],
+        "note": "每天下午一点以后家里都有人，周末也一样，直接来敲门就好。就是1月9号、10号（周六周日）我们回老家，这两天整天没人，别白跑一趟。"
+      },
+      {
+        "id": "t16-ru",
+        "times": [
+          "2026-12-31T17:00",
+          "2027-01-06T16:00"
+        ],
+        "note": "Приходите в любой день недели с часу дня и позже, хоть вечером, я открою. Исключение одно: 9 и 10 января, суббота и воскресенье. Уезжаем к друзьям за город, эти два дня дома никого."
+      },
+      {
+        "id": "t16-bn",
+        "times": [
+          "2026-12-31T17:00",
+          "2027-01-06T16:00"
+        ],
+        "note": "প্রতিদিন দুপুর একটা থেকে আসতে পারেন, সপ্তাহের সাত দিনই, সন্ধ্যায় এলেও হবে। শুধু ৯ আর ১০ জানুয়ারি, শনি ও রবিবার, আমরা শহরের বাইরে থাকব, ওই দুই দিন একেবারেই আসবেন না।"
+      },
+      {
+        "id": "t16-ht",
+        "times": [
+          "2026-12-31T17:00",
+          "2027-01-06T16:00"
+        ],
+        "note": "Chak jou, menm nan wikenn, ou ka vini apati inè nan apremidi, aswè tou si ou vle. Sèlman samdi 9 ak dimanch 10 janvye nou pral wè fanmi nou Boston: pa vini nan de jou sa yo, p ap gen pèsonn."
+      },
+      {
+        "id": "t17-en",
+        "times": [
+          "2027-01-06T11:00"
+        ],
+        "note": "Early bird wanted! I'm home every weekday, Monday to Friday, until 10 am, then I'm off to work. Come as early as you want, the coffee's on."
+      },
+      {
+        "id": "t17-es",
+        "times": [
+          "2026-12-31T09:00",
+          "2027-01-07T09:00",
+          "2027-01-11T09:00"
+        ],
+        "note": "Si madruga, perfecto: de lunes a viernes estoy hasta las 10 de la mañana. Luego me voy a la tienda y ya no hay quien le abra."
+      },
+      {
+        "id": "t17-zh",
+        "times": [
+          "2026-12-31T09:00",
+          "2027-01-07T09:00",
+          "2027-01-11T09:00"
+        ],
+        "note": "周一至周五，早上十点之前来。过了十点我就去店里了，没人给您开门。"
+      },
+      {
+        "id": "t17-ru",
+        "times": [
+          "2026-12-31T09:00",
+          "2027-01-07T09:00",
+          "2027-01-11T09:00"
+        ],
+        "note": "Я ранняя пташка: по будням, с понедельника по пятницу, открою вам в любое время до десяти утра."
+      },
+      {
+        "id": "t17-bn",
+        "times": [
+          "2026-12-31T09:00",
+          "2027-01-07T09:00",
+          "2027-01-11T09:00"
+        ],
+        "note": "সকাল দশটা পর্যন্ত আমাকে পাবেন, সোম থেকে শুক্র প্রতিদিন। যত ভোরেই আসুন, দরজা খুলে দেব।"
+      },
+      {
+        "id": "t17-ht",
+        "times": [
+          "2026-12-31T09:00",
+          "2027-01-07T09:00",
+          "2027-01-11T09:00"
+        ],
+        "note": "Mwen leve bonè anpil! Chak jou, soti lendi rive vandredi, ou ka pase nenpòt lè nan maten jiska dizè. Kafe a ap tou pare."
+      },
+      {
+        "id": "t18-en",
+        "times": [
+          "2026-12-30T10:00",
+          "2027-01-06T09:00",
+          "2027-01-09T13:00"
+        ],
+        "note": "On Mondays come any time, it's my day off and I'm home all day. Wednesdays and Fridays it has to be the afternoon, noon to 5. Never on a Tuesday or Thursday, please, I'm at the hospital on long shifts and the flat is locked all day."
+      },
+      {
+        "id": "t18-es",
+        "times": [
+          "2026-12-30T16:00",
+          "2027-01-01T14:00"
+        ],
+        "note": "Martes y jueves, imposible, tengo guardia todo el día. Los lunes, en cambio, libro y puede pasar a cualquier hora. Los miércoles y los viernes, solo por la tarde, de 12 a 5."
+      },
+      {
+        "id": "t18-zh",
+        "times": [
+          "2026-12-30T16:00",
+          "2027-01-01T14:00"
+        ],
+        "note": "星期一我轮休，全天随时欢迎。星期三、星期五请下午来，十二点到五点。星期二和星期四我全天当班，家里锁着，来了也进不去。"
+      },
+      {
+        "id": "t18-ru",
+        "times": [
+          "2026-12-30T16:00",
+          "2027-01-01T14:00"
+        ],
+        "note": "Понедельник у меня всегда свободный, я дома весь день, заходите когда хотите. По средам и пятницам — днём, с двенадцати до пяти. А по вторникам и четвергам я на сутках, открыть некому, не приходите."
+      },
+      {
+        "id": "t18-bn",
+        "times": [
+          "2026-12-30T16:00",
+          "2027-01-01T14:00"
+        ],
+        "note": "মঙ্গলবার আর বৃহস্পতিবার সারাদিন ডিউটি, আসবেন না। সোমবার পুরো দিন ফ্রি, যখন খুশি আসুন। বুধবার ও শুক্রবার দুপুর ১২টা থেকে বিকেল ৫টা পর্যন্ত আছি। প্রতি সপ্তাহে আমার এই একই রুটিন।"
+      },
+      {
+        "id": "t18-ht",
+        "times": [
+          "2026-12-30T16:00",
+          "2027-01-01T14:00"
+        ],
+        "note": "Chak lendi se jou repo m, mwen la tout jounen an. Mèkredi ak vandredi, pase nan apremidi, depi midi jiska senkè. Madi ak jedi pa vin ditou, m ap gade timoun lakay sè m tout jounen an."
+      },
+      {
+        "id": "t19-en",
+        "times": [
+          "2027-01-07T16:00"
+        ],
+        "note": "Mondays from 11 am to 3 pm or Thursdays from 10 in the morning on, please. Don't bother on Fridays, Saturdays or Sundays, we're out of town all three days and no one can let you in."
+      },
+      {
+        "id": "t19-es",
+        "times": [
+          "2026-12-31T13:00",
+          "2027-01-07T12:00",
+          "2027-01-07T16:00"
+        ],
+        "note": "Es por el horno, que no calienta. De viernes a domingo me voy con mi hermana y aquí no queda nadie en todo el día, no venga. Los jueves sí, de las 10 de la mañana en adelante, y los lunes entre las 11 de la mañana y las 3 de la tarde."
+      },
+      {
+        "id": "t19-zh",
+        "times": [
+          "2026-12-31T13:00",
+          "2027-01-07T12:00",
+          "2027-01-07T16:00"
+        ],
+        "note": "下水道堵了，麻烦您尽快。周一上午十一点到下午三点，或者周四上午十点以后都行。周五、周六、周日我去女儿家，整天没人，请别来。"
+      },
+      {
+        "id": "t19-ru",
+        "times": [
+          "2026-12-31T13:00",
+          "2027-01-07T12:00",
+          "2027-01-07T16:00"
+        ],
+        "note": "Пишу, когда смогу вас впустить. По четвергам с 10 утра и дальше, в любое время. По понедельникам с 11 утра до 3 часов дня. А с пятницы по воскресенье не приходите: я всегда у сестры, в квартире никого."
+      },
+      {
+        "id": "t19-bn",
+        "times": [
+          "2026-12-31T13:00",
+          "2027-01-07T12:00",
+          "2027-01-07T16:00"
+        ],
+        "note": "ঘরের ছাদে ফাটল ধরেছে, এসে দেখে যাবেন। বৃহস্পতিবার সকাল দশটা থেকে যেকোনো সময়, সোমবার সকাল এগারোটা থেকে বিকেল তিনটা পর্যন্ত। শুক্র, শনি, রবি তিন দিনই সারাদিন দোকানে থাকি, ওই তিন দিন আসবেন না।"
+      },
+      {
+        "id": "t19-ht",
+        "times": [
+          "2026-12-31T13:00",
+          "2027-01-07T12:00",
+          "2027-01-07T16:00"
+        ],
+        "note": "Pi bon jou a se jedi: apati dizè nan maten, vini lè ou vle. Lendi bon tou, men se ant onzè nan maten ak twazè nan apremidi. Vandredi, samdi ak dimanch m ap travay tout jounen an, tanpri pa vini."
+      },
+      {
+        "id": "t20-es",
+        "times": [
+          "2027-01-05T16:00",
+          "2027-01-12T17:00"
+        ],
+        "note": "Gotea la cisterna del baño. El lunes 11 de enero puede venir hasta las 11 de la mañana, que luego tengo médico. Y si no, los martes, jueves y domingos estoy desde las 2 de la tarde en adelante."
+      },
+      {
+        "id": "t20-zh",
+        "times": [
+          "2027-01-05T16:00",
+          "2027-01-12T17:00"
+        ],
+        "note": "我周二、周四、周日下午两点以后在家，来之前不用打电话。另外1月11号星期一也行，但要赶在上午十一点之前，过后我得出门办事。"
+      },
+      {
+        "id": "t20-ru",
+        "times": [
+          "2027-01-05T16:00",
+          "2027-01-12T17:00"
+        ],
+        "note": "По вторникам, четвергам и воскресеньям я дома с двух часов дня и дальше, можно и вечером. Ещё договорилась на работе насчёт понедельника, 11 января: в этот день открою до одиннадцати утра."
+      },
+      {
+        "id": "t20-bn",
+        "times": [
+          "2027-01-05T16:00",
+          "2027-01-12T17:00"
+        ],
+        "note": "প্রতি মঙ্গল, বৃহস্পতি আর রবিবার দুপুর দুইটা থেকে আমি ঘরে, এরপর যখন খুশি আসুন। এছাড়া ১১ জানুয়ারি সোমবারও পারব, তবে সকাল এগারোটা পর্যন্ত।"
+      },
+      {
+        "id": "t20-ht",
+        "times": [
+          "2027-01-05T16:00",
+          "2027-01-12T17:00"
+        ],
+        "note": "Madi, jedi, dimanch: apati dezè nan apremidi mwen toujou la, ou mèt vini aswè tou. Anplis, lendi 11 janvye mwen ka resevwa w nan maten, jiska onzè."
+      }
+    ]
+  },
+  "page": {
+    "right": 595,
+    "of": 600,
+    "falseYes": 4,
+    "falseNo": 1,
+    "wholeNotes": 116,
+    "notes": 120,
+    "byLang": {
+      "en": 100,
+      "es": 100,
+      "zh": 100,
+      "ru": 100,
+      "bn": 98,
+      "ht": 97
+    },
+    "wrong": [
+      {
+        "id": "t07-bn",
+        "times": [
+          "2027-01-05T12:00"
+        ],
+        "note": "শনিবার অথবা মঙ্গলবার আসেন, সকাল ১১টা থেকে বিকাল ৪টার ভেতরে। প্রতি সপ্তাহেই এই দুই দিন এই সময়টা ফাঁকা রাখি।"
+      },
+      {
+        "id": "t15-ht",
+        "times": [
+          "2027-01-12T13:00"
+        ],
+        "note": "Mwen kouri anpil, men gen 2 moman chak semèn mwen toujou lakay mwen: dimanch maten, depi dizè jiska midi, ak madi apremidi, depi dezè jiska senkè. Chwazi sa ki bon pou ou."
+      },
+      {
+        "id": "t17-bn",
+        "times": [
+          "2027-01-10T17:00"
+        ],
+        "note": "সকাল দশটা পর্যন্ত আমাকে পাবেন, সোম থেকে শুক্র প্রতিদিন। যত ভোরেই আসুন, দরজা খুলে দেব।"
+      },
+      {
+        "id": "t20-ht",
+        "times": [
+          "2026-12-31T12:00",
+          "2027-01-03T12:00"
+        ],
+        "note": "Madi, jedi, dimanch: apati dezè nan apremidi mwen toujou la, ou mèt vini aswè tou. Anplis, lendi 11 janvye mwen ka resevwa w nan maten, jiska onzè."
+      }
+    ]
+  }
+}

@@ -27,6 +27,8 @@ before(async () => {
   section = (id) => new RegExp(`<section id="${id}"[^]*?</section>`).exec(about)?.[0] ?? "";
 });
 const text = (html) => html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+// The README, and what it links to in docs/.
+const readmeAndDocs = async () => (await Promise.all(["README.md", "docs/limits.md", "docs/checks.md", "docs/city-data.md", "docs/put-online.md"].map((file) => readFile(new URL(`../../${file}`, import.meta.url), "utf8")))).join("\n");
 
 test("Is this your home?: whose records these are, 311, a record sent to the landlord, the owner's report, who can change a record, and where to write", () => {
   const home = section("your-home");
@@ -58,7 +60,7 @@ test("Real and sample says what the data does not say", () => {
     "Court cases and complaints: only on the city's page.",
     "The city's page shows the original date; here it is the current one, later where the city gave more time.",
     "A contractor's site declares its license number, and Mendby checks the number, not the site. Anyone can plan a visit at any address with the samples, and nobody comes: "
-      + "a real contractor and a real tenant's page have to check who is asking."]) assert.ok(said.includes(line), line);
+      + "a real contractor and a real tenant's page have to check who is asking. The sample tenant's page has no sign-in: whoever opens its window writes the note."]) assert.ok(said.includes(line), line);
 });
 
 // The amounts themselves are the page's (nyc-copy.js, records.test.js).
@@ -75,12 +77,16 @@ test("Real, sample and recorded: how many contractors and sites there are, and t
   const run = JSON.parse(await readFile(new URL("../../data/example-run.json", import.meta.url), "utf8"));
   assert.ok(said.includes("Real: the city's orders, dates and classes, copied from NYC Open Data every day; the city's license register; five sites, each at its own address; "
     + "every model call of a live run; every signature, checked in your browser."), said);
-  assert.ok(said.includes("Sample: the three contractors with their price lists, prices and calendars; the tenant's page and its answers; a booking. "
+  assert.ok(said.includes("Sample: the three contractors with their price lists, prices and calendars; the tenant's page with its example notes, its sample hours and its answers; a booking. "
     + "The licenses are in a sample register, and no real company or household receives anything you do here. "
     + "A sample contractor keeps no calendar of bookings, so the same hour can be booked twice. A real contractor's site answers from its own calendar."), said);
   assert.ok(said.includes(`Recorded: a run of the example order on the same sites and model, answers of ${shortDate(run.asOf)}. It plays, marked Recording, when you press its link or when no AI model can answer: `
     + "none is connected, or the day's allowance is used up. No model is asked, nothing is sent."), said);
-  const readme = await readFile(new URL("../../README.md", import.meta.url), "utf8");
+  assert.ok(said.includes("What the model once read in the tenant's example notes is recorded, too, for when it does not answer; the tenant's page then names the day."), said);
+  // A run that was recorded with the tenant's window has the note in it (door, js/example.js), and only then does the page say so.
+  const DOOR = "The tenant's note in it, and what was read in it, are those of that run.";
+  assert.equal(said.includes(DOOR), Boolean(run.door), `the recorded run has ${run.door ? "a" : "no"} tenant's note: under Recorded, after “nothing is sent.”, the page ${run.door ? "has to say" : "must not say"} “${DOOR}”`);
+  const readme = await readmeAndDocs();
   const day = new Date(`${run.asOf}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" });
   assert.ok(readme.includes(`**Recorded:** a run of the example order with the sites' answers of ${day}.`) && readme.includes(`**Watch the recorded run**: it goes through the same steps on the answers of ${day}.`), day);
   assert.equal((await sampleContractors()).length, 3);
@@ -91,7 +97,7 @@ test("Real, sample and recorded: how many contractors and sites there are, and t
 // Every number of the section comes from the files of the count: four of them the build puts in (result.json), the others are compared here.
 test("How well does it read?: the numbers are those of data/readings, on the page and in the README", async () => {
   const data = async (file) => JSON.parse(await readFile(new URL(`../../data/readings/${file}`, import.meta.url), "utf8"));
-  const [result, sample, readme] = [await data("result.json"), await data("sample-300.json"), await readFile(new URL("../../README.md", import.meta.url), "utf8")];
+  const [result, sample, readme] = [await data("result.json"), await data("sample-300.json"), await readmeAndDocs()];
   const { wordMatching: words, assistants } = result;
   const wrong = new Map(assistants.wrong.map((w) => [w.id, w.order]));
   assert.equal(wrong.size, assistants.of - assistants.right);
@@ -114,8 +120,71 @@ test("How well does it read?: the numbers are those of data/readings, on the pag
   }
   assert.ok(readme.includes(`Of ${assistants.of} city orders, drawn at random from the ${from} that a visit could be planned for on December 26, 2026, the assistants on the three contractors' sites put **${assistants.right}** `
     + `on the right line of all three price lists. Plain word matching did it for **${words.right}**.`));
-  assert.ok(readme.includes(`Of the ${assistants.of} orders above the assistants got ${wrong.size} wrong on at least one price list, ${fire} of them about fire-retardant material on a wall or a ceiling.`));
+  assert.ok(readme.includes(`Of the [${assistants.of} orders](../data/readings/README.md) the assistants got ${wrong.size} wrong on at least one price list, ${fire} of them about fire-retardant material on a wall or a ceiling.`));
   assert.ok(readme.includes(`# ${words.right} of ${words.of} by word matching, and ${assistants.right} by the assistants' recorded answers`));
+});
+
+// How often the tenant's page answers rightly by a note (scenario/door-notes.mjs): the number is the second set's, and where it is told in full
+// the first set is, too, which missed its mark.
+test("the count of the tenant's notes: the numbers are those of data/door-notes-2 and data/door-notes, on the first screen's page, on the about page and in the README; no notes of real tenants", async () => {
+  const file = async (name) => readFile(new URL(`../../${name}`, import.meta.url), "utf8");
+  const json = async (name) => JSON.parse(await file(name));
+  const [first, second] = [await json("data/door-notes/result.json"), await json("data/door-notes-2/result.json")];
+  for (const set of ["door-notes", "door-notes-2"]) {
+    const [{ schedules }, { notes }] = [await json(`data/${set}/schedules.json`), await json(`data/${set}/notes.json`)];
+    assert.deepEqual([notes.length, new Set(notes.map((one) => one.lang)).size, schedules.length, notes.length * schedules[0].times.length], [120, 6, 20, 600], set);
+  }
+  const reached = ({ mark, page }) => page.right >= mark.right && page.falseYes <= mark.falseYes;
+  assert.deepEqual([second.model, second.mark, reached(first), reached(second), second.page.of], [MODEL, first.mark, false, true, 600]);
+  const readme = (await file("README.md")).replaceAll("*", "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+  const count = `120 notes in six languages, written for this test: the door answers were right for ${second.page.right} of 600 times. They are not from real tenants.`;
+  for (const [where, said] of Object.entries({ index: text(index), about: text(about), plain: text(plain), readme })) {
+    assert.ok(said.includes(count), where);
+    assert.deepEqual([...said.matchAll(/(\d+) of 600/g)].map((m) => Number(m[1])).filter((n) => n !== second.page.right), [], `${where}: another number of 600`);
+  }
+  const { right, falseYes } = second.mark;
+  for (const page of [about, plain]) {
+    assert.ok(text(page).includes(`${count} Plain word matching, which knows only English words, was right for ${second.plainWords.right}, and a page that always says no would be right for 300. `
+      + `Of the ${600 - second.page.right} wrong answers ${second.page.falseYes} were a yes to a shut door.`));
+    assert.ok(text(page).includes(`This is the second set of notes. The first missed the mark that was set before any note was written, at least ${right} right and no more than ${falseYes} times a yes to a shut door: `
+      + `it had ${first.page.right} right, but ${first.page.falseYes} such yeses. After it the page's code and the instructions to its model were corrected, and new schedules and new notes were written.`));
+    for (const set of ["door-notes-2", "door-notes"]) assert.ok(page.includes(`<a href="${config.repoUrl}/blob/main/data/${set}/rules.md">`), set);
+  }
+  // 300 of the 600 right answers are no.
+  const key = await json("data/door-notes-2/key.json");
+  const { schedules } = await json("data/door-notes-2/schedules.json");
+  assert.equal(schedules.flatMap(({ id }) => Object.values(key.right[id])).filter((answer) => answer === "no").length * 6, 300);
+  assert.ok(readme.includes(`${count} Plain word matching, which knows only English words, was right for ${second.plainWords.right}. This is the second set. The first missed the mark that was set before any note was written: `
+    + `it had ${first.page.right} right, but ${first.page.falseYes} times a yes to a shut door, and no more than ${falseYes} are allowed. After it the page's code and the instructions to its model were corrected, `
+    + `and new schedules and new notes were written; the second set has ${second.page.falseYes} such yeses.`), readme.slice(0, 3000));
+  const checks = await file("docs/checks.md");
+  for (const line of [`at least ${right} of the 600 answers right and no more than ${falseYes} of them a yes to a shut door`,
+    `--data data/door-notes-2       # ${second.plainWords.right} of 600 by plain English words, and ${second.page.right} by the page's recorded answers`,
+    `# the first set: ${first.plainWords.right}, and ${first.page.right} with ${first.page.falseYes} times a yes to a shut door`]) assert.ok(checks.includes(line), line);
+});
+
+test("the tenant's note: who writes it and where, who reads it, what the owner gets and what is kept of it, in both builds", async () => {
+  const shared = (name) => readFile(new URL(`../../parties/${name}`, import.meta.url), "utf8");
+  for (const page of [about, plain]) {
+    const said = text(page);
+    for (const line of ["Find a time when someone can open the door. Here you are the tenant, too: in the window of the tenant's page you write when your door is open, in your own words and your own language, and say whether the page read them right. "
+        + "On a computer your Allow opens that window; on a phone, or when the browser blocks it, a card does. The owner gets a signed yes or no for each time and none of your words. With no note the page answers by its sample hours.",
+      "How a tenant's note is read. The tenant's page has a small model write the note down as rows of a timetable: one more model call, not in the count above. "
+        + "Code takes a row only with the words of the note that it was read from, and the page shows the two together. Once you press That's right, code answers yes or no to each time by these rows. What the note does not say is no.",
+      "What you write in the tenant's window goes to the server of that page, not to Mendby or a contractor. That server sends it to the small model it pays for, through OpenRouter, also when you have connected a provider of your own, "
+        + "and asks for a company that does not collect data. It keeps no copy and no log of the note. Once you press That's right, your browser keeps it for that page, and it is good until the end of the day in New York.",
+      `How many notes one internet address has had read is counted there, up to ${DAY_CALLS} a day and ${MINUTE_CALLS} a minute, under a code in place of the address and with nothing of a note.`,
+      "A site that opens the page's window gets the answer by the note that is written there; one that asks without the window, by the sample hours."]) assert.ok(said.includes(line), line);
+  }
+  const readme = await readmeAndDocs();
+  for (const line of ["On a computer Allow opens the tenant's own window; on a phone a card does.",
+    "The tenant's page has a model write the tenant's note down as a timetable; the tenant says whether that is right, and code answers each time by it.",
+    "The tenant's words go to the tenant's page and its model alone: the owner gets a signed yes or no.",
+    "the tenant's page always reads notes on one of its own.",
+    "The page shows each row next to the words it was read from, for the tenant to correct, and what the note does not say is no. The sample page has no sign-in: whoever opens its window is the tenant."]) assert.ok(readme.includes(line), line);
+  assert.match(await shared("lib/read-note.js"), /provider: \{ data_collection: "deny" \}/);
+  assert.match(await shared("templates/tenant/functions/api/note.js"), /over: \(\) => overLimit\(request, env, Date\.now\(\)\)/);
+  assert.match(await shared("templates/tenant/public/js/door-note.js"), /if \(read\?\.day === newYorkDay\(\)\) return read;/);
 });
 
 const sampleContractors = async () => (await Promise.all((await readdir(SITES)).map(async (id) => JSON.parse(await readFile(new URL(`${id}/party.json`, SITES), "utf8")))))
@@ -124,8 +193,8 @@ const sampleContractors = async () => (await Promise.all((await readdir(SITES)).
 test("the first two paragraphs say why there is an AI model, on one order as the city's text gives it, by the names that the three price lists have", async () => {
   for (const page of [about, plain]) {
     const [why, example] = [.../<h1>[^]*?<nav/.exec(page)[0].matchAll(/<p[^>]*>[^]*?<\/p>/g)].map((m) => text(m[0]));
-    assert.match(why, /^Mendby gets a repair visit agreed before the city's deadline for a housing violation\. Why an AI model\? The city writes each order in its own words, and each contractor has a price list in words of its own\./);
-    assert.match(why, /the assistant on each contractor's own site, an AI model, reads the order and chooses the line of that contractor's price list, or declines it\.$/);
+    assert.match(why, /^Mendby gets a repair visit agreed before the city's deadline for a housing violation\. Why an AI model\? The city writes each order in its own words, each contractor has a price list in words of its own, and a tenant says in a note when the door is open\. No shared list or API joins them\./);
+    assert.match(why, /the assistant on each contractor's own site, an AI model, reads the order and chooses the line of that contractor's price list, or declines it\. The tenant's page has a model write the note down as a timetable, and the tenant says whether that is right\.$/);
     const [, address, order, larkspur, tamarack] = new RegExp("^One city order, three price lists\\. At ([^:]+), the city ordered: “([^”]+)”\\. Of the sample contractors, Larkspur Repairs' assistant read this as its “([^”]+)”, "
       + "Tamarack Repairs' as its “([^”]+)”, and Thriftwell Repairs' declined: no such line on its price list\\. ").exec(example);
     assert.ok(example.endsWith("The model only chooses the line. The contractor's server sets the price and signs it for that very order, and Mendby's code checks the answers and picks the visit."), example);
@@ -174,7 +243,7 @@ test("How it works says what the AI model does, what each sample site names its 
 
 // That a visit does all that the city ordered nobody signs: the words are a contractor's of its own line, and nobody's here.
 test("neither the about page nor the README says that a visit finishes the work: the owner compares the city's words with the line they were read as", async () => {
-  const readme = await readFile(new URL("../../README.md", import.meta.url), "utf8");
+  const readme = await readmeAndDocs();
   for (const page of [about, plain]) {
     assert.ok(text(page).includes("Under the visit the board shows what the city ordered and which line of its price list the contractor's assistant read it as. "
       + "If the order asks for more than this line, the visit does not finish it: ask the contractor before you confirm."));
@@ -185,7 +254,7 @@ test("neither the about page nor the README says that a visit finishes the work:
 
 // The verdicts themselves are the check page's (verify.test.js, verify-records.test.js).
 test("what the receipt check shows and what it cannot: what comes from the city's record, an offer for no order, a receipt from before the orders", async () => {
-  const readme = await readFile(new URL("../../README.md", import.meta.url), "utf8");
+  const readme = await readmeAndDocs();
   for (const page of [about, plain]) {
     const said = text(/<p id="receipt-check">[^]*?<\/p>/.exec(page)[0]);
     for (const line of ["the address, the place, the class, the date to correct and the order that was priced must be the city's.",
@@ -197,7 +266,7 @@ test("what the receipt check shows and what it cannot: what comes from the city'
 });
 
 test("an offer is signed only for a city order: the about page and the README say so, and the template's server does so", async () => {
-  const readme = await readFile(new URL("../../README.md", import.meta.url), "utf8");
+  const readme = await readmeAndDocs();
   for (const page of [about, plain]) {
     const said = text(page);
     assert.ok(said.includes("The template's server signs an offer only for a city order; without one it gives a price and a note that it is not signed."));
@@ -227,7 +296,7 @@ test("the length of a visit: what a contractor says and signs of it, what the te
     assert.doesNotMatch(said, /single visit|books nothing without|valid on (?:that day|the day of the visit)/);
   }
   // The README says the same of the visits, and what else an owner's choice changes.
-  const readme = await readFile(new URL("../../README.md", import.meta.url), "utf8");
+  const readme = await readmeAndDocs();
   for (const line of ["Mendby books one visit. An offer may need a second one on a later day: Mendby then books the first, checks the deadline and the license against the later day, and says on the board that the second visit is not agreed here.",
     `**The tenant's page gives no list of hours.** It answers yes or no only for times that a contractor it knows offered today, for the next ${HORIZON_DAYS} days.`,
     "the address, the place, the class and the city's date to correct the violation, the order that was priced and each contractor's license",
@@ -310,7 +379,7 @@ test("a visitor's own price list: what the about page and Privacy say of it, and
 });
 
 test("what others may take is where the about page and the README say it is", async () => {
-  const readme = await readFile(new URL("../../README.md", import.meta.url), "utf8");
+  const readme = await readmeAndDocs();
   const said = section("for-contractors");
   assert.ok(text(said).includes("Yours to take, under the MIT License: the template, the Accord kit for agreements and receipts on your own site, and the 300 orders with their answer key."));
   for (const folder of ["kit", "data/readings"]) {

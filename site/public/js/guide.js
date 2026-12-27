@@ -23,8 +23,9 @@ export function leadsOn(s) {
 export function waitsFor(s, { open = [1, 2, 3] } = {}) {
   if (!s.planned || s.booked) return "";
   if (s.waitingCard) return s.waitingCard.kind === "window" ? "window" : "card";
-  const act = sceneOf(s)?.act;
+  const { scene, act } = sceneOf(s) ?? {};
   if (act === "limit") return "limit";
+  if (scene === "door") return ""; // what the tenant said stands for a moment before the visit
   return s.picked && open.includes(3) && (act === 3 || !s.asking) ? "confirm" : "";
 }
 

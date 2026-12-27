@@ -181,7 +181,9 @@ const cases = {
   "the first screen: what the page is for, who types the address, and under it whose the three yeses are and what works today": async () => {
     for (const width of [1366, 390]) {
       const { page, close } = await open({ address: null, width });
-      assert.equal(await page.locator("h1").innerText(), "The city ordered the repair. It still needs three yeses.");
+      // Its words are looked at in site/test/board-layout.test.js.
+      const [, title] = /<h1 id="intro-heading">([^<]+)<\/h1>/.exec(await readFile(path.join(ROOT, "site/public/index.html"), "utf8"));
+      assert.equal(await page.locator("h1").innerText(), title);
       assert.match(await page.locator("#copy-lead").innerText(), /^[\d,]+ open violations in [\d,]+ buildings .+, from the city's own records of [A-Z][a-z]{2} \d{1,2}(, \d{4})?\.$/);
       assert.equal(await page.locator('label[for="q"]').innerText(), "Owner or tenant of a New York City rental: type the address.");
       assert.deepEqual(await page.locator(".yeses li b").allInnerTexts(), ["The owner's limit", "A licensed contractor", "The tenant's door"]);

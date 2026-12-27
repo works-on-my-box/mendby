@@ -163,7 +163,7 @@ test("a local build publishes the example key, then the other public keys party.
   // The same build in a copy of this repository where Larkspur's party.json lists three keys: the
   // example's own, one of its site online, and that one again.
   const copy = path.join(temp, "copy");
-  for (const part of ["accord", "parties", "site/public/js/place.js", "package.json", "site.config.json"]) await cp(path.join(ROOT, part), path.join(copy, part), { recursive: true });
+  for (const part of ["accord", "parties", "site/lib", "site/public/js/place.js", "package.json", "site.config.json"]) await cp(path.join(ROOT, part), path.join(copy, part), { recursive: true });
   const profile = path.join(copy, "parties", "sites", "larkspur", "party.json");
   const party = await read(profile);
   const { x } = await read(SITES, "larkspur", "private", "key.json");

@@ -22,6 +22,7 @@ import { startFaultRouter } from "./fault-router.mjs";
 import { planButton, pressPlan } from "./press-plan.mjs";
 import { startRouter, MODEL } from "./scripted-router.mjs";
 import { buildSides } from "./sides.mjs";
+import { bySampleHours } from "./tenant-window.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // What the board says of the visit: its scene, or its own lines.
@@ -115,6 +116,7 @@ let current = null;             // the page of the flow running now, for a pictu
 // none: no key at all. copied: how many days ago the copy was made.
 async function open([width, height], { key = "scripted", copied = 0 } = {}) {
   const context = await browser.newContext({ viewport: { width, height } });
+  await context.addInitScript(bySampleHours);
   await context.route("**/copy/meta.json", (route) => route.fulfill({ json: madeAgo(copied) }));
   if (key !== "none") {
     const fault = key !== "scripted";
@@ -248,7 +250,8 @@ async function exampleStep(page, n, onCard = null) {
   }
   await page.waitForTimeout(300);
 }
-const examplePlaying = (page) => page.evaluate(async () => (await import("/js/example.js")).Example.busy);
+// Board.told: what the tenant has said in the window of the recording stands on the door for a moment before the visit.
+const examplePlaying = (page) => page.evaluate(async () => (await import("/js/example.js")).Example.busy || Boolean((await import("/js/board.js")).Board.told));
 
 // The contractor's window: a picture of it, then the visitor books there.
 function bookInWindow(context, width) {

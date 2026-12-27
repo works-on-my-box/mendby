@@ -5,13 +5,14 @@ import { pressPlan } from "./press-plan.mjs";
 // In the row of its partner, or in the place of the decision on the working screen; data-asks: whose card it is.
 const CARD = "#board .consent, #board .window-card";
 export const plain = (text) => String(text ?? "").replaceAll("\u00a0", " ").replace(/\s+/g, " ").trim();
-// Until nothing runs on the board, live or in the example, and nothing starts by itself. Not page.waitForFunction: it takes the
-// promise of an async function for a yes and waits for nothing.
+// Until nothing runs on the board, live or in the example, and nothing starts by itself; and what the tenant has said in the window of a
+// recording, which stands on the door for a moment (Board.told), has given way to the visit. Not page.waitForFunction: it takes the promise
+// of an async function for a yes and waits for nothing.
 export async function idle(page, { timeout = 45_000 } = {}) {
   for (let quiet = 0, from = Date.now(); quiet < 3;) {
     if (Date.now() > from + timeout) throw new Error(`the board was still busy after ${timeout / 1000} seconds`);
     // A run that the page leads (js/guide.js) is at rest while its card waits for the visitor.
-    quiet = await page.evaluate(async () => { const { Board } = await import("/js/board.js"); return (!Board.liveBusy && !Board.example?.busy) || Boolean(document.body.dataset.guide && document.querySelector("#board .consent")); }) ? quiet + 1 : 0;
+    quiet = await page.evaluate(async () => { const { Board } = await import("/js/board.js"); return (!Board.liveBusy && !Board.example?.busy && !Board.told) || Boolean(document.body.dataset.guide && document.querySelector("#board .consent")); }) ? quiet + 1 : 0;
     await page.waitForTimeout(100);
   }
 }
@@ -107,7 +108,7 @@ export function byHand({ MAIN, MODEL, router, browser, watchPolicy }) {
       }
       const idle = await page.evaluate(async () => {
         const { Board } = await import("/js/board.js");
-        return !Board.liveBusy && !Board.example?.busy;
+        return !Board.liveBusy && !Board.example?.busy && !Board.told;
       });
       if (idle && (cards.length || Date.now() > from + 6000)) break; // nothing began in six seconds
       await page.waitForTimeout(80);

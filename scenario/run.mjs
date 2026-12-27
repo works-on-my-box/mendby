@@ -97,6 +97,7 @@ import { sceneCases } from "./scenes.mjs";
 import { startRouter, MODEL as SCRIPTED, withSum, workFor } from "./scripted-router.mjs";
 import { buildSides } from "./sides.mjs";
 import { streetCases } from "./streets.mjs";
+import { bySampleHours, noteIn } from "./tenant-window.mjs";
 import { visitorCases } from "./visitor.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -146,7 +147,9 @@ const servers = {
   larkspur: await startSite(path.join(OUT, "parties/larkspur"), { host: "127.0.0.1", port: 18081 }),
   tamarack: await startSite(path.join(OUT, "parties/tamarack"), { host: "127.0.0.1", port: 18084 }),
   thriftwell: await startSite(path.join(OUT, "parties/thriftwell"), { host: "127.0.0.1", port: 18082 }),
-  "tenant-door": await startSite(path.join(OUT, "parties/tenant-door"), { host: "::1", port: 18083 }),
+  // The tenant's page reads a note on a model of its own: on the real provider when the run that is recorded is on one.
+  "tenant-door": await startSite(path.join(OUT, "parties/tenant-door"), { host: "::1", port: 18083,
+    env: RECORD && TRIAL_UPSTREAM ? { SITE_MODEL_UPSTREAM: TRIAL_UPSTREAM, SITE_MODEL_KEY: process.env[TRIAL_KEY_ENV] } : {} }),
 };
 const router = REAL_MODEL ? await startProviderRouter({ port: 18090, log: path.join(OUT, "provider-calls.jsonl"),
     upstream: option("--model-upstream", undefined), keyEnv: option("--model-key-env", undefined) })
@@ -278,6 +281,7 @@ if (browser) {
   browser.newContext = async (...given) => {
     const context = await newContext(...given);
     await context.addInitScript(boardSays);
+    await context.addInitScript(bySampleHours);
     return context;
   };
 }
@@ -482,6 +486,7 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
   if (recording) {
     await page.evaluate(() => {
       window.recorded = [];
+      window.throughTenantWindow = true;
       window.__nsweb.engine.trace.addEventListener("event", (e) => {
         const ev = e.detail;
         if (ev.kind === "agent_result" && ev.phase === "note") window.recorded.push({ step: window.recordStep ?? null, origin: ev.origin ?? null, network: ev.network ?? null, text: String(ev.text ?? "") });
@@ -593,8 +598,11 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
         const answer = cards[party] === "all" && !key.startsWith("1") ? "allow" : cards[party] ?? "allow";
         const at = answered(party);
         const button = card.locator(`button[data-d="${answer}"]`);
+        // In the run that is recorded Allow opens the tenant's window; every other case goes by the sample hours (tenant-window.mjs).
+        const itsWindow = recording && party === "tenant-door" ? context.waitForEvent("page") : null;
         if (presses[party] && !result.pressed[party]) result.pressed[party] = await presses[party](page, button);
         else await button.click();
+        if (itsWindow) result.door = await noteIn(await itsWindow);
         shown.push({ party, host, request, words, gets, status, note, answer, ...at });
       }
       // The contractor's window: asked on a card in the contractor's row (the chat stays folded);
@@ -1405,6 +1413,8 @@ async function playExample(page, steps = [1, 2, 3]) {
       if (!busy && !await page.locator("#board .consent").count()) break;
       await page.waitForTimeout(100);
     }
+    // In a recording with the tenant's window the answers stand on the door for a moment before the visit that comes of them.
+    await page.waitForFunction(() => document.body.dataset.scene !== "door", null, { timeout: 10_000 });
     out.steps[n] = { ...await exampleState(page), focusStep: await page.evaluate(() => document.activeElement.dataset?.step ?? null),
       // After the booking it is folded under "About this booking".
       window: await page.evaluate(() => [...document.querySelectorAll(".example-window :is(p, dt, dd)")].map((el) => el.textContent.replace(/\s+/g, " ").trim()).join("\n")) };
@@ -3080,7 +3090,7 @@ const ownReply = (r, step) => r.calls.filter((c) => c.tag === `step ${step}` && 
 // The calls to partners the page stopped in each step: to a partner the step's message does not name.
 const stoppedBy = (r) => [1, 2, 3].map((s) => r.steps[s]?.stopped?.length ?? 0);
 // The windows the page opened: r.windows also holds the case's own page, the context's first.
-const opened = (r) => r.windows.slice(1);
+const opened = (r) => r.windows.slice(1).filter((w) => !w.url.startsWith(ORIGINS["tenant-door"])); // without the tenant's, in the run that is recorded
 // The usual path asks only the partners each step's message names: the consent cards, one
 // window of the contractor, and no request to another partner's site in any step (the page
 // may have stopped the model's calls to one).
@@ -3444,7 +3454,8 @@ const CASES = {
           && b1.panel.folded.startsWith(`Use your own AI provider${TRIAL_LINE}`) && ["Connect with Otari (US)", "Connect with Otari (EU)", "Connect with OpenRouter", "Paste a key instead"].every((way) => b1.panel.folded.includes(way))
           && b1.status === "Assistant connected on Mendby's trial model." && b1.note === TRIAL_NOTE],
         [`the running lines name the trial model, never "your AI provider" (${running.length} lines)`, running.length > 0
-          && running.every((a) => !/your AI provider/.test(a)) && running.some((a) => /on the trial model/.test(a))],
+          // The scenes of the recorded run do not say whose model it is: the bar does.
+          && running.every((a) => !/your AI provider/.test(a)) && (RECORD || running.some((a) => /on the trial model/.test(a)))],
         ["after the booking the board says the run used the trial model",
           done.trialTail === "This run used Mendby's trial model. For your own repairs, connect your AI provider: your model, your cost, your key in your browser."],
         [`three steps to the booking, ${count[0]}`, count[1]
@@ -5927,6 +5938,8 @@ function exampleRun(r) {
       requests: r.steps[step].cards.filter((c) => c.party !== "window prompt").map((c) => ({ partner: c.party, text: c.request.replace(/^“|”$/g, "") })),
       answers: rec.answers.filter((a) => a.step === String(step)).map(({ step: _, ...answer }) => answer),
     })),
+    // The tenant's window: the note that was in it and how it was read, as it was confirmed there.
+    door: r.door,
     window: { partner: rec.booking.party, contractor: window.view.Contractor, work: window.view.Work, when: window.view.When, price: window.view.Price,
       license: window.view.License, receiptSha256: window.shownHash, reference: rec.booking.reference },
   };

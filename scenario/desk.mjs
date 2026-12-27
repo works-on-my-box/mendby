@@ -26,6 +26,7 @@ export function deskCases(h) {
   const recorded = EXAMPLE.building.violations.find((v) => v.id === EXAMPLE.violationId);
   const on = { building: EXAMPLE.building, violation: recorded };
   const usd = EXAMPLE.startLimitUsd;
+  const THAT_DAY = new Date(`${EXAMPLE.asOf}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
   const PARTNERS = ["larkspur", "tamarack", "thriftwell", "tenant-door"];
   const cases = {};
 
@@ -213,7 +214,7 @@ export function deskCases(h) {
       const booked = await seenOnBoard(page);
       return [
         [`the card in the place of the decision, with the line on the recording: ${JSON.stringify(first)}`, first.dock && first.focus && first.inSight && first.text.includes(" Exact message Recording: pressing Allow sends nothing. Allow all 3 ")],
-        [`under each answer, the day of the recording: ${JSON.stringify(one.took)}`, one.took.larkspur === "recorded Dec 26 · signed" && one.took.tamarack === "recorded Dec 26 · signed" && one.took.thriftwell === "recorded Dec 26"],
+        [`under each answer, the day of the recording: ${JSON.stringify(one.took)}`, one.took.larkspur === `recorded ${THAT_DAY} · signed` && one.took.tamarack === `recorded ${THAT_DAY} · signed` && one.took.thriftwell === `recorded ${THAT_DAY}`],
         [`the later cards there too: ${[...two.cards, ...three.cards].map((c) => `${c.party} ${c.kind} ${c.dock}`).join(", ")}`, [...two.cards, ...three.cards].length === 2 && [...two.cards, ...three.cards].every((c) => c.dock)],
         [`and the contractor's window of the recorded run: ${booked.window.slice(0, 90)}`, /own window opens here/.test(booked.window) && booked.window.includes(EXAMPLE.window.reference) && booked.words.includes(`${EXAMPLE.window.reference} · example`)],
         [`no request to a partner's site or to a model (${hosts.length}, ${models.length})`, !hosts.length && !models.length],

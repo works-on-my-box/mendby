@@ -17,5 +17,9 @@
   Access-Control-Allow-Origin: *
 /.well-known/accord-party.json
   Access-Control-Allow-Origin: *
+# The window that a tenant writes a note in: the browser itself lets it load and call nothing outside this site, so
+# the note has nowhere else to go. Other sites may frame it, as the agentic-web runtime needs.
+/bridge/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'
 /runtime/sandbox-worker.js
   Content-Security-Policy: default-src 'none'; script-src blob:; connect-src 'none'; worker-src 'none'

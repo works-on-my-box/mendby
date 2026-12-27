@@ -29,7 +29,8 @@ const keep = () => {
   new MutationObserver(look).observe(document, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["data-press", "data-guide", "data-run", "data-scene", "data-card", "hidden"] });
   addEventListener("click", (ev) => {
     const el = ev.target.closest?.("button, a");
-    if (!ev.isTrusted && el?.closest("#board, #dock")) window.pressed.push(el.dataset.step ? `step ${el.dataset.step}` : el.dataset.d ?? el.dataset.choice ?? (el.matches("[data-open-window]") ? "window" : el.id || el.className));
+    // The sample hours are pressed by the cases (tenant-window.mjs), and not by the page.
+    if (!ev.isTrusted && el?.closest("#board, #dock") && !el.matches("[data-sample-hours]")) window.pressed.push(el.dataset.step ? `step ${el.dataset.step}` : el.dataset.d ?? el.dataset.choice ?? (el.matches("[data-open-window]") ? "window" : el.id || el.className));
   }, true);
 };
 const NOTHING_FITS = (usd, low) => `No visit fits your limit of $${usd}. The lowest offer is $${low}. The offers are open to you; your limit is closed to them.`;

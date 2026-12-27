@@ -54,6 +54,54 @@ body:target .came { display: block; }
 .about p + p { padding: 14px 18px 10px; border-left: 6px solid var(--light); background: rgb(0 0 0 / 0.18); font-size: 19px; font-weight: 600; }
 .door { display: block; align-self: end; width: 288px; height: 400px; margin-right: 48px; }
 
+/* ---- the tenant's note: a sheet of paper on the wall, on the page and in the window it opens for a repair site ---- */
+.door-note { max-width: 620px; padding: 16px 18px 14px; border-radius: 8px; background: var(--surface); color: var(--ink); }
+.about .door-note { margin: 18px 0 20px; }
+.door-note p, .about .door-note p { max-width: none; margin: 0; }
+.door-note label, .door-note h2 { display: block; margin: 0 0 8px; font-size: 19px; font-weight: 800; line-height: 1.25; }
+.door-note h2 { margin-top: 14px; }
+.door-note h2:focus { outline: none; }
+.door-note .sheet, .about .door-note .sheet { position: relative; padding: 14px 16px 10px; border-left: 6px solid var(--party); background: var(--light); font-size: 20px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.door-note textarea { display: block; width: 100%; min-height: 84px; padding: 0; border: 0; background: none; color: inherit; font: inherit; resize: vertical; }
+.door-note textarea:focus-visible { outline: none; }
+.door-note .sheet:has(textarea:focus-visible) { outline: 3px solid var(--party); outline-offset: 2px; }
+.door-note .tag { display: block; margin-bottom: 4px; color: var(--muted); font-size: 14px; font-weight: 700; line-height: 1.2; }
+.door-note .tag[hidden] { display: none; }
+.door-note mark { padding: 2px 0 0; background: linear-gradient(transparent 82%, var(--party) 82%); color: inherit; }
+.door-note .samples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.door-note button { min-height: 48px; padding: 6px 18px 2px; border: 2px solid var(--party); border-radius: 6px; background: var(--party); color: #fff; font: inherit; font-size: 18px; font-weight: 800; cursor: pointer; }
+.door-note button:hover { box-shadow: inset 0 0 0 99px rgb(0 0 0 / 0.18); }
+.door-note button:is(.second, .sample) { background: var(--surface); color: var(--party); font-weight: 700; }
+.door-note button:is(.second, .sample):hover { background: var(--soft); box-shadow: none; }
+.door-note button.sample { min-height: 44px; padding: 4px 14px 0; border-width: 1.5px; font-size: 16px; }
+.door-note button.sample[aria-pressed="true"] { border-width: 2.5px; background: var(--soft); }
+.door-note button:disabled { opacity: 0.7; cursor: default; }
+.door-note .acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.door-note .note { margin-top: 12px; color: var(--ink); font-size: 15px; font-weight: 400; line-height: 1.4; }
+.about .door-note .note { margin-top: 12px; font-size: 15px; }
+.about .door-note .note + .note, .door-note .note + .note { margin-top: 6px; padding: 0; border: 0; background: none; }
+.door-note .problem, .about .door-note .problem, .about .door-note .kept, .door-note .kept { margin-top: 12px; padding: 10px 12px 7px; border: 0; border-left: 5px solid var(--party); background: var(--soft); font-size: 16px; font-weight: 600; line-height: 1.35; }
+.door-note ul { margin: 0; padding: 0; list-style: none; }
+.door-note li { position: relative; padding: 9px 0 6px 34px; border-top: 1px solid var(--line); font-size: 17px; line-height: 1.35; overflow-wrap: anywhere; }
+.door-note li:last-child { border-bottom: 1px solid var(--line); }
+/* An open door and a shut one, next to the words that say it. */
+.door-note li::before { content: ""; position: absolute; left: 6px; top: 9px; width: 15px; height: 20px; border: 2px solid var(--party); border-radius: 2px 2px 0 0; }
+.door-note li.open::before { background: linear-gradient(100deg, var(--party) 45%, var(--light) 45%); }
+.door-note li.shut::before { background: var(--party); }
+.door-note li span { font-weight: 700; }
+.door-note li i { color: var(--muted); font-style: normal; }
+
+/* ---- the window ---- */
+body:has(> .note-window) { background: var(--party); }
+.note-window { max-width: 660px; margin: 0 auto; padding: 14px 16px 28px; }
+.note-window h1 { margin: 0; padding: 7px 0 3px 46px; background: url("mark.svg") 0 50% / 36px 36px no-repeat; color: #fff; font-size: 26px; font-weight: 800; line-height: 1.1; }
+.note-window h1:focus { outline: none; }
+.note-window .you { margin: 9px 0 0; color: var(--light); font-size: 19px; font-weight: 800; line-height: 1.25; }
+.note-window .asked { margin: 3px 0 13px; color: #fff; font-size: 16px; line-height: 1.4; }
+.note-window .asked:empty { margin: 0 0 10px; }
+.note-window .door-note { max-width: none; }
+.note-window .done { margin: 0; padding: 18px 6px 12px; font-size: 26px; font-weight: 800; line-height: 1.25; text-align: center; }
+
 /* ---- what the page is asked, answers and keeps ---- */
 .in-visit { padding: 36px var(--sides) 0; }
 .in-visit h2, #assistant h2 { margin: 0; font-size: 26px; font-weight: 800; line-height: 1.2; }

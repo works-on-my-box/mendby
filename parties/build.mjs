@@ -14,6 +14,8 @@
 //                           of them (lib/tenant.js); a contractor has the tenant's page's key and books
 //                           a visit inside an apartment only on a yes signed with it (lib/contractor.js).
 //                           So after a party changes its key the other side is built and deployed too
+//   <out>/<id>/examples.json   on the tenant's page: its example notes, and what the model read in them on
+//                           a day that is named, for when the model does not answer
 //   <out>/<id>/private/     the party's private terms and its signing key: read by the functions,
 //                           never served
 //
@@ -45,6 +47,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { madeBy } from "../accord/signed.js";
 import { declineOf, tradeName } from "./lib/contractor.js";
 import { isDate } from "./lib/dates.js";
+import { MAX_NOTE } from "./lib/note.js";
 import { MAX_ORDER } from "./lib/offer-line.js";
 import { MAX_LISTS } from "./lib/offered-times.js";
 import { MAX_STATEMENT, publicKey, signStatement } from "./lib/sign.js";
@@ -132,7 +135,8 @@ async function buildParty({ party, keys, terms, privateFiles }, dir, callers, ru
 
   const template = path.join(HERE, "templates", party.role);
   const { name: product } = await readJson(path.join(HERE, "..", "site.config.json"));
-  const values = fill(party, callers, product, sheet);
+  const examples = party.role === "tenant" ? await readJson(path.join(HERE, "sites", party.id, "examples.json")) : null;
+  const values = fill(party, callers, product, sheet, examples);
   // What both roles have as it is: the fonts.
   const shared = path.join(HERE, "templates", "shared", "public");
   for (const rel of await listFiles(shared)) await put(path.join("public", rel), await readFile(path.join(shared, rel)));
@@ -165,6 +169,11 @@ async function buildParty({ party, keys, terms, privateFiles }, dir, callers, ru
   // The page shows dates the way the main site does, and a contractor's window a place in a building.
   await put(path.join("public", "js", "when.js"), await readFile(path.join(HERE, "lib", "when.js")));
   if (party.role === "contractor") await put(path.join("public", "js", "place.js"), await readFile(path.join(HERE, "..", "site", "public", "js", "place.js")));
+  else {
+    // The tenant's page has notes read by the main site's small model, counted by its counter (lib/read-note.js).
+    for (const file of ["site-model.js", "counts.js"]) await put(path.join("lib", file), await readFile(path.join(HERE, "..", "site", "lib", file)));
+    await put("examples.json", `${JSON.stringify(examples, null, 2)}\n`);
+  }
   await put("package.json", `${JSON.stringify({ private: true, type: "module" }, null, 2)}\n`);
   await put("party.json", await readFile(path.join(HERE, "sites", party.id, "party.json")));
   await put("known-parties.json", `${JSON.stringify(known, null, 2)}\n`);
@@ -246,8 +255,9 @@ function partyFile(party, keys) {
 }
 
 // product: the main site's name; the first caller is the main site, which the page's foot links.
-// sheet: the paper of a contractor's price list; a tenant's page has none.
-function fill(party, callers, product, sheet) {
+// sheet: the paper of a contractor's price list; a tenant's page has none. examples: the example notes of a tenant's
+// page; what the model once answered to them stays on its server.
+function fill(party, callers, product, sheet, examples) {
   const values = {
     name: party.name,
     shortName: party.name.replace(/^Sample /, ""),
@@ -276,7 +286,8 @@ function fill(party, callers, product, sheet) {
       boroughList: listWords(party.boroughs.map(boroughName)),
     });
   } else {
-    Object.assign(values, { maxWindows: String(MAX_WINDOWS), horizonDays: String(HORIZON_DAYS), maxLists: String(MAX_LISTS) });
+    Object.assign(values, { maxWindows: String(MAX_WINDOWS), horizonDays: String(HORIZON_DAYS), maxLists: String(MAX_LISTS),
+      maxNote: String(MAX_NOTE), notesJson: JSON.stringify(examples.notes.map(({ name, lang, note }) => ({ name, lang, note }))) });
   }
   return values;
 }

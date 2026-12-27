@@ -22,6 +22,8 @@ const QUIET_STATUS = "Example run: no AI model is used and nothing is sent to an
 const ASK_MS = 600;
 // And how long the contractor's window, as the recorded run showed it, has the place of the decision before the visit is booked.
 const WINDOW_MS = 2500;
+// And the tenant's window with the note that was written there and how it was read, before the answers that came of it.
+const DOOR_MS = 5000;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let loading = null;
@@ -259,13 +261,16 @@ export const Example = {
         if (decision === "decline") continue;
         if (n === 2) this.tenantAsked = true;
         if (n === 3) this.window(partner);
+        const door = n === 2 ? this.door(partner) : null;
         const row = document.querySelector(`#board [data-party="${partner.id}"]`);
         row?.setAttribute("data-asking", "");
-        await wait(n === 3 ? WINDOW_MS : ASK_MS);
+        await wait(n === 3 ? WINDOW_MS : door ? DOOR_MS : ASK_MS);
         if (run !== this.run) return;
+        door?.remove();
         row?.removeAttribute("data-asking");
         const answers = recorded.answers.filter((a) => a.partner === partner.id);
         const request = Board.letOut.get(partner.id);
+        if (door) request.by = "note";
         if (!answers.length) {
           Board.notes.set(partner.id, `Did not answer. ${againWords(n)}`);
           Board.cameBack(request, partner, { reason: Board.notes.get(partner.id) });
@@ -340,6 +345,38 @@ export const Example = {
     Board.render();
     // The press on Book this visit may have moved the page (moveOff in board.js).
     slot.firstElementChild.scrollIntoView({ block: "nearest" });
+  },
+
+  // Step 2, of a run whose tenant's page answered by a note: where a live run opens the tenant's own window, a card with the note that was
+  // in it, each part that a row was read from marked, and the rows that were confirmed there. record.door: { note, lang, rows: [{ days, when,
+  // open, at: [from, to] }] }. null for a run recorded with no window.
+  door(partner) {
+    const { door } = this.record;
+    if (!door) return null;
+    document.body.dataset.card = "tenant";
+    const slot = Board.cardSlot(partner.id);
+    let from = 0;
+    const note = [];
+    for (const [start, end] of door.rows.map(({ at }) => at).sort((a, b) => a[0] - b[0])) {
+      if (end <= from) continue;
+      note.push(esc(door.note.slice(from, Math.max(start, from))), `<mark>${esc(door.note.slice(Math.max(start, from), end))}</mark>`);
+      from = end;
+    }
+    slot.innerHTML = trustedHtml(`
+      <div class="example-window" data-door role="group" aria-labelledby="example-door-title" data-asks="${esc(partner.id)}">
+        <p class="ew-title" id="example-door-title">In a live run you are the tenant here, in the tenant's own window</p>
+        <div class="ew-frame">
+          <p class="ew-host">${esc(new URL(partner.url).host)}</p>
+          <p class="ew-heading">When is your door open?</p>
+          <p class="ew-note" lang="${esc(door.lang)}">${note.join("")}${esc(door.note.slice(from))}</p>
+          <p class="ew-heading">Read as:</p>
+          <ul class="ew-rows">${door.rows.map(({ days, when, at }) => `<li><b>${esc(days)}</b> · ${esc(when)} · <i>“${esc(door.note.slice(...at))}”</i></li>`).join("")}</ul>
+          <p class="ew-done">“That's right” <span class="example-tag">example</span></p>
+        </div>
+      </div>`);
+    Board.render();
+    slot.firstElementChild.scrollIntoView({ block: "nearest" });
+    return slot.firstElementChild;
   },
 
   // The owner's limit, moved in the example: the code works the visit out again. The tenant's

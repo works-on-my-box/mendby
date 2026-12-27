@@ -85,7 +85,7 @@ body[data-key="needed"] .cta-recorded, body[data-trial="used-up"] .cta-used-up {
 #search button { height: 50px; border-color: #fff; background: transparent; font-size: 17px; font-weight: 800; }
 #search button:hover { background: var(--green-700); }
 /* The first look is this one picture: what is under it begins at the foot of the window. The line next to the button breaks at its dot. */
-@media (min-width: 1160px) { .cta-note { max-width: 240px; }.hero-in { min-height: min(100vh - 60px, 800px); } }
+@media (min-width: 1160px) { .cta-note { max-width: 240px; }.hero-in { min-height: min(100vh - 60px, 800px); align-items: start; padding-top: 32px; } }
 #run-again { min-height: 44px; padding: 4px 0 0; border: 0; background: none; color: #fff; font-size: 15px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
 
 /* The first screen folds to the form of the address: from the first moment on a page with an address of its own (js/first.js), once

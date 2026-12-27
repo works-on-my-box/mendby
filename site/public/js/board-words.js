@@ -142,7 +142,7 @@ export function gotLines(repair, requests, lists = new Map()) {
     }
     if (door) {
       said.push(`${name} got ${texts(doors)}, and the contractors' signed lists of these times. Not sent to it: the address, the apartment, the prices, your limit.`,
-        door.answers ? `It answered ${Object.entries(door.answers).map(([window, answer]) => `${answer} to ${doorTime(window)}`).join(", ")}.` : door.back ? "No answer came back that this page could take." : "It has not answered yet.");
+        door.answers ? `It answered ${Object.entries(door.answers).map(([window, answer]) => `${answer} to ${doorTime(window)}`).join(", ")}.${door.by === "note" ? " The tenant's words stayed on its site: this page got only yes or no." : ""}` : door.back ? "No answer came back that this page could take." : "It has not answered yet.");
     }
     if (booking) {
       const opened = bookings.some((q) => q.back && q.opened !== false); // at one of the presses at least
@@ -573,6 +573,26 @@ export function doorTerms(answers, maxHours, signed) {
   return `${yes}${signed ? (yes ? " · signed" : "Signed") : ""}`;
 }
 
+// The card that opens the tenant's own window where the owner's Allow has not (Board.tenantCard); the scene behind that window has its title. It
+// speaks to the tenant, whose part the visitor takes in the sandbox: the yes before it was the owner's. sample: the way without a window. blocked: once the browser gave none.
+export const TENANT_CARD = {
+  title: "You are the tenant now.",
+  lines: ["The repair needs your door open. Say when, on your own page: an example note is there, or write yours.", "Your words stay there. The owner gets only yes or no."],
+  open: "Open the tenant's page", sample: "Answer by the sample hours",
+  blocked: "Your browser blocked the window. Allow pop-ups for this page and press again, or answer by the sample hours.",
+};
+// Under the tenant's answer in the list of what has left the page: who has said when the door is open. by: "note", what was written and
+// confirmed in the tenant's window; "sample", the page's sample hours, as the visitor chose; "closed", the same after a window in which
+// nobody answered; "" when there was no window.
+export const doorBy = (by) => ({ note: "The tenant's words stayed on its site.", sample: "Answered by the page's sample hours.", closed: "Nobody answered in its window: it went by its sample hours." }[by] ?? "");
+// The answers for a moment on the door, before the visit that comes of them (told in Board.state).
+function toldScene({ answers, told }) {
+  const [n, yes] = [answers.length, answers.filter((a) => a === "yes").length];
+  const note = told === "note";
+  return { scene: "door", title: `The tenant${note ? "" : "'s page"} said ${yes ? `yes to ${yes} of ${plural(n, "visit time")}` : `no to ${n === 1 ? "the one visit time" : `all ${n} visit times`}`}.`,
+    line: note ? "The tenant's words stayed on its site. This page got only yes or no, signed." : "Nobody answered in its window, so it went by its sample hours." };
+}
+
 // The folded lines at the foot of the board, by what they are about: "About this run: sample partners, trial model,
 // 7 model calls". samples: whether the partners' sites are samples; on: whose model the steps run on, "" when that is
 // not known or none does; calls: how many model calls the steps have made.
@@ -623,8 +643,8 @@ export function yesesOn(repair, visit, scene) {
 }
 
 // The scene of the board (Board.drawNow), out of what the board says of itself (Board.state) and nothing else: { scene, title, line, note, act,
-// timed, booked }. title and line: what goes on, or what the visitor decides; note: paragraphs under them; act: the one button, "limit", a
-// step's number or "again" (another address), null for none; also: a step whose button stays in its own place on the board; timed: the seconds
+// timed, booked, card }. card: the step whose card waits. title and line: what goes on, or what the visitor decides; note: paragraphs under them; act: the one button, "limit", a
+// step's number, "again" (another address) or "sample" (the tenant's page goes by its sample hours, which is no main button), null for none; also: a step whose button stays in its own place on the board; timed: the seconds
 // since the step began stand after the title; booked: what a booking has in the place of the note. A card that waits for the visitor says it all itself: { scene } alone. null: no scene, and
 // the board says where it stands in its own lines. So it does whenever something else than the plain way is to be told: a visit after
 // the deadline, a second one, another offer that fits, a model that does not answer, and a site that is silent, has refused or was declined,
@@ -640,6 +660,9 @@ export function sceneOf(s) {
         sample: booked.sample ? `Sample booking: nobody is coming${booked.sampleDoor ? ", and nobody at this address was asked" : ""}.` : "" } };
   }
   const card = waits?.kind === "allow" ? waits.step : null;
+  // The tenant's own window: the card that opens it, or in the recorded run what it showed; and what was said there.
+  if ((waits?.kind === "window" && waits.step === 2) || s.recordedDoor) return { scene: "card", card: 2 };
+  if (["note", "closed"].includes(s.told) && s.answers && !waits) return toldScene(s);
   if (waits?.kind === "window" || s.recordedWindow || card === 3 || asking?.step === 3) {
     if (!plain) return null;
     if (card) return { scene: "card", card };
@@ -678,6 +701,7 @@ export function sceneOf(s) {
       return { scene: "read", title, line: "Each site's own AI assistant picks a line of its price list. Its server sets and signs the price.", note: slow };
     }
     if (!sent.length) return { scene: "door", title: "Preparing one request…", line: `To the tenant's page.${s.doorAsked ? "" : " It has got nothing yet."}`, timed: true, note: slow };
+    if (s.opened) return { scene: "door", title: TENANT_CARD.title, line: "Answer in the window that has opened: press “Read my note” there, then “That's right”.", act: "sample" };
     return { scene: "door", title: "The tenant's page is answering.", line: `It got ${inWord(s.times)} visit time${s.times === 1 ? "" : "s"}. No address, no price.`, note: slow };
   }
   // An offer that fits, with the tenant's page next. So it is, too, when a site was declined or has not answered: the title counts the answers,
