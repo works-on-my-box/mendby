@@ -34,7 +34,7 @@ try {
   const requests = [];
   const origins = new Set([site.origin, new URL(router.url).origin]);
   await context.route(url => !origins.has(url.origin), async route => {
-    denied.push(new URL(route.request().url()).origin);
+    denied.push(route.request().url());
     await route.abort();
   });
   context.on("request", request => requests.push(new URL(request.url()).pathname));
@@ -101,7 +101,8 @@ try {
   const snapshot = { models: router.calls().length, requests: requests.length };
   await entry();
   await shown();
-  assert.equal(await page.evaluate(() => document.activeElement.id), "recorded-run");
+  // The page leads through the recording and presses steps 1 and 2 itself (js/guide.js): the keyboard is on the first card.
+  if (!baseline) await card.locator(".consent-title:focus").waitFor({ state: "visible" });
   if (baseline) {
     await draft.press("Enter");
     await page.waitForSelector(".ns-msg.user");
@@ -120,11 +121,10 @@ try {
     }
     await ask("localhost:18081", { inStep: false });
     assert.equal(await decision(), "decline");
-    await page.locator("[data-step='1']").press("Enter");
-    await card.locator(".consent-title:focus").waitFor({ state: "visible" });
+    assert.equal(await card.getAttribute("data-asks"), "larkspur"); // the recording's own card, and still the only one
     await card.locator('[data-d="all"]').press("Enter");
     await page.locator('[data-party="tamarack"][data-asking]').waitFor({ state: "visible" });
-    await page.locator("[data-example-exit]").press("Enter");
+    await page.locator("#leave-example").press("Enter");
     await hidden();
     assert.equal(await card.count(), 0);
     assert.deepEqual(await approvals(), { runtime: [], page: false });
@@ -143,10 +143,10 @@ try {
     await page.evaluate(async () => { window.playback = (await import("/js/example.js")).Example; });
     for (const [step, partners] of [[1, ["larkspur", "tamarack", "thriftwell"]], [2, ["tenant-door"]], [3, [recording.window.partner]]]) {
       if (step === 2) await raiseLimit(page);
-      await page.locator(`[data-step="${step}"]`).click();
+      if (step === 3) await page.locator(`[data-step="${step}"]`).click();
       for (const partner of partners) {
         try {
-          await page.locator(`[data-party="${partner}"] .consent [data-d="allow"]`).click();
+          await page.locator(`.consent[data-asks="${partner}"] [data-d="allow"]`).click();
         } catch (error) {
           console.log(await page.evaluate(async () => {
             const { Example } = await import("/js/example.js");
@@ -154,22 +154,23 @@ try {
             return { on: Example.on, busy: Example.busy, exiting: Boolean(Example.exiting), step: repair.step,
               requested: repair.requests(repair.step).ok, offers: repair.offers.size, windows: repair.askedWindows?.length,
               message: document.querySelector("#board-message").textContent,
-              cards: [...document.querySelectorAll(".consent")].map(card => card.closest("[data-party]")?.dataset.party ?? null) };
+              cards: [...document.querySelectorAll(".consent")].map(card => card.dataset.asks ?? null) };
           }));
           console.log({ browserErrors, pageErrors });
           throw error;
         }
       }
-      await page.waitForFunction(() => !window.playback.busy && !document.querySelector("[data-party] .consent"));
+      await page.waitForFunction(() => !window.playback.busy && !document.querySelector("#board .consent"));
     }
-    await page.locator("#board-result .example-tag").waitFor({ state: "visible" });
+    await page.locator("#now .now-ref", { hasText: " · example" }).waitFor({ state: "visible" });
     assert.match(await page.locator("#board").getAttribute("data-receipt"), /^[a-f0-9]{64}$/);
-    await page.locator("[data-example-exit]").press("Enter");
+    await page.locator("#leave-example").press("Enter");
     await hidden();
     for (const name of ["booked", "receipt", "next"]) {
       assert.equal(await page.locator("#board").getAttribute(`data-${name}`), null);
     }
     assert.equal(await page.locator("#board-result").textContent(), "");
+    assert.equal(await page.locator("#now").isVisible(), false);
     assert.equal(router.calls().length, snapshot.models + 1);
     console.log("PASS: a completed recording's reservation and receipt are cleared on return to the empty board");
   }
@@ -198,11 +199,12 @@ try {
     await page.waitForURL(/#recorded-run$/);
     assert.equal(await active(), null);
     await card.locator(".consent-title").waitFor({ state: "visible" });
+    assert.deepEqual(denied, [], "no site is asked for anything before the first Allow");
     await card.locator('[data-d="all"]').press("Enter");
     assert.equal(await decision(), "allow");
     await shown();
     assert.equal((await approvals()).page, false, "not for the example's own plan");
-    await page.locator("[data-example-exit]").press("Enter");
+    await page.locator("#leave-example").press("Enter");
     await hidden();
     assert.deepEqual(await approvals(), { runtime: [], page: true });
     for (const host of ["localhost:18081", "localhost:18082"]) {
@@ -247,20 +249,20 @@ try {
     await requested;
     await page.locator("[data-step='1']").press("Enter");
     await page.locator(".ns-inputbar[data-turn-active=true]").waitFor({ state: "attached" });
-    const first = page.locator('[data-party="larkspur"] .consent');
+    const first = page.locator('.consent[data-asks="larkspur"]');
     await first.waitFor({ state: "visible" });
     const response = page.waitForResponse(recordingPath);
     releaseRecording();
     await (await response).finished();
     assert.equal(await active(), null);
     await first.locator('[data-d="decline"]').press("Enter");
-    for (const id of ["tamarack", "thriftwell"]) await page.locator(`[data-party="${id}"] .consent [data-d="decline"]`).press("Enter");
+    for (const id of ["tamarack", "thriftwell"]) await page.locator(`.consent[data-asks="${id}"] [data-d="decline"]`).press("Enter");
     await shown();
     assert.equal(await page.locator(".ns-inputbar").getAttribute("data-turn-active"), "false");
     assert.ok(router.calls().length > beforeStep);
     assert.equal(await page.locator("#board").getAttribute("data-booked"), "");
     assert.deepEqual(await approvals(), { runtime: [], page: false });
-    await page.locator("[data-example-exit]").press("Enter");
+    await page.locator("#leave-example").press("Enter");
     await hidden();
     assert.match(await page.locator('[data-party="larkspur"] .party-note').innerText(), /Declined/);
     await page.unroute(recordingPath);
@@ -300,7 +302,7 @@ try {
         await shown();
         assert.equal(router.calls().length, beforeCatalog);
         assert.equal(catalogCalls, 1);
-        await page.locator("[data-example-exit]").press("Enter");
+        await page.locator("#leave-example").press("Enter");
         await hidden();
         assert.match(await page.locator("#ns-profile-hint").textContent(), /is not published by this upstream/);
       } finally {
@@ -336,7 +338,7 @@ try {
     assert.equal(await active(), null);
     await page.evaluate(() => window.finishLimit());
     await shown();
-    await page.locator("[data-example-exit]").press("Enter");
+    await page.locator("#leave-example").press("Enter");
     await hidden();
     assert.equal(await page.locator("#owner-limit").inputValue(), "413");
     const restored = await page.evaluate(async () => (await import("/js/board.js")).Board.booked);
@@ -455,7 +457,7 @@ try {
     const messages = () => page.locator(".ns-msg.user").count();
     const warnings = () => page.evaluate(() => [...document.querySelectorAll(".ns-msg.bot")].filter(m => m.textContent.trim().startsWith("⚠")).length);
     const declineStep1 = async () => {
-      for (const id of ["larkspur", "tamarack", "thriftwell"]) await page.locator(`[data-party="${id}"] .consent [data-d="decline"]`).press("Enter");
+      for (const id of ["larkspur", "tamarack", "thriftwell"]) await page.locator(`.consent[data-asks="${id}"] [data-d="decline"]`).press("Enter");
       await page.locator(".ns-inputbar[data-turn-active=false]").waitFor({ state: "attached" });
     };
     const stepOnPlan = async () => {
@@ -601,12 +603,14 @@ try {
         await sends(`Send after the board let ${flag} go`, 5000);
         await entry();
         await shown();
-        await page.locator("[data-example-exit]").press("Enter");
+        await page.locator("#leave-example").press("Enter");
         await hidden();
       }
     });
   }
-  assert.deepEqual(denied, []);
+  // With an Allow the board reads the file of that contractor's site, its price list and keys, and nothing else of it here.
+  const files = ["localhost:18081", "localhost:18082"].map(host => `http://${host}/.well-known/accord-party.json`);
+  assert.deepEqual(denied.filter(url => !files.includes(url)), []);
   assert.deepEqual(pageErrors, []);
   console.log(`INFO: lines about the pages' Content-Security-Policy or Trusted Types in the console: ${policyLines.length}`);
   assert.deepEqual(policyLines, []);

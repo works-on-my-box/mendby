@@ -4,7 +4,6 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { newKey, publicKey, signStatement } from "../parties/lib/sign.js";
-import { raiseLimit } from "./by-hand.mjs";
 import { pressPlan } from "./press-plan.mjs";
 import { withSum } from "./scripted-router.mjs";
 
@@ -24,18 +23,22 @@ const look = (page) => page.evaluate(() => {
   return { key: document.body.dataset.key, shown: !board.hidden, message: text("#board-message"), next: board.dataset.next ?? "", receipt: board.dataset.receipt ?? "", booked: board.dataset.booked ?? "",
     address: text("#board-violation .bv-address"), city: text("#board-violation .bv-city, #board-violation .bv-text"), owner: text("#owner-status"),
     // The line about the trial model is of the connection, not of the visit.
-    result: text("#board-result").split("This run used ")[0], limit: limit.value, locked: limit.readOnly, count: document.querySelector("#board-calls").hidden ? "" : text("#board-calls"),
+    result: window.boardSays().replace(/This run used .+? in your browser\. ?/, ""), limit: limit.value, locked: limit.readOnly, count: document.querySelector("#board-calls").hidden ? "" : text("#board-calls"),
     steps: [...board.querySelectorAll("[data-step]")].map((b) => !b.disabled),
     rows: Object.fromEntries([...board.querySelectorAll("[data-party]")].map((row) => [row.dataset.party, [".party-status", ".party-offer"].map((part) => text(part, row)).join(": ")])),
     notes: [...board.querySelectorAll(".party-note")].map((note) => note.textContent).join(""),
-    check: document.querySelector("#board-result .check-receipt")?.href ?? "", inList: text("[data-violation][data-selected] .v-action").trim(), focus: document.activeElement.id };
+    check: document.querySelector("#board .check-receipt")?.href ?? "", inList: text("[data-violation][data-selected] .v-action").trim(), focus: document.activeElement.id };
 });
 const kept = (page) => page.evaluate((item) => sessionStorage.getItem(item), ITEM);
 // The rows, the visit, its receipt and its booking, for comparing two looks at the board.
 const deal = ({ address, city, limit, next, receipt, booked, rows, result, check }) => JSON.stringify({ address, city, limit, next, receipt, booked, rows, result, check });
 const same = (a, b) => Boolean(a && b) && deal(a) === deal(b);
 // A board as it is right after Plan the repair.
-const clean = (s) => s.shown && s.limit === "" && !s.locked && s.next === "1" && s.receipt === "" && s.booked === "" && s.result === "" && s.steps.join() === "true,false,false"
+// A row's status and price: the rest of a sheet is longer where the board has no scene, as with one contractor still to be asked.
+const priced = (row) => /^[^:]+: (?:\$\d+)?/.exec(row)?.[0];
+// A board on which nobody has been asked says what to do first, and nothing else.
+const START = "Three yeses needed. Type your limit, then ask the contractors.";
+const clean = (s) => s.shown && s.limit === "" && !s.locked && s.next === "1" && s.receipt === "" && s.booked === "" && s.result === START && s.steps.join() === "true,false,false"
   && s.notes === "" && Object.values(s.rows).every((row) => row === "Waiting: ") && s.inList === "Plan the repair";
 
 // A booked visit whose answers could not be checked again: it stays booked in the list, its board says so and shows nothing of
@@ -48,7 +51,7 @@ const unopened = (s) => {
 };
 
 const press = (page, step) => page.click(`[data-step="${step}"]`);
-const answer = (page, id, d = "allow") => page.click(`[data-party="${id}"] .consent [data-d="${d}"]`, { timeout: 20_000 });
+const answer = (page, id, d = "allow") => page.click(`.consent[data-asks="${id}"] [data-d="${d}"]`, { timeout: 20_000 });
 const status = (page, id, text) => page.waitForFunction(([row, words]) => document.querySelector(`[data-party="${row}"] .party-status`).textContent === words, [id, text], { timeout: 20_000 });
 // A step is over once what it brought is on the board.
 async function ended(page) {
@@ -310,9 +313,9 @@ export function keptCases(h) {
     const start = () => page.waitForFunction(() => document.body.dataset.example === "on" && document.querySelector("#recorded-run button"), null, { timeout: 20_000 });
     await page.evaluate(() => { location.hash = "#recorded-run"; });
     await start();
-    await press(page, 1);
+    // The page presses step 1 itself (js/guide.js), and then waits for the visitor's limit.
     for (const id of CONTRACTORS) await answer(page, id);
-    await raiseLimit(page);
+    await page.waitForFunction(() => document.body.dataset.press === "limit", null, { timeout: 20_000 });
     await h.slide(page, 100);
     out.during = await look(page);
     out.keptDuring = await kept(page);
@@ -321,7 +324,7 @@ export function keptCases(h) {
     await page.waitForTimeout(500);
     out.reloaded = await look(page);
     const exit = async () => {
-      await page.click("[data-example-exit]");
+      await page.click("#leave-example");
       await page.waitForFunction(() => document.body.dataset.example !== "on");
       await page.waitForTimeout(400);
       return look(page);
@@ -425,9 +428,9 @@ export function keptCases(h) {
           [`that called no model and read the key files of the contractors (${one.after.partners?.join(", ")})`, onlyKeys(one.after, CONTRACTORS)],
           [`step 2 on that key, then Otari's sign-in and the way back: the tenant's yes and the receipt's hash are the same (${two.after.receipt})`, HASH.test(two.before.receipt) && same(two.before, two.after)
             && two.after.next === "3" && two.after.message === BACK && onlyKeys(two.after, ALL)],
-          [`step 3 on the Otari key books that visit (${three.before.booked})`, REFERENCE.test(three.before.booked) && three.before.receipt === two.after.receipt && three.before.result.includes("Signed by its site")],
+          [`step 3 on the Otari key books that visit (${three.before.booked})`, REFERENCE.test(three.before.booked) && three.before.receipt === two.after.receipt && /\bsigned by its site\b/i.test(three.before.result)],
           [`Delete setup, and the page is on the trial model again: the same booking, signed, and the same receipt (${three.after.booked})`, three.after.key === "trial" && same(three.before, three.after)
-            && three.after.message === BACK && three.after.result.includes("Signed by its site") && three.after.check.includes("&booking=") && onlyKeys(three.after, ALL)],
+            && three.after.message === BACK && /\bsigned by its site\b/i.test(three.after.result) && three.after.check.includes("&booking=") && onlyKeys(three.after, ALL)],
           [`the list has the booked visit in the button's place (${three.after.inList})`, three.after.inList === `Visit booked (sample) · ${three.after.booked} · Open`],
           [`each step was sent once, and no step was run again (${r.cards.map((c) => c.party).join(", ")})`, r.cards.map((c) => c.party).sort().join() === [...ALL, "larkspur", "window prompt"].sort().join()],
         ];
@@ -512,9 +515,9 @@ export function keptCases(h) {
         return out;
       } },
       checks: ({ after: a }) => [
-        [`the answer that was in is there, and nothing of any other contractor (${a.after.rows.thriftwell})`, same(a.before, a.after) && a.after.rows.larkspur.startsWith("Offer received") && OTHERS.every((id) => a.after.rows[id] === "Waiting: ")
+        [`the answer that was in is there, and nothing of any other contractor (${a.after.rows.larkspur.slice(0, 40)}; ${a.after.rows.thriftwell})`, ["limit", "next", "receipt", "booked", "check"].every((k) => a.before[k] === a.after[k]) && priced(a.after.rows.larkspur) === priced(a.before.rows.larkspur) && a.after.rows.larkspur.startsWith("Offer received") && OTHERS.every((id) => a.after.rows[id] === "Waiting: ")
           && a.after.message === BACK && onlyKeys(a.after, ["larkspur"])],
-        [`step 1 then asks only the rest (${a.cards.join(", ")}; ${a.both.rows.thriftwell})`, a.cards.sort().join() === [...OTHERS].sort().join() && a.both.rows.larkspur === a.after.rows.larkspur && a.both.rows.thriftwell.startsWith("Not usable")],
+        [`step 1 then asks only the rest (${a.cards.join(", ")}; ${a.both.rows.thriftwell})`, a.cards.sort().join() === [...OTHERS].sort().join() && priced(a.both.rows.larkspur) === priced(a.after.rows.larkspur) && a.both.rows.thriftwell.startsWith("Not usable")],
         ["and its answer is kept as well: an offer that cannot be used is there again with its reason", same(a.both, a.bothAfter) && a.bothAfter.message === BACK],
       ],
     },
@@ -537,7 +540,7 @@ export function keptCases(h) {
       } })),
       checks: ({ after: a }) => [
         [`an offer that was refused is not kept (${a.before.rows.larkspur})`, a.before.rows.larkspur.startsWith("Offer refused") && !a.kept?.includes("offer=LK-") && a.kept?.includes("offer=TW-")],
-        [`after the page was loaded its contractor waits to be asked, and the rest is there (${a.after.rows.larkspur}; ${a.after.message})`, a.after.rows.larkspur === "Waiting: " && OTHERS.every((id) => a.after.rows[id] === a.before.rows[id])
+        [`after the page was loaded its contractor waits to be asked, and the rest is there (${a.after.rows.larkspur}; ${a.after.message})`, a.after.rows.larkspur === "Waiting: " && OTHERS.every((id) => priced(a.after.rows[id]) === priced(a.before.rows[id]))
           && a.after.message === BACK && onlyKeys(a.after, OTHERS)],
         [`so it is after a card that the visitor declined (${a.declined.rows.larkspur})`, a.declined.rows.larkspur === "You declined: " && a.declinedAfter.rows.larkspur === "Waiting: " && a.declinedAfter.message === BACK],
         [`and step 1 asks it, and takes its offer (${a.taken.rows.larkspur})`, a.taken.rows.larkspur.startsWith("Offer received") && a.taken.next === "2"],
@@ -587,13 +590,17 @@ export function keptCases(h) {
             out[`${name}, ${width}`] = { message, ...await page.evaluate(() => {
               const inSight = (el) => { const { top, bottom } = el.getBoundingClientRect(); return top >= -1 && bottom <= innerHeight + 1; };
               const next = [...document.querySelectorAll("#board [data-step]")].find((b) => !b.disabled && b.dataset.step === document.querySelector("#board").dataset.next);
-              return { line: inSight(document.querySelector("#board-message")), step: inSight(next), next: next.dataset.step };
+              // Where the line, the visit and its button, with the 12 px that are kept under it (scroll-margin), are higher than the window, as in
+              // Firefox by a few pixels, the button is what is in sight.
+              const line = document.querySelector("#board-message");
+              const [top, bottom] = [line.getBoundingClientRect().top, next.getBoundingClientRect().bottom].map(Math.round);
+              return { line: inSight(line) || bottom + 12 - top > innerHeight, step: inSight(next), next: next.dataset.step, at: `${top}–${bottom} of ${innerHeight}` };
             }) };
           }
         }
         return out;
       } },
-      checks: ({ after: a }) => Object.entries(a).map(([name, s]) => [`${name}: the line and step ${s.next} are in sight (${s.line}, ${s.step})`, s.line && s.step && s.message === (name.startsWith("not") ? GONE : BACK) && s.next === (name.startsWith("not") ? "1" : "3")]),
+      checks: ({ after: a }) => Object.entries(a).map(([name, s]) => [`${name}: the line and step ${s.next} are in sight (${s.line}, ${s.step}; ${s.at})`, s.line && s.step && s.message === (name.startsWith("not") ? GONE : BACK) && s.next === (name.startsWith("not") ? "1" : "3")]),
     },
     // Steps 1 and 2 on the day before, and the page loaded again after midnight in New York.
     "kept-next-day": {
@@ -646,7 +653,7 @@ export function keptCases(h) {
       checks: ({ after: a }) => [
         [`the same address in a second tab: a clean board (${a.second.message || "no line"})`, HASH.test(a.first.receipt) && clean(a.second) && a.second.message === ""],
         ["a tab opened by the first one has its visit too, checked again", same(a.first, a.copy) && a.copy.message === BACK],
-        [`a limit given there changes that tab only (${a.lowered.result.slice(0, 40)}…)`, /^No visit fits yet\./.test(a.lowered.result) && same(a.first, a.firstAgain) && a.firstAgain.message === BACK],
+        [`a limit given there changes that tab only (${a.lowered.result.slice(0, 40)}…)`, /^No visit fits your limit of \$100\./.test(a.lowered.result) && same(a.first, a.firstAgain) && a.firstAgain.message === BACK],
         ["and that tab comes back with its own", same(a.lowered, a.copyAgain) && a.copyAgain.limit === "100" && a.copyAgain.message === BACK],
       ],
     },

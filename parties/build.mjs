@@ -55,6 +55,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_CALLERS = ["http://127.0.0.1:18080"];
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const BOROUGHS = ["BROOKLYN", "QUEENS", "MANHATTAN", "BRONX", "STATEN ISLAND"];
+const SHEETS = ["#ffe98a", "#ffcfc7", "#cfe2ff"]; // canary, pink and sky of site/public/face.css, in the order of site/lib/film.mjs
 const UNSAFE = /["<>&\\`$]/;
 
 export async function buildParties({ out, callers = DEFAULT_CALLERS, runtime = null, privateDir = null, keysDir = null }) {
@@ -78,7 +79,10 @@ export async function buildParties({ out, callers = DEFAULT_CALLERS, runtime = n
   // and a key that was changed because somebody took it must not open the door.
   const knownTo = (role) => Object.fromEntries(parties.filter(({ party }) => party.role !== role).map(({ party, keys }) => [party.id, keys.slice(0, 1)]));
   const built = [];
-  for (const read of parties.filter(({ party }) => !party.site)) built.push(await buildParty(read, path.join(out, read.party.id), callers, runtime, knownTo(read.party.role)));
+  // The paper of a contractor's price list, as on the main site: by its place among the contractors, whoever runs their sites.
+  const contractors = parties.filter(({ party }) => party.role === "contractor");
+  const sheetOf = (read) => SHEETS[contractors.indexOf(read) % SHEETS.length];
+  for (const read of parties.filter(({ party }) => !party.site)) built.push(await buildParty(read, path.join(out, read.party.id), callers, runtime, knownTo(read.party.role), sheetOf(read)));
   return built;
 }
 
@@ -116,7 +120,7 @@ async function readParty(id, ownTerms, ownKey) {
   return { party, keys, terms: ownTerms ? "own" : "example", privateFiles: privateFiles.map((rel) => [rel, privateFile(rel)]) };
 }
 
-async function buildParty({ party, keys, terms, privateFiles }, dir, callers, runtime, known) {
+async function buildParty({ party, keys, terms, privateFiles }, dir, callers, runtime, known, sheet) {
   const written = new Set();
   // mode: the file's permissions, also when an earlier build left it with others.
   const put = async (rel, content, mode = null) => {
@@ -128,9 +132,15 @@ async function buildParty({ party, keys, terms, privateFiles }, dir, callers, ru
 
   const template = path.join(HERE, "templates", party.role);
   const { name: product } = await readJson(path.join(HERE, "..", "site.config.json"));
-  const values = fill(party, callers, product);
-  for (const rel of await listFiles(path.join(template, "public"))) {
-    const text = await readFile(path.join(template, "public", rel), "utf8");
+  const values = fill(party, callers, product, sheet);
+  // What both roles have as it is: the fonts.
+  const shared = path.join(HERE, "templates", "shared", "public");
+  for (const rel of await listFiles(shared)) await put(path.join("public", rel), await readFile(path.join(shared, rel)));
+  const pages = await listFiles(path.join(template, "public"));
+  // marks/<id>.svg is that party's own mark: its site has it as mark.svg, and none of the others'.
+  const ownMark = path.join("marks", `${party.id}.svg`);
+  for (const rel of pages.filter((page) => path.dirname(page) !== "marks")) {
+    const text = await readFile(path.join(template, "public", rel === "mark.svg" && pages.includes(ownMark) ? ownMark : rel), "utf8");
     await put(path.join("public", rel), text.replace(/\{\{(\w+)\}\}/g, (_, key) => {
       if (!(key in values)) throw new Error(`${party.role}/public/${rel}: no value for {{${key}}}`);
       return values[key];
@@ -236,7 +246,8 @@ function partyFile(party, keys) {
 }
 
 // product: the main site's name; the first caller is the main site, which the page's foot links.
-function fill(party, callers, product) {
+// sheet: the paper of a contractor's price list; a tenant's page has none.
+function fill(party, callers, product, sheet) {
   const values = {
     name: party.name,
     shortName: party.name.replace(/^Sample /, ""),
@@ -252,6 +263,7 @@ function fill(party, callers, product) {
   if (party.role === "contractor") {
     const { name, trade, borough, correctBy } = offerAction(party);
     Object.assign(values, {
+      sheet,
       offerAction: name, offerTrade: trade, offerBorough: borough, offerCorrectBy: correctBy,
       licenceLabel: party.licence.label,
       licenceNumber: party.licence.number,
@@ -260,7 +272,7 @@ function fill(party, callers, product) {
       tradeHelpJson: JSON.stringify(`The kind of work, by this site's own price list. ${priceList(party).map((line) => `${line}.`).join(" ")}`),
       maxOrder: String(MAX_ORDER),
       boroughsJson: JSON.stringify(party.boroughs),
-      priceListHtml: party.trades.map((t) => `<dt>${tradeName(party, t)}</dt><dd>${party.tradeNotes[t]}</dd>`).join(""),
+      priceListHtml: party.trades.map((t) => `<div><dt>${tradeName(party, t)}</dt><dd>${party.tradeNotes[t]}</dd></div>`).join(""),
       boroughList: listWords(party.boroughs.map(boroughName)),
     });
   } else {

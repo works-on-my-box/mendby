@@ -35,11 +35,11 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildParties } from "../parties/build.mjs";
-import { tradeName } from "../parties/lib/contractor.js";
 import { startSite } from "../parties/serve.mjs";
 import { buildSite } from "../site/build.mjs";
 import { MODEL, UPSTREAM, chat } from "../site/lib/site-model.js";
 import { BORO_NAMES, NycCopy, nyToday } from "../site/public/js/nyc-copy.js";
+import { matchWords as pickByWords } from "../site/public/js/word-match.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SEED = 20261227;
@@ -56,21 +56,8 @@ const PRICE_LISTS = sha256(JSON.stringify(SIDES.map((id) => [id, PARTIES[id].tra
 class NotStarted extends Error {}
 
 // ---- plain word matching ----
-// The line whose name and note share the most words with the order; of two with as many, the first; with no word shared, none
-// of the lines. The endings S, ES, ED and ING, and an E before them, do not count: "tiles" is "tile". Neither do these words:
-const LITTLE = new Set("THE AND WITH THEIR ITS ANY EVERY KIND THAT FOR FROM NOT THIS WILL ALL ALSO WHEN NEW BUT SUCH THEM THESE THOSE WHICH INTO THAN THEN OWN REPAIR".split(" "));
-const stem = (word) => word.replace(/(?<=\w{3})E?S$/, "").replace(/(?<=\w{3})(?:ED|ING)$/, "").replace(/(?<=\w{3})E$/, "");
-const wordsOf = (text) => new Set((text.toUpperCase().match(/[A-Z]{3,}/g) ?? []).filter((word) => !LITTLE.has(word)).map(stem));
-
-export function matchWords(party, order) {
-  const asked = wordsOf(order);
-  let best = { line: DECLINE, shared: 0 };
-  for (const line of party.trades) {
-    const shared = [...wordsOf(`${tradeName(party, line)} ${party.tradeNotes[line]}`)].filter((word) => asked.has(word)).length;
-    if (shared > best.shared) best = { line, shared };
-  }
-  return best.line;
-}
+// The line that the site's own rule picks (site/public/js/word-match.js), or DECLINE for none of them.
+export const matchWords = (party, order) => pickByWords(party, order).line ?? DECLINE;
 
 // ---- the sample ----
 // So many of the items, each with the same chance: the first steps of a Fisher-Yates shuffle on the numbers of mulberry32.

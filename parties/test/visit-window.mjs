@@ -118,6 +118,7 @@ const look = (popup) => popup.evaluate(() => {
     scale: Number(visualViewport.scale.toFixed(2)), top: Math.round(scrollY), smallest: sizes.sort((a, b) => a[0] - b[0])[0],
     rows: Object.fromEntries([...document.querySelectorAll(".visit-window dt")].map((dt) => [dt.textContent, dt.nextElementSibling.textContent])),
     notes: [...document.querySelectorAll(".visit-window form .note")].map((p) => p.textContent),
+    under: document.querySelector(".visit-window dl:last-of-type + .note")?.textContent,
     // Its rows, fields and buttons from top to bottom, as a finger, a keyboard and a screen reader meet them.
     down: [...document.querySelectorAll(".visit-window :is(dt, input, button)")].map((el) => [el.name || el.textContent, el.getBoundingClientRect().top]),
   };
@@ -168,7 +169,7 @@ try {
     } });
     check(`${kind}: the window is laid out for the phone's own width, nothing in it is wider, no text is smaller than 16px`, readable(seen), seen);
     check(`${kind}: it opens at its top, where the visit is`, seen.top === 0, seen.top);
-    const rows = { Contractor: "Larkspur Repairs", When: `${time(window, { year: true })} to ${window.endsWith("T09:00") ? "1\u00a0PM" : "5\u00a0PM"}. This one visit finishes the work.`, Price: "$310", Where: where,
+    const rows = { Contractor: "Larkspur Repairs", When: `${time(window, { year: true })} to ${window.endsWith("T09:00") ? "1\u00a0PM" : "5\u00a0PM"}. By our offer, this one visit finishes our “Plaster and paint” work.`, Price: "$310", Where: where,
       Work: "“Plaster and paint” on our price list", "What to fix": place.text, "Tenant's door": whose, License: "SAMPLE-HIC-1001 (sample)", Receipt: "01234567…89abcdef" };
     check(`${kind}: it shows the visit, the place, what to fix and the tenant's door`, JSON.stringify(seen.rows) === JSON.stringify(rows), seen.rows);
     // However long the city's text is, the fields do not wait below it.
@@ -176,6 +177,7 @@ try {
     check(`${kind}: the fields and the buttons stand above the city's text`, seen.down.map(([name]) => name).join(", ") === order && seen.down.every(([, top], i) => !i || top >= seen.down[i - 1][1]), seen.down);
     check(`${kind}: the visit, its price, the place and both fields are in sight with no scroll`, !away.some((part) => !/^(Book this visit|Do not book):/.test(part)), away);
     check(`${kind}: it says that nothing typed here and no address is stored`, seen.notes.join() === "Sample site: no real contractor gets this booking, and your details and the address are not stored.", seen.notes);
+    check(`${kind}: it says that the same hour can be booked twice here`, seen.under === "A sample contractor keeps no calendar of bookings, so the same hour can be booked twice. A real contractor's site answers from its own calendar.", seen.under);
     check(`${kind}: a tap on Book this visit books it`, /^LKB-[0-9A-F]{6}$/.test(booked.result?.reference ?? ""), booked);
     const signed = booked.private?.signed;
     const statement = JSON.parse(signed?.statement ?? "null");

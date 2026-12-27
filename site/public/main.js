@@ -4,9 +4,10 @@
 import { addDays, apartmentsOf, CITY_PAGES, CITY_SEARCH_URL, copyLead, countsWords, inApartment, jobForContractor, listOrder, messageToLandlord, missedDateCost, NO_STREET, notListed, placeLabel, shortDate, unnamedPlace } from "./js/nyc-copy.js";
 import { askCity, CITY_BUTTON, CITY_NOTE, cityWords } from "./js/city-address.js";
 import { copy, ready, repair, sources } from "./js/page.js";
+import { Access } from "./js/access.js";
 import { Board } from "./js/board.js";
 import { KeptBoard } from "./js/kept-board.js";
-import { violationTitle } from "./js/board-words.js";
+import { liveInstead, violationTitle } from "./js/board-words.js";
 import { Example } from "./js/example.js";
 import { trustedHtml } from "./js/trusted-html.js";
 
@@ -17,7 +18,11 @@ let current = [];
 let shown = null;
 let opened = ""; // the building and violation of the page's address that the page is open on
 let examples = []; // the examples of the day, in the order of their buttons
+// Not waited for: a copy whose meta.json names no examples has them read from its files.
+const examplesOfDay = ready.then(() => copy.examples());
+examplesOfDay.catch(() => {}); // a copy that did not load is told below, where the page waits for it
 const FIRST_SHOWN = 10; // how many violations of a longer list are in sight until Show all
+const LIVE_LIMIT_USD = 150; // of a live run (runLive) without the recorded run's own first limit
 
 function exampleButtons() {
   return examples.map((e, i) =>
@@ -89,7 +94,7 @@ async function sendRecord(button) {
 // The list of a building, in the order of listOrder in nyc-copy.js: the violations a visit can be
 // planned for first, the rest below. A violation of a known kind of work is said in plain words, with
 // the city's text and status under "As the city wrote it"; any other keeps the city's text in sight.
-// Under each, its number and dates and what the city's record says of the owner's report.
+// Under each, its number and dates, what a missed date can cost and what the city's record says of the owner's report.
 // today, since: the day it is shown for and the copy's first correct-by date, when the building
 // is a recorded one. apartment: the one typed with the address, whose violations stand first.
 function showBuilding(b, { today = copy.today(), since = copy.meta.scope_cutoff, apartment = "" } = {}) {
@@ -114,7 +119,7 @@ function showBuilding(b, { today = copy.today(), since = copy.meta.scope_cutoff,
         <span class="due${v.reportedInTime ? " label" : ""}">${esc(v.when)}</span>
       </div>
       ${title ? `<p class="v-title">${esc(title)}</p>` : ""}
-      <p class="v-record moved">${esc(words.record)}</p>
+      <p class="moved"><span class="v-record">${esc(words.record)}</span>${words.penalty ? `<span class="v-dot"> · </span><span class="v-penalty">${linked(words.penalty).replace(/\$.+$/, '<span class="v-sum">$&</span>')}</span>` : ""}</p>
       ${v.movedNote ? `<p class="moved">${esc(v.movedNote)}</p>` : ""}
       ${words.lines.length ? `<div class="v-said bv-city">${words.lines.map((line) => `<p>${linked(line)}</p>`).join("")}</div>` : ""}
       ${title ? `<details class="v-city"><summary>As the city wrote it</summary><p class="v-text">${esc(v.text)}</p><p class="v-status">Status: ${esc(v.status)}</p>
@@ -185,7 +190,7 @@ function chooseApartment(choice) {
   turnList(() => document.querySelector("#answer .violations").append(...listOrder(shown.violations, choice.value).map((v) => rows.get(v.id))));
 }
 
-// On the board, folded under the violation: what a missed date can cost, by its class. The
+// On the board, folded under the violation: what a missed date can cost, the card's line in full. The
 // board's own script draws the violation; this stands right after it.
 function showCost(violation) {
   let cost = $("board-cost");
@@ -194,7 +199,7 @@ function showCost(violation) {
     $("board-violation").after(cost);
   }
   cost.hidden = !violation;
-  if (violation) cost.innerHTML = trustedHtml(`<summary>What a missed date can cost</summary><p>${linked(missedDateCost(violation.class))}</p>`);
+  if (violation) cost.innerHTML = trustedHtml(`<summary>What a missed date can cost</summary><p>${linked(missedDateCost(violation))}</p>`);
 }
 
 // The copy, or a file of it, did not come: nothing is known of the address then, and the page says so. Loaded again it reads all
@@ -357,6 +362,64 @@ function putOnBoard(building, violation) {
   showCost(violation);
 }
 
+// Whether a visit can be planned in this building for a violation, by the city's list of today.
+const planable = (building, id) => building?.violations.find((v) => v.id === id && v.plan.offered);
+
+// A violation of the example run's building, planned from today's copy.
+async function planLive(id) {
+  const { building } = Example.record;
+  await Example.exit({ live: true });
+  await answer(building.label);
+  if (!planable(shown, id)) return;
+  KeptBoard.forget();
+  planRepair(id);
+}
+
+// Plan the repair under an answer of the open chat (Board.offerPlans): as by the button of the violation in its building's list, which is
+// opened first when the page has another one, or none. of: the building.
+async function planFromChat(id, of) {
+  if (shown?.label !== of || !planable(shown, id)) await answer(of);
+  if (!planable(shown, id)) return; // the page says what it has of that address
+  KeptBoard.forget();
+  planRepair(id);
+}
+
+// Run it live, on the band of the example run and at the end of the film on the first screen (the event mendby:live): the recorded
+// violation on the board, from today's copy and with the recorded run's first limit typed. Once the city's list has it no more, or
+// no visit can be planned for it, an example of the day stands in for it, and the board says so. With no model to run on the
+// board has the panel for that, and no limit is typed.
+async function runLive() {
+  // The first screen folds at once, as on Show (js/face.js): folded once the board is there, it would take the board out of sight.
+  const { dataset } = document.documentElement;
+  delete dataset.film;
+  dataset.q = "1";
+  // Without the recording the examples of the day are there all the same.
+  const record = await Example.recording().catch(() => null);
+  await Example.exit({ live: true });
+  // Neither an example run that is still being loaded (#recorded-run) nor, on a page loaded again, the film (#watch) is to open over
+  // this one.
+  if (location.hash) history.replaceState(history.state, "", location.pathname + location.search);
+  const today = record && await ready.then(() => copy.find(record.building.label)).catch(() => null);
+  let id = record?.violationId, instead = "";
+  if (planable(today?.building, id)) await answer(record.building.label);
+  else {
+    // The first of them that a visit can be planned for: they begin with the kitchen cabinet, when the copy has one.
+    const days = await examplesOfDay.catch(() => []);
+    for (let i = 0; i < days.length && !instead; i++) {
+      await openExample(i);
+      if (planable(shown, days[i].violation)) [id, instead] = [days[i].violation, liveInstead(days[i].kind === "cabinet")];
+    }
+    // Nothing to put on the board: the page says what it has of the recorded address, or that the copy did not load.
+    if (!instead) return answer(record?.building.label ?? "");
+  }
+  KeptBoard.forget();
+  planRepair(id);
+  // A visit is booked for it in this tab: its board has opened, with nothing to type or to press.
+  if (Board.bookings.has(id)) return;
+  await Board.goLive({ limit: Access.state === "needed" ? null : record?.startLimitUsd ?? record?.ownerLimitUsd ?? LIVE_LIMIT_USD, instead: record ? instead : "" });
+}
+document.addEventListener("mendby:live", runLive);
+
 // The violation on the board, marked in the list and on the page.
 function select(id) {
   mark(id);
@@ -371,7 +434,8 @@ document.addEventListener("click", (ev) => {
   if (el.dataset.hit !== undefined) {
     ev.preventDefault();
     const hit = current[Number(el.dataset.hit)];
-    copy.building(hit).then((b) => showBuilding(b, { apartment: hit.apartment }), () => answer(hit.label));
+    // The field and the page's address follow, so that the page loaded again opens this building and not the first one.
+    copy.building(hit).then((b) => { showBuilding(b, { apartment: hit.apartment }); $("q").value = hit.label; }, () => answer(hit.label)).then(() => keepAddress(hit.label));
   }
   if (el.matches("[data-reload]")) {
     // The address typed since, if it is another one: the page's own may name a violation, too, whose board comes back with it.
@@ -390,10 +454,12 @@ document.addEventListener("click", (ev) => {
   if (el.matches("button[data-plan]")) {
     // In the example run the list is the recorded building's: a violation planned there is
     // planned live, from today's copy.
-    if (Example.on) return Example.exit({ live: el.dataset.plan });
+    if (Example.on) return planLive(el.dataset.plan);
     KeptBoard.forget();
     planRepair(el.dataset.plan);
   }
+  if (el.matches("button[data-chat-plan]")) planFromChat(el.dataset.chatPlan, el.dataset.of);
+  if (el.matches("[data-example-live]")) runLive();
   if (el.id === "open-settings") {
     $("settings-panel").open = true;
     $("settings-panel").scrollIntoView({ block: "nearest" });
@@ -431,10 +497,9 @@ const source = copy.source();
 if ($("copy-lead")) $("copy-lead").textContent = copyLead(copy.meta, copy.today());
 $("source").textContent = source.text;
 if (source.stale) { $("stale").hidden = false; $("stale").textContent = source.warning; }
-// Not waited for: a copy whose meta.json names no examples has them read from its files.
-copy.examples().then((found) => {
+examplesOfDay.then((found) => {
   examples = found;
-  $("examples").innerHTML = trustedHtml(`<span class="label">Examples:</span> ${exampleButtons()}`);
+  $("examples").innerHTML = trustedHtml(exampleButtons());
   // The assistant's sample question asks about the first one's address.
   if (found.length) document.querySelector(".assistant-start").textContent = `Ask about an address, for example “Which violations are open at ${found[0].address}?”`;
 });
@@ -511,9 +576,5 @@ document.addEventListener("example-end", () => {
     else document.body.dataset[key] = beforeExample[key];
   }
   beforeExample = null;
-});
-document.addEventListener("example-live", async (ev) => {
-  await answer(ev.detail.q);
-  [...document.querySelectorAll("button[data-plan]")].find((b) => b.dataset.plan === ev.detail.plan)?.click();
 });
 if (location.hash === "#recorded-run") Example.start();

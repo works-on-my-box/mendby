@@ -4,6 +4,7 @@
 // send to a contractor of their own (building-job). No model and no other site is asked. The buildings are looked for in the copy itself.
 import { byHand, plain } from "./by-hand.mjs";
 import { inCopy } from "./in-copy.mjs";
+import { pressExample } from "./press-plan.mjs";
 import { addDays, shortDate } from "../site/public/js/nyc-copy.js";
 
 const at = (v) => v.apartment?.trim() ?? "";
@@ -68,7 +69,7 @@ export function buildingCases(h) {
     const label = plain(await first.textContent());
     const cabinets = copy.meta.example_visits.cabinet?.some((c) => c.correct_by >= addDays(copy.today(), 5));
     if (cabinets) {
-      await first.click();
+      await pressExample(page, 0);
       await page.waitForSelector("#answer [data-selected] .v-title");
       const marked = plain(await page.locator("#answer [data-selected] .v-title").textContent());
       out.push([`the first example: ${label}; ${marked}`, / · a kitchen cabinet, due [A-Z][a-z]{2} \d{1,2}$/.test(label) && /^Cabinet or counter · Apartment /.test(marked)]);

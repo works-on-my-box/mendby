@@ -1,0 +1,546 @@
+/* The working screen: the board (#board) of a planned repair as a desk. The last of the styles: how what styles.css, face.css and
+   show.css have drawn stands there. On the left the city's order and the owner's limit; in the middle where the visit stands now, in
+   one line and one button (#now), or in its place the card that waits for the visitor (#dock), and under that the contractors' price
+   lists and the tenant's door; on the right what has left the page (#journal).
+   body[data-plan="on"]: a repair is on the board. body[data-run] is "live" or "recording" while the example runs (js/guide.js).
+   body[data-scene]: what #now is about; body[data-card]: whose card waits (Board.drawNow). With neither the board says it itself, in
+   #board-result, which then stands where #now does and looks like it.
+   Nothing here is smaller than 14 px but the address of a site, and nothing but the one button to press is yellow. */
+
+/* ---- what is there when ---- */
+.run-bar, .board-side, #notice, .limit-stays, [data-mode] { display: none; }
+body:is([data-plan="on"], [data-run]) .board-side { display: contents; }
+@media (min-width: 1024px) {
+  body[data-plan="on"] .run-bar { display: block; }
+  body[data-plan="on"] .topbar { display: none; }
+}
+body[data-run] .run-bar { display: block; }
+body[data-run] :is(.hero, #plan-bar, #board-sub a, .limit-range) { display: none !important; }
+body[data-plan="on"] :is(#answer, #source, #city-order), body[data-run] #recorded-run .eb-actions { display: none; }
+/* What the recording is, is told by the bar; the longer line on it is read out. */
+body[data-run] #board > #recorded-run { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
+/* A recording is on the board: by its own mark (data-example, js/example.js), too, so that it is never under the label Live. */
+body:is([data-run="recording"], [data-example]) [data-mode="recording"], body:not([data-run="recording"], [data-example]) #journal [data-mode="live"] { display: inline; }
+/* The example has been started, and its order is not on the board yet: a line under the bar says so, over an empty desk. */
+body[data-run]:not([data-plan="on"]) .layout { visibility: hidden; min-height: 100vh; }
+#opening { --side: 16px; display: flex; align-items: center; box-sizing: border-box; min-height: 270px; max-width: none; margin: 20px var(--side) 0; padding: 26px 30px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: 0 10px 26px rgb(20 32 27 / 0.08); font-size: 24px; font-weight: 800; line-height: 1.2; letter-spacing: -0.01em; }
+@media (min-width: 1024px) { #opening { margin-left: 310px; margin-right: 24px; } }
+/* Where #now is to stand. */
+@media (min-width: 1200px) { #opening { --side: calc(max(0px, (100vw - 1280px) / 2)); width: 600px; margin-left: calc(var(--side) + 320px); } }
+/* The one that has the place of the other: a card that waits stands where #now does. */
+body[data-plan="on"][data-card] #board #now { display: none; }
+/* Under a scene the step's button is in it, and what is left of the steps elsewhere is not to be pressed. */
+body[data-plan="on"][data-scene] :is(#limit-form, #board > .steps) [data-step]:not([data-also]), body[data-plan="on"][data-scene] #board > .steps, body[data-guide="leads"] #board :is([data-step="1"], .steps) { display: none !important; }
+
+/* ---- the bar ---- */
+.run-bar { position: sticky; top: 0; z-index: 5; background: var(--green-800); color: var(--on-green); }
+.run-bar :focus-visible { outline-color: var(--cta); }
+.run-bar-in { display: flex; align-items: center; gap: 18px; min-height: 60px; }
+.run-bar-end { display: flex; gap: 8px; margin-left: auto; }
+.run-bar-end button { min-height: 44px; padding: 4px 13px 1px; border: 1.5px solid rgb(255 255 255 / 0.45); border-radius: 8px; background: none; color: #fff; font-size: 14.5px; font-weight: 700; line-height: 1.1; white-space: nowrap; }
+.run-bar-end button:hover { background: var(--green-700); }
+.run-bar-end #run-live { display: none; border-color: #fff; background: #fff; color: var(--green-800); }
+.run-bar-end #run-live:hover { background: var(--accent-weak); }
+body[data-run="recording"]:is([data-key="trial"], [data-key="set"]) #run-live { display: inline-block; }
+body:is([data-run="recording"], [data-example]) #run-settings, body:not([data-run]) #leave-example { display: none; }
+/* Live or recorded, in the same place and never both. */
+.mode { flex: none; align-items: center; gap: 8px; margin: 0; padding: 6px 13px 3px 12px; border: 1.5px solid transparent; border-radius: 999px; font-size: 14.5px; line-height: 1.25; white-space: nowrap; }
+.mode b { font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; }
+.mode [data-for] { display: none; }
+body[data-key="trial"] .mode [data-for="trial"], body[data-key="set"] .mode [data-for="set"] { display: inline; }
+.mode-more { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.mode[data-mode="live"] { background: #0f6b47; }
+.mode[data-mode="live"]::before { content: ""; flex: none; width: 10px; height: 10px; margin: -2px 4px 0; border-radius: 50%; background: #5fe3a1; box-shadow: 0 0 0 4px rgb(95 227 161 / 0.28); animation: on-air 1.8s ease-in-out infinite; }
+@keyframes on-air { 50% { background: #2fae72; box-shadow: 0 0 0 1px rgb(95 227 161 / 0.28); } }
+.mode[data-mode="recording"] { border: 1.5px dashed #e9d48a; background: #52430f repeating-linear-gradient(135deg, #5b4a12 0 10px, #4b3d0f 10px 20px); color: #fff3c2; }
+.mode[data-mode="recording"]::before { content: ""; flex: none; box-sizing: border-box; width: 22px; height: 14px; margin-top: -2px; border: 2px solid #e9d48a; border-radius: 7px; background: radial-gradient(circle at 5px 50%, #e9d48a 2px, transparent 2.5px), radial-gradient(circle at 13px 50%, #e9d48a 2px, transparent 2.5px); }
+.mode[data-mode="none"] { padding-left: 0; color: var(--on-green-muted); }
+body:not([data-run="recording"], [data-example]):is([data-key="trial"], [data-key="set"]) .mode[data-mode="live"], body:is([data-run="recording"], [data-example]) .mode[data-mode="recording"], body:not([data-run="recording"], [data-example])[data-key="needed"] .mode[data-mode="none"] { display: flex; }
+/* The three yeses, the one count there is: a ring each, and a tick once it is there. */
+#yeses { display: flex; flex: none; gap: 20px; margin: 0 0 0 auto; padding: 0; list-style: none; font-size: 15px; line-height: 1.2; }
+#yeses li { position: relative; padding: 3px 0 0 30px; color: var(--on-green-muted); transition: color 0.2s; }
+#yeses li::before { content: ""; position: absolute; left: 0; top: 50%; box-sizing: border-box; width: 22px; height: 22px; margin-top: -11px; border: 2px solid rgb(255 255 255 / 0.55); border-radius: 50%; transition: background-color 0.2s, border-color 0.2s; }
+#yeses li[data-on] { color: #fff; font-weight: 700; }
+#yeses li[data-on]::before { border-color: #5fe3a1; background: #5fe3a1; }
+#yeses li[data-on]::after { content: ""; position: absolute; left: 7.5px; top: 50%; box-sizing: border-box; width: 7px; height: 12px; margin-top: -8px; border: solid var(--green-900); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+/* One that this repair has no need of: a dash. */
+#yeses li[data-skip]::before { left: 3px; width: 16px; height: 2px; margin-top: -1px; border: 0; border-radius: 0; background: rgb(255 255 255 / 0.6); }
+#yeses + .run-bar-end { margin-left: 14px; }
+
+/* Overpass draws a T so close to the space before it that the words of an order run together ("CABINETAT"): no kerning but in a headline. */
+#board { font-kerning: none; }
+:is(.now-title, .consent-title) { font-kerning: normal; }
+
+/* ---- the board without its frame ---- */
+body[data-plan="on"] .layout { grid-template-columns: minmax(0, 1fr); gap: 26px; padding-top: 20px; }
+body[data-plan="on"] .col-main { min-height: 0; }
+body[data-plan="on"] #plan-bar { margin: -12px 0 2px; scroll-margin-top: 66px; }
+body[data-plan="on"] #plan-list { min-height: 44px; }
+body[data-plan="on"] #board { display: flex; flex-direction: column; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+body[data-plan="on"] #board > * { min-width: 0; margin: 0; padding: 0; border: 0; }
+body[data-plan="on"] #board .row { display: block; }
+body[data-plan="on"] #board :is(.row > h3, #board-heading) { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+body[data-plan="on"] #board > #live-note { margin: 0 0 16px; padding: 9px 14px 6px; }
+body[data-plan="on"]:not([data-run]) #board > #recorded-run { margin: 0 0 20px; padding: 12px 14px; border: 2px dashed #8a6d00; }
+body[data-plan="on"] #board > #key-panel { margin: 0 0 20px; padding: 14px 18px 12px; border: 1px solid var(--accent-line); }
+/* The board next to the whole list. */
+body[data-plan="list"] .limit { width: auto; }
+body[data-plan="list"] [data-row="owner"] { padding-top: 0; }
+body[data-plan="list"] [data-row="owner"] > h3 { margin-top: 14px; }
+/* What is brought into sight stands under the bar and not behind it. */
+body { --under-bar: 70px; }
+body[data-plan="on"] :is(#board, #board-heading, #now, #board-result, #board-message), body[data-plan="on"] :is(.party, .consent, .window-card, .step, .steps, #journal) { scroll-margin: calc(var(--under-bar) + 10px) 0 12px; }
+/* The recording has a frame all around, of dashes as its label in the bar. */
+body:is([data-run="recording"], [data-example]) .col-main { outline: 2px dashed #8a6d00; outline-offset: 8px; }
+
+/* ---- the left side: the order and the limit ---- */
+body[data-plan="on"] [data-row="owner"] { display: flex !important; flex-direction: column; }
+body[data-plan="on"] #board .board-head { display: contents; }
+body[data-plan="on"] #notice { display: block; order: 1; }
+#notice { position: relative; isolation: isolate; padding: 17px 18px 13px; color: var(--ink); }
+#notice::before { content: ""; position: absolute; z-index: -1; inset: 0 1px; border-radius: 3px; background: var(--notice); box-shadow: 0 5px 14px rgb(0 0 0 / 0.16); transform: rotate(-0.6deg); }
+#notice::after { content: ""; position: absolute; left: 50%; top: -8px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: #d9472b; box-shadow: inset -2px -2px 0 rgb(0 0 0 / 0.2), 0 2px 3px rgb(0 0 0 / 0.35); }
+#notice p { margin: 0; }
+#notice .n-head { display: flex; align-items: center; gap: 9px; font-size: 14px; letter-spacing: 0.05em; line-height: 1.2; text-transform: uppercase; }
+#notice .n-head b { padding-top: 2px; }
+.n-class { display: grid; flex: none; place-items: center; width: 28px; height: 28px; padding-top: 3px; border-radius: 50%; background: var(--class-b); font-size: 15px; font-weight: 800; line-height: 1; letter-spacing: 0; }
+.n-class[data-is="A"] { background: var(--class-a); }
+.n-class[data-is="C"] { background: var(--class-c); color: #fff; }
+#notice .n-order { margin-top: 11px; font: 600 19px/1.32 var(--mono); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+#notice .n-order[data-long="1"] { font-size: 16px; }
+#notice .n-order[data-long="2"] { font-size: 14px; line-height: 1.35; }
+#notice .n-foot { display: grid; gap: 1px; margin-top: 12px; padding-top: 11px; border-top: 1px dashed #b9b3a2; font-size: 14px; line-height: 1.42; color: var(--muted); }
+#notice .n-foot b { margin-bottom: 3px; font-size: 16px; color: var(--ink); }
+/* What the board has of the violation besides: the city's own text and what a missed date costs, folded, last. */
+body[data-plan="on"] #board :is(#board-violation, #board-cost) { order: 7; margin: 0; font-size: 14px; line-height: 1.4; }
+body[data-plan="on"] #board #board-violation { margin-top: 13px; }
+body[data-plan="on"] #board #board-violation > :not(.bv-city) { display: none; }
+body[data-plan="on"] #board #board-violation .bv-city { margin: 0; }
+body[data-plan="on"] #board :is(#board-violation, #board-cost) :is(summary, .bv-city, p) { font-size: 14px; }
+body[data-plan="on"] #board :is(#board-violation, #board-cost) summary { padding: 4px 0 1px; }
+/* The example's order stands on its sheet as the city wrote it. */
+body[data-run] #board #board-violation { display: none; }
+body[data-plan="on"][data-run] #board #board-cost { margin-top: 13px; }
+
+body[data-plan="on"] #limit-form { display: grid; order: 2; grid-template-columns: minmax(0, 1fr); gap: 0; margin-top: 18px; padding: 14px 16px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+body[data-plan="on"] .limit { display: grid; grid-template-columns: minmax(0, 1fr) 96px; align-items: center; gap: 12px; width: auto; font-size: 15px; font-weight: 700; line-height: 1.3; white-space: normal; }
+body[data-plan="on"] #owner-limit { width: 96px; height: 48px; padding: 3px 10px 0; border-radius: 8px; font-size: 21px; font-weight: 800; }
+body[data-plan="on"] #owner-limit::placeholder { font-size: 15px; font-weight: 400; }
+body[data-plan="on"] #owner-limit[readonly] { border-color: var(--edge); color: var(--ink); }
+body[data-plan="on"] :is(.limit-stays, #owner-limit-why, #limit-trace) { display: block; margin: 9px 0 0; font-size: 14px; line-height: 1.38; color: var(--muted); }
+body[data-plan="on"] #limit-trace { padding-top: 8px; border-top: 1px solid var(--line); font-weight: 700; color: var(--ink); }
+/* What a scene says already, or its own button does: neither why the field is locked nor what to type stands here, too. */
+body[data-plan="on"] #owner-limit-why:empty, body[data-plan="on"][data-scene]:not([data-scene="start"]) #owner-limit-why, body[data-plan="on"][data-scene="start"] #owner-limit-why.under:not(:empty) + .limit-stays { display: none; }
+body[data-plan="on"] #limit-form .step { width: 100%; margin-top: 12px; }
+body[data-plan="on"] #limit-form .step[data-also] { text-align: center; }
+body[data-plan="on"] .limit-range { order: 3; font-size: 14px; }
+/* The sentence on the yeses is read out: they stand in the bar. */
+body[data-plan="on"] #board-sub { display: block; flex: none; order: 4; margin: 0; font-size: 14px; }
+body[data-plan="on"] #board-sub:empty { display: none; }
+body[data-plan="on"] #board-sub a { display: inline-block; margin: 12px 0 0; }
+/* What the owner's yes is about, the scene says: this one is read out. */
+body[data-plan="on"] #owner-status { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
+
+/* ---- where the visit stands now ----
+   One sheet of white paper with one line on it, and a button when there is something to press. #now, the card in #dock, and with no
+   scene the board's own result look alike and have the same place. */
+#board #now, body[data-plan="on"] #dock :is(.consent, .window-card, .example-window), body[data-plan="on"] #board > #board-result:not(:empty) {
+  position: relative; box-sizing: border-box; padding: 26px 30px 26px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: 0 10px 26px rgb(20 32 27 / 0.08);
+}
+#board #now:focus { outline: none; }
+#board #now:not([hidden]) { display: flex; flex-direction: column; }
+.now-title { margin: 0; font-size: 30px; font-weight: 800; line-height: 1.14; letter-spacing: -0.015em; text-wrap: balance; }
+.now-line { margin: 9px 0 0; font-size: 17px; line-height: 1.42; color: var(--muted); text-wrap: pretty; }
+:is(.now-line, .now-note, .now-act):empty { display: none; }
+.now-note { margin-top: 14px; padding: 2px 0 0 16px; border-left: 3px solid var(--line); font-size: 15px; line-height: 1.42; overflow-wrap: anywhere; }
+.now-note p { margin: 0; }
+.now-note p + p { margin-top: 7px; }
+.now-act { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; margin: 20px 0 0; }
+.now-act a { font-size: 16px; font-weight: 600; text-underline-offset: 4px; }
+/* The one button there is to press. */
+#board #now .now-act button, body[data-plan="on"] #dock button:is([data-main], [data-open-window]) {
+  width: auto; min-height: 56px; margin: 0; padding: 5px 26px 1px; border: 0; border-radius: 9px; background: var(--cta); color: var(--ink); font-size: 19px; font-weight: 800; line-height: 1.1; text-align: center; box-shadow: 0 3px 0 var(--cta-edge);
+}
+#board #now .now-act button:hover:enabled, body[data-plan="on"] #dock button:is([data-main], [data-open-window]):hover { background: #ffdf6b; }
+#board #now .now-act button:active:enabled, body[data-plan="on"] #dock button:is([data-main], [data-open-window]):active { transform: translateY(2px); box-shadow: 0 1px 0 var(--cta-edge); }
+#board #now .now-act button:disabled { background: var(--wait-bg); color: var(--muted); box-shadow: none; }
+#board #now .now-act button[data-pressed], body[data-plan="on"] #dock button[data-pressed]:is([data-main], [data-open-window]) { background: #f2bf14; color: var(--ink); box-shadow: inset 0 3px 5px rgb(0 0 0 / 0.35); transform: translateY(2px); }
+/* It is being worked at: a light that runs along the edge of the sheet. */
+body:is([data-scene="prep"], [data-scene="read"], [data-scene="door"]) #board #now::before { content: ""; position: absolute; left: 14px; right: 14px; top: -1px; height: 4px; border-radius: 0 0 4px 4px; background: linear-gradient(90deg, transparent, var(--green-600) 45%, var(--green-600) 55%, transparent) 0 0 / 40% 100% no-repeat var(--accent-weak); animation: at-work 1.6s ease-in-out infinite alternate; }
+@keyframes at-work { from { background-position: 0 0; } to { background-position: 100% 0; } }
+/* While something is on its way, a picture of it: the three requests, one in the colour of each contractor's sheet. */
+  body[data-plan="on"]:is([data-scene="prep"], [data-scene="read"]) #board #now { padding-right: 184px; }
+  body[data-plan="on"]:is([data-scene="prep"], [data-scene="read"]) #board #now::after { content: ""; position: absolute; right: 22px; top: 50%; width: 148px; height: 126px; margin-top: -60px; background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 172 126'%3E%3Cdefs%3E%3Cg id='s'%3E%3Cpath d='M0 0h58v84H0z' fill='%23fff' stroke='%23c9c3b3' stroke-width='1.5'/%3E%3Cpath d='M9 28h40M9 39h40M9 50h28' stroke='%23c4ccc7' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M9 68h18' stroke='%2312704f' stroke-width='4' stroke-linecap='round'/%3E%3C/g%3E%3C/defs%3E%3Cg transform='rotate(-8 40 70)'%3E%3Cuse href='%23s' x='8' y='28'/%3E%3Cpath d='M8 28h58v15H8z' fill='%23ffe98a'/%3E%3C/g%3E%3Cg transform='rotate(8 132 70)'%3E%3Cuse href='%23s' x='106' y='28'/%3E%3Cpath d='M106 28h58v15h-58z' fill='%23cfe2ff'/%3E%3C/g%3E%3Cuse href='%23s' x='57' y='14'/%3E%3Cpath d='M57 14h58v15H57z' fill='%23ffcfc7'/%3E%3C/svg%3E"); }
+/* The times that go to the door. */
+  body[data-plan="on"][data-scene="door"] #board #now { padding-right: 200px; }
+  body[data-plan="on"][data-scene="door"] #board #now::after { content: ""; position: absolute; right: 28px; top: 50%; width: 150px; height: 126px; margin-top: -61px; background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 164 126'%3E%3Cpath d='M92 8h66v112H92z' fill='%23e9e2d0' stroke='%23b9b3a2' stroke-width='1.5'/%3E%3Cpath d='M99 15h52v105H99z' fill='%23ffe9a8'/%3E%3Cpath d='M99 15h32v112l-32-7z' fill='%23243b53'/%3E%3Cpath d='M105 25h19v34h-19zM105 69h19v40l-19-3z' fill='none' stroke='%234a6a8d' stroke-width='2'/%3E%3Ccircle cx='125' cy='65' r='2.6' fill='%23e0b252'/%3E%3Cg transform='rotate(-6 42 66)'%3E%3Cpath d='M8 26h64v78H8z' fill='%23fff' stroke='%23c9c3b3' stroke-width='1.5'/%3E%3Cpath d='M30 44h32M30 64h32M30 84h32' stroke='%23c4ccc7' stroke-width='5' stroke-linecap='round'/%3E%3Cg fill='none' stroke='%2312704f' stroke-width='2'%3E%3Ccircle cx='19' cy='44' r='4.5'/%3E%3Ccircle cx='19' cy='64' r='4.5'/%3E%3Ccircle cx='19' cy='84' r='4.5'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E"); }
+/* The contractor's own window, on the scene that waits for it and on the card that opens it. */
+body[data-plan="on"][data-scene="window"] #board #now, body[data-plan="on"] #dock .window-card { padding-right: 200px; }
+body[data-plan="on"][data-scene="window"] #board #now::after, body[data-plan="on"] #dock .window-card::after { content: ""; position: absolute; right: 28px; top: 50%; width: 150px; height: 126px; margin-top: -62px; background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 164 126'%3E%3Crect x='8' y='10' width='148' height='106' rx='7' fill='%23fff' stroke='%23b9b3a2' stroke-width='1.5'/%3E%3Cpath d='M8 30h148V17a7 7 0 0 0-7-7H15a7 7 0 0 0-7 7z' fill='%23ffcfc7' stroke='%23b9b3a2' stroke-width='1.5'/%3E%3Cg fill='%23fff'%3E%3Ccircle cx='19' cy='20' r='3'/%3E%3Ccircle cx='29' cy='20' r='3'/%3E%3Ccircle cx='39' cy='20' r='3'/%3E%3C/g%3E%3Cpath d='M22 46h62M22 58h44' stroke='%23c4ccc7' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M22 70h120v13H22z' fill='%23f3efe4' stroke='%23c9c3b3'/%3E%3Crect x='22' y='92' width='54' height='15' rx='4' fill='%230a3d2e'/%3E%3Cpath d='m42 99 5 5 9-9' fill='none' stroke='%23fff' stroke-width='2.4'/%3E%3C/svg%3E"); }
+/* Every scene slides in by a little. Two names of one motion: a new one starts it again. No opacity: Safari may hold the first frame of an
+   animation for as long as it is busy, and what waits for the visitor is to be read at any moment. */
+@keyframes scene-a { from { transform: translateY(8px); } }
+@keyframes scene-b { from { transform: translateY(8px); } }
+body:is([data-scene="start"], [data-scene="read"], [data-scene="fits"], [data-scene="door"], [data-scene="booked"]) #board #now > * { animation: scene-a 0.2s ease-out; }
+body:is([data-scene="prep"], [data-scene="nofit"], [data-scene="picked"]) #board #now > *, body[data-plan="on"] #dock :is(.consent, .window-card, .example-window) > * { animation: scene-b 0.2s ease-out; }
+
+/* The day, the hours and the price in one line. The button stands lower than those of the card that its press brings: that card then has
+   no need to get out of the way of the pointer (moveOff in board.js). */
+body[data-scene="picked"] .now-title { font-size: 29px; letter-spacing: -0.02em; }
+body[data-scene="picked"] #board #now { padding-top: 30px; }
+body[data-scene="picked"] .now-note { margin-top: 20px; }
+body[data-scene="picked"] .now-note p + p { margin-top: 11px; }
+body[data-scene="picked"] .now-act { margin-top: 30px; }
+body[data-card="booking"] #board #dock .consent { padding-top: 22px; }
+body[data-card="booking"] #dock .consent-gets { margin-top: 11px; }
+body[data-card="booking"] #board #dock .consent > button { margin-top: 16px; }
+/* The visit is booked: the green sheet. */
+body[data-scene="booked"] #board #now { padding-top: 30px; padding-bottom: 30px; border-color: var(--yes); background: var(--yes-bg); }
+body[data-scene="booked"] .now-title { font-size: 40px; line-height: 1.05; color: var(--yes); }
+body[data-scene="booked"] .now-line { margin-top: 10px; font-size: 22px; font-weight: 700; line-height: 1.3; color: var(--ink); }
+body[data-scene="booked"] .now-note { margin-top: 20px; padding: 0; border: 0; }
+.now-yeses { display: flex; flex-wrap: wrap; gap: 10px 20px; margin: 0 0 18px; padding: 0; list-style: none; font-size: 17px; font-weight: 700; line-height: 28px; letter-spacing: -0.005em; }
+.now-yeses li { position: relative; padding: 2px 0 0 36px; }
+.now-yeses li::before { content: ""; position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; background: var(--yes); }
+.now-yeses li::after { content: ""; position: absolute; left: 10px; top: 5px; box-sizing: border-box; width: 9px; height: 15px; border: solid #fff; border-width: 0 3px 3px 0; transform: rotate(45deg); }
+.now-yeses li[data-skip] { font-weight: 400; color: var(--muted); }
+.now-yeses li[data-skip]::before { left: 4px; top: 13px; width: 20px; height: 3px; border-radius: 0; background: var(--edge); }
+.now-yeses li[data-skip]::after { content: none; }
+.now-ref code, .now-ref b { font-family: var(--mono); font-weight: 700; }
+
+/* ---- the card that waits for the visitor ---- */
+#dock:focus-within { outline: none; }
+#dock .consent-title { margin: 0; font-size: 24px; line-height: 1.2; letter-spacing: -0.01em; text-wrap: balance; }
+#dock .consent-title:focus { outline: none; }
+body[data-plan="on"] #dock :is(.consent, .window-card) { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: 0 10px; margin: 0; }
+#dock :is(.consent, .window-card) > * { box-sizing: border-box; flex: 1 1 100%; }
+#dock :is(.consent, .window-card) > button { flex: none; }
+/* What the site gets and what it does not, side by side. */
+#dock .consent-gets { align-self: flex-start; margin: 15px 0 0; font-size: 16px; line-height: 1.4; }
+#dock [data-words="summary"] :is(.consent-title + .consent-gets, .consent-title + .consent-gets + .consent-gets) { position: relative; flex: 1 1 calc(63% - 10px); padding: 0 8px 0 28px; }
+#dock [data-words="summary"] .consent-title + .consent-gets + .consent-gets { flex: 1 1 37%; padding-right: 0; }
+#dock [data-words="summary"] .consent-gets > b { display: block; }
+#dock [data-words="summary"] :is(.consent-title + .consent-gets, .consent-title + .consent-gets + .consent-gets)::before { content: ""; position: absolute; left: 0; top: 0; width: 19px; height: 19px; border-radius: 50%; background: var(--yes) center / 11px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2 6.4 2.8 2.8L10 3.4' fill='none' stroke='%23fff' stroke-width='2.2'/%3E%3C/svg%3E"); }
+#dock [data-words="summary"] .consent-title + .consent-gets + .consent-gets::before { background: var(--no) center / 11px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2.5 2.5 7 7m0-7-7 7' fill='none' stroke='%23fff' stroke-width='2.2'/%3E%3C/svg%3E"); }
+#dock .consent-host { margin: 12px 0 0; line-height: 20px; overflow-wrap: anywhere; color: var(--ink); }
+#dock .consent-exact { margin: 6px 0 0; font-size: 14px; line-height: 22px; }
+#dock .consent-exact .consent-request { font-size: 14px; line-height: 1.4; }
+#dock .consent-recording { margin: 14px 0 0; padding: 7px 12px 4px; border: 1.5px dashed #8a6d00; border-radius: 6px; background: none; font-size: 14px; }
+#dock .consent-tells { margin: 12px 0 0; font-size: 15px; }
+body[data-plan="on"] #dock button:not([data-main], [data-open-window]) { min-height: 44px; margin: 20px 0 0; padding: 3px 13px 0; border: 1.5px solid var(--edge); border-radius: 8px; background: var(--surface); color: var(--ink); font-size: 15px; font-weight: 700; }
+body[data-plan="on"] #dock button:not([data-main], [data-open-window]):hover { background: var(--soft); }
+#dock .consent-title { font-weight: 700; }
+#dock .consent-title b { font-weight: 800; }
+body[data-plan="on"] #dock button:is([data-main], [data-open-window]) { margin: 20px 4px 0 0; padding-left: 24px; padding-right: 24px; }
+#dock .example-window .ew-title { font-size: 24px; font-weight: 800; line-height: 1.2; }
+
+/* ---- the board's own words, where there is no scene ---- */
+body[data-plan="on"] #board > #board-message:not(:empty) { margin: 0 0 18px; padding: 14px 18px 11px; border: 1px solid var(--line); border-left: 5px solid var(--edge); border-radius: 10px; background: var(--surface); font-size: 16px; line-height: 1.42; }
+body[data-plan="on"] #board > #board-message[data-tone="refusal"] { border-left-color: var(--no); background: var(--no-bg); }
+body[data-plan="on"] #board > #board-message[data-tone="wait"] { border-left-color: var(--accent); background: var(--accent-weak); }
+body[data-plan="on"] #board > #board-result:not(:empty) { margin: 0 0 18px; font-size: 16px; line-height: 1.45; }
+body[data-plan="on"] #board > #board-result:is([data-state="no"], [data-state="note"]) { font-size: 21px; font-weight: 700; line-height: 1.32; letter-spacing: -0.005em; text-wrap: pretty; }
+body[data-plan="on"] #board-result:is([data-state="no"], [data-state="note"]) > * { font-weight: 400; letter-spacing: 0; }
+body[data-plan="on"] #board > #board-result:is([data-state="picked"], [data-state="booked"]) { border-color: var(--yes); background: var(--yes-bg); }
+/* Its first words are its headline. */
+body[data-plan="on"] #board > #board-result:is([data-state="picked"], [data-state="booked"]) > b:first-child { font-size: 20px; }
+body[data-plan="on"] #board-result :is(.also-fits, .passed-over, .second-visit, .not-recorded, .choices, .late-cost, .on-the-way, .report, .why, .sandbox-tail, .trial-tail, .receipt, .receipt :is(code, .copy, .check-receipt)) { font-size: 14.5px; line-height: 1.45; }
+body[data-plan="on"] #board-result .choices { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 0; }
+body[data-plan="on"] #board .choice { min-height: 48px; margin: 0; padding: 5px 18px 2px; border-color: var(--green-800); border-radius: 8px; color: var(--green-800); font-size: 16px; }
+/* One button is the one to press here, too: the way that the board offers when nothing fits (data-way, js/face.js), else the next step.
+   A step whose turn it is not has no button. */
+body[data-plan="on"] #board > .steps { display: block; margin: 0 0 20px; }
+body[data-plan="on"] #board > .steps:empty, body[data-plan="on"] #board:not([data-next="2"]) .steps [data-step="2"], body[data-plan="on"] #board:not([data-next="3"]) .steps [data-step="3"] { display: none; }
+body[data-plan="on"]:not([data-scene]) #board[data-way] #board-result .choice[data-first]:enabled,
+body[data-plan="on"]:not([data-scene]) #board:not([data-way])[data-next="1"] #limit-form [data-step="1"]:enabled, body[data-plan="on"]:not([data-scene]) #board[data-next="2"] .steps [data-step="2"]:enabled, body[data-plan="on"]:not([data-scene]) #board[data-next="3"] .steps [data-step="3"]:enabled {
+  min-height: 54px; padding: 5px 24px 1px; border: 0; border-radius: 9px; background: var(--cta); color: var(--ink); font-size: 18px; font-weight: 800; text-align: center; box-shadow: 0 3px 0 var(--cta-edge);
+}
+body[data-plan="on"]:not([data-scene]) #board[data-way] #limit-form [data-step="1"]:enabled { border-color: var(--green-800); background: var(--surface); color: var(--green-800); }
+body[data-plan="on"]:not([data-scene]) #board #limit-form [data-step="1"].step.step.step { padding-left: 8px; padding-right: 8px; font-size: 17px; text-align: center; }
+body[data-plan="on"] #board .steps .step:disabled { min-height: 52px; border-radius: 9px; font-size: 17px; }
+/* What the answers came to stands on the sheets; the line is read out. Fixed: to bring it into sight moves nothing. */
+body[data-plan="on"] #board-answers { position: fixed; top: 0; left: 0; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+body[data-plan="on"] #board-activity { margin: 0 0 18px; }
+body[data-plan="on"] #board > #board-now { background: none; }
+/* A scene and a card say what is going on. */
+body:is([data-run], [data-scene], [data-card]) #board-activity { display: none; }
+body[data-plan="on"] #board > #about-run { margin-top: 18px; padding: 0; border: 0; background: none; font-size: 14px; }
+/* While the example runs, what it is made of is said by the bar and by the word sample on every sheet. */
+body[data-run] #board > #about-run { display: none; }
+body[data-plan="on"] #folds { display: flex; flex-wrap: wrap; gap: 8px 26px; margin: 16px 0 0; }
+#folds > details { font-size: 14px; line-height: 1.45; }
+#folds > details[open] { flex: 1 1 100%; padding: 12px 18px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+:is(#folds, #how-read) summary { cursor: pointer; padding: 6px 0 2px; color: var(--accent); font-weight: 600; }
+#folds p { margin: 7px 0 0; }
+#folds :is(p, a, button, code) { font-size: 14px; line-height: 1.45; }
+
+/* ---- the price lists ---- */
+body[data-plan="on"] .party.sheet { border: 0; }
+body[data-plan="on"] .sheet .party-name { flex: none; font-size: 16.5px; font-weight: 800; line-height: 1.2; }
+body[data-plan="on"] .sheet .party-head a { font-size: 13px; line-height: 1.25; letter-spacing: -0.015em; white-space: nowrap; color: rgb(20 32 27 / 0.8); text-decoration-color: rgb(20 32 27 / 0.3); }
+body[data-plan="on"] .sheet .party-head .new-tab { display: none; }
+body[data-plan="on"] .sheet .party-offer { gap: 3px 8px; font-size: 14px; line-height: 1.35; }
+body[data-plan="on"] .sheet .party-offer .price { font-size: 34px; font-weight: 800; line-height: 1; letter-spacing: -0.02em; }
+body[data-plan="on"] .sheet :is(.verdict, .list-says, .licence, .detail, .signed, .s-took, .wm-line, .party-note) { font-size: 14px; line-height: 1.35; }
+body[data-plan="on"] .sheet .s-took { letter-spacing: -0.01em; }
+body[data-plan="on"] .sheet .verdict { font-weight: 700; }
+body[data-plan="on"] .sheet[data-fit="fits"] .verdict { color: var(--yes); }
+body[data-plan="on"] .sheet[data-read="declined"] .verdict { font-weight: 400; color: var(--ink); }
+body[data-plan="on"] .sheet .party-status { margin: 0; padding: 0; border-radius: 0; background: none; font-size: 15px; font-weight: 400; line-height: 1.3; color: var(--ink); }
+body[data-plan="on"] .sheet[data-state="waiting"] .party-status { font-style: italic; }
+body[data-plan="on"] .sheet[data-state="no"] .party-status { font-size: 22px; font-weight: 800; color: var(--no); }
+body[data-plan="on"] .sheet .s-reading { font-size: 15px; }
+/* The offer says it all; and the tick which line the order was read as. */
+body[data-plan="on"] .sheet:is([data-asking], [data-read="offer"]) .party-status { display: none; }
+body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet[data-read="offer"][data-state="no"] .read-as { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Before its site is asked (data-untouched, js/face.js). */
+body[data-plan="on"] #board .party[data-untouched] .party-status { font-size: 0; }
+body[data-plan="on"] .party[data-untouched] .party-status::after { content: "not asked yet"; font-size: 15px; }
+/* Under the sheets, in as few lines as it takes. */
+body[data-plan="on"] #wm-order { margin: 14px 0 0; font-size: 15px; line-height: 1.42; }
+body[data-plan="on"] #how-read { margin: 2px 0 0; font-size: 14px; line-height: 1.45; }
+#how-read:not([hidden]) { display: block; }
+#how-read[open] { padding: 0 18px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+#how-read :is(p, ul, #systems) { margin: 7px 0 0; font-size: 14px; line-height: 1.45; }
+#read-sites { padding: 0; list-style: none; }
+#read-sites li + li { margin-top: 7px; }
+
+/* ---- the tenant's door ---- */
+body[data-plan="on"] #tenant-card .party { position: relative; display: flex; flex-direction: column; justify-content: center; min-height: 66px; margin: 0; padding: 10px 18px 7px 72px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: none; }
+body[data-plan="on"] #tenant-card .party::before { content: ""; position: absolute; left: 20px; top: 9px; width: 33px; height: 47px; background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 150 214'%3E%3Crect x='4' y='4' width='142' height='210' rx='4' fill='%23e9e2d0' stroke='%23b9b3a2' stroke-width='3'/%3E%3Crect x='18' y='18' width='114' height='196' fill='%23243b53'/%3E%3Cg fill='none' stroke='%234a6a8d' stroke-width='4'%3E%3Crect x='32' y='34' width='86' height='66' rx='2'/%3E%3Crect x='32' y='114' width='86' height='84' rx='2'/%3E%3C/g%3E%3Ccircle cx='117' cy='122' r='7' fill='%23e0b252'/%3E%3C/svg%3E"); }
+body[data-plan="on"] #tenant-card .party[data-state="yes"] { border-color: var(--yes); }
+body[data-plan="on"] #tenant-card .party-name { font-size: 16.5px; font-weight: 800; }
+body[data-plan="on"] #tenant-card .party:not([data-untouched]) .party-status { font-size: 14px; font-weight: 600; }
+body[data-plan="on"] #tenant-card .party-head a { font-size: 14px; }
+body[data-plan="on"] #tenant-card .party[data-untouched] .party-status { padding: 0; background: none; }
+body[data-plan="on"] #tenant-card .party[data-untouched] .party-status::after { font-style: italic; font-weight: 400; color: var(--ink); }
+body[data-plan="on"] #tenant-card .party-offer { margin-top: 6px; gap: 5px 10px; font-size: 14px; }
+body[data-plan="on"] #tenant-card :is(.detail, .s-took, .party-note) { font-size: 14px; }
+body[data-plan="on"] #board .windows .chip { font-size: 14px; }
+/* Its turn: the door is large, and so are the times it is asked about. */
+body[data-plan="on"] #board[data-order="door"] #tenant-card .party { min-height: 128px; padding: 18px 22px 14px 122px; animation: none; box-shadow: none; }
+body[data-plan="on"] #board[data-order="door"] #tenant-card .party::before { left: 28px; top: 16px; width: 67px; height: 96px; }
+body[data-plan="on"] #board[data-order="door"] #tenant-card .party-name { font-size: 20px; }
+body[data-plan="on"][data-scene="door"] #tenant-card .party { border-color: var(--green-600); }
+body[data-plan="on"] #board[data-order="door"] #tenant-card .windows { gap: 6px; }
+body[data-plan="on"] #board[data-order="door"] #tenant-card .windows .chip { padding: 5px 8px 2px; border-radius: 6px; font-size: 17px; }
+
+/* ---- a site in a line of its own: with a visit picked (Board.foldBoard), and while the tenant's page has its turn ---- */
+body[data-plan="on"] .party-line { min-height: 48px; padding-top: 9px; font-size: 15px; }
+body[data-plan="on"] #board .party-tag { font-size: 14px; }
+body[data-plan="on"] #board[data-folded] [data-row="contractors"] { margin-top: 0; }
+body[data-plan="on"] #board:is([data-folded], [data-order="door"]) .party.sheet { margin-top: 7px; padding: 0; border-radius: 4px; box-shadow: 0 2px 5px rgb(0 0 0 / 0.14); }
+body[data-plan="on"] #board:is([data-folded], [data-order="door"]) .party.sheet:is([data-state="yes"], [data-fit="fits"]) { box-shadow: inset 5px 0 0 var(--yes), 0 2px 5px rgb(0 0 0 / 0.14); }
+body[data-plan="on"] #board:is([data-folded], [data-order="door"]) .party.sheet:first-child { margin-top: 0; }
+body[data-plan="on"] #board[data-order="door"] .sheet .party-body { padding: 0 12px 10px; }
+body[data-plan="on"] #board[data-folded] #tenant-card .party { display: block; min-height: 0; padding: 0; }
+body[data-plan="on"] #board[data-folded] #tenant-card .party::before { left: 14px; top: 7px; width: 23px; height: 33px; }
+body[data-plan="on"] #board[data-folded] #tenant-card :is(.party-line, .party-body) { padding-left: 50px; }
+
+/* ---- what has left the page ---- */
+#journal { padding: 18px 18px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+body[data-plan="on"] #board #journal > summary { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; margin: 0; font-size: 17px; font-weight: 800; line-height: 1.3; color: var(--ink); list-style: none; cursor: pointer; }
+#journal > summary::-webkit-details-marker { display: none; }
+.j-count { flex: none; font-size: 14px; font-weight: 600; color: var(--muted); }
+#all-messages { margin: 8px 0 0; font-size: 14px; }
+#all-messages summary { cursor: pointer; padding: 3px 0; color: var(--accent); font-weight: 600; }
+:is(.j-lines, .j-earlier) { margin: 10px 0 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.42; }
+:is(.j-lines, .j-earlier):empty { display: none; }
+:is(.j-lines, .j-earlier) li { padding: 10px 0 8px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.j-lines li:last-child { animation: scene-a 0.2s ease-out; }
+:is(.j-lines, .j-earlier) time { font-variant-numeric: tabular-nums; color: var(--muted); }
+/* The address of a site stays whole. */
+:is(.j-lines, .j-earlier) b { font-size: 13px; letter-spacing: -0.02em; white-space: nowrap; }
+:is(.j-lines, .j-earlier) em { font-style: normal; font-weight: 700; color: var(--yes); }
+:is(.j-lines, .j-earlier) em[data-back="no"] { color: var(--no); }
+.j-foot { margin: 4px 0 0; padding-top: 11px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.42; color: var(--muted); }
+.j-foot:empty { display: none; }
+
+/* ---- under the desk: the assistant and the license check ---- */
+body[data-plan="on"] #assistant { margin: 0; padding: 0; border: 0; }
+body[data-plan="on"] :is(#assistant, #agent-app .drawer, #ns-log) { scroll-margin-top: var(--under-bar); }
+
+/* ---- the price lists next to one another ---- */
+@media (min-width: 700px) {
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) #contractor-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 22px 14px; align-items: stretch; padding-top: 10px; }
+  /* As high before the answers as with them, on a window that has the room: nothing under them moves when they come. */
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .party.sheet { display: flex; flex-direction: column; min-height: clamp(292px, 100vh - 498px, 380px); margin: 0; padding: 15px 12px 13px; background: none; box-shadow: none; isolation: isolate; }
+  /* The paper hangs askew, its words do not. */
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .party.sheet::before { content: ""; position: absolute; z-index: -1; inset: 0 2px; border-radius: 3px; background: var(--paper-of); box-shadow: 0 4px 10px rgb(0 0 0 / 0.16); transform: rotate(-0.5deg); transition: background-color 0.2s; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .party.sheet[data-tint="pink"]::before { transform: rotate(0.4deg); }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .party.sheet[data-tint="sky"]::before { transform: rotate(-0.3deg); }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .party.sheet:is([data-state="yes"], [data-state="answer"])::before { outline: 3px solid var(--yes); outline-offset: 0; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .party-body { display: flex; flex: 1; flex-direction: column; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .party-head { display: contents; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .party-name { order: 1; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .party-name .party-tag { position: absolute; right: 9px; top: -10px; margin: 0; padding: 2px 7px 0; border: 1px solid rgb(20 32 27 / 0.6); background: #fff; color: var(--ink); font-size: 14px; font-weight: 600; line-height: 1.25; transform: rotate(2deg); }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .party-head a { order: 2; flex: none; margin-top: 3px; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .s-lines { order: 3; flex: none; display: block; margin-top: 9px; font-size: 15px; line-height: 1.2; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .s-reading { order: 5; margin-top: 8px; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .party-status { order: 5; align-self: start; margin-top: 8px; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet[data-state="no"] .party-status { order: 4; margin-top: 12px; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .party-offer { order: 6; margin-top: 12px; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .s-took { order: 7; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .wm-line { order: 8; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .party-note { order: 9; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .consent-slot { order: 10; }
+  /* Every line of the list stays in sight while the sites read; the tick stands among them. */
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .s-lines li { height: auto; min-height: 22px; padding: 3px 0 0 22px; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .s-lines li > span, body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .s-lines li::before { display: block; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .s-lines li::before { top: 5px; width: 11px; height: 11px; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .s-lines .picked::after { top: 1px; }
+  /* A list that its site has not sent yet: the empty lines of the sheet. */
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .s-lines:empty { flex: 1 1 134px; background: repeating-linear-gradient(transparent 0 21.2px, rgb(20 32 27 / 0.2) 21.2px 22.2px); }
+  /* At the foot of the sheet the place of the price, until its site fills it in, and over that how far it is. */
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet[data-state="waiting"] :is(.party-status, .s-reading) { order: 10; margin-top: auto; padding-top: 10px; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet[data-state="waiting"] .party-offer:empty { display: block; order: 11; height: 40px; margin: 0; border-bottom: 2px solid rgb(20 32 27 / 0.3); font-size: 30px; font-weight: 800; line-height: 44px; color: rgb(20 32 27 / 0.3); }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet[data-state="waiting"] .party-offer:empty::before { content: "$"; }
+
+  /* The answers are in: whose it is, the line that was picked and its price are what is left of a sheet. */
+  body[data-plan="on"]:is([data-scene="nofit"], [data-scene="fits"]) #board:not([data-folded], [data-order="door"]) .party.sheet { min-height: 178px; }
+  body[data-plan="on"]:is([data-scene="nofit"], [data-scene="fits"]) #board:not([data-folded], [data-order="door"]) .sheet .s-lines li:not(.picked), body[data-plan="on"]:is([data-scene="nofit"], [data-scene="fits"]) #board:not([data-folded], [data-order="door"]) .sheet[data-read="declined"] .s-lines { display: none; }
+  body[data-plan="on"]:is([data-scene="nofit"], [data-scene="fits"]) #board:not([data-folded], [data-order="door"]) .sheet .party-head a { display: none; }
+}
+
+/* ---- the desk on a wide window ---- */
+@media (min-width: 1024px) {
+  /* Under the desk there is the rest of the page, not on the first look. The last row takes what a side is longer than the middle, so
+     that nothing in the middle moves apart. */
+  body[data-plan="on"] #board { display: grid; grid-template-columns: 262px minmax(0, 1fr); grid-template-rows: repeat(12, auto) 1fr; column-gap: 24px; min-height: calc(100vh - 100px); }
+  body[data-plan="on"] #board > *, body[data-plan="on"] #dock { grid-column: 2; }
+  body[data-plan="on"] #board > :is(#live-note, #key-panel, #recorded-run) { grid-area: 1 / 1 / 2 / -1; }
+  body[data-plan="on"] #board > [data-row="owner"] { grid-area: 2 / 1 / -1 / 2; }
+  body[data-plan="on"] :is(#now, #dock) { grid-row: 2; }
+  body[data-plan="on"] #board > #board-message { grid-row: 3; }
+  body[data-plan="on"] #board > #board-result { grid-row: 4; }
+  body[data-plan="on"] #board > .steps { grid-row: 5; }
+  body[data-plan="on"] #board > #board-now { grid-row: 6; }
+  body[data-plan="on"] #board > [data-row="contractors"] { grid-row: 8; }
+  body[data-plan="on"] #board > [data-row="tenant"] { grid-row: 9; margin-top: 16px; }
+  body[data-plan="on"] #board[data-order="door"] > [data-row="tenant"] { grid-row: 7; margin: 0 0 14px; }
+  body[data-plan="on"] #board[data-folded] > [data-row="tenant"] { margin-top: 7px; }
+  body[data-plan="on"] #board > #folds { grid-row: 10; }
+  body[data-plan="on"] #board > #about-run { grid-row: 11; }
+  body[data-plan="on"] #journal { grid-column: 2; grid-row: 12; align-self: start; margin-top: 22px; }
+  body[data-plan="on"] #board #now:not([hidden]), body[data-plan="on"] #dock :is(.consent, .window-card, .example-window) { margin-bottom: 18px; }
+  /* From the requests to the answers this place is as high as the card that comes in it: the sheets under it stay where they are. */
+  body[data-plan="on"]:is([data-scene="prep"], [data-scene="read"], [data-scene="nofit"], [data-scene="fits"], [data-card="contractors"]) #board #now:not([hidden]), body[data-plan="on"][data-card="contractors"] #dock .consent { min-height: var(--now-high, 270px); }
+  body[data-plan="on"][data-scene="door"] #board #now:not([hidden]), body[data-plan="on"][data-card="tenant"] #dock .consent { min-height: 242px; }
+  body[data-plan="on"][data-scene="window"] #board #now:not([hidden]), body[data-plan="on"] #dock .window-card { align-content: center; min-height: 290px; }
+  body[data-plan="on"]:is([data-scene="prep"], [data-scene="read"], [data-scene="nofit"], [data-scene="fits"], [data-scene="door"], [data-scene="window"]) #board #now { justify-content: center; }
+  /* Whose site it is and the exact text stand at the end of the buttons' line. */
+  #dock [data-words="summary"] .consent-host { position: absolute; right: 30px; bottom: 56px; width: 203px; margin: 0; font: 14px/20px var(--sans); white-space: nowrap; }
+  #dock [data-words="summary"] .consent-exact:not([open]) { position: absolute; right: 30px; bottom: 28px; width: 203px; margin: 0; }
+  /* A row of which the greater part is in sight is not brought there: nothing on the desk is to move for it. */
+  body[data-plan="on"] .party { scroll-margin-bottom: -260px; }
+  body[data-plan="on"] #board:not([data-next="2"], [data-next="3"]) > .steps { scroll-margin-bottom: -900px; }
+  body[data-plan="on"] .col-side { position: static; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+  body[data-plan="on"] .licence-check { margin: 0; }
+  body:is([data-run="recording"], [data-example]) .col-main { outline-offset: 11px; }
+}
+@media (min-width: 1200px) {
+  body[data-plan="on"] #board { grid-template-columns: 264px minmax(0, 1fr) 304px; column-gap: 24px; }
+  /* Next to all of it, and in sight while the rest is read. */
+  body[data-plan="on"] #journal { grid-area: 2 / 3 / -1 / 4; position: sticky; top: calc(var(--under-bar) + 10px); margin-top: 0; }
+  body[data-plan="on"] .col-side { grid-template-columns: minmax(0, 1fr) 330px; gap: 24px; }
+}
+/* Not enough room for all of the bar: what the label says besides Live or Recording is read out. */
+@media (min-width: 1024px) and (max-width: 1239px) {
+  .run-bar-in { gap: 14px; }
+  .mode:not([data-mode="none"]) .mode-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #yeses { gap: 14px; font-size: 14px; }
+  #yeses li { padding-left: 27px; }
+  #yeses + .run-bar-end { margin-left: 4px; }
+  .run-bar-end button { padding-left: 9px; padding-right: 9px; font-size: 14px; }
+}
+/* A low window: the same desk, closer together. */
+@media (min-width: 1024px) and (max-height: 720px) {
+  body[data-plan="on"] { --now-high: 238px; }
+  body[data-plan="on"] .layout { padding-top: 16px; }
+  #board #now, body[data-plan="on"] #dock :is(.consent, .window-card, .example-window) { padding-top: 20px; padding-bottom: 20px; }
+}
+
+/* ---- one column: a phone, and every repair on a narrow window ---- */
+@media (max-width: 1023px) {
+  /* The first row of the bar goes with the page; the label and the yeses stay. */
+  .run-bar { top: -54px; }
+  .run-bar-in { flex-wrap: wrap; gap: 0 10px; min-height: 0; padding-bottom: 9px; }
+  .run-bar .brand { min-height: 54px; }
+  /* Next to the two buttons of a recording there is room for the sign alone. */
+  body[data-run="recording"] .run-bar .brand { gap: 0; font-size: 0; }
+  .run-bar #yeses + .run-bar-end { order: 1; margin-left: auto; }
+  .run-bar #run-settings { display: none; }
+  .mode { order: 2; }
+  #yeses { order: 3; display: grid; flex: 1 1 100%; grid-template-columns: auto auto auto; justify-content: space-between; gap: 0 12px; margin: 5px 0 0; font-size: 14px; line-height: 1.15; }
+  #yeses li { display: flex; align-items: center; min-height: 32px; padding: 3px 0 0 29px; }
+  body[data-run] { --under-bar: 92px; }
+  body[data-plan="on"] .layout { padding-top: 16px; }
+  body[data-plan="on"] .col-side { padding-top: 0; }
+  body[data-plan="on"] #board > * , body[data-plan="on"] :is(#dock, #journal) { order: 5; }
+  body[data-plan="on"] #board > :is(#live-note, #key-panel, #recorded-run) { order: 0; }
+  body[data-plan="on"] #board > [data-row="owner"] { order: 1; margin-bottom: 18px; }
+  body[data-plan="on"] :is(#now, #dock) { order: 2; }
+  body[data-plan="on"] #board > :is(#board-message, #board-result, .steps, #board-now) { order: 3; }
+  body[data-plan="on"] #board[data-order="door"] > [data-row="tenant"] { order: 4; margin: 0 0 12px; }
+  body[data-plan="on"] #board > [data-row="tenant"] { margin-top: 12px; }
+  body[data-plan="on"] #journal { order: 6; margin-top: 18px; padding: 14px 16px 11px; }
+  /* The example: what goes on comes first, and the order it is about after it. */
+  body[data-run] #board > [data-row="owner"] { order: 7; margin: 26px 0 0; }
+  body[data-plan="on"] #board > #about-run { order: 8; }
+  body[data-plan="on"] #board #now:not([hidden]), body[data-plan="on"] #dock :is(.consent, .window-card, .example-window) { margin-bottom: 16px; }
+}
+@media (max-width: 699px) {
+  #board #now, body[data-plan="on"] #dock :is(.consent, .window-card, .example-window), body[data-plan="on"] #board > #board-result:not(:empty) { padding: 20px 18px 20px; }
+  /* The picture stands under the words, and the sheet is as high as the card that comes in its place, or has just left it: of a recording
+     that plays by itself nobody presses anything, and what is under the card is to stay where it is. --more: the card's line in a recording. */
+  body[data-plan="on"] { --card-high: 439px; --more: 0px; }
+  body[data-plan="on"]:is([data-run="recording"], [data-example]) { --more: 48px; }
+  body[data-plan="on"][data-scene="door"] { --card-high: 417px; }
+  body[data-plan="on"][data-scene="window"] { --card-high: 497px; }
+  body[data-plan="on"]:is([data-scene="prep"], [data-scene="read"], [data-scene="door"], [data-scene="window"]) #board #now:not([hidden]) { min-height: calc(var(--card-high) + var(--more)); padding-right: 18px; }
+  body[data-plan="on"]:is([data-scene="nofit"], [data-scene="fits"]) #board #now:not([hidden]) { justify-content: center; min-height: calc(var(--card-high) + var(--more) - 100px); }
+  body[data-plan="on"][data-run][data-scene="start"] #board #now:not([hidden]) { justify-content: center; min-height: calc(var(--card-high) + var(--more)); }
+  body[data-plan="on"] #dock .window-card { min-height: 380px; padding-right: 18px; align-content: flex-start; }
+  body[data-plan="on"]:is([data-scene="prep"], [data-scene="read"], [data-scene="door"], [data-scene="window"]) #board #now::after, body[data-plan="on"] #dock .window-card::after { top: auto; right: 50%; bottom: 34px; width: 220px; height: 170px; margin: 0 -110px 0 0; }
+  body .now-title { font-size: 25px; }
+  .now-line { font-size: 16px; }
+  #board #now .now-act button { width: 100%; }
+  body[data-scene="booked"] .now-title { font-size: 36px; }
+  body[data-scene="booked"] .now-line { font-size: 19px; }
+  .now-yeses { display: grid; }
+  #dock .consent-title { font-size: 21px; }
+  #dock :is(.consent, .window-card) > :not(button), #dock [data-words="summary"] :is(.consent-title + .consent-gets, .consent-title + .consent-gets + .consent-gets) { flex-basis: 100%; }
+  #dock .consent-gets { margin-top: 11px; }
+  #dock .consent-exact { margin-top: 4px; }
+  body[data-plan="on"] #dock :is(.consent, .window-card) > button { justify-content: center; }
+  body[data-plan="on"] #dock :is(.consent, .window-card) > button:is([data-main], [data-open-window]) { flex: 1 1 100%; margin-right: 0; }
+  body[data-plan="on"] #dock .consent > button:not([data-main]) { flex: 1 1 40%; margin-top: 12px; }
+  /* A price list is a strip: whose it is and its price, under that the line that was picked, and what else there is to say. */
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .party.sheet { margin: 9px 0 0; padding: 11px 14px 9px; box-shadow: 0 2px 6px rgb(0 0 0 / 0.16); }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .party.sheet:first-child { margin-top: 0; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .party.sheet:is([data-state="yes"], [data-state="answer"]) { box-shadow: inset 5px 0 0 var(--yes), 0 2px 6px rgb(0 0 0 / 0.16); }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .party-head { align-items: baseline; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .party-status { margin-left: auto; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .party-head a { order: 3; padding: 0; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .s-lines { margin-top: 4px; border-top: 0; font-size: 15px; }
+  body[data-plan="on"] #board .sheet .s-lines li { border: 0; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet[data-read]:not([data-read=""]) .s-lines li:not(.picked) { display: none; }
+  /* Before the answer the names of the lines, one after another. */
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet:is([data-read=""], :not([data-read])) .s-lines:not(:empty) { display: flex; flex-wrap: wrap; gap: 0 12px; margin-top: 3px; padding: 0; font-size: 14px; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet:is([data-read=""], :not([data-read])) .s-lines li { padding: 1px 0; border: 0; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet:is([data-read=""], :not([data-read])) .s-lines li::before { content: none; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet[data-state="no"]:is([data-read=""], :not([data-read])) .s-lines:not(:empty) { display: none; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .party-offer { margin-top: 4px; }
+  /* In a scene the price stands across from the name. */
+  body[data-plan="on"][data-scene] #board:not([data-folded], [data-order="door"]) .sheet .party-offer .price { position: absolute; right: 14px; top: 13px; font-size: 28px; }
+  body[data-plan="on"]:is([data-scene="nofit"], [data-scene="fits"]) #board .sheet .party-head a { display: none; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .wm-line { margin-top: 3px; }
+  body[data-plan="on"] #board-result .choices { justify-content: stretch; }
+  body[data-plan="on"] #board .choice { flex: 1 1 auto; text-align: center; }
+  body[data-plan="on"] #board[data-order="door"] #tenant-card .party { padding-left: 98px; padding-right: 14px; }
+  body[data-plan="on"] #board[data-order="door"] #tenant-card .party::before { left: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mode[data-mode="live"]::before, body[data-plan] #board #now::before, body[data-plan] #board #now > *, body[data-plan] #dock :is(.consent, .window-card, .example-window) > *, .j-lines li:last-child { animation: none !important; }
+  #yeses li, #yeses li::before, body[data-plan="on"] #board .party.sheet::before { transition: none !important; }
+}

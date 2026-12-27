@@ -15,6 +15,7 @@
 // of them changes what the board shows.
 // one-at-a-time: the main agent asks the partners a step's message names one after another, each in an
 // answer of its own.
+// forgets-one: of the partners a step's message names it asks all but the last, as the trial model did on a real run.
 // own-action-too: in every step the main agent runs an action of its own site next to the partners' requests, so
 // it has the last word although every partner has answered.
 // look-first: in step 3 the contractor's agent asks its site for the offer again before the window.
@@ -286,6 +287,7 @@ function main(request, results, scenario, messages = []) {
   if (CHANGED[scenario] && !results.length) return { calls: asks.map(({ name, args }) => ({ name, args: { request: CHANGED[scenario](args.request) } })) };
   if (scenario === "one-at-a-time" && results.length < asks.length) return { calls: [asks[results.length]] };
   if (!results.length) {
+    if (scenario === "forgets-one" && asks.length > 1) return { calls: asks.slice(0, -1) };
     if (scenario === "same-network-twice" && step === "1") return { calls: [...asks, { ...asks[0] }] };
     if (scenario === "own-action-too") return { calls: [...asks, { name: "website_get_request", args: { step: Number(step) } }] };
     return { calls: asks };

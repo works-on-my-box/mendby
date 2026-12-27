@@ -1,88 +1,125 @@
-/* A party's site. Every sample party has the same template in two colours, its own and ink,
-   and the band that says it is a sample stays on screen. */
-:root { --party: {{colour}}; --ink: #121826; --muted: #4a5363; --line: #cfd4dc; --bg: #f5f5f3; }
+/* The tenant's page: a door in a wall of the page's own colour (colour in party.json), the door of the main site's example. The
+   type, the paper of the page and the sizes are the main site's (site/public/face.css), and what every side's page has is as in
+   templates/contractor. On a sample the band that says so stays on screen. */
+
+/* The middle dot (U+00B7) of Overpass eats the space after it: the range of each face leaves the dot to the next font. */
+@font-face {
+  font-family: "Overpass"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("fonts/overpass-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+20-7E, U+A0-B6, U+B8-FF, U+131, U+152-153, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2212;
+}
+@font-face {
+  font-family: "Overpass Mono"; font-style: normal; font-weight: 300 700; font-display: swap; src: url("fonts/overpass-mono-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+20-7E, U+A0-B6, U+B8-FF, U+131, U+152-153, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2212;
+}
+:root {
+  --party: {{colour}};
+  --paper: #f6f3ec; --surface: #ffffff; --ink: #14201b; --muted: #4b5a53; --line: #d7d2c4; --edge: #84918a; --soft: #f3efe4;
+  --light: #ffe98a; --frame: #e9e2d0;
+  --sans: "Overpass", Arial, "Helvetica Neue", Roboto, system-ui, sans-serif;
+  --mono: "Overpass Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  /* What stands on the page's own column, in a block as wide as the window. */
+  --sides: max(20px, calc(50% - 560px));
+}
 * { box-sizing: border-box; }
-body { margin: 0; color: var(--ink); background: var(--bg); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+body { margin: 0; color: var(--ink); background: var(--paper); font: 16px/1.5 var(--sans); }
 a { color: var(--party); }
 :focus-visible { outline: 3px solid var(--party); outline-offset: 2px; }
+h1, h2 { letter-spacing: -0.01em; }
+code { font: 600 0.95em var(--mono); }
+.note { color: var(--muted); font-size: 15px; }
 .sample-band {
-  position: sticky; top: 0; z-index: 10; padding: 6px 16px; text-align: center;
-  background: var(--ink); color: #fff; font-size: 13.5px; font-weight: 600;
-}
-header { background: var(--party); color: #fff; }
-header .in { max-width: 760px; margin: 0 auto; padding: 18px 20px; }
-header strong { display: block; font-size: 22px; line-height: 1.2; }
-header .note { color: #fff; font-size: 14px; }
-main { max-width: 760px; margin: 0 auto; padding: 24px 20px 48px; }
-h1 { font-size: 26px; line-height: 1.2; margin: 0 0 12px; }
-h2 { font-size: 18px; line-height: 1.25; margin: 0 0 4px; }
-.note { color: var(--muted); font-size: 0.9rem; }
-/* A sample's page: whose side of a repair visit it is, and the way back; .came only for a visitor
-   the main site sent here (#from-main is the body). */
-.sides { margin: 0 0 20px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font-size: 14.5px; }
-.sides p { margin: 0; }
-.sides .came { display: none; margin-top: 4px; color: var(--muted); }
-body:target .came { display: block; }
-/* What the site is asked, answers and keeps */
-.in-visit { margin-top: 24px; }
-.in-visit dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 10px 0 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
-.in-visit dt { font-weight: 600; color: var(--muted); }
-.in-visit dd { margin: 0; }
-code { font: 0.92em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
-#assistant { margin-top: 24px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
-#assistant-status { margin: 6px 0 0; font-weight: 600; font-size: 14px; }
-#agent-app { --ns-primary: var(--party); --ns-accent: var(--party); --ns-border: var(--line); --ns-muted: var(--muted); min-height: 360px; }
-/* The assistant is folded, as on the main site: the visitor opens it. */
-.drawer { margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
-.drawer > summary { display: flex; justify-content: space-between; padding: 10px 12px; list-style: none; font-weight: 600; cursor: pointer; }
-.drawer > summary::-webkit-details-marker { display: none; }
-.drawer > summary::after { content: "+"; color: var(--muted); font-weight: 700; }
-.drawer[open] > summary::after { content: "\2212"; }
-.drawer[open] > summary { border-bottom: 1px solid var(--line); }
-footer { max-width: 760px; margin: 0 auto; padding: 0 20px 32px; font-size: 14px; color: var(--muted); }
-#agent-app .ns-aicon { display: none; }
-#agent-app .ns-header { flex-wrap: wrap; padding: 8px 12px; }
-#agent-app .ns-title { font-size: 15px; }
-@media (max-width: 600px) {
-  .sample-band { font-size: 12.5px; }
-  main { padding: 18px 16px 40px; }
-  h1 { font-size: 23px; }
-  .in-visit dl { grid-template-columns: 1fr; gap: 0; }
-  .in-visit dd + dt { margin-top: 10px; }
-  #assistant { padding: 12px; }
+  position: sticky; top: 0; z-index: 10; padding: 8px 16px 4px; text-align: center;
+  background: var(--ink); color: #fff; font-size: 14px; font-weight: 700; line-height: 1.35;
 }
 
-/* The contractor's own window, where the visitor checks the visit and books it: no text in it is
-   smaller than 16px, on a phone either. */
-.sample-band:has(+ .visit-window), .visit-window .note { font-size: 1rem; }
-.visit-window { max-width: 560px; margin: 0 auto; padding: 24px 20px 40px; }
-.visit-window h1:focus { outline: none; }
-.visit-window dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 14px 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
-.visit-window dt { font-weight: 600; color: var(--muted); }
-.visit-window dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.visit-window .hash { font: 1rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; }
-.visit-window label { display: block; margin: 10px 0; font-weight: 600; }
-.visit-window input { display: block; width: 100%; height: 42px; margin-top: 4px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 6px; font: inherit; }
-.visit-window button { height: 44px; margin: 6px 8px 0 0; padding: 0 18px; border: 2px solid var(--party); border-radius: 6px; font: inherit; font-weight: 700; cursor: pointer; }
-.visit-window button[type="submit"] { background: var(--party); color: #fff; }
-.visit-window button.cancel { background: #fff; color: var(--party); }
-.visit-window .error { color: #a31b1b; }
-.visit-window .done { font-size: 1.3rem; font-weight: 600; }
-@media (max-width: 420px) {
-  .visit-window dl { grid-template-columns: 1fr; gap: 0; }
-  .visit-window dd + dt { margin-top: 10px; }
+/* ---- the wall: the page's name, whose side it is, and the door ---- */
+header, .sides, .wall { background: var(--party); color: #fff; }
+header .in { display: flex; align-items: center; gap: 14px; padding: 14px var(--sides) 10px; }
+header .mark { flex: none; width: 48px; height: 48px; }
+header strong { padding-top: 5px; font-size: 32px; font-weight: 800; line-height: 1.05; letter-spacing: -0.02em; }
+/* .came only for a visitor the main site sent here (#from-main is the body). */
+.sides { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 24px; padding: 14px var(--sides) 10px; box-shadow: inset 0 1.5px 0 rgb(255 255 255 / 0.25), inset 0 -1.5px 0 rgb(255 255 255 / 0.25); font-size: 15px; line-height: 1.35; }
+.sides p { margin: 0; }
+/* To be hit with a finger; it moves nothing. */
+.sides a, footer a { padding: 14px 0; }
+.sides a { color: inherit; font-weight: 600; text-underline-offset: 3px; }
+.sides :focus-visible { outline-color: var(--light); }
+.sides .came { display: none; }
+body:target .came { display: block; }
+/* The door stands on the skirting of the wall. */
+.wall { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 72px; align-items: center; padding: 28px var(--sides) 0; border-bottom: 14px solid var(--frame); }
+.wall h1 { margin: 0 0 20px; font-size: 60px; font-weight: 800; line-height: 1.04; letter-spacing: -0.02em; text-wrap: balance; }
+.about { padding-bottom: 28px; }
+.about p { max-width: 34em; margin: 0 0 12px; font-size: 18px; line-height: 1.45; }
+.about p + p { padding: 14px 18px 10px; border-left: 6px solid var(--light); background: rgb(0 0 0 / 0.18); font-size: 19px; font-weight: 600; }
+.door { display: block; align-self: end; width: 288px; height: 400px; margin-right: 48px; }
+
+/* ---- what the page is asked, answers and keeps ---- */
+.in-visit { padding: 36px var(--sides) 0; }
+.in-visit h2, #assistant h2 { margin: 0; font-size: 26px; font-weight: 800; line-height: 1.2; }
+.in-visit dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 14px 0 0; }
+.in-visit dl div { padding: 16px 18px 12px; border: 1px solid var(--line); border-top: 8px solid var(--party); border-radius: 6px; background: var(--surface); }
+.in-visit dt { font-size: 19px; font-weight: 800; line-height: 1.25; }
+.in-visit dd { margin: 4px 0 0; line-height: 1.45; }
+
+/* ---- the assistant: folded, as on the main site, and the visitor opens it ---- */
+#assistant { margin: 28px var(--sides) 0; padding: 20px 20px 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+#assistant .note { margin: 6px 0 0; }
+#assistant-status { margin: 12px 0 0; font-size: 15px; font-weight: 700; }
+.drawer { margin-top: 12px; border: 1.5px solid var(--edge); border-radius: 8px; }
+.drawer > summary { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 4px 14px 0; list-style: none; font-weight: 700; cursor: pointer; }
+.drawer > summary::-webkit-details-marker { display: none; }
+.drawer > summary::after { content: "+"; color: var(--party); font-size: 22px; font-weight: 700; line-height: 1; }
+.drawer[open] > summary::after { content: "\2212"; }
+.drawer[open] > summary { border-bottom: 1px solid var(--line); }
+/* The chat itself, by the names of the runtime that draws it. */
+#agent-app { --ns-font: var(--sans); --ns-primary: var(--party); --ns-accent: var(--party); --ns-border: var(--line); --ns-muted: var(--muted); --ns-fg: var(--ink); --ns-panelbg: var(--soft); --ns-msgbg: var(--soft); --press: 38px; min-height: 360px; }
+#agent-app .ns-aicon { display: none; }
+#agent-app .ns-header { flex-wrap: wrap; padding: 8px 12px; }
+#agent-app .ns-title { font-size: 16px; }
+#agent-app .ns-action-status { font-size: 13px !important; } /* its size is in its style attribute */
+#agent-app :is(.ns-settings, .ns-settings-body, .ns-settings-body summary, .ns-hint, .ns-in-use, .ns-devtoggle, .ns-llmbadge, .ns-agents h3, .ns-anode .ns-arole, .ns-anode .ns-aaddr, .ns-key-providers small, .ns-w-fdesc) { font-size: 13px; }
+#agent-app :is(input, select, textarea, button) { font-family: var(--sans); }
+#agent-app ::placeholder { color: var(--muted); opacity: 1; } /* paler than can be read in Safari, unless it is said */
+#agent-app .ns-settings-body :is(input:not([type=checkbox], [type=radio]), select) { min-height: var(--press); border-color: var(--edge); font-size: 15px; }
+#agent-app .ns-settings-body button { min-height: var(--press); padding: 8px 14px 5px; font-weight: 700; }
+#agent-app .ns-inputbar :is(input, button) { min-height: 44px; padding-top: 10px; font-size: 15px; }
+#agent-app .ns-inputbar input { border-color: var(--edge); }
+footer { padding: 14px var(--sides) 32px; color: var(--muted); font-size: 15px; }
+footer a { font-weight: 700; }
+
+/* A page that is not there. */
+body:has(> .lost) { background: var(--party); }
+.lost { padding: 176px 20px 48px; background: url("mark.svg") 50% 64px / 96px 96px no-repeat; color: #fff; text-align: center; }
+.lost h1 { margin: 0 0 8px; font-size: 40px; font-weight: 800; line-height: 1.1; }
+.lost p { margin: 0; font-size: 18px; }
+.lost a { display: inline-block; padding: 12px 0 10px; color: #fff; font-weight: 700; }
+
+@media (max-width: 1023px), (pointer: coarse) {
+  #agent-app { --press: 44px; }
+  #agent-app .ns-devtoggle { min-height: 44px; }
+  #agent-app summary { padding-top: 13px; padding-bottom: 13px; }
+  #agent-app .ns-action-status { padding-top: 0 !important; padding-bottom: 0 !important; }
+  #agent-app .ns-key-help > a { padding: 14px 0; }
 }
-/* On a computer the runtime opens the window at 700 by 650: the visit on the left; the fields and the buttons on the right,
-   in sight however long the city's text is. */
-@media (min-width: 640px) {
-  .visit-window:has(form) { display: grid; grid-template-columns: minmax(0, 1fr) 272px; grid-template-rows: auto auto 1fr; gap: 0 18px; align-items: start; max-width: 860px; padding: 14px 18px 24px; }
-  .visit-window h1 { margin-bottom: 6px; }
-  .visit-window .asked { margin: 0; }
-  .visit-window dl { gap: 6px 12px; margin: 12px 0 0; padding: 12px 14px; }
-  .visit-window form { grid-column: 2; grid-row: 1 / 4; padding: 2px 14px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
-  .visit-window form p { margin: 0 0 6px; }
-  .visit-window form button { margin-right: 0; }
+@media (max-width: 960px) {
+  .wall { gap: 0 32px; }
+  .wall h1 { font-size: 44px; }
+  .door { width: 216px; height: 300px; margin-right: 0; }
+  .in-visit dl { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 }
-@media (min-width: 640px) and (min-height: 600px) {
-  .visit-window form { position: sticky; top: 70px; }
+@media (max-width: 600px) {
+  :root { --sides: 16px; }
+  header .in { padding-top: 10px; padding-bottom: 6px; }
+  header .mark { width: 40px; height: 40px; }
+  header strong { font-size: 26px; }
+  .sides { padding-top: 11px; }
+  .wall { grid-template-columns: minmax(0, 1fr); padding-top: 20px; }
+  .wall h1 { margin-bottom: 14px; font-size: 34px; }
+  .about { padding-bottom: 4px; }
+  .about p { font-size: 16px; }
+  .about p + p { padding: 12px 14px 8px; font-size: 17px; }
+  .door { justify-self: center; width: 173px; height: 240px; margin-top: 16px; }
+  .in-visit { padding-top: 26px; }
+  #assistant { padding: 16px 14px 14px; }
 }

@@ -5,20 +5,21 @@
 // visitor's words (board-words.js); each row's state is set with its words, not read from them.
 import { canCheckSignatures } from "../accord/index.js";
 import { Access } from "./access.js";
-import { aboutRunWords, alsoFitsWords, answeredWords, ASK_AGAIN, askedWords, callsTable, callsTitle, callsWords, CHECK_THE_LINE, compareWords, consentWords, COPY_JOB, doorTerms, doorWords, foldedWords, helpfulLimits, HOW_TO_CERTIFY, isSample, lengthWords, licenseLine, linkKept, listed, listLink, noSiteAsked, offerWhy, oneOrderWords, onTheWayWords, orderWords, outcomeWords, ownerYes, passedOverWords, ranWords, readAsWords, sandboxTail, secondVisitWords, sentWords, setLimitWords, shortHash, shownName, startsNext, takeLateWords, takenWords, tenantWords, textTells, throughWords, turnedWords, violationTitle, waitingWords, whose, whyThisOne, withoutSteps } from "./board-words.js";
+import { aboutRunWords, againWords, alsoFitsWords, answeredWords, ASK_AGAIN, askedWords, callsTable, callsTitle, callsWords, CHECK_THE_LINE, compareWords, consentWords, COPY_JOB, disagreeWords, doorTerms, doorTime, doorWords, FITS, foldedWords, helpfulLimits, HOW_TO_CERTIFY, howRead, isSample, lengthWords, licenseLine, limitName, limitTraceWords, linkKept, listed, listLink, listSays, liveLimit, NO_LINE, noSiteAsked, offerWhy, oneOrderWords, onTheWayWords, orderWords, outcomeWords, OVER, ownerYes, passedOverWords, ranWords, readAsWords, READINGS, sandboxTail, sceneOf, secondVisitWords, sentWords, setLimitWords, shortHash, shownName, slowWords, startsNext, stepName, takeLateWords, takenWords, tenantWords, textTells, throughWords, tookWords, turnedWords, violationTitle, visitWhen, waitingWords, whose, whyThisOne, withoutSteps, wordMatchWords, yesesOn, yesNames } from "./board-words.js";
 import { bookedVisits, KeptBoard } from "./kept-board.js";
 import { missedDateCost, placeOf } from "./nyc-copy.js";
-import { priceLists, repair } from "./page.js";
+import { priceLists, repair, requests } from "./page.js";
+import { plain } from "./plain.js";
 import { Press } from "./press.js";
 import { fullRefusal, keepRefusals, OUT_OF_TIME, readRefusal, SITE_NOTICE_MODEL } from "./provider-refusal.js";
 import { BOOKED_STAYS, LIMIT_FIRST, MAX_REQUEST, NOT_A_LIMIT, NOT_CONFIRMED } from "./repair.js";
 import { SITE_MODEL, SITE_NAME } from "./site-config.js";
 import { trustedHtml } from "./trusted-html.js";
 import { day, inWords, time, timeRange } from "./when.js";
+import { matchWords } from "./word-match.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const STEP_TITLES = { 1: "1 · Sealed offers", 2: "2 · Tenant's door", 3: "3 · Confirm" };
 const PROVIDER_SILENT_MS = 60_000;
 // How long a press of Send, a widget or Save and start may hold the controls without a turn.
 const START_HOLD_MS = 30_000;
@@ -27,14 +28,24 @@ const UNSEEN = /[\p{C}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}\u2800]|(?! )\
 const UNSEEN_NOTE = "Not asked: the request had characters in it that a card cannot show, so nothing was sent.";
 const NO_BUTTON = "Nothing was sent: a button in the chat cannot ask a partner's site. Use the steps, or ask in the chat.";
 const DECLINED = "Declined: this request was not sent.";
+// The card that waits for the visitor, by its step, as body[data-card] names it (desk.css).
+const CARD_OF = { 1: "contractors", 2: "tenant", 3: "booking" };
+const SKIPPED = "A second request in the same message was skipped; it asks each partner once per step.";
+// On a card of the example run; and how long one stands there, its button shown as pressed, when that run plays by itself (Example.auto).
+const NOTHING_SENT = "Recording: pressing Allow sends nothing.";
+const AUTO_MS = 2500;
+// What a request of step 3 is when the contractor's window was not opened (repair.requests): the rest goes to that window.
+const NOT_ALL_WENT = "the visit time, the offer's number, the receipt's hash";
+// A step's message that the visitor has ended by going on (goOnWithout): the chat shows it in the place of an answer.
+const GONE_ON = "This step ended here: you went on to the tenant's page before every site had answered.";
 // Its row's status: a contractor whose own site says no has "Declined" there.
 const YOU_DECLINED = "You declined";
 // A step's request that the assistant did not send as the step's message gives it (consent, sendWritten).
 const REWORDED = "Sent word for word as this site wrote it: the assistant's own wording was not used.";
 // The visitor has declined every card of step 1: nobody was asked, and that is no answer of the contractors'.
-const NOBODY_ASKED = "You declined every request, so no contractor was asked. Press step 1 to ask them.";
+const NOBODY_ASKED = "You declined every request, so no contractor was asked. You can still ask them.";
 // Step 3 asked the contractor and its window never opened: nothing there could confirm anything.
-const NOT_OPENED = "Not booked: the contractor's window was not opened. Press step 3 again.";
+const NOT_OPENED = `Not booked: the contractor's window was not opened. ${againWords(3)}`;
 const LIMIT_LOCKED = "Locked while a step runs.";
 // Under the limit's field until a limit is given. The site's own assistant reads the limit, so this does not
 // say that no AI model gets it.
@@ -135,6 +146,7 @@ const REPLY_NONE = "No site was asked. The board says why.";
 const STEP_LINES = [REPLY_IN, REPLY_MISSING, REPLY_NONE, "One site did not answer. The board shows which."];
 // Under an answer of the open chat for which no partner was asked, and in the place of one that is empty.
 const NO_OTHER_SITE = "No other site was asked for this answer.";
+const PLANS_OFFERED = 3; // how many Plan the repair buttons stand under an answer of the open chat
 const NO_ANSWER = "The assistant gave no answer.";
 const NOTHING_DONE = "Nothing was sent to any site and nothing was booked: only a step and your Allow can do that.";
 // What a partner's page returned, as that partner's answer to a step: the line its server wrote, the
@@ -149,6 +161,9 @@ const REPLY_AGAIN = "No site was asked, so the step was sent again.";
 const THREE_YESES = "Three yeses needed: your limit, a licensed contractor, the tenant's door.";
 const TWO_YESES = "Two yeses needed: your limit and a licensed contractor.";
 const node =(tag, className, text) => Object.assign(document.createElement(tag), { className, textContent: text });
+// The colours of the contractors' sheets, and what stands on one while its site's assistant is at it.
+const TINTS = ["canary", "pink", "sky"];
+const READING = "its assistant is reading…";
 // A paragraph: its text, and buttons after it; and a line of nyc-copy.js with one link in it, { text, links: { words: address } }.
 const line = (className, ...parts) => {
   const p = node("p", className, "");
@@ -209,6 +224,10 @@ function moveOff(card, at) {
   if (by) scrollBy({ top: by, behavior: "instant" });
   else card.style.marginTop = `${parseFloat(getComputedStyle(card).marginTop) + down}px`;
 }
+const tell = (name, detail) => document.dispatchEvent(new CustomEvent(name, { detail }));
+// Whether a card is in the place of the decision on the working screen, and not in its partner's row (Board.cardSlot).
+const docked = (card) => Boolean(card.closest("#dock"));
+const IN_DOCK = "under “Your decision”";
 // A JSON file for the visitor to keep, saved by the browser.
 function saveJson(name, text) {
   const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([text], { type: "application/json" })), download: `${name}.json` });
@@ -230,7 +249,7 @@ const Activity = {
   since: 0,
   start(step) {
     this.since = Date.now();
-    this.title = step ? `Step ${STEP_TITLES[step]} is running` : "Your message is running";
+    this.title = step ? `“${Board.stepTitle(step)}” is running` : "Your message is running";
     this.now = Access.trial ? "Sending it to the trial model." : "Sending it to your AI provider.";
     clearInterval(this.ticker);
     this.ticker = setInterval(() => this.draw(), 1000);
@@ -251,7 +270,7 @@ const Activity = {
       if (Access.trial) this.say(partner ? `${whose(Called(partner))} assistant is answering, on the trial model.` : `${SITE_NAME}'s assistant is working, on the trial model.`, partner?.id);
       else this.say(partner ? `${whose(Called(partner))} assistant is answering, on your AI provider.` : "This site's assistant is working, on your AI provider.", partner?.id);
     }
-    if (ev.kind === "agent_result" && ev.phase === "note" && partner) document.querySelector(`[data-party="${partner.id}"]`)?.removeAttribute("data-asking");
+    if (ev.kind === "agent_result" && ev.phase === "note" && partner) document.querySelector(`#board [data-party="${partner.id}"]`)?.removeAttribute("data-asking");
   },
   // A partner's answer is on the board: its assistant is not answering any more, the others that the step asks may be.
   answered(id, left) {
@@ -260,16 +279,26 @@ const Activity = {
   stop() {
     clearInterval(this.ticker);
     this.since = 0;
-    for (const card of document.querySelectorAll("[data-asking]")) card.removeAttribute("data-asking");
+    for (const card of document.querySelectorAll("#board [data-asking]")) card.removeAttribute("data-asking");
     const el = $("#board-activity");
-    this.hadFocus = Boolean(el) && document.activeElement === el;
+    this.hadFocus = Boolean(el) && [el, $("#now")].includes(document.activeElement);
     this.draw();
   },
+  seconds() { return this.since ? Math.floor((Date.now() - this.since) / 1000) : 0; },
+  get slow() { return this.seconds() >= SLOW_AFTER_S; },
   draw() {
     const el = $("#board-activity");
     if (!el || Press.holds("activity", () => this.draw())) return;
-    $("#board-now").toggleAttribute("data-running", Boolean(this.since));
-    if (!this.since) {
+    // In a scene #now says what goes on: the seconds stand there, and after a while that the model is slow.
+    const time = $("#now .now-time");
+    if (time) time.textContent = this.seconds() ? `${this.seconds()} s` : "";
+    if (this.slow !== this.wasSlow) {
+      this.wasSlow = this.slow;
+      if (Board.scene) Board.render();
+    }
+    const shown = Boolean(this.since) && !Board.scene;
+    $("#board-now").toggleAttribute("data-running", shown);
+    if (!shown) {
       el.hidden = true;
       return;
     }
@@ -277,8 +306,8 @@ const Activity = {
       el.innerHTML = trustedHtml(`<span class="activity-bar" aria-hidden="true"></span><p class="activity-title"><b></b> <span class="elapsed" aria-live="off"></span></p>`
         + `<p class="activity-now"></p><p class="activity-next" hidden></p><p class="activity-slow" hidden></p>`);
     }
-    draw($(".activity-slow", el), Access.trial ? "The trial model can take up to a minute for a step." : "Some AI providers are slow: a step gets 90 seconds, not counting your time on a card or in a window.");
-    const s = Math.floor((Date.now() - this.since) / 1000);
+    draw($(".activity-slow", el), slowWords(Access.trial));
+    const s = this.seconds();
     draw($(".activity-title b", el), this.title);
     // The time since the step was sent shows from 10 seconds on: before that the line of what it
     // waits for says enough, and a clock at 0:00 reads as stuck.
@@ -287,7 +316,7 @@ const Activity = {
     const next = $(".activity-next", el);
     draw(next, Board.pressed ? startsNext(Board.pressed.step) : "");
     next.hidden = !Board.pressed;
-    $(".activity-slow", el).hidden = s < SLOW_AFTER_S;
+    $(".activity-slow", el).hidden = !this.slow;
     el.hidden = false;
   },
 };
@@ -301,6 +330,7 @@ export const Board = {
   stepTexts: new Set(),     // the text of every step's message the board has sent
   ownTools: 0,              // the tool results this site's own assistant got in the current message
   ownAnswers: 0,            // its model calls that came back in the current message
+  read: [],                 // the buildings whose violations its action has read in the current message (openViolations)
   named: null,              // the partner ids the current step message asks
   asking: null,             // while a step runs, whose answers it still waits for (askedFrom)
   pressed: null,            // the step pressed while a message runs, { step, plans }: it goes out once that one has ended (sendPressed)
@@ -317,8 +347,10 @@ export const Board = {
   model: "",                // the model they asked for: a new setup loads the page again
   loadedAgain: false,       // the page was loaded again on a repair the tab has kept: calls holds none of the calls before that
   composition: null,        // the runtime's limits of the current message, its clock among them
+  leaving: new AbortController(), // of the current message: aborted once the visitor goes on without the sites it still waits for (goOnWithout)
   turnPlan: undefined,      // the plan (repair.plans) the current message began in: its answers are for that one
   allowed: false,           // the visitor has let a request out to a partner's site, on this page or before it was loaded again
+  liveRun: null,            // Run it live has opened this repair (goLive): { plans, limit, instead }, for that plan (repair.plans)
   settling: null,           // the last limit given being worked out (setLimit)
   allowAll: null,           // the contractors that the visitor let step 1 ask with no more cards (Allow all 3 on a card), { plan, ids }, for that plan (repair.plans)
   notes: new Map(),         // partner id -> a line the board shows under the partner
@@ -326,6 +358,7 @@ export const Board = {
   ran: new Map(),           // an offer line that a contractor's page returned, or the id of a contractor that declined -> the action its assistant ran, { name, args }
   reworded: new Map(),      // partner id -> the plan (repair.plans) in which it last got the site's text in place of the assistant's
   silent: new Set(),        // the contractors that step 1 asked and that gave no answer, until asked again
+  listsRead: new Set(),     // the contractors whose price list this page has begun to read for their sheets (readList)
   rows: new Map(),          // partner id -> how its row stands on the folded board, { open, own, why } (rowOpen)
   bookings: new Map(),      // violation id -> the list's line for a visit booked for it in this tab
   unopened: null,           // the reference of a booked visit whose answers could not be checked again: its board has nothing to press
@@ -340,11 +373,142 @@ export const Board = {
   wholeNext: false,         // the link over the violation asked for that list: it is shown whole
   checking: null,           // while what the tab has kept of this board is checked again (putBack): the visitor can change nothing
   liveWork: new Set(),
+  letOut: new Map(),        // partner id -> the last request let out to it (noteSent): { id, step, live, at, back, seconds }
+  lastRequest: 0,           // the number of the last request let out, for its id
+  led: false,               // the page presses the steps that are no decision of the visitor's (js/guide.js): their buttons are not shown
+  scene: null,              // where the visit stands (sceneOf), as #now shows it; null: the board says it in its own lines
+  ownLimit: false,          // the visitor has given a limit of their own in the place of the one that the example began with
+  limitTrace: null,         // what became of the limit since the offers came: { from, to, at }, for this plan (noteLimit)
+  focused: null,            // what the focus came to last, for a card that is moved (moveCard)
+  took: new Map(),          // partner id -> how long its answer on the board took, in seconds; null for an answer of the example run
   refusalText: (error) => fullRefusal(error),
+
+  // What leaves this page for a partner's site and what comes back, as two events on the document: the list of what has left the page
+  // is made of them. board-sent, at the visitor's Allow, or at once for a request that Allow all 3 covers: says is what goes, in the
+  // words of the card; of a text of the open chat the text itself, and tells what its card says that it tells them. live: false in the
+  // example run, which sends nothing.
+  noteSent(partner, step, text, { live }) {
+    const id = `r${this.lastRequest += 1}`;
+    if (step) this.asking?.sent.add(partner.id);
+    const says = consentWords(repair, step, partner.id, text)?.leaves;
+    const request = { id, step, live, plan: repair.plans, at: performance.now(), back: "", party: partner.id, text, leaves: says ?? "" };
+    this.letOut.set(partner.id, request);
+    if (live) {
+      requests.push(request);
+      // Under the chat the list of the agents, which has the others from now on: before the first request it had nobody at work.
+      const app = $("#agent-app");
+      if (app) app.dataset.agents = "asked";
+    }
+    tell("board-sent", { id, party: partner.id, host: new URL(partner.page).host, step, says: says ?? `“${text}”`, tells: says ? [] : textTells(text, repair, partner.id), live });
+  },
+
+  // board-back, once the site's code has taken the answer or refused it, or the message has ended without one, with the id of its
+  // request (request: letOut's). r: what takeAnswer has made of it, or { chat: true } for an answer of the open chat, which stays there.
+  // A site that answers again in the same message is told of again, and the last one counts. seconds: from Allow to the answer on the
+  // board; null in the example run. opened, of a step 3 that has booked nothing: whether the contractor's window was opened, for the
+  // address and the tenant's answers go only then; and with none opened says, what did go, in the place of what board-sent said.
+  cameBack(request, partner, r) {
+    if (!request) return;
+    const contractor = partner.role === "contractor";
+    const offer = contractor && r.ok && !r.booking ? repair.offers.get(partner.id) : null;
+    const kind = r.booking ? "booked" : r.declined ? "declined" : r.chat ? "chat" : offer ? "offer" : r.ok && !contractor ? "answers" : "failed";
+    // An offer or a booking on the board stands, whatever the site says after it.
+    if (kind === "failed" && request.back && request.back !== "failed") return;
+    request.back = kind;
+    request.seconds = request.live ? Math.round((performance.now() - request.at) / 100) / 10 : null;
+    // Of an answer that was asked for before another repair was planned the board has nothing.
+    if (["offer", "declined", "answers"].includes(kind) && request.plan === repair.plans) this.took.set(partner.id, request.seconds);
+    const opened = kind === "failed" && request.step === 3 ? this.windowOpened() : null;
+    // The same for the assistant (gotLines): with the tenant's answers by their times, and a contractor's no in its own words.
+    Object.assign(request, { usd: offer?.usd ?? null, answers: kind === "answers" ? { ...repair.answers } : null, code: kind === "booked" ? repair.booking.reference : null, opened,
+      signed: !repair.signaturesUnchecked && Boolean(kind === "booked" ? repair.booking.signed : kind === "answers" ? repair.doorSigned : offer?.signed), no: kind === "declined" ? repair.refusals.get(partner.id)?.reason ?? "" : "" });
+    tell("board-back", { id: request.id, party: partner.id, step: request.step, kind, usd: request.usd, answers: request.answers && Object.values(request.answers), code: request.code, signed: request.signed,
+      why: kind !== "failed" ? "" : opened === false && r.reason === NOT_CONFIRMED ? NOT_OPENED : r.reason ?? "", opened, says: opened === false ? NOT_ALL_WENT : "", seconds: request.seconds, live: request.live });
+  },
+
+  // The board as it is now, for what leads the visitor through it (js/guide.js); board-drawn on the document says that it may have changed.
+  state() {
+    const { violation, ownerLimit: limit, booking } = repair;
+    const visit = violation ? repair.visit() : null;
+    const { asking } = this;
+    const card = document.querySelector(".consent, .window-card");
+    const refused = (kind) => repair.contractors.filter((p) => !repair.offers.has(p.id) && repair.rejected.has(p.id) && (repair.problems(p.id)[0]?.kind === "declined") === kind).map((p) => p.id);
+    const running = this.running || Boolean(this.example?.busy);
+    const live = !this.example?.on;
+    const { outcome } = repair;
+    // Whether the board has nothing to tell of somebody that did not answer or was not asked, such as the ones that step 1 had not come to
+    // when the page was loaded again.
+    const answered = repair.contractors.filter((p) => repair.offers.has(p.id) || repair.rejected.has(p.id)).length;
+    const quiet = !this.silent.size && !this.questions.size && ![...this.notes.values()].some((note) => note && note !== SKIPPED) && [0, repair.contractors.length].includes(answered);
+    return {
+      planned: Boolean(violation), live, running, quiet, led: this.led, run: Boolean(document.body.dataset.run), slow: Activity.slow, next: this.pressed ? startsNext(this.pressed.step) : "", ready: Boolean(this.engine) && !this.checking, unopened: Boolean(this.unopened),
+      fresh: quiet && !this.checking && !repair.offers.size && !repair.rejected.size && !repair.asked.size,
+      first: live ? !this.allowed : ![...this.letOut.values()].some((request) => request.plan === repair.plans),
+      doorAsked: this.letOut.get(repair.tenant?.id)?.plan === repair.plans, times: (violation && repair.doorWindows?.length) || 0,
+      names: Object.fromEntries(repair.contractors.map((p) => [p.id, shownName(p.name)])), answered: violation ? this.answersLine() : "",
+      // Or an offer that the owner has taken has no answer of the tenant's page for its time: the board says so, with the way back from it.
+      blocked: Boolean(violation && ((!live && (this.example.notRecorded() || (repair.step === 2 && this.example.notAsked()))) || (repair.taken && !visit && repair.step === 2))),
+      // The limits that the board has a button for, when a higher limit is all that is wanting.
+      limits: outcome?.agreed === false && !outcome.late && !outcome.shut && !outcome.over && outcome.gaps?.every((gap) => gap.kind === "maxPrice")
+        && !outcome.facts?.some((fact) => fact.kind !== "credential") ? helpfulLimits(outcome, repair) : [],
+      recordedWindow: Boolean(document.querySelector("#dock .example-window")) && !booking, opened: live && asking?.step === 3 && this.windowOpened(),
+      step: violation ? repair.step : null, // 1, 2, 3 or "done": the one to press next
+      // The recorded run lets one request out after another: all that one press of a card has allowed are on their way.
+      asking: asking && asking.plan === repair.plans ? { step: asking.step, of: asking.all, left: [...asking.left],
+        sent: live || asking.step !== 1 ? [...asking.sent] : [...new Set([...asking.sent, ...this.example.allowed])] } : null,
+      waitingCard: card ? { kind: card.classList.contains("consent") ? "allow" : "window", party: card.dataset.asks, step: running ? this.turnStep : null, all: Boolean(card.querySelector('[data-d="all"]')) } : null,
+      offers: [...repair.offers.values()].map((o) => ({ party: o.partner, usd: o.usd, fits: repair.usableWindows(o.partner).length > 0, over: limit !== null && o.usd > limit })),
+      declined: refused(true), refused: refused(false), silent: [...this.silent],
+      door: Boolean(violation) && repair.doorNeeded, doorRefused: repair.rejected.has(repair.tenant?.id), answers: repair.answers ? Object.values(repair.answers) : null,
+      limit, fits: repair.contractors.filter((p) => repair.usableWindows(p.id).length).length,
+      raiseTo: (repair.outcome?.agreed === false && !this.running && helpfulLimits(repair.outcome, repair)[0]) || null,
+      picked: visit ? this.pickedState(visit) : null,
+      booked: booking ? { party: booking.party, code: booking.reference, signed: Boolean(booking.signed), sample: isSample(repair.nameOf(booking.party)), sampleDoor: repair.doorNeeded && isSample(repair.tenant.name) } : null,
+      trouble: this.trouble && this.trouble.kind !== "silent" ? this.trouble.code ?? this.trouble.kind : "",
+      model: { state: Access.state, why: Access.reason, limit: Access.limit, label: Access.trial ? SITE_MODEL?.label ?? "" : "" },
+      message: this.message,
+    };
+  },
+
+  // The picked visit, for state(). read: the line that its contractor's assistant read the city's order as. late, second, others: it is
+  // after the deadline, needs a second visit, or has other offers next to it that fit too: the board says so in its own lines.
+  pickedState(visit) {
+    const { decision: { party }, subject } = repair.receipt.receipt;
+    const [deadline] = visit.deadlines ?? [];
+    return { party, usd: visit.priceUsd, window: visit.window, hours: visit.hours, taken: Boolean(visit.taken), name: shownName(visit.contractor),
+      when: visitWhen(visit.window, visit.hours), late: Boolean(visit.late), second: Boolean(visit.finishDays), others: repair.alsoFits().length,
+      tooLate: Boolean(visit.certifyBy) && visit.finishedOn > visit.certifyBy,
+      spareDays: deadline?.spareDays ?? 0, overdue: Boolean(deadline?.overdueDays),
+      read: compareWords(subject.order, { name: visit.contractor, trade: repair.offers.get(party)?.trade }, this.lists.get(party))[1] };
+  },
+
+  // How many contractors have answered, and with what (answeredWords).
+  answersLine() {
+    const { contractors, offers, rejected } = repair;
+    const answered = contractors.filter((p) => offers.has(p.id) || rejected.has(p.id));
+    return answeredWords(answered.length, answered.filter((p) => repair.usableWindows(p.id).length).map((p) => offers.get(p.id).usd), this.declinedBy().length);
+  },
+
+  // The contractors whose sites do not do this kind of work.
+  declinedBy: () => repair.contractors.filter((p) => !repair.offers.has(p.id) && repair.problems(p.id)[0]?.kind === "declined"),
+
+  // The board's line, without the button that may stand next to it (offerRecording).
+  get message() {
+    return [...$("#board-message")?.childNodes ?? []].filter((n) => n.nodeName !== "BUTTON").map((n) => n.textContent).join("").trim();
+  },
 
   // The names and the notes of the contractors' price lists, by their ids: as their sites publish them, in the example run as recorded.
   get lists() {
     return this.example?.on ? this.example.lists : priceLists;
+  },
+
+  // A contractor's price list, for its sheet: out of the file with its keys, which is read once the visitor has let a request out to its
+  // site, and not only when an offer's signature is checked. A no has none: on a page loaded again its list is read here as well.
+  // One that did not come is not tried again before the next request.
+  readList(partner, { asked = false } = {}) {
+    if (this.example?.on || (this.listsRead.has(partner.id) && !asked)) return;
+    this.listsRead.add(partner.id);
+    repair.lookUpKeys(partner).then(() => this.render(), () => {});
   },
 
   // Called once the runtime has booted.
@@ -392,7 +556,7 @@ export const Board = {
     engine.resolveRemote = async (address, chain, span, manifest, base) => {
       const partner = partnerAt(address);
       const text = partner && partnerAt(base) !== partner ? this.written.get(partner.id) : null;
-      const network = await resolve(address, chain, span, manifest, base);
+      const network = await this.orLeaving(resolve(address, chain, span, manifest, base));
       return text ? { invoke: (request, options) => network.invoke({ ...request, user_message: { ...request.user_message, text } }, options) } : network;
     };
   },
@@ -423,7 +587,7 @@ export const Board = {
           : partner.id !== repair.tenant.id ? repair.offerArgs(args, { step: this.turnStep, takesOrder: Object.hasOwn(definition.inputSchema?.properties ?? {}, "order") })
             : definition.name === "answer_windows" ? this.withOffered(args) : args;
         const run = () => execute(own, context);
-        const value = definition.effect === "read" ? await run() : await this.inWindow(run, context?.signal).catch((error) => {
+        const value = definition.effect === "read" ? await this.orLeaving(run()) : await this.inWindow(run, context?.signal).catch((error) => {
           this.windowEnded(partner, returned);
           throw error;
         });
@@ -570,8 +734,26 @@ export const Board = {
   drawLimitWhy({ over = false } = {}) {
     const why = $("#owner-limit-why");
     const locked = this.running && !over && !repair.booking;
-    draw(why, locked ? LIMIT_LOCKED : repair.booking ? BOOKED_STAYS : repair.ownerLimit === null && !this.unopened ? LIMIT_WANTED : "");
+    // The limit that a live run began with, until the visitor changes it or a contractor has answered.
+    const example = this.liveRun?.plans === repair.plans && this.liveRun.limit === repair.ownerLimit && !repair.offers.size && !repair.rejected.size;
+    draw(why, locked ? LIMIT_LOCKED : repair.booking ? BOOKED_STAYS : repair.ownerLimit === null && !this.unopened ? LIMIT_WANTED : example ? liveLimit(repair.ownerLimit) : "");
     why.className = locked ? "" : "under";
+  },
+
+  // Run it live (runLive in main.js) has planned a repair: a limit is typed for the visitor, who can change it, and the keyboard
+  // is on step 1. limit: null with no model to run on, whose panel says what comes first. instead: over the board, why it is
+  // not the recorded violation; "" when it is.
+  async goLive({ limit, instead }) {
+    this.liveRun = { plans: repair.plans, limit, instead };
+    this.render();
+    if (limit === null || !await this.trackLive(this.setLimit(limit))) return;
+    Press.after("live", () => {
+      const step = $('[data-step="1"]');
+      // From the violation to step 1, and on a low screen at least the step.
+      $("#plan-bar").scrollIntoView({ block: "start" });
+      step.scrollIntoView({ block: "nearest" });
+      step.focus({ preventScroll: true });
+    });
   },
 
   trackLive(work) {
@@ -626,7 +808,7 @@ export const Board = {
   },
 
   // The rows of the partners a step's message names, when none of them was asked.
-  notAsked(step, named, why = `Not asked. Press step ${step} again to ask it.`) {
+  notAsked(step, named, why = `Not asked. ${againWords(step)}`) {
     for (const id of named) if (!this.notes.has(id)) this.notes.set(id, why);
   },
 
@@ -646,6 +828,9 @@ export const Board = {
     this.silent = new Set();
     this.rows = new Map();
     this.ran = new Map();
+    this.took = new Map();
+    this.limitTrace = null;
+    this.ownLimit = false;
     // The example run is not the visitor's: the tab keeps the board under it.
     if (!this.example?.on) KeptBoard.begin(repair);
     for (const line of document.querySelectorAll("#assistant-consents .consent-line")) line.remove();
@@ -675,7 +860,6 @@ export const Board = {
     else if (dataset.plan !== "on" && dataset.plan !== "list") dataset.plan = row ? "on" : "list";
     const main = dataset.plan === "on";
     if (main !== Boolean(board.closest(".col-main"))) (main ? $("#answer") : $("#sides")).after(board);
-    $(".board-empty").hidden = planned;
     $("#plan-bar").hidden = !planned;
     draw($("#plan-list"), planned ? listLink(repair.building.violations?.length, !main) : "");
   },
@@ -747,6 +931,7 @@ export const Board = {
     if (back) {
       Object.assign(repair, back.repair, { plans: repair.plans });
       this.ran = back.ran;
+      this.ownLimit = kept.log.filter(({ limit }) => limit !== undefined).length > 1; // the first one may be the example's
       KeptBoard.now = kept;
     }
     const booked = back ? null : bookedVisits().find((b) => b.violation === repair.violation?.id);
@@ -754,7 +939,7 @@ export const Board = {
     if (answers) this.say(booked ? notOpened(booked.reference) : !back ? NOT_BACK : opened ? "" : BACK);
     this.render();
     // The line is under the steps, below the edge of a low screen: it comes into sight, with what the steps ended with where it fits.
-    if (answers) Press.after("back", () => { for (const el of [$("#board-result"), $("#board-message")]) el.scrollIntoView({ block: "nearest" }); });
+    if (answers) Press.after("back", () => { for (const el of [$("#now"), $("#board-result"), $("#board-message"), this.toPress()]) el?.scrollIntoView({ block: "nearest" }); });
   },
 
   // The board's line that asked for a limit, or said that the page was loaded again or a booked visit opened, is over: a
@@ -777,8 +962,12 @@ export const Board = {
 
   async takeLimit(value) {
     if (this.running) return this.render();
-    const { plans } = repair;
+    const { plans, ownerLimit: from } = repair;
     const result = await repair.setOwnerLimit(value);
+    if (result.ok && plans === repair.plans) {
+      if (this.liveRun?.plans !== plans || this.liveRun.limit !== repair.ownerLimit) this.ownLimit = true;
+      this.noteLimit(from);
+    }
     if (result.ok) this.limitAsked();
     // A field left empty while there is no limit yet has its own line under it.
     else if (value !== "" || repair.ownerLimit !== null) this.say(result.reason);
@@ -804,7 +993,7 @@ export const Board = {
     // Once that is drawn, the button is gone: the keyboard goes on from what came of it, or with no visit yet from the
     // step to press.
     Press.after("choice", () => {
-      const next = repair.visit() ? $("#board-result") : document.querySelector(`#board [data-step="${repair.step}"]:enabled`) ?? $("#board-result");
+      const next = this.scene ? this.toPress() ?? $("#now") : repair.visit() ? $("#board-result") : this.toPress() ?? $("#board-result");
       if (next.id) next.tabIndex = -1;
       next.focus({ preventScroll: true });
       this.goOn(repair.step, { focus: false, asked: [] });
@@ -815,6 +1004,7 @@ export const Board = {
   turnStarted() {
     if (this.turnActive || this.example?.on) return;
     this.turnActive = true;
+    this.leaving = new AbortController();
     this.lockLimit();
     this.turn = new Map();
     this.written = new Map();
@@ -826,6 +1016,7 @@ export const Board = {
     this.ownNotice = false;
     this.ownTools = 0;
     this.ownAnswers = 0;
+    this.read = [];
     this.turnPlan = repair.plans;
     if (!this.holdLeft()) this.setTrouble(null);
     Activity.start(this.turnStep);
@@ -866,7 +1057,7 @@ export const Board = {
   // A step begins to ask these partners: until each has answered or been declined, the board says how many answers are
   // still to come, and not that nothing fits.
   askedFrom(step, ids) {
-    this.asking = { step, plan: repair.plans, ids, all: ids.length, left: new Set(ids) };
+    this.asking = { step, plan: repair.plans, ids, all: ids.length, left: new Set(ids), sent: new Set() };
   },
 
   // A step pressed while a message runs: an answer is on the board, and the next step can be pressed, before the message has
@@ -885,6 +1076,27 @@ export const Board = {
     if (this.example?.on) this.say(startsNext(step));
     Activity.draw();
     this.render();
+    if (step === 2 && this.turnStep === 1 && asking?.left.size) this.goOnWithout();
+  },
+
+  // The visitor goes on to the tenant's page while a contractor's site still reads: the running step's message ends here, as it does when
+  // its 90 seconds are up, but at the visitor's word. What it still waits for, a model or the site itself, is given up, and that site
+  // has not answered: its row says so, and step 1 asks it again. The offers that are in stand, and the step pressed goes out (sendPressed).
+  goOnWithout() {
+    const clock = this.composition?.clock;
+    if (this.example?.on || !clock) return;
+    const reason = new DOMException(GONE_ON, "TimeoutError");
+    this.leaving.abort(reason);
+    clock.controller.abort(reason);
+  },
+
+  // What a partner's site is asked for in a message, until the visitor goes on without it.
+  orLeaving(work) {
+    const { signal } = this.leaving;
+    return Promise.race([work, new Promise((_, giveUp) => {
+      if (signal.aborted) giveUp(signal.reason);
+      else signal.addEventListener("abort", () => giveUp(signal.reason), { once: true });
+    })]);
   },
 
   forgetPressed() {
@@ -908,8 +1120,10 @@ export const Board = {
   take(partner, words) {
     const { asking } = this;
     const returned = this.returned.get(partner.id) ?? [];
+    const request = this.letOut.get(partner.id);
     repair.takeAnswer(partner.id, words, { step: this.turnStep, returned, plan: this.turnPlan }).then((r) => {
       if (asking?.left.delete(partner.id)) Activity.answered(partner.id, asking.left);
+      if (r.ok || r.declined || r.reason) this.cameBack(request, partner, r);
       if (r.ok || r.declined) {
         this.heard.add(partner.id);
         this.notes.delete(partner.id); // of a line before this one in the same message
@@ -961,6 +1175,7 @@ export const Board = {
       return;
     }
     if (ev.error === OUT_OF_TIME) return this.outOfTime();
+    if (ev.error === GONE_ON) return; // the visitor's word, and nobody's refusal
     // A refusal inside the stream of an answer with HTTP 200: the provider's reply is in the runtime's
     // trace, not among the refused responses the page keeps.
     const inStream = ev.httpStatus < 400 && ev.responseText;
@@ -1130,8 +1345,8 @@ export const Board = {
     // (step 1 only for the contractors that did not answer), else the next step, or any
     // message when no step was running.
     const again = t?.step && next && next !== "done" && !done ? " again" : "";
-    const label = !t?.step || !next || next === "done" ? "a new message" : !again ? `step ${next}`
-      : t.step === 1 && missing?.length && missing.length < repair.contractors.length ? `step 1 for ${names(missing)}` : `step ${t.step}`;
+    const label = !t?.step || !next || next === "done" ? "a new message" : `“${this.stepTitle(again ? t.step : next)}”`
+      + (again && t.step === 1 && missing?.length > 1 && missing.length < repair.contractors.length ? ` for ${names(missing)}` : "");
     const Label = label[0].toUpperCase() + label.slice(1);
     // An error of the provider's or of its model's, or an answer lost on the way of a provider that has answered this page
     // before: nothing is to be changed, only the step pressed again, unless that has just failed too.
@@ -1156,9 +1371,9 @@ export const Board = {
       parts = [got + NOT_REACHED];
     } else if (t.kind === "broke-off" || t.kind === "cut-short") {
       // Which step to press again, unless the step has all it asked for or a partner's row says it.
-      const anew = `Press step ${t.step} again`;
+      const anew = againWords(t.step);
       const told = !t.step || done || [...this.notes.values()].some((note) => note.includes(anew));
-      parts = [`${got}The answer from ${Access.trial ? "the trial model" : "your AI provider"} ${t.kind === "cut-short" ? "was cut off at its length limit" : "broke off before it was complete"}.${told ? "" : ` ${anew}.`}`];
+      parts = [`${got}The answer from ${Access.trial ? "the trial model" : "your AI provider"} ${t.kind === "cut-short" ? "was cut off at its length limit" : "broke off before it was complete"}.${told ? "" : ` ${anew}`}`];
     } else if (t.kind === "minute") {
       const rate = t.tokensPerMinute ? `takes ${t.tokensPerMinute.toLocaleString("en-US")} tokens a minute` : t.tokens ? "limits tokens per minute"
         : t.perMinute ? `takes ${t.perMinute} requests a minute` : "limits requests per minute";
@@ -1199,6 +1414,7 @@ export const Board = {
         span.setAttribute("aria-live", "off");
         return span;
       }));
+      if (el !== line && tone === "refusal") this.offerRecording();
     }
     line.hidden = !parts;
     line.setAttribute("role", tone === "refusal" ? "alert" : "status");
@@ -1240,6 +1456,7 @@ export const Board = {
     for (const [id, returned] of repair.booking ? [] : this.returned) {
       if (this.notes.has(id) || !this.bookedIn(id)) continue;
       const taken = await repair.takeAnswer(id, "", { returned, step: 3 });
+      this.cameBack(this.letOut.get(id), repair.partners.find((p) => p.id === id), taken);
       if (taken.ok) {
         this.heard.add(id);
         KeptBoard.answer(repair, repair.partners.find((p) => p.id === id), taken.booking, returned, this.ran);
@@ -1262,8 +1479,13 @@ export const Board = {
       if (!got && !this.notes.has(id) && !this.questions.has(id)) {
         if (step === 1) this.silent.add(id);
         this.notes.set(id, step === 3 ? (this.windowOpened() ? NOT_CONFIRMED : NOT_OPENED)
-          : stopped ? `Asked; no answer came back before ${who} stopped the step. Press step ${step} again.` : `Did not answer. Press step ${step} again to ask it.`);
+          : stopped ? `Asked; no answer came back before ${who} stopped the step. ${againWords(step)}` : `${this.leaving.signal.aborted ? "Had not answered when you went on" : "Did not answer"}. ${againWords(step)}`);
       }
+    }
+    // What was let out in this message and has brought nothing for the board.
+    for (const [id, decision] of this.turn) {
+      const request = this.letOut.get(id);
+      if (decision === "allow" && !request?.back) this.cameBack(request, repair.partners.find((p) => p.id === id), !step && this.heard.has(id) ? { chat: true } : { reason: this.silent.has(id) ? "" : this.notes.get(id) });
     }
     // A step message the assistant answered: a partner it names that got no card and sent no
     // answer was not asked (the model asked no one, or the runtime skipped the call for its
@@ -1298,8 +1520,9 @@ export const Board = {
   // fit: the lines under them, or what the row of a partner it asked says of a step 2 or 3 that brought nothing, and of a
   // step 1 with no line there.
   goOn(step, { focus, asked }) {
-    const next = document.querySelector(`#board [data-step="${repair.step}"]:enabled`);
-    const ended = [...document.querySelectorAll("#board-message, #board-result")].find((el) => el.textContent);
+    const now = this.scene && !$("#now").hidden ? $("#now") : null;
+    const next = this.toPress();
+    const ended = now ?? [...document.querySelectorAll("#board-message, #board-result")].find((el) => el.textContent);
     if (focus && next) next.focus({ preventScroll: Boolean(step) });
     else if (focus && ended) {
       ended.tabIndex = -1;
@@ -1307,9 +1530,16 @@ export const Board = {
     }
     if (!step) return;
     const lines = [...document.querySelectorAll("#board-answers, #board-message, #board-result")].filter((el) => el.textContent);
-    const rows = step === 1 && lines.length ? [] : asked.filter((id) => this.notes.has(id)).map((id) => $(`[data-party="${id}"] .party-note`));
-    // Of one higher than the window its beginning: the visit, or the booking's reference.
-    for (const el of [...document.querySelectorAll("#board .steps"), ...lines, ...rows]) el?.scrollIntoView({ block: el.offsetHeight > innerHeight - 24 ? "start" : "nearest" });
+    const rows = step === 1 && lines.length ? [] : asked.filter((id) => this.notes.has(id)).map((id) => $(`#board [data-party="${id}"] .party-note`));
+    // Of one higher than the window its beginning: the visit, or the booking's reference. In a scene its block is what the step came to.
+    // The button that goes on from there comes last, and so stays in sight.
+    for (const el of [...(now ? [now] : rows), ...lines, next]) el?.scrollIntoView({ block: el.offsetHeight > innerHeight - 24 ? "start" : "nearest" });
+  },
+
+  // What the visitor can press next, for the keyboard: the button of the scene, or of the next step; null for none, and once it is booked.
+  toPress() {
+    if (repair.booking) return null;
+    return (this.scene && $("#now .now-act button:enabled")) || document.querySelector(`#board [data-step="${repair.step}"]:enabled:not([hidden])`);
   },
 
   // The assistant asks the visitor something in the chat (such as to open a contractor's window).
@@ -1325,7 +1555,7 @@ export const Board = {
     this.sent = null;
     const exact = Object.assign(document.createElement("details"), { className: "step-exact" });
     exact.append(node("summary", "", "Exact message"), node("p", "", sent.text));
-    bubble.replaceChildren(node("b", "", `Step ${STEP_TITLES[sent.step]}`), exact);
+    bubble.replaceChildren(node("b", "", this.stepTitle(sent.step)), exact);
     // Not data-step: the board's step buttons are found by that, and the chat is on the board.
     bubble.dataset.stepMessage = String(sent.step);
   },
@@ -1370,8 +1600,28 @@ export const Board = {
     const asked = [...this.turn.values()].includes("allow");
     const empty = this.emptyAnswer();
     if (empty) empty.textContent = asked ? NO_ANSWER : `${NO_ANSWER} ${NOTHING_DONE}`;
-    else if (!asked && !this.ownNotice && !this.sinceAsked().some((m) => m.textContent.trim().startsWith("⚠"))) $("#ns-msgs")?.append(node("p", "chat-note", NO_OTHER_SITE));
+    else if (!this.ownNotice && !this.sinceAsked().some((m) => m.textContent.trim().startsWith("⚠"))) {
+      if (!asked) $("#ns-msgs")?.append(node("p", "chat-note", NO_OTHER_SITE));
+      this.offerPlans();
+    }
     this.chatInSight();
+  },
+
+  // Under an answer about violations for which a visit can be planned: the button that each of them has in the building's list (main.js),
+  // of the few with the nearest deadlines. None for the one on the board, or with a visit booked: the list has the way to that.
+  offerPlans() {
+    const rows = this.read.flatMap(({ building, violations = [] }) => violations.filter((v) => v.visit === "can be planned").map((v) => ({ ...v, building })))
+      .filter((v, i, all) => v.id !== repair.violation?.id && !this.bookings.has(v.id) && all.findIndex(({ id }) => id === v.id) === i);
+    for (const v of rows.slice(0, PLANS_OFFERED)) {
+      const button = Object.assign(node("button", "", "Plan the repair"), { type: "button" });
+      // An apartment as the city writes it, in capitals; a place in the building is in words already (openViolations).
+      const about = [v.work, /[a-z]/.test(v.apartment) ? v.apartment : placeOf(v.apartment).label].filter(Boolean).join(" · ");
+      Object.assign(button.dataset, { chatPlan: v.id, of: v.building });
+      button.setAttribute("aria-label", `Plan the repair: ${about}`);
+      const row = node("p", "chat-plan", "");
+      row.append(button, " ", node("span", "", about));
+      $("#ns-msgs")?.append(row);
+    }
   },
 
   // The runtime brings the end of the conversation into sight within the chat, which here is as long as what is said in it:
@@ -1411,23 +1661,27 @@ export const Board = {
     if ($("#board").hidden) return false;
     const host = /Opens on (\S+)/.exec(prompt.querySelector(".ns-consent-sub")?.textContent ?? "")?.[1];
     const partner = host ? repair.partnerByHost(host) : null;
-    const slot = partner && document.querySelector(`[data-party="${partner.id}"] .consent-slot`);
     const open = prompt.querySelector('button[data-d="open"]');
-    if (!slot || !open) return false;
+    if (!partner || !open) return false;
     const name = shownName(partner.name);
     const title = `${name} opens its own window to confirm the visit.`;
     const opened = () => Boolean(prompt.querySelector(".ns-consent-done"));
     Press.after("window", () => {
       if (opened()) return;
-      slot.innerHTML = trustedHtml(`<div class="window-card" role="group" aria-label="${esc(title)}">`
+      document.body.dataset.card = CARD_OF[3];
+      const slot = this.cardSlot(partner.id);
+      slot.innerHTML = trustedHtml(`<div class="window-card" role="group" aria-label="${esc(title)}" data-asks="${esc(partner.id)}">`
         + `<p class="consent-title" tabindex="-1"><b>${esc(name)}</b> opens its own window to confirm the visit.</p>`
-        + '<button type="button" data-open-window>Open the window</button></div>');
+        + '<button type="button" data-open-window data-main>Open the window</button></div>');
       const card = $(".window-card", slot);
       // The prompt is done once the window opened or the step stopped: the card goes with it.
       new MutationObserver((records, watch) => {
         if (!opened()) return;
         watch.disconnect();
-        Press.after(card, () => card.remove());
+        Press.after(card, () => {
+          card.remove();
+          this.render();
+        });
       }).observe(prompt, { childList: true, subtree: true });
       $("[data-open-window]", card).addEventListener("click", () => {
         open.click();
@@ -1441,14 +1695,39 @@ export const Board = {
         }), WINDOW_WAIT_MS);
       });
       this.render();
-      Activity.say(`Waiting for you to open ${whose(name)} window, on the card in its row.`);
+      Activity.say(`Waiting for you to open ${whose(name)} window, on the card ${docked(card) ? IN_DOCK : "in its row"}.`);
       $("[data-open-window]", card).focus({ preventScroll: true });
       cardIntoSight(card);
     });
     return true;
   },
 
-  // The consent card, in the row of the partner being asked. The rule: a partner's site gets
+  // Where a card of this partner goes: the place of the decision on the working screen (#dock) while the screen has it, else the
+  // partner's own row.
+  cardSlot(id) {
+    return $("#dock")?.getClientRects().length ? $("#dock .dock-slot") : $(`#board [data-party="${id}"] .consent-slot`);
+  },
+
+  // The screen has got that place, or has it no more: a narrower or a wider window, the example run. The card there is goes to where
+  // it would come now, as it is, with the keyboard in it.
+  moveCard() {
+    if (Press.holds("card", () => this.moveCard())) return;
+    for (const card of document.querySelectorAll("#board :is(.consent-slot, .dock-slot) > :is(.consent, .window-card, .example-window)")) {
+      const from = card.parentElement;
+      const to = this.cardSlot(card.dataset.asks);
+      if (from === to) continue;
+      // A place that is hidden has lost the focus already.
+      const focus = document.activeElement === document.body ? this.focused : document.activeElement;
+      to.replaceChildren(card);
+      from.replaceChildren();
+      if (card.contains(focus)) focus.focus({ preventScroll: true });
+      this.render();
+      // Back on the board: on a phone the card stands under the order and the limit, out of sight.
+      if (docked(card)) cardIntoSight(card);
+    }
+  },
+
+  // The consent card, in the row of the partner being asked, or in the place of the decision (cardSlot). The rule: a partner's site gets
   // either exactly the request the code wrote for the running step, or a text the visitor saw
   // whole on the card and allowed. In step 2 the contractors' signed lists of offered times go to the
   // tenant's page with the request, and its card says so; with a text of the open chat none goes (withOffered).
@@ -1486,7 +1765,7 @@ export const Board = {
     const beforePlan = $("#board").hidden;
     const slot = partner && (beforePlan
       ? document.querySelector(`#assistant-consents [data-for="${partner.id}"]`)
-      : document.querySelector(`[data-party="${partner.id}"] .consent-slot`));
+      : document.querySelector(`#board [data-party="${partner.id}"] .consent-slot`));
     if (!slot) return live ? this.defaultConsent(info) : "decline";
     if (live && this.turnStep && !(this.named ?? []).includes(partner.id)) {
       const named = (this.named ?? []).map((id) => repair.partners.find((p) => p.id === id)?.tool).filter(Boolean).join(", ");
@@ -1511,7 +1790,7 @@ export const Board = {
       throw new Error("The card has to show the whole request, so it may have no invisible character, no line break and only single spaces between words: nothing was sent.");
     }
     if (earlier) {
-      this.notes.set(partner.id, "A second request in the same message was skipped; it asks each partner once per step.");
+      this.notes.set(partner.id, SKIPPED);
       this.render();
       return earlier === "decline" ? "decline" : "allow";
     }
@@ -1537,32 +1816,44 @@ export const Board = {
       repair.asked.delete(partner.id);
       this.render();
     }
+    let card = null;
     const decision = remembered ? "allow" : await new Promise((resolve) => {
-      slot.innerHTML = trustedHtml(`
-        <div class="consent" role="group" aria-label="${esc(title)}" data-words="${words ? "summary" : "exact"}">
+      if (!beforePlan) document.body.dataset.card = CARD_OF[step] ?? "chat";
+      const place = beforePlan ? slot : this.cardSlot(partner.id);
+      const all = rest.length > 1;
+      place.innerHTML = trustedHtml(`
+        <div class="consent" role="group" aria-label="${esc(title)}" data-asks="${esc(partner.id)}" data-words="${words ? "summary" : "exact"}">
           <p class="consent-title" tabindex="-1">${esc(title).replace(esc(name), `<b>${esc(name)}</b>`)}</p>
           ${words ? `${words.gets.map((line) => `<p class="consent-gets">${esc(line).replace(/^(?:Gets|Does not get):/, "<b>$&</b>")}</p>`).join("")}${host}<details class="consent-exact"><summary>Exact message</summary>${whole}</details>`
             : `<p class="consent-gets">${esc(Called(partner))} gets exactly this text:</p>${whole}${host}${textTells(text, repair, partner.id).map((line) => `<p class="consent-tells">${esc(line)}</p>`).join("")}`}
-          <button type="button" data-d="allow">Allow</button>
-          ${rest.length > 1 ? `<button type="button" data-d="all" title="This step's request goes to ${every ? `all ${rest.length} contractors` : `the ${rest.length} contractors you have not answered for`}. Steps 2 and 3 always ask.">Allow ${every || rest.length > 2 ? `all ${rest.length}` : "both"}</button>` : ""}
+          ${live ? "" : `<p class="consent-recording">${NOTHING_SENT}</p>`}
+          ${all ? `<button type="button" data-d="all" data-main title="This step's request goes to ${every ? `all ${rest.length} contractors` : `the ${rest.length} contractors you have not answered for`}. The tenant's page and the booking always have a card of their own.">Allow ${every || rest.length > 2 ? `all ${rest.length}` : "both"}</button>` : ""}
+          <button type="button" data-d="allow"${all ? "" : " data-main"}>Allow</button>
           <button type="button" data-d="decline">Decline</button>
         </div>`);
-      $(".consent-request", slot).textContent = `“${text}”`;
+      card = $(".consent", place);
+      $(".consent-request", card).textContent = `“${text}”`;
       const cancel = () => resolve("decline");
       exampleSignal?.addEventListener("abort", cancel, { once: true });
-      slot.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+      card.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
         exampleSignal?.removeEventListener("abort", cancel);
         resolve(b.dataset.d);
       }, { once: true }));
       // Its row opens, on a folded board.
       this.render();
-      $(".consent-title", slot).focus({ preventScroll: true });
-      cardIntoSight($(".consent", slot));
-      if (at) moveOff($(".consent", slot), at);
-      if (!beforePlan) Activity.say(`Waiting for your answer on the card in ${partner.role === "tenant" ? "the tenant's" : whose(shownName(partner.name))} row.`);
+      $(".consent-title", card).focus({ preventScroll: true });
+      cardIntoSight(card);
+      if (at) moveOff(card, at);
+      if (!beforePlan) Activity.say(`Waiting for your answer on the card ${docked(card) ? IN_DOCK : `in ${partner.role === "tenant" ? "the tenant's" : whose(shownName(partner.name))} row`}.`);
+      // The recording that plays by itself presses for the visitor, who sees which button it is. A live card waits for the visitor always.
+      if (!live && this.example.auto) {
+        const yes = $('[data-d="all"]', card) ?? $('[data-d="allow"]', card);
+        yes.dataset.pressed = "";
+        setTimeout(() => { if (card.isConnected) yes.click(); }, AUTO_MS);
+      }
     });
     if (exampleSignal?.aborted) return "decline";
-    if (!remembered) slot.innerHTML = trustedHtml("");
+    card?.parentElement?.replaceChildren();
     if (decision === "all" && live) this.allowAll = { plan, ids: rest };
     if (decision !== "decline" && live) this.allowed = true;
     this.turn.set(partner.id, decision === "decline" ? "decline" : "allow");
@@ -1579,7 +1870,9 @@ export const Board = {
         if (text === asked) this.reworded.delete(partner.id);
         else this.reworded.set(partner.id, this.turnPlan);
       }
-      document.querySelector(`[data-party="${partner.id}"]`)?.setAttribute("data-asking", "");
+      this.noteSent(partner, step, text, { live });
+      document.querySelector(`#board [data-party="${partner.id}"]`)?.setAttribute("data-asking", "");
+      if (step === 1 && live) this.readList(partner, { asked: true });
       Activity.say(`Asking ${called(partner)}.`);
     }
     // Before a repair is picked the board is hidden: the same line shows in the partner's slot
@@ -1590,13 +1883,27 @@ export const Board = {
       slot.replaceChildren(line);
     }
     this.render();
-    if (!live || remembered) return decision;
+    if (remembered) return decision;
+    // Where the keyboard waits is there once the click on the card has ended and the board is drawn: till then the card is in the place of #now.
+    const wait = (where) => Press.after("waits", () => document.querySelector(where)?.focus({ preventScroll: true }));
+    // The recorded answer comes in a moment: the keyboard waits where the board says so.
+    if (!live) {
+      wait("#now:not([hidden])");
+      return decision;
+    }
     // In a step the focus waits on the board, on the running step's line, for the next card, and the page stays where it
     // is. A card of the open chat gives it back to the chat's input, when the chat is open.
     const input = step ? null : document.querySelector("#ns-input");
     if (input?.checkVisibility?.() ?? input?.offsetParent) input.focus();
-    else document.querySelector("#board-activity:not([hidden])")?.focus({ preventScroll: true });
+    else wait("#now:not([hidden]), #board-activity:not([hidden])");
     return decision === "all" ? "allow" : decision;
+  },
+
+  // What the button of a step says: whom it asks. While step 1 runs, whom it has asked.
+  stepTitle(step) {
+    const { asking } = this;
+    const asked = step !== 1 || !repair.violation ? [] : asking?.step === 1 ? asking.ids.map((id) => repair.nameOf(id)) : repair.requests(1).requests?.map((q) => q.partner) ?? [];
+    return stepName(step, asked.length ? asked : repair.contractors.map((p) => p.name));
   },
 
   // A step button. A limit that was typed and not given yet, the focus still in its field (a click of a
@@ -1635,6 +1942,7 @@ export const Board = {
     // No model to run it on: nothing is sent, and the panel at the top of the board shows the ways on.
     if (Access.state === "needed") {
       this.say("Connect your AI provider first, or see the example run.");
+      this.offerRecording();
       return Access.lead();
     }
     if (!this.engine || !input || !send) return this.say("The assistant is not connected: add your AI provider key in the settings of the assistant panel.");
@@ -1662,16 +1970,99 @@ export const Board = {
     if (line && !Press.holds("message", () => this.say(text))) line.textContent = text;
   },
 
+  // Next to the line on a model that did not answer, in a live run of the example's order: the same run from its beginning, out of the
+  // recording. The page never goes over to it by itself. On a repair of the visitor's own the line has its link to the example run.
+  offerRecording() {
+    if (this.liveRun?.plans !== repair.plans || this.example?.on) return;
+    const button = Object.assign(node("button", "choice", "Switch to the recording"), { type: "button" });
+    button.dataset.switchRecording = "";
+    $("#board-message").append(" ", button);
+  },
+
   // One card per partner, in its row, from the build's list of partners.
   layout() {
     $("#assistant-consents").innerHTML = trustedHtml(repair.partners.map(p => `<div class="consent-slot" data-for="${esc(p.id)}"></div>`).join(""));
-    const card = (p) => `<div class="party" data-party="${esc(p.id)}"><button type="button" class="party-line" data-turn="${esc(p.id)}" aria-expanded="true" aria-controls="party-${esc(p.id)}" hidden></button>
+    // A contractor's is a sheet (show.css), with the address of its site and the lines of its price list. tint: the sheet's colour.
+    const card = (p, tint = "") => `<div class="party${tint && ` sheet" data-tint="${tint}`}" data-party="${esc(p.id)}"><button type="button" class="party-line" data-turn="${esc(p.id)}" aria-expanded="true" aria-controls="party-${esc(p.id)}" hidden></button>
       <div class="party-body" id="party-${esc(p.id)}"><div class="party-head"><b class="party-name">${esc(shownName(p.name))}</b>
-      <a href="${esc(p.page)}#from-main" target="_blank" rel="noopener" aria-label="its site (opens in a new tab)">its site<span class="new-tab" aria-hidden="true">↗</span></a> <span class="party-status"></span></div><div class="party-offer"></div><div class="party-note"></div><div class="consent-slot"></div></div></div>`;
-    $("#contractor-cards").innerHTML = trustedHtml(repair.contractors.map(card).join(""));
+      <a href="${esc(p.page)}#from-main" target="_blank" rel="noopener" aria-label="${tint ? `its site, ${esc(new URL(p.page).host)}` : "its site"} (opens in a new tab)">${tint ? esc(new URL(p.page).host) : "its site"}<span class="new-tab" aria-hidden="true">↗</span></a> <span class="party-status"></span></div>
+      ${tint && `<ul class="s-lines"></ul><p class="s-reading">${READING}</p>`}<div class="party-offer"></div><p class="s-took"></p>${tint && '<p class="wm-line"></p>'}<div class="party-note"></div><div class="consent-slot"></div></div></div>`;
+    $("#contractor-cards").innerHTML = trustedHtml(repair.contractors.map((p, i) => card(p, TINTS[i % TINTS.length])).join(""));
     $("#tenant-card").innerHTML = trustedHtml(card(repair.tenant));
-    for (const p of repair.contractors) if (isSample(p.name)) $(`[data-party="${p.id}"] .party-name`).append(sampleTag(p.role));
+    for (const p of repair.contractors) if (isSample(p.name)) $(`#board [data-party="${p.id}"] .party-name`).append(sampleTag(p.role));
+    $("#board").prepend(Object.assign(node("p", "", ""), { id: "live-note", hidden: true }));
     this.laidOut = true;
+  },
+
+  // Where the visit stands (sceneOf): body[data-scene], and #now with its words and the one button to press next. A step's button is the one
+  // that the board has, brought here and back to its place. limitButton: the board's own for a higher limit (choice in render).
+  drawNow(scene, limitButton) {
+    const { dataset } = document.body;
+    if (scene) dataset.scene = scene.scene;
+    else delete dataset.scene;
+    const now = $("#now");
+    const focus = document.activeElement;
+    const { title = "", line = "", note = [], act = null, timed = false, booked = null } = scene ?? {};
+    draw($(".now-title", now), title, ...(timed && this.running ? [" ", Object.assign(node("span", "now-time", ""), { ariaLive: "off" })] : []));
+    draw($(".now-line", now), line);
+    const marks = booked && node("ul", "now-yeses", "");
+    marks?.append(...booked.yeses.map((yes) => node("li", "", yes)));
+    marks?.lastElementChild.toggleAttribute("data-skip", !repair.doorNeeded);
+    draw($(".now-note", now), ...(booked ? [marks, node("p", "now-ref", booked.reference), ...(booked.sample ? [node("p", "now-sample", booked.sample)] : [])] : note.map((text) => node("p", "", text))));
+    const place = $(".now-act", now);
+    const step = typeof act === "number" ? $(`#board [data-step="${act}"]`) : null;
+    for (const button of place.querySelectorAll("[data-step]")) {
+      if (button === step) continue;
+      if (button.dataset.step === "1") $("#owner-limit-why").before(button);
+      else $(".steps")[button.dataset.step === "2" ? "prepend" : "append"](button);
+    }
+    if (!step) {
+      const again = () => Object.assign(node("button", "again", dataset.run ? "Type your own address" : "Type another address"), { type: "button" });
+      draw(place, ...(act === "limit" ? [limitButton()] : act === "again" ? [again(), " ", Object.assign(node("a", "", "Try your own price list"), { href: "price-list.html", target: "_blank", rel: "noopener" })] : []));
+      if (act === "again") $(".again", place).dataset.leaveTo = "#q";
+    } else if (step.parentElement !== place) {
+      drawn.delete(place);
+      place.replaceChildren(step);
+    }
+    if (step && step === focus && focus !== document.activeElement) focus.focus({ preventScroll: true });
+    now.hidden = !title;
+  },
+
+  // The yeses of the visit in the bar (yesesOn).
+  drawYeses(visit, scene) {
+    const names = yesNames(repair.doorNeeded);
+    const has = yesesOn(repair, visit, scene);
+    for (const el of document.querySelectorAll("#yeses [data-yes]")) {
+      const { yes } = el.dataset;
+      const on = has[yes];
+      draw(el, names[yes], on ? node("span", "vh", ": yes") : "");
+      el.toggleAttribute("data-on", on);
+      el.toggleAttribute("data-skip", yes === "door" && !repair.doorNeeded);
+    }
+  },
+
+  // What a scene does not say itself, folded under it: about a booking with a sample, what is left to do after the visit, and the receipt with why
+  // this visit was picked. parts: by the fold's id, [] for none. A fold that the visitor has opened stays so; what is left to do is open
+  // from the first on a repair of one's own.
+  drawFolds(parts) {
+    for (const el of document.querySelectorAll("#folds > details")) {
+      const own = parts[el.id] ?? [];
+      if (el.hidden && own.length) el.open = el.id === "after-visit" && !document.body.dataset.run;
+      draw(el.lastElementChild, ...own);
+      el.hidden = !own.length;
+    }
+  },
+
+  // The limit has been changed with offers on the board: from what it was when they came. Told of as an event (js/journal.js), and under the
+  // limit's field until another repair is planned. from: the limit before this change.
+  noteLimit(from) {
+    const to = repair.ownerLimit;
+    if (from === null || to === null || from === to || !(repair.offers.size || repair.rejected.size)) return;
+    const live = !this.example?.on;
+    const at = new Date();
+    const first = this.limitTrace?.from ?? from;
+    this.limitTrace = first === to ? null : { from: first, to, at: live ? at.toLocaleTimeString("en-GB") : "" };
+    tell("board-limit", { from, to, at, live });
   },
 
   // The building's list (main.js) shows a booked visit in the place of the violation's button: every one booked in this tab,
@@ -1692,32 +2083,40 @@ export const Board = {
     draw($(".party-note", row), note, note && own ? " " : "", own ? node("span", "detail", REWORDED) : "");
   },
 
-  // The board with a visit picked is folded: under the owner's row stands what was picked, with step 3, and under that the
-  // contractors and the tenant are a line each, which a press opens (turnRow). It stays so while the owner tries a limit that
-  // nothing fits: what comes of a limit is next to it. While step 1 asks the contractors, or step 2 is to be pressed, the rows
-  // are whole and in their place. The parts are moved, not only shown elsewhere: the keyboard goes through the board as the
-  // eye does.
-  foldBoard(v, asksOffers) {
+  // Under an answer, whether it came now or out of the recording: in how many seconds, or on which day. Of one that the tab has kept
+  // since before the page was loaded again it is not known. answer: null with none on the board.
+  drawTook(row, id, answer) {
+    draw($(".s-took", row), answer && this.took.has(id) ? tookWords(this.took.get(id), { recorded: this.example?.on ? this.example.record.asOf : null, signed: answer.signed }) : "");
+  },
+
+  // The board with a visit picked is folded: under what was picked the contractors and the tenant are a line each, which a press
+  // opens (turnRow). It stays so while the owner tries a limit that nothing fits: what comes of a limit is next to it. While step 1
+  // asks the contractors, or step 2 is to be pressed, the rows are whole. While the tenant's page is asked (door), its row is the
+  // first of them: it is moved, not only shown elsewhere, for the keyboard goes through the board as the eye does.
+  foldBoard(v, asksOffers, door) {
     const board = $("#board");
     const was = board.hasAttribute("data-folded");
     const folded = !asksOffers && Boolean(v.visit || (was && v.outcome && v.step !== 2));
-    if (folded === was) return folded;
     board.toggleAttribute("data-folded", folded);
+    const order = door ? "door" : "rows";
+    if (order === (board.dataset.order ?? "rows")) return folded;
+    board.dataset.order = order;
     const focus = document.activeElement;
-    const [owner, contractors, tenant] = ["owner", "contractors", "tenant"].map((row) => $(`[data-row="${row}"]`));
-    owner.after(...(folded ? [$("#board-result")] : [contractors, tenant]));
-    $("#board-message").after(...(folded ? [contractors, tenant] : [$("#board-result")]));
+    const [contractors, tenant] = ["contractors", "tenant"].map((row) => $(`[data-row="${row}"]`));
+    $("#board-now").after(...(door ? [tenant, contractors] : [contractors, tenant]));
     if (focus !== document.activeElement && focus?.isConnected) focus.focus({ preventScroll: true });
     return folded;
   },
 
   // Why a row of the folded board opens by itself, "" for no reason: a card in it, its partner is being asked, the line of what
-  // came of that, an answer refused or a question in its place, a picked visit after the deadline.
+  // came of that, an answer refused or a question in its place, a picked visit after the deadline. That a contractor's site does
+  // not do such work is in its line, and in whole under How the sites read it.
   whyOpen(id, visit) {
-    const row = $(`[data-party="${id}"]`);
+    const row = $(`#board [data-party="${id}"]`);
     if ($(".consent-slot", row).firstElementChild) return "card";
-    if (row.hasAttribute("data-asking") || (this.asking?.plan === repair.plans && this.asking.left.has(id))) return "asked";
-    const refused = repair.rejected.has(id) || this.questions.has(id) || (!repair.offers.has(id) && repair.problems(id).length > 0);
+    if (!this.scene && (row.hasAttribute("data-asking") || (this.asking?.plan === repair.plans && this.asking.left.has(id)))) return "asked"; // a scene says it
+    const [problem] = repair.problems(id);
+    const refused = problem?.kind !== "declined" && (repair.rejected.has(id) || this.questions.has(id) || (!repair.offers.has(id) && Boolean(problem)));
     return this.notes.get(id) || (refused ? "refused" : visit?.late && visit.offerId === repair.offers.get(id)?.offerId ? "late" : "");
   },
 
@@ -1737,7 +2136,7 @@ export const Board = {
   // A partner's line, the button that opens its row, on the folded board: folded is what foldedWords needs, null when the
   // board is whole. Returns whether what is under the line shows.
   drawLine(p, folded) {
-    const row = $(`[data-party="${p.id}"]`);
+    const row = $(`#board [data-party="${p.id}"]`);
     const button = $(".party-line", row);
     const open = !folded || this.rowOpen(p.id, this.whyOpen(p.id, folded.visit));
     const door = p.role === "tenant";
@@ -1754,7 +2153,7 @@ export const Board = {
 
   // A press of a partner's line. A card that waits for an answer is not to be folded away: it comes into sight.
   turnRow(id) {
-    const card = $(`[data-party="${id}"] :is(.consent, .window-card)`);
+    const card = $(`#board :is(.consent, .window-card)[data-asks="${id}"]`);
     if (card) {
       cardIntoSight(card);
       return $(".consent-title", card).focus({ preventScroll: true });
@@ -1762,13 +2161,21 @@ export const Board = {
     const row = this.rows.get(id);
     Object.assign(row, { open: !row.open, own: true });
     this.render();
-    if (row.open) $(`[data-party="${id}"]`).scrollIntoView({ block: "nearest" });
+    if (row.open) $(`#board [data-party="${id}"]`).scrollIntoView({ block: "nearest" });
   },
 
   render() {
     const board = $("#board");
     if (!board || Press.holds("board", () => this.render())) return;
     if (!this.laidOut) this.layout();
+    // Once for all that is drawn in one go, when it is drawn.
+    if (!this.drawnSoon) {
+      this.drawnSoon = true;
+      queueMicrotask(() => {
+        this.drawnSoon = false;
+        tell("board-drawn");
+      });
+    }
     const v = repair.view();
     board.hidden = !v.violation;
     this.place();
@@ -1779,17 +2186,31 @@ export const Board = {
       const result = $("#board-result");
       draw(result);
       delete result.dataset.state;
+      this.scene = null;
+      this.drawNow(null);
       return;
     }
+    const scene = this.scene = sceneOf(this.state());
     // A card that waits for the visitor stays where it is on the screen while an answer is drawn in the rows over it.
     const card = $(".consent, .window-card", board);
     const cardTop = card?.offsetParent ? card.getBoundingClientRect().top : null;
-    // A violation of the whole building needs two yeses: the owner's limit and a contractor.
+    board.toggleAttribute("data-card", Boolean(card));
+    if (!card && (repair.booking || !$("#dock .example-window"))) delete document.body.dataset.card;
     draw($("#board-heading"), "Repair visit");
     // Nothing is needed any more once a visit is picked. The way to the example run stands there until step 1 is on its way;
     // with no model the panel for that has its own.
     const fresh = v.step === 1 && !repair.offers.size && !repair.rejected.size && !this.running && !this.unopened && !this.example?.on && Access.state !== "needed";
-    draw($("#board-sub"), v.visit || this.unopened ? "" : repair.doorNeeded ? THREE_YESES : TWO_YESES, ...(fresh ? [" ", Object.assign(node("a", "", "See an example run"), { href: "#recorded-run" })] : []));
+    // A violation of the whole building needs two yeses: the owner's limit and a contractor. For the eye they are in the bar.
+    draw($("#board-sub"), v.visit || this.unopened ? "" : node("span", "vh", repair.doorNeeded ? THREE_YESES : TWO_YESES), ...(fresh ? [" ", Object.assign(node("a", "", "See an example run"), { href: "#recorded-run" })] : []));
+    this.drawYeses(v.visit, scene);
+    const trace = $("#limit-trace");
+    draw(trace, this.limitTrace ? limitTraceWords(this.limitTrace) : "");
+    trace.hidden = !this.limitTrace;
+    // The example begins with a limit typed for the visitor: it is called so until the visitor has given another one.
+    draw($("#owner-limit-name"), limitName(!this.ownLimit && v.ownerLimitUsd !== null && Boolean(this.example?.on || this.liveRun?.plans === repair.plans || document.body.dataset.run)));
+    const instead = this.liveRun?.plans === repair.plans ? this.liveRun.instead : "";
+    draw($("#live-note"), instead);
+    $("#live-note").hidden = !instead;
     const today = v.todayNewYork;
     const place = placeOf(repair.apartment);
     const [, letter, word] = /^(\S+) \((.*)\)$/.exec(v.violation.class) ?? [null, v.violation.class, ""];
@@ -1816,13 +2237,16 @@ export const Board = {
     // The answers a running step still waits for: nothing is said not to fit before they are in.
     const { asking } = this;
     const left = asking?.plan === repair.plans ? asking.left.size : 0;
-    const folded = this.foldBoard(v, left > 0 && asking.step === 1) && { visit: v.visit, fits: repair.alsoFits().map((o) => o.party), over: repair.passedOver()?.party, silent: this.silent, questions: this.questions, lists: this.lists };
+    const atDoor = scene?.scene === "door" || scene?.card === 2;
+    const asLines = { visit: v.visit, fits: repair.alsoFits().map((o) => o.party), over: repair.passedOver()?.party, silent: this.silent, questions: this.questions, lists: this.lists, short: Boolean(scene) };
+    const folded = this.foldBoard(v, left > 0 && asking.step === 1, atDoor) && asLines;
     const waitsFor = v.ownerLimitUsd === null ? "your limit" : repair.offers.size && repair.doorNeeded && !(left && asking.step === 1) ? "the tenant's door" : "offers";
     const owner = v.visit ? { state: "yes", text: ownerYes(v.visit, v.ownerLimitUsd, { signed: !repair.signaturesUnchecked }) }
       : this.unopened ? { state: "waiting", text: `Visit booked · ${this.unopened}` }
       : v.outcome && !left ? { state: "no", text: "No: nothing fits yet. The reason is below." }
       : { state: "waiting", text: `Waiting for ${waitsFor} · deadline ${day(v.violation.correctBy, { today })}` };
     draw($("#owner-status"), owner.text);
+    $("#owner-status").classList.toggle("vh", Boolean(scene)); // #now says the same
     $('[data-row="owner"]').dataset.state = owner.state;
     // Of a booked visit whose answers could not be checked again no side is waited for.
     const waiting = this.unopened ? "" : "Waiting";
@@ -1831,8 +2255,11 @@ export const Board = {
     const order = $("#city-order");
     draw(order, repair.order ? orderWords(repair.order) : "");
     order.hidden = Boolean(v.visit) || !repair.order;
+    const otherwise = []; // whose price list plain word matching reads otherwise than its assistant did
+    const readers = []; // what each of them made of the order, for the fold under them
+    const allIn = !(left && asking.step === 1);
     for (const p of repair.contractors) {
-      const card = document.querySelector(`[data-party="${p.id}"]`);
+      const card = document.querySelector(`#board [data-party="${p.id}"]`);
       const o = repair.offers.get(p.id);
       const problems = repair.problems(p.id);
       const usable = repair.usableWindows(p.id);
@@ -1845,42 +2272,86 @@ export const Board = {
       // the visit takes and whether another follows, the windows (a window the owner's terms rule out is struck through), the
       // license, and that the contractor's site signed the offer. Of one with no usable window only the price, the line, and why. Once
       // the tenant's page has answered for every window of the offer, they stand in its row, each with its answer, and not here again.
+      // In a scene the sheet has the price, whether it fits the limit, and the license; anything else that is wrong with the offer it says
+      // in whole there as well. The rest is in the fold under the sheets, in every state of the board.
       const offer = $(".party-offer", card);
       const readAs = o && readAsWords(o, this.lists.get(p.id));
-      if (o && !usable.length) draw(offer, node("span", "price", `$${o.usd}`), node("span", "detail read-as", readAs), node("span", "verdict", offerWhy(problems, { today })));
-      else if (o) {
-        const windows = node("span", "windows", "");
-        for (const w of o.windows) {
-          const chip = node(usable.includes(w) ? "span" : "s", "chip", time(w, { today }));
-          if (!usable.includes(w)) chip.title = "Not usable";
-          windows.append(chip, " ");
-        }
-        draw(offer, node("span", "price", `$${o.usd}`), node("span", "detail read-as", `${readAs} · ${lengthWords(o)}`),
-          o.windows.every((w) => v.tenantAnswers && w in v.tenantAnswers) ? null : windows, node("span", "licence", licenseLine(o.credential, { today, signed: Boolean(o.signed) && !repair.signaturesUnchecked })));
-      } else {
-        draw(offer, ...(problems.length ? [node("span", "verdict", offerWhy(problems, { today }))]
-          : this.questions.has(p.id) ? [node("span", "detail", askedWords(this.questions.get(p.id)))] : []));
+      const why = problems.length ? offerWhy(problems, { today }) : "";
+      const says = o ? "" : listSays(repair, p.id, this.lists.get(p.id));
+      const windows = o && node("span", "windows", "");
+      for (const w of o?.windows ?? []) {
+        const chip = node(usable.includes(w) ? "span" : "s", "chip", time(w, { today }));
+        if (!usable.includes(w)) chip.title = "Not usable";
+        windows.append(chip, " ");
       }
+      const price = o && node("span", "price", `$${o.usd}`);
+      const licence = o && usable.length ? node("span", "licence", licenseLine(o.credential, { today, signed: Boolean(o.signed) && !repair.signaturesUnchecked })) : null;
+      const over = problems.some((problem) => problem.kind === "price");
+      card.dataset.fit = !o || !allIn ? "" : usable.length ? "fits" : over ? "over" : "";
+      if (scene && o) draw(offer, price, !usable.length && problems.some((problem) => problem.kind !== "price") ? node("span", "verdict", why) : card.dataset.fit ? node("span", "verdict", usable.length ? FITS : OVER) : null, licence);
+      else if (scene && problems[0]?.kind === "declined") draw(offer, node("span", "verdict", NO_LINE), says && node("span", "list-says", says));
+      else if (o && !usable.length) draw(offer, price, node("span", "detail read-as", readAs), node("span", "verdict", why));
+      else if (o) draw(offer, price, node("span", "detail read-as", `${readAs} · ${lengthWords(o)}`), o.windows.every((w) => v.tenantAnswers && w in v.tenantAnswers) ? null : windows, licence);
+      else draw(offer, ...(why ? [node("span", "verdict", why), says && node("span", "list-says", says)] : this.questions.has(p.id) ? [node("span", "detail", askedWords(this.questions.get(p.id)))] : []));
+      // The sheet: a tick on the line that its assistant picked, and dots under the one that plain word matching would have, when that
+      // is another one.
+      const list = this.lists.get(p.id);
+      const read = o ? "offer" : problems[0]?.kind === "declined" ? "declined" : "";
+      if (read && !list) this.readList(p);
+      const other = read && list && repair.order ? matchWords(list, repair.order).line : null;
+      const differs = other !== null && other !== o?.trade;
+      if (differs) otherwise.push(p.id);
+      card.dataset.read = read;
+      // Once step 1 waits for nobody, a sheet with its answer keeps the names of these lines only; and one with a card that waits for the
+      // visitor has the whole width. As attributes and not by :has() in styles.css, which takes Safari a second on a long list.
+      if (read && allIn) card.dataset.short = o || differs ? "" : "none";
+      else delete card.dataset.short;
+      card.toggleAttribute("data-card", Boolean($(".consent, .window-card", card)));
+      draw($(".s-lines", card), ...Object.entries(list?.tradeNames ?? {}).map(([code, name]) => {
+        const row = node("li", [code === o?.trade && "picked", differs && code === other && "wm-pick"].filter(Boolean).join(" "), "");
+        row.append(node("span", "", plain(name)));
+        return row;
+      }));
+      const byWords = differs ? wordMatchWords(other, list, { declined: !o }) : "";
+      draw($(".wm-line", card), scene ? "" : byWords);
+      if (read) {
+        const li = node("li", "", "");
+        li.append(node("b", "", shownName(p.name)), " ", ...(o ? [node("span", "read-as", `${readAs} · ${lengthWords(o)}.`), " ", windows.cloneNode(true)] : [node("span", "", why), ...(says ? [" ", node("span", "list-says", says)] : [])]), ...(byWords ? [" ", node("span", "by-words", byWords)] : []));
+        readers.push(li);
+      }
+      this.drawTook(card, p.id, read && { signed: Boolean(o?.signed) && !repair.signaturesUnchecked });
       this.drawNote(card, p.id);
     }
     // Under the contractors, once step 1 waits for none of them: what their assistants made of the one city order, and through
     // which actions; and, folded, the request each was sent and the action its assistant ran for it, also the one that says no.
     // No signature vouches for an action: a board of a tab from before the actions were kept has the line's first sentence alone.
-    // On the folded board the calls are there when the visitor has opened them, or a contractor's row, and the line is not: what was
-    // made of the order stands under the visit, and in the partners' lines.
-    const declined = repair.contractors.filter((p) => !repair.offers.has(p.id) && repair.problems(p.id)[0]?.kind === "declined");
-    const oneOrder = left && asking.step === 1 ? "" : oneOrderWords(repair.offers.size, declined.length);
+    // All of it is folded, but for the one line on how many of the price lists here word matching reads otherwise.
+    const declined = this.declinedBy();
+    const oneOrder = allIn ? oneOrderWords(repair.offers.size, declined.length) : "";
     const ran = repair.contractors.flatMap((p) => {
       const call = this.ran.get(repair.offers.get(p.id)?.line ?? (declined.includes(p) ? p.id : null));
       return call ? [[shownName(p.name), call]] : [];
     });
-    const open = repair.partners.filter((p) => this.drawLine(p, folded));
+    // While the tenant's page is asked, the contractors are a line each, as on the folded board.
+    for (const p of repair.partners) this.drawLine(p, folded || (atDoor && p.role === "contractor" && asLines));
     const calls = $("#systems");
-    const shows = Boolean(oneOrder) && (!folded || calls.open || open.some((p) => p.role === "contractor" && this.rows.get(p.id).own));
     const all = Boolean(oneOrder) && ran.length === repair.offers.size + declined.length;
-    $("#one-order").hidden = !shows || Boolean(folded);
+    const fold = $("#how-read");
+    fold.hidden = !allIn || !readers.length;
+    draw($("summary", fold), howRead(readers.length));
+    $("#one-order").hidden = !oneOrder;
     draw($("#one-order"), all ? `${oneOrder} ${throughWords(ran.map(([, { name }]) => name))}` : oneOrder);
-    calls.hidden = !shows || !all;
+    draw($("#read-sites"), ...readers);
+    draw($("#read-count"), Object.assign(node("a", "", READINGS), { href: "about.html#how-well" }));
+    $("#read-count").hidden = !otherwise.length;
+    const wmOrder = $("#wm-order");
+    wmOrder.hidden = !oneOrder || !otherwise.length || Boolean(folded) || atDoor;
+    draw(wmOrder, otherwise.length ? disagreeWords(otherwise.length, repair.offers.size + declined.length) : "");
+    // The same order for a contractor's own price list, on the page for that: in a tab of its own, as the deal lives in this page.
+    const ownList = $("#own-list");
+    ownList.hidden = !repair.order;
+    ownList.firstChild.href = `price-list.html#order=${encodeURIComponent(repair.order ?? "")}`;
+    calls.hidden = !all;
     // The one sentence of step 1: to those that it would ask now, when some have not answered.
     const sent = repair.contractors.map((p) => repair.requestTo(p.id, 1)).find(Boolean);
     draw(calls, ...(all ? [node("summary", "", callsTitle(ran.length)), node("p", "", sentWords(sent, SITE_NAME)),
@@ -1889,15 +2360,16 @@ export const Board = {
     // The tenant's row asks about the door of the violation's apartment; a violation of the
     // whole building has no such door, and step 2 is not needed.
     const t = repair.tenant;
-    const door = document.querySelector(`[data-party="${t.id}"]`);
+    const door = document.querySelector(`#board [data-party="${t.id}"]`);
     draw($('[data-row="tenant"] h3'), place.whole ? "Tenant's door" : `Tenant's door · ${place.label}`);
     const words = tenantWords(t, repair.apartment);
-    draw($(".party-name", door), words.name, ...(isSample(t.name) ? [sampleTag("tenant")] : []));
+    draw($(".party-name", door), scene ? "The tenant's door" : words.name, ...(isSample(t.name) ? [sampleTag("tenant")] : []));
     const answers = v.tenantAnswers;
     const doorStatus = !repair.doorNeeded ? { state: "skip", text: "Not needed" }
       : answers ? { state: v.visit ? "yes" : "no", text: doorWords(repair) }
         : repair.rejected.has(t.id) ? { state: "no", text: "Answer refused" } : repair.asked.get(t.id) === "declined" ? { state: "no", text: YOU_DECLINED } : { state: "waiting", text: waiting };
-    draw($(".party-status", door), doorStatus.text);
+    // While its page answers, #now says so.
+    draw($(".party-status", door), scene?.scene === "door" && repair.asked.has(t.id) && !answers ? "" : doorStatus.text);
     door.dataset.state = doorStatus.state;
     const doorOffer = $(".party-offer", door);
     if (!repair.doorNeeded) {
@@ -1905,15 +2377,21 @@ export const Board = {
     } else if (answers) {
       const chips = node("span", "windows", "");
       for (const [w, a] of Object.entries(answers)) {
-        const chip = node("span", `chip answer-${a === "yes" ? "yes" : "no"}`, `${time(w, { today })} — ${a}`);
+        const chip = node("span", `chip answer-${a === "yes" ? "yes" : "no"}`, `${scene ? doorTime(w) : time(w, { today })} — ${a}`);
         if (v.visit?.window === w) chip.classList.add("picked");
         chips.append(chip, " ");
       }
       const terms = doorTerms(answers, v.tenantMaxHours, Boolean(repair.doorSigned) && !repair.signaturesUnchecked);
       draw(doorOffer, chips, ...[terms, words.said].filter(Boolean).map((text) => node("span", "detail", text)));
+    } else if (atDoor) {
+      const chips = node("span", "windows", "");
+      for (const w of repair.doorWindows) chips.append(node("span", "chip", doorTime(w)), " ");
+      draw(doorOffer, chips);
     } else {
-      draw(doorOffer, ...(v.tenantWindows?.length ? [node("span", "detail", `Will be asked about ${plural(v.tenantWindows.length, "visit time")}.`)] : []));
+      draw(doorOffer, ...(v.tenantWindows?.length && !scene ? [node("span", "detail", `Will be asked about ${plural(v.tenantWindows.length, "visit time")}.`)] : []));
     }
+    // That its page signed them is said with the answers (doorTerms).
+    this.drawTook(door, t.id, answers && {});
     // The note may quote the tenant's page, which writes its times as the sites do.
     this.drawNote(door, t.id, inWords(this.notes.get(t.id), { today }));
 
@@ -1932,22 +2410,23 @@ export const Board = {
       const step = Number(button.dataset.step);
       const skip = step === 2 && !repair.doorNeeded;
       const open = !skip && !(v.step === "done" || (step === 1 ? false : step !== v.step));
-      const title = skip ? `${STEP_TITLES[step]} (not needed)` : open && wait && wait <= COUNT_MAX_S ? `${STEP_TITLES[step]} (in ${clock(wait)})` : STEP_TITLES[step];
+      const name = this.stepTitle(step);
+      const title = skip ? `${name} (not needed)` : open && wait && wait <= COUNT_MAX_S ? `${name} (in ${clock(wait)})` : name;
       if (button.textContent !== title) button.textContent = title;
       button.disabled = !open || wait > 0 || Boolean(this.checking || this.unopened) || Boolean((step === 3 && notRecorded) || (step === 2 && notAsked));
       button.toggleAttribute("data-skip", skip);
-      // The tenant's line says what step 2 has brought.
-      button.hidden = Boolean(folded) && step === 2;
+      // A scene has the button of the next step alone. Without one, the tenant's line on the folded board says what step 2 has brought.
+      const also = scene?.also === step;
+      button.hidden = scene ? scene.act !== step && !also : Boolean(folded) && step === 2;
+      button.toggleAttribute("data-also", also);
       if (this.pressed?.step === step) button.setAttribute("aria-pressed", "true");
       else button.removeAttribute("aria-pressed");
     }
     // Where a step's request goes before the visitor's Allow is told until the first one: from then on the cards have shown it.
     $(".steps-note").hidden = this.allowed;
     this.drawAbout();
-    const answered = repair.contractors.filter((p) => repair.offers.has(p.id) || repair.rejected.has(p.id));
-    // With a visit picked its own lines say what the answers came to.
-    draw($("#board-answers"), v.visit ? "" : left && asking.step === 1 ? (left < asking.all ? waitingWords(left) : "")
-      : answeredWords(answered.length, answered.filter((p) => repair.usableWindows(p.id).length).map((p) => repair.offers.get(p.id).usd), declined.length));
+    // With a visit picked its own lines say what the answers came to; so does the title of the scene in which the tenant's page is next.
+    draw($("#board-answers"), v.visit || scene?.scene === "fits" ? "" : allIn ? this.answersLine() : left < asking.all ? waitingWords(left) : "");
     const result = $("#board-result");
     // Why the next step cannot start. A limit still to be typed is not said here: the owner's row says it, and
     // a press of step 1 does.
@@ -1991,23 +2470,34 @@ export const Board = {
     const { words: certify, href: howTo } = HOW_TO_CERTIFY;
     const after = !report ? [] : [v.booking ? linked("report", { text: `${report} ${certify}`, links: { [certify]: howTo } }) : node("p", "report", report)];
     const tooLate = Boolean(report) && v.visit.finishedOn > v.visit.certifyBy;
-    if (v.booking) {
-      const tail = sandboxTail(repair, v.visit);
-      // Only a booking of the contractor's window has its signature: the recorded one of the example
-      // run has none, and its reference is marked so.
-      const { signed } = repair.booking;
+    // Only a booking of the contractor's window has its signature: the recorded one of the example
+    // run has none, and its reference is marked so.
+    const signed = Boolean(repair.booking?.signed);
+    const bookingFile = signed ? [Object.assign(node("p", "receipt", ""), { innerHTML: trustedHtml('<button type="button" class="link" data-download-booking>Download booking (JSON)</button>') })] : [];
+    const tail = v.booking ? sandboxTail(repair, v.visit) : "";
+    const tails = [...(tail ? [node("p", "sandbox-tail", tail)] : []),
+      ...(v.booking && Access.trial && !example ? [node("p", "trial-tail", `This run used ${SITE_NAME}'s trial model. For your own repairs, connect your AI provider: your model, your cost, your key in your browser.`)] : [])];
+    const because = v.visit ? whyThisOne(repair, v.visit, SITE_NAME, this.lists.get(repair.receipt.receipt.decision.party)) : "";
+    if (!scene) this.drawFolds({});
+    if (scene) {
+      // #now says where the visit stands. What it leaves out of a visit is folded under it, none of it lost.
+      draw(result);
+      const recorded = example && v.booking ? $(".example-window") : null; // the window that the recorded run showed
+      const whole = () => Object.assign(node("div", "receipt", ""), { innerHTML: trustedHtml(`<p>Receipt hash (SHA-256): <code class="hash">${esc(v.receiptSha256)}</code></p>`
+        + `<p><button type="button" class="copy" data-copy-receipt>Copy</button> <a class="check-receipt" href="${esc(checkHref(repair.receipt, repair.booking))}" target="_blank" rel="noopener">Check this receipt</a>`
+        + ' <button type="button" class="link" data-download-receipt>Download receipt (JSON)</button></p>') });
+      this.drawFolds(!v.visit ? {} : { "about-booking": [...tails, ...(recorded ? [recorded] : [])], "after-visit": v.booking ? after : [],
+        "receipt-details": [whole(), ...bookingFile, node("p", "why", because), ...around, ...(v.booking ? compared[0].querySelectorAll("p") : after)] });
+    } else if (v.booking) {
       draw(result, node("b", "", `Booked · ${v.booking.reference}`), ...(example ? [" ", node("span", "example-tag", "example")] : []), ...(signed ? [" ", node("span", "signed", "Signed by its site")] : []),
-        node("p", "visit", `${when} with ${shownName(v.visit.contractor)}, $${v.visit.priceUsd}.`), ...compared, ...second, ...around, ...after, receipt(),
-        ...(signed ? [Object.assign(node("p", "receipt", ""), { innerHTML: trustedHtml('<button type="button" class="link" data-download-booking>Download booking (JSON)</button>') })] : []),
-        ...(tail ? [node("p", "sandbox-tail", tail)] : []),
-        ...(Access.trial && !example ? [node("p", "trial-tail", `This run used ${SITE_NAME}'s trial model. For your own repairs, connect your AI provider: your model, your cost, your key in your browser.`)] : []));
+        node("p", "booked-visit", `${when} with ${shownName(v.visit.contractor)}, $${v.visit.priceUsd}.`), ...compared, ...second, ...around, ...after, receipt(), ...bookingFile, ...tails);
     } else if (v.visit) {
       const { taken } = v.visit;
       draw(result, node("b", "", taken ? "Visit picked by you:" : "Visit picked:"), " ", node("span", "", taken ? takenWords(v.visit) : `${shownName(v.visit.contractor)}, ${when}, $${v.visit.priceUsd}.`),
         ...(notRecorded ? [node("p", "not-recorded", notRecorded)] : []), ...compared, ...(taken ? [line("passed-over", passedOverWords(repair.passedOver()), back())] : []), ...second,
         ...repair.alsoFits().map((other) => line("also-fits", alsoFitsWords(other, v.visit.window), ...(other.limitBelow === null ? []
           : [choice("take", "Take this one", { offer: other.offer, of: `${shownName(other.contractor)}, $${other.usd}` })]))), ...(tooLate ? after : []),
-        Object.assign(node("details", "why", ""), { innerHTML: trustedHtml(`<summary>Why this one</summary><p>${esc(whyThisOne(repair, v.visit, SITE_NAME, this.lists.get(repair.receipt.receipt.decision.party)))}</p>${
+        Object.assign(node("details", "why", ""), { innerHTML: trustedHtml(`<summary>Why this one</summary><p>${esc(because)}</p>${
           [...around, ...(tooLate ? [] : after)].map((p) => p.outerHTML).join("")}`) }), receipt());
     } else if (left) draw(result);
     else {
@@ -2021,7 +2511,7 @@ export const Board = {
       draw(result, v.outcome ? outcomeWords(repair.outcome, repair, silent) : askAgain || (this.unopened ? "" : inWords(cannotStart, { today })),
         ...(late || limits.length ? [line("choices", ...limits, ...(late ? [choice("late", takeLateWords(late))] : []))] : []),
         ...(copyJob ? [line("choices", copyJob)] : []),
-        ...(late ? [linked("late-cost", missedDateCost(repair.violation.class))] : []),
+        ...(late ? [linked("late-cost", missedDateCost(repair.violation))] : []),
         ...(repair.taken ? [line("choices", back())] : []));
     }
     if (!example) this.noteBookings();
@@ -2029,6 +2519,8 @@ export const Board = {
     board.dataset.next = String(v.step);
     board.dataset.booked = v.booking ? v.booking.reference : "";
     board.dataset.receipt = v.receiptSha256 ?? "";
+    this.drawNow(scene, () => choice("limit", setLimitWords(scene.limit), { offer: String(scene.limit) }));
+    Activity.draw();
     if (cardTop !== null) window.scrollBy(0, card.getBoundingClientRect().top - cardTop);
   },
 };
@@ -2044,6 +2536,7 @@ if (typeof document !== "undefined") {
     if (ev.target.closest?.("#plan-list")) Board.turnToList();
     if (ev.target.closest?.("button[data-example]")) Board.searched();
     if (ev.target.closest?.("#see-calls")) Board.seeCalls();
+    if (ev.target.closest?.("[data-switch-recording]")) tell("mendby:recording"); // js/guide.js opens it
     const line = ev.target.closest?.("[data-turn]");
     if (line) Board.turnRow(line.dataset.turn);
     const choice = ev.target.closest?.("[data-choice]");
@@ -2072,9 +2565,14 @@ if (typeof document !== "undefined") {
     ev.preventDefault();
     if (!repair.offers.size && !$('[data-step="1"]').disabled) Board.press(1);
   });
+  document.addEventListener("violations-read", ({ detail }) => { if (Board.turnActive && !Board.turnStep) Board.read.push(detail); });
   // Before main.js draws a list: the visits booked in this tab have their line in it.
   Board.noteBookings();
   new MutationObserver(() => Board.listDrawn()).observe($("#answer"), { childList: true, subtree: true });
+  // The place of the decision is shown or hidden, by the width of the window or the example run (desk.css). Not within the observer's
+  // own turn: the card changes the size of that place.
+  document.addEventListener("focusin", (ev) => { Board.focused = ev.target; });
+  if ($("#dock")) new ResizeObserver(() => setTimeout(() => Board.moveCard())).observe($("#dock"));
   new MutationObserver(() => Board.place()).observe(document.body, { attributes: true, attributeFilter: ["data-plan"] });
   // What the assistant runs on has changed (Access.set).
   new MutationObserver(() => Board.render()).observe(document.body, { attributes: true, attributeFilter: ["data-key"] });

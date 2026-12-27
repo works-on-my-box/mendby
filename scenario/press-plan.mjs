@@ -8,3 +8,14 @@ export async function planButton(page, id, options = {}) {
   return button;
 }
 export const pressPlan = async (page, id, options = {}) => (await planButton(page, id, options)).click(options);
+
+// An example of the day, by its number: on the first screen, and, once an address has its answer and the first screen is folded,
+// among the ones that the page offers under an address it does not find.
+export async function pressExample(page, i) {
+  const button = page.locator("#examples button").nth(i);
+  await button.waitFor({ state: "attached" });
+  if (await button.isVisible()) return button.click();
+  await page.fill("#q", "1 Nowhere St, Bronx");
+  await page.click('#search button[type="submit"]');
+  await page.locator(`#answer button[data-example="${i}"]`).click();
+}

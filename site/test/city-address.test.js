@@ -85,7 +85,7 @@ test("no answer in time, a refusal or something else than answers: a rejection, 
 
 test("what the page says before the press and after it", () => {
   assert.equal(CITY_BUTTON, "Look up this address with the city");
-  assert.equal(CITY_NOTE, "The button sends the address you typed, and nothing else, to New York City's address service (NYC GeoSearch).");
+  assert.equal(CITY_NOTE, "The button sends the address you typed, without the apartment, to New York City's address service (NYC GeoSearch), and nothing else.");
   assert.equal(cityWords.found("600 W 140th St", "3427 BROADWAY, Manhattan 10031"),
     "The city's address service says 600 W 140th St is the building at 3427 BROADWAY, Manhattan 10031. Its violations are listed under that address.");
   assert.equal(cityWords.known("2955 GRAND CONCOURSE, Bronx 10468", "Nov 26"), "The city knows this address as 2955 GRAND CONCOURSE, Bronx 10468. "

@@ -303,7 +303,7 @@ test("without --site-model the build is as before: the provider's router, the te
   assert.ok(about.includes("<p>The assistant runs on the AI provider you connect. Mendby has no AI model of its own.</p>"));
   assert.ok(about.includes("<li>The assistant runs in your browser on the AI provider you connect. Your key is kept in this browser and sent only to that provider.</li>\n"
     + "      <li>In the three steps the AI provider sees the city's order, "));
-  assert.ok(about.includes("The contractor you book gets its hash, and of what is on it only what step 3 sends. The assistant can read it, like the rest of the main page's data.</li>"));
+  assert.ok(about.includes("The contractor you book gets its hash, and of what is on it only what a booking sends. The assistant can read it, like the rest of the main page's data.</li>"));
   assert.doesNotMatch(about, /trial|%[A-Z_]+%/);
   assert.equal(plain.siteModel, null);
   assert.deepEqual(await readdir(path.join(OUT, "plain")).then((x) => x.sort()), ["package.json", "public"]);
@@ -321,6 +321,7 @@ test("with --site-model: the manifest's default router is the site's, paid for b
   assert.deepEqual(agents, [
     "You are the assistant on the Mendby website.",
     "You help the Mendby assistant read the text of one housing code violation.",
+    "You are the assistant on the Your Repair Company website.",
     "You are the assistant on the Sample Larkspur Repairs website.",
     "You are the assistant on the Sample Tamarack Repairs website.",
     "You are the assistant on the tenant's Door times page.",

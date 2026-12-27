@@ -47,10 +47,10 @@ test("the same calls one by one: whose assistant, for what, the provider's token
   const one = (by, step, whose, more = {}) => ({ ...call(by, more, more.answered ?? true), step, whose });
   const run = [one("send", 1, "Mendby", { tokens: 1520, usd: 0.00021 }), one("read", 1, "Larkspur Repairs", { tokens: 990, usd: 0.000099 }), one("read", 1, "Tamarack Repairs", { answered: false }),
     one("read", 2, "The tenant's page"), one("chat", null, "Mendby", { tokens: 40, usd: 0.00001 })];
-  assert.deepEqual(callsTable(run), [["Whose assistant", "What for", "Tokens", "Price"], ["Mendby", "step 1: send the requests", "1,520", "$0.0002"],
-    ["Larkspur Repairs", "step 1: read the request", "990", "less than $0.0001"], ["Tamarack Repairs", "step 1: read the request", "no answer", "—"],
-    ["The tenant's page", "step 2: read the request", "not said", "—"], ["Mendby", "open chat", "40", "less than $0.0001"]]);
-  assert.deepEqual(callsTable([one("send", 1, "Mendby", { tokens: 5 })]), [["Whose assistant", "What for", "Tokens"], ["Mendby", "step 1: send the requests", "5"]]);
+  assert.deepEqual(callsTable(run), [["Whose assistant", "What for", "Tokens", "Price"], ["Mendby", "offers: send the requests", "1,520", "$0.0002"],
+    ["Larkspur Repairs", "offers: read the request", "990", "less than $0.0001"], ["Tamarack Repairs", "offers: read the request", "no answer", "—"],
+    ["The tenant's page", "the door: read the request", "not said", "—"], ["Mendby", "open chat", "40", "less than $0.0001"]]);
+  assert.deepEqual(callsTable([one("send", 1, "Mendby", { tokens: 5 })]), [["Whose assistant", "What for", "Tokens"], ["Mendby", "offers: send the requests", "5"]]);
 });
 
 test("the board counts every call of the page once it has ended: by who made it and in what, with what the provider sent", async (t) => {

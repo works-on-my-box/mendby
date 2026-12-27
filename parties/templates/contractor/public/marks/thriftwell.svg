@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="{{colour}}">
+  <path d="M32 3 60 19l-3 5H7l-3-5z"/>
+  <path d="M11 24h5v18h-5zM48 24h5v18h-5zM30 24h4v5h-4z"/>
+  <path d="M24 29h16l-2 11H26z"/>
+  <path d="M6 43h52v5H6zM9 50h20v5H9zM31 50h24v5H31zM9 57h11v5H9zM22 57h20v5H22zM44 57h11v5H44z"/>
+</svg>

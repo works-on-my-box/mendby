@@ -31,6 +31,10 @@
   Content-Security-Policy: %PAGE_CSP%
 /about.html
   Content-Security-Policy: %PAGE_CSP%
+/price-list
+  Content-Security-Policy: %PAGE_CSP%
+/price-list.html
+  Content-Security-Policy: %PAGE_CSP%
 /verify/
   Content-Security-Policy: %PAGE_CSP%
 /verify/index.html

@@ -16,6 +16,7 @@ import { startSite } from "../parties/serve.mjs";
 import { buildSite } from "../site/build.mjs";
 import { addDays, daysBetween, shortDate } from "../site/public/js/nyc-copy.js";
 import { smallCopy, TODAY } from "../site/test/records.js";
+import { pressExample } from "./press-plan.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const option = (flag, fallback) => (process.argv.includes(flag) ? process.argv[process.argv.indexOf(flag) + 1] : fallback);
@@ -177,13 +178,14 @@ const cases = {
     assert.deepEqual([wrong, foreign], [[], []]);
     await close();
   },
-  "the first screen: what the page is for, who types the address, and on the empty board who answers and when anything is sent": async () => {
+  "the first screen: what the page is for, who types the address, and under it whose the three yeses are and what works today": async () => {
     for (const width of [1366, 390]) {
       const { page, close } = await open({ address: null, width });
-      assert.equal(await page.locator("h1").innerText(), "Fix a New York City housing violation before its legal deadline.");
+      assert.equal(await page.locator("h1").innerText(), "The city ordered the repair. It still needs three yeses.");
       assert.match(await page.locator("#copy-lead").innerText(), /^[\d,]+ open violations in [\d,]+ buildings .+, from the city's own records of [A-Z][a-z]{2} \d{1,2}(, \d{4})?\.$/);
       assert.equal(await page.locator('label[for="q"]').innerText(), "Owner or tenant of a New York City rental: type the address.");
-      assert.ok(await page.locator(".board-empty").getByText("No shared API: each site's own AI assistant reads the request, its server signs the answer, and Mendby's code checks it and picks the visit. Nothing is sent until you allow it.", { exact: true }).isVisible());
+      assert.deepEqual(await page.locator(".yeses li b").allInnerTexts(), ["The owner's limit", "A licensed contractor", "The tenant's door"]);
+      assert.ok(await page.locator(".today").isVisible());
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
       await shot(page, `first-${width}`);
       await close();
@@ -201,7 +203,7 @@ const cases = {
         ["900003", "3002", "12 Sample Ave, Brooklyn", "Three yeses needed: your limit, a licensed contractor, the tenant's door.", "correct by Jan 14, 2027 · 21 days left", "Waiting"],
         ["900004", "4001", "40-12 Sample Rd, Queens", "Two yeses needed: your limit and a licensed contractor.", "correct by Jan 6, 2027 · 13 days left", "Not needed"],
         ["900005", "5002", "7 E 109th St, Manhattan", "Three yeses needed: your limit, a licensed contractor, the tenant's door.", "overdue 12 days · was due Dec 12", "Waiting"]].entries()) {
-        await buttons.nth(i).click();
+        await pressExample(page, i);
         await page.waitForSelector(`[data-building="${building}"]`);
         assert.equal(await page.inputValue("#q"), address);
         const marked = page.locator("[data-violation][data-selected]");
@@ -239,13 +241,13 @@ const cases = {
     assert.equal(await cost.evaluate((el) => el.open), false);
     assert.equal(await cost.locator("summary").textContent(), "What a missed date can cost");
     await cost.locator("summary").click();
-    const B = "If a violation is not corrected and reported in time, Housing Court may set a civil penalty. For class B: $75–$500 plus $25–$125 a day. (HPD, Penalties and Fees, read on Dec 24, 2026)";
+    const B = "If a violation is not corrected and reported in time, Housing Court may set a civil penalty. For class B: $75–$500 plus $25–$125 a day. (HPD, Penalties and Fees, read on Dec 27, 2026)";
     assert.equal(await cost.locator("p").innerText(), B);
     assert.equal(await cost.locator("a").getAttribute("href"), "https://www.nyc.gov/site/hpd/services-and-information/penalties-and-fees.page");
     await shot(page, "board-1366");
     await page.click("#plan-list");
     await page.click('[data-plan="1002"]');
-    assert.match(await cost.locator("p").textContent(), /For class C: from \$150–\$750 plus /);
+    assert.match(await cost.locator("p").textContent(), /For class C: \$250–\$500 plus \$250 a day for a self-closing door\./);
     assert.deepEqual(wrong, []);
     await close();
   },
@@ -286,7 +288,7 @@ const cases = {
       if (v.status === "INVALID CERTIFICATION" || v.status === "CIV14 MAILED") assert.equal(button, false, v.id);
     }
     assert.ok(await page.locator("#board-cost").isVisible());
-    await page.click("[data-example-exit]");
+    await page.click("#leave-example");
     await page.waitForFunction(() => document.body.dataset.example !== "on");
     assert.equal(await page.locator("#board-cost").isVisible(), false);
     assert.equal(await page.locator("[data-violation]").count(), 18);

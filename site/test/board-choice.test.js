@@ -3,6 +3,7 @@
 // them (its own tests work them out); that the board shows each line in its state, and that the buttons do what
 // they say, is for a browser: scenario/run.mjs.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildSite } from "../build.mjs";
@@ -46,13 +47,25 @@ test("the city's order over the rows, and under a picked visit next to the line 
   assert.equal(CHECK_THE_LINE, "An assistant can read an order wrong or only in part. If the city's order asks for more than this line, the visit does not finish it: ask the contractor before you confirm.");
 });
 
-test("the first screen's panel: how many price lists, and in each the line and the price, a no, or no answer; an address as people write it", () => {
-  const { firstReadWords, firstRunTitle, shortAddress } = words;
-  assert.deepEqual([3, 2, 1].map(firstRunTitle), ["One city order, three price lists", "One city order, two price lists", "One city order, one price list"]);
-  assert.equal(firstReadWords({ trade: "plaster_paint", usd: 265 }, LISTS.get("larkspur")), "read as its “Plaster and paint” · $265");
-  assert.equal(firstReadWords({ trade: "small_carpentry", usd: 198 }), "read as its “Small carpentry” · $198");
-  assert.equal(firstReadWords(null), "declined: no such line on its price list");
-  assert.equal(firstReadWords(undefined), "no answer");
+test("a contractor's sheet: what plain word matching would have picked there, and next to a no; on how many lists it goes another way, with the numbers of the count", async () => {
+  const { disagreeWords, READINGS, wordMatchWords } = words;
+  assert.equal(wordMatchWords("walls_ceilings", { tradeNames: { walls_ceilings: "Walls and ceilings" } }), "Plain word matching would have picked “Walls and ceilings”.");
+  assert.equal(wordMatchWords("paint_and_patch", undefined, { declined: true }), "Plain word matching would have priced it as “Paint and patch”.");
+  assert.equal(disagreeWords(2, 3), "Plain word matching and the assistants disagree on 2 of 3 price lists here.");
+  const { wordMatching, assistants } = JSON.parse(await readFile(new URL("../../data/readings/result.json", import.meta.url), "utf8"));
+  assert.equal(READINGS, `${wordMatching.right} against ${assistants.right} of ${assistants.of} orders`);
+});
+
+test("a live run: the limit typed for the visitor, and an example of the day in place of the recorded violation", () => {
+  const { limitName, liveInstead, liveLimit } = words;
+  assert.equal(liveLimit(150), "Example limit: $150. You can change it.");
+  assert.deepEqual([true, false].map(limitName), ["Example limit for this repair, USD", "Your limit for this repair, USD"]);
+  assert.equal(liveInstead(true), "Live on today's example of the same kind: the recorded order has left the city's list.");
+  assert.equal(liveInstead(false), "Live on today's example: the recorded order has left the city's list.");
+});
+
+test("an address as people write it", () => {
+  const { shortAddress } = words;
   assert.equal(shortAddress({ address: { housenumber: "705", streetname: "GERARD AVENUE" }, label: "705 GERARD AVENUE, Bronx 10451" }), "705 Gerard Ave, Bronx");
   assert.equal(shortAddress({ address: { housenumber: "19", streetname: "EAST 109 STREET" }, label: "19-21 EAST 109 STREET, Manhattan 10029" }), "19 E 109th St, Manhattan");
 });
@@ -63,6 +76,14 @@ test("an offer's license in a line, without its number: until when it is good, a
   assert.equal(licenseLine(active, { today, signed: true }), "License active until Sep 30, 2027 · signed");
   assert.equal(licenseLine(active, { today }), "License active until Sep 30, 2027");
   assert.equal(licenseLine({ ...active, status: "Ready for Renewal", expires: null }, { today, signed: true }), "License ready for renewal · signed");
+});
+
+test("under an answer: in how many seconds it came, or the day of the recording, and that its site signed it", () => {
+  const { tookWords } = words;
+  assert.equal(tookWords(6.2, { signed: true }), "answered in 6.2 s · signed");
+  assert.equal(tookWords(11), "answered in 11.0 s");
+  assert.equal(tookWords(null, { recorded: "2026-12-26", signed: true }), "recorded Dec 26 · signed");
+  assert.equal(tookWords(null, { recorded: "2026-12-26" }), "recorded Dec 26");
 });
 
 test("the tenant's answers in a line: how long a visit its yes covers, when there is one, and that its page signed them", () => {
@@ -165,7 +186,7 @@ test("the tenant's page refused the times within the limit, and a dearer offer h
   // A yes only for shorter visits is no "no".
   assert.equal(says({ over: { ...over, refused: null }, facts: [{ kind: "access", reason: "too-long", maxHours: 2, windows: ["2026-12-30T10:00"] }] }),
     `No visit fits yet. ${UNASKED} The tenant's page said yes only to visits of up to 2 hours, and the visits offered at those times take longer.`);
-  assert.equal(says({ shut: true }), `${ONE} The tenant's door is not open at any later offered time either. The contractors offer new times on another day: press step 1 again then.`);
+  assert.equal(says({ shut: true }), `${ONE} The tenant's door is not open at any later offered time either. The contractors offer new times on another day: ask them again then.`);
   assert.doesNotMatch(says({ late }) + says({}), /The tenant's door is not open at any offered time by the deadline/);
   // The buttons: the limit of each line, the unasked offer's first, none twice.
   assert.deepEqual(helpfulLimits({ over, gaps: [{ kind: "maxPrice", raiseUsd: 40.5 }, { kind: "deadline" }, { kind: "maxPrice", raiseUsd: 15 }] }, repair), [265, 290.5]);

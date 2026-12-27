@@ -193,7 +193,7 @@ test("the build serves the record and the receipt check page, which takes a rece
   assert.match(page, /<script type="module" src="verify\.js"><\/script>/);
   assert.match(await readFile(path.join(OUT, "public/verify/verify.js"), "utf8"), /new URLSearchParams\(location\.hash\.slice\(1\)\)/);
   // The site's own page, with its header, foot and styles, around the kit's check, which is the same file.
-  assert.match(page, /<a class="brand" href="\.\.\/">Mendby<\/a>/);
+  assert.match(page, /<a class="brand" href="\.\.\/"><svg [^]*?<\/svg>Mendby<\/a>/);
   assert.match(page, /<h1>Check a Mendby receipt<\/h1>\s*<p class="lead">Mendby receipts use the open Accord format, so anyone can check one\.<\/p>/);
   assert.match(page, /<link rel="stylesheet" href="\.\.\/styles\.css">/);
   assert.doesNotMatch(page, /%[A-Z_]+%/);

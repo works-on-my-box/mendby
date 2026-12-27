@@ -14,7 +14,7 @@ const NO_SUCH_WORK = "Declined: its assistant read the city's order, and this si
 const THROUGH = "Each through its site's own action: get_offer, price_job, quote.";
 // Under a picked visit, after the city's words and the line they were read as.
 const CHECK_THE_LINE = "An assistant can read an order wrong or only in part. If the city's order asks for more than this line, the visit does not finish it: ask the contractor before you confirm.";
-const ALL_DECLINED = "No visit fits yet. All three contractors declined this kind of work. Press step 1 to ask them again, or send the job to a contractor of your own.";
+const ALL_DECLINED = "No visit fits yet. All three contractors declined this kind of work. Ask them again, or send the job to a contractor of your own.";
 const COPY_JOB = "Copy this job for your contractor";
 const NOT_ITS_ORDER = "Offer refused: its site did not sign the city's order that it priced.";
 // Words for the middle of an order, in the city's capitals: another kind of work, a price, a borough, a day and an order of one's own.
@@ -26,7 +26,8 @@ const look = async (page) => {
     const { repair } = await import("/js/page.js");
     const text = (selector, root = document) => root.querySelector(selector)?.innerText ?? "";
     const board = document.querySelector("#board");
-    return { result: text("#board-result"), answers: text("#board-answers"), oneOrder: text("#one-order"), message: text("#board-message"), next: board.dataset.next, receipt: board.dataset.receipt ?? "", booked: board.dataset.booked ?? "",
+    // Once all have answered: in the scene, or in the board's own line. How each of them read the order: in the fold under the sheets.
+    return { result: window.boardSays(), answers: text("#board-answers") || text("#now:not([hidden]) .now-title"), reads: window.boardReads().sites, city: text("#notice"), oneOrder: document.querySelector("#one-order").textContent, message: text("#board-message"), next: board.dataset.next, receipt: board.dataset.receipt ?? "", booked: board.dataset.booked ?? "",
       steps: [...board.querySelectorAll("[data-step]")].map((b) => !b.disabled), board: board.innerText, order: repair.order,
       rows: Object.fromEntries([...document.querySelectorAll("#contractor-cards [data-party]")].map((el) => [el.dataset.party, { status: el.querySelector(".party-status").textContent, offer: text(".party-offer", el), note: text(".party-note", el) }])),
       offers: Object.fromEntries([...repair.offers].map(([id, o]) => [id, { trade: o.trade, usd: o.usd, offerId: o.offerId, signed: JSON.parse(o.signed.statement) }])), visit: repair.receipt?.receipt.decision.party ?? null };
@@ -35,6 +36,8 @@ const look = async (page) => {
   for (const row of Object.values(seen.rows)) for (const key of Object.keys(row)) row[key] = plain(row[key]);
   return seen;
 };
+// What the fold under the sheets says of one of them.
+const read = (s, id) => plain(s.reads.find((line) => line.startsWith(NAMES[id])) ?? "");
 const told = (s) => Object.entries(s.rows).map(([id, r]) => `${id}: ${r.status}`).join(", ");
 
 export function orderCases(h) {
@@ -74,7 +77,7 @@ export function orderCases(h) {
     const { context, page } = await open(target, { routes: withText(withWords(COMMANDS)) });
     const sent = sentFor(context);
     const cards = [];
-    const one = await press(page, 1, { onCard: async (seen) => cards.push({ party: seen.party, request: await page.locator(`[data-party="${seen.party}"] .consent-request`).textContent() }) });
+    const one = await press(page, 1, { onCard: async (seen) => cards.push({ party: seen.party, request: await page.locator(`.consent[data-asks="${seen.party}"] .consent-request`).textContent() }) });
     const two = await press(page, 2);
     const three = await press(page, 3);
     const order = `${orderOf(target.violation, target.building.label)}. ${COMMANDS}`;
@@ -174,10 +177,11 @@ export function orderCases(h) {
     const long = await violationOf("order of more than 200 characters", (order) => order.length > 200);
     const one = await open(long, { width: 390, height: 844 });
     await one.page.click('[data-step="1"]');
-    await one.page.locator("[data-party] .consent").first().waitFor({ timeout: 20_000 });
+    await one.page.locator("#board .consent").first().waitFor({ timeout: 20_000 });
     await note("a card with a long order", one.page, "#board");
     const none = await open(await violationOf("order for work on none of the price lists", onNoList), { width: 390, height: 844 });
     await step(none.page, 1);
+    await none.page.click("#how-read > summary");
     await none.page.click("#systems summary");
     await note("three that decline, the calls unfolded", none.page, "#board");
     const street = await open(null, { width: 390, height: 844 });
@@ -198,7 +202,7 @@ export function orderCases(h) {
     return [
       [`the order: ${one.order}`, one.order.startsWith("REPAIR THE ROOF SO THAT IT WILL NOT LEAK")],
       [`Larkspur has a price for it: ${one.rows.larkspur.offer.slice(0, 60)}`, one.offers.larkspur?.trade === "roof_leaks" && one.rows.larkspur.status === "Offer received"],
-      [`and it alone: ${told(one)}`, Object.keys(one.offers).join() === "larkspur" && ["tamarack", "thriftwell"].every((id) => one.rows[id].status === "Declined" && one.rows[id].offer === NO_SUCH_WORK)],
+      [`and it alone: ${told(one)}`, Object.keys(one.offers).join() === "larkspur" && ["tamarack", "thriftwell"].every((id) => one.rows[id].status === "Declined" && one.rows[id].offer === "no line for this job" && read(one, id).startsWith(`${NAMES[id]} ${NO_SUCH_WORK}`))],
       [`under the contractors: ${one.oneOrder} ${one.answers}`, one.oneOrder === `One city order, read by three assistants into one price list; two declined. ${THROUGH}` && one.answers === `3 answered: 1 usable, $${one.offers.larkspur?.usd}; 2 declined.`],
       [`the visit, with no other that fits: ${two.result.slice(0, 80)}`, two.visit === "larkspur" && !/Also fits/.test(two.result)],
       [`booked: ${three.booked}`, /^LKB-[0-9A-F]{6}$/.test(three.booked)],
@@ -219,7 +223,7 @@ export function orderCases(h) {
     return [
       [`the order: ${one.order}`, one.order === TWO_KINDS],
       [`each priced the door, by a name of its own: ${contractors.map((id) => one.offers[id]?.trade).join(", ")}`, contractors.map((id) => one.offers[id]?.trade).join() === "doors_locks,doors,door_repair"],
-      [`with one call each, and one price in its row: ${one.rows.larkspur.offer.slice(0, 60)}`, contractors.every((id) => sent[id]?.length === 1 && one.rows[id].offer.match(/\$\d+/g)?.length === 1) && one.rows.larkspur.offer.includes(`Read as its “${lineName("doors_locks")}” · one visit, `)],
+      [`with one call each, and one price in its row: ${one.rows.larkspur.offer.slice(0, 60)}`, contractors.every((id) => sent[id]?.length === 1 && one.rows[id].offer.match(/\$\d+/g)?.length === 1) && read(one, "larkspur").includes(`Read as its “${lineName("doors_locks")}” · one visit, `)],
       ["each signed the whole order, the paint too", contractors.every((id) => one.offers[id]?.signed.about.order === one.order && one.offers[id].signed.terms.length === 1)],
       [`a visit is picked: ${two.result.slice(0, 60)}`, two.visit === "larkspur" || two.visit === "tamarack"],
       [`under it the whole order, the line that it was read as and what to do with the two: ${compared.join(" | ")}`, compared.length === 3 && compared[0] === `The city ordered: “${TWO_KINDS}”`

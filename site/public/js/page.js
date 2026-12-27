@@ -31,8 +31,8 @@ const keysOf = new Map();
 export const priceLists = new Map();
 
 // A partner's public keys, from the file its own site publishes (party-file.js). Read when the
-// partner's first answer comes, not before: no partner site is contacted until the visitor allows
-// it. Kept for the page; fresh: read again, the site may have a new key. A read that failed is not kept.
+// partner's first answer comes, a contractor's as soon as the visitor has let the request out to it
+// (Board.readList), not before: no partner site is contacted until the visitor allows it. Kept for the page; fresh: read again, the site may have a new key. A read that failed is not kept.
 function keys(partner, { fresh = false } = {}) {
   if (fresh || !keysOf.has(partner.id)) {
     const reading = partyFile(partner.page).then(({ keys: list, ...priceList }) => {
@@ -47,6 +47,10 @@ function keys(partner, { fresh = false } = {}) {
 }
 
 export const repair = new Repair({ partners: PARTNERS, licence, keys, today: () => copy.today() });
+
+// Every request that the visitor has let out of this page to a partner's site, the earliest first, with its text and what came back of it
+// (Board.noteSent, Board.cameBack): what the assistant tells of them it reads here (gotLines in board-words.js). None of the recorded run's.
+export const requests = [];
 
 // What the receipt of a repair planned now says of the data it was planned from.
 export const sources = () => [

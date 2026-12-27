@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try your own price list · %NAME%</title>
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/overpass-latin-wght-normal.woff2">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="face.css">
+</head>
+<body>
+%TOPBAR%
+
+<main class="wrap price-list">
+  <h1>Try your own price list</h1>
+  <p class="lead">The city words each order its own way, and every contractor words a price list its own way. Make these lines yours: an AI assistant, the same as on each contractor's site here, reads a real city order into them or declines it.</p>
+  <form id="pl-form" autocomplete="off" novalidate>
+    <fieldset id="pl-list">
+      <legend>Your price list</legend>
+      <!-- The lines, up to eight, three of them filled in to begin with: js/price-list.js. -->
+      <ol id="pl-lines"></ol>
+      <p class="pl-more"><button type="button" class="link" id="pl-add">Add a line</button> <small>up to 8</small></p>
+    </fieldset>
+    <div class="pl-side">
+      <fieldset id="pl-orders">
+        <legend>A real city order</legend>
+        <div id="pl-order-list"></div>
+        <p id="pl-order-note" role="status"></p>
+      </fieldset>
+      <button type="submit" id="pl-read">Read the order into my price list</button>
+      <p id="pl-answer" role="status"></p>
+      <p id="pl-where"></p>
+      <p id="pl-runs"></p>
+      <div class="pl-file">
+        <button type="button" class="button-link" id="pl-save">Download party.json</button>
+        <p>Your price list as a party file for the contractor template. The prices are not in it: they stay on your own server. Put your name and license number into it: <a href="%REPO%/blob/main/parties/README.md#connect-a-contractor">how to connect your site</a>.</p>
+      </div>
+    </div>
+  </form>
+</main>
+
+<footer class="wrap site-foot">
+  <nav aria-label="About %NAME%"><a href="about.html">How it works</a> · <a href="about.html#real-and-sample">Real and sample</a> · <a href="about.html#your-home">Is this your home?</a> · <a href="about.html#privacy">Privacy</a> · <a href="about.html#for-contractors">For contractors and developers</a>%SOURCE_LINK%%CONTACT_LINK%</nav>
+  <p>%NAME% is not affiliated with the City of New York, HPD or DCWP. Nothing here is legal advice; check the official building page before acting.</p>
+</footer>
+
+<script type="module" src="js/price-list.js"></script>
+</body>
+</html>

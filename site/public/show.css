@@ -1,0 +1,106 @@
+/* The sheets of the contractors' price lists, on the first screen's picture and on the board, and that picture itself (#stage).
+   The colours are the variables of face.css. */
+
+/* ---- a price list as a sheet of paper ----
+   <… class="sheet" data-tint="canary | pink | sky" data-read="offer | declined">, with data-asking while its site is asked.
+   In it: .tag (the sticker on its corner), .s-name, .s-host, .s-lines (a list of the lines; .picked is the line that the
+   site's assistant picked, .wm-pick the one that plain word matching picks), .s-wait (nobody has asked its site yet), .s-reading
+   (seen only while the site is asked). Nothing here depends on where the sheet stands. */
+.sheet { --paper-of: var(--canary); position: relative; padding: 10px 12px 8px; border-radius: 3px; background: var(--paper-of); color: var(--ink); box-shadow: 0 4px 10px rgb(0 0 0 / 0.22); }
+.sheet[data-tint="pink"] { --paper-of: var(--pink); }
+.sheet[data-tint="sky"] { --paper-of: var(--sky); }
+/* A sheet whose site has said no is paler. */
+.sheet[data-read="declined"] { --paper-of: #fff6cf; }
+.sheet[data-tint="pink"][data-read="declined"] { --paper-of: #ffe9e5; }
+.sheet[data-tint="sky"][data-read="declined"] { --paper-of: #e6f0ff; }
+.sheet .tag { position: absolute; right: 8px; top: -9px; padding: 1px 7px 0; border: 1px solid rgb(20 32 27 / 0.6); border-radius: 4px; background: #fff; font-size: 14px; font-weight: 600; line-height: 1.3; transform: rotate(2deg); }
+.s-name, .s-host, .s-wait, .s-reading { margin: 0; }
+.s-name { font-size: 15px; font-weight: 800; line-height: 1.2; }
+.s-host { margin-top: 1px; font-size: 13px; line-height: 1.2; color: rgb(20 32 27 / 0.8); overflow-wrap: anywhere; }
+
+.s-lines { position: relative; isolation: isolate; overflow: hidden; margin: 5px 0 0; padding: 0 0 2px; border-top: 1.5px solid rgb(20 32 27 / 0.75); list-style: none; font-size: 14px; line-height: 1.2; }
+.s-lines li { position: relative; margin: 0; padding: 2px 0 0 20px; }
+.s-lines li + li { border-top: 1px solid rgb(20 32 27 / 0.2); }
+.s-lines li::before { content: ""; position: absolute; left: 2px; top: 3px; width: 10px; height: 10px; border: 1.5px solid rgb(20 32 27 / 0.6); border-radius: 2px; background: rgb(255 255 255 / 0.5); }
+.s-lines .picked { font-weight: 800; }
+.s-lines .picked::after { content: ""; position: absolute; left: 4px; top: 0; width: 6px; height: 11px; border: solid var(--yes); border-width: 0 3px 3px 0; transform: rotate(40deg); }
+.s-lines .wm-pick { text-decoration: underline dotted; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+
+.s-wait { font-size: 15px; font-style: italic; line-height: 1.3; }
+/* While its site is asked, a light goes down the lines: these very lines are what the assistant is reading. */
+.s-reading { display: none; font-size: 14px; font-style: italic; line-height: 1.3; }
+.sheet[data-asking] .s-reading { display: block; }
+.sheet[data-asking] .s-lines::after { content: ""; position: absolute; z-index: -1; inset: 0; border-bottom: 26px solid rgb(255 255 255 / 0.75); animation: s-reading 1.3s linear infinite; }
+@keyframes s-reading { from { transform: translateY(-100%); } to { transform: translateY(26px); } }
+@media (prefers-reduced-motion: reduce) { .sheet[data-asking] .s-lines::after { content: none; } }
+
+/* ---- the picture on the first screen (#stage), written by site/lib/film.mjs ----
+   It goes by its own width, not by the window's. */
+#stage { container-type: inline-size; }
+.film { display: flex; flex-direction: column; border-radius: 12px; background: var(--green-700); color: #fff; font-size: 14.5px; line-height: 1.35; overflow: hidden; }
+:where(.film) :is(p, ul, ol) { margin: 0; padding: 0; }
+:where(.film) :is(ul, ol) { list-style: none; }
+
+.set { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 140px; grid-template-areas: "nov door" "sheets sheets"; gap: 20px 18px; padding: 26px 22px 26px; }
+
+/* The city's notice. The paper hangs askew, its words do not: letters on a slant are hard to read on a plain screen. */
+.nov { grid-area: nov; align-self: center; position: relative; isolation: isolate; padding: 20px 24px 15px; color: var(--ink); }
+.nov::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 3px; background: var(--notice); box-shadow: 0 6px 16px rgb(0 0 0 / 0.28); transform: rotate(-0.5deg); }
+.nov > p { background: var(--notice); }
+.nov .pin { position: absolute; left: 50%; top: -7px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: #d9472b; box-shadow: inset -2px -2px 0 rgb(0 0 0 / 0.2), 0 2px 3px rgb(0 0 0 / 0.35); }
+.n-head { display: flex; align-items: center; gap: 8px; font-size: 14px; letter-spacing: 0.05em; text-transform: uppercase; }
+.n-id { margin-left: auto; font: 14px var(--mono); letter-spacing: -0.02em; text-transform: none; color: var(--muted); }
+.film .bullet { display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; padding-top: 2px; border-radius: 50%; background: var(--class-b); color: var(--ink); font-size: 15px; font-weight: 800; line-height: 1; letter-spacing: 0; }
+.film .bullet[data-hazard="A"] { background: var(--class-a); }
+.film .bullet[data-hazard="C"] { background: var(--class-c); color: #fff; }
+.film .n-order { margin-top: 13px; font: 600 21px/1.32 var(--mono); letter-spacing: -0.02em; }
+.film .n-foot { margin-top: 12px; padding-top: 10px; border-top: 1px dashed #b9b3a2; font-size: 14px; line-height: 1.4; color: var(--muted); }
+.n-foot b { color: var(--ink); }
+/* The address has a line of its own. */
+.n-address { display: block; }
+.n-dot { display: none; }
+
+.door { grid-area: door; align-self: end; text-align: center; }
+.door svg { display: block; width: 112px; height: 169px; margin: 0 auto; }
+.d-label { margin-top: 6px; font-size: 15px; font-weight: 700; }
+.door .s-wait { color: var(--on-green-muted); }
+
+.film .sheets { grid-area: sheets; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 16px; }
+.film .sheet { display: flex; flex-direction: column; min-height: clamp(212px, 100vh - 544px, 290px); padding: 16px 14px 11px; background: none; box-shadow: none; }
+.film .sheet::before { content: ""; position: absolute; inset: 0; border-radius: 3px; background: var(--paper-of); box-shadow: 0 5px 12px rgb(0 0 0 / 0.26); transform: rotate(-0.5deg); }
+.film .sheet[data-tint="pink"]::before { transform: rotate(0.4deg); }
+.film .sheet[data-tint="sky"]::before { transform: rotate(-0.3deg); }
+.film .sheet > * { position: relative; }
+.film .sheet > .tag { position: absolute; }
+.film .sheet > p:not(.tag) { background: var(--paper-of); }
+.film .s-name { font-size: 17px; white-space: nowrap; }
+.film .s-host { margin-top: 2px; letter-spacing: -0.015em; white-space: nowrap; }
+/* How long its price list is, over the empty lines of the sheet: what stands on them its site shows once it is asked. */
+.film .s-count { display: flex; flex: 1; flex-direction: column; margin-top: 12px; padding-top: 9px; border-top: 1.5px solid rgb(20 32 27 / 0.75); font-size: 15px; font-weight: 600; line-height: 1.25; }
+.film .s-count::after { content: ""; flex: 1; min-height: 62px; margin-top: 3px; background: repeating-linear-gradient(transparent 0 19.6px, rgb(20 32 27 / 0.22) 19.6px 20.6px); }
+.film .sheet .s-wait { margin-top: auto; padding-top: 9px; }
+
+.caption { padding: 17px 22px 15px; background: var(--green-900); }
+.cap-step { font-size: 19px; font-weight: 800; line-height: 1.3; }
+
+/* ---- on a phone ---- */
+@container (max-width: 599px) {
+  /* The order, a line for each site, the door. */
+  .set { grid-template-columns: minmax(0, 1fr); grid-template-areas: "nov" "sheets" "door"; gap: 14px; padding: 18px 12px 16px; }
+  .nov { padding: 14px 16px 10px; }
+  .n-id { display: none; }
+  .film .n-order { margin-top: 8px; font-size: 18px; line-height: 1.25; }
+  .film .n-foot { margin-top: 9px; padding-top: 7px; }
+  .door { justify-self: start; display: grid; grid-template-columns: 50px minmax(0, 1fr); align-content: center; gap: 1px 12px; text-align: left; }
+  .door svg { grid-row: 1 / span 2; width: 50px; height: 75px; }
+  .d-label { align-self: end; margin-top: 0; line-height: 1.2; }
+  .film .sheets { grid-auto-flow: row; grid-auto-columns: auto; gap: 8px; }
+  .film .sheet { flex-flow: row wrap; align-items: baseline; gap: 0 8px; min-height: 0; padding: 11px 12px 8px; }
+  .film .sheet::before { transform: none !important; }
+  .film .sheet > .tag { order: 1; position: relative; right: auto; top: auto; padding: 0 4px; transform: none; }
+  .film .s-name { font-size: 16px; }
+  .film :is(.s-host, .s-count) { display: none; }
+  .film .sheet .s-wait { order: 2; margin: 0 0 0 auto; padding: 0; font-size: 14px; }
+  .caption { padding: 14px 16px 12px; }
+  .cap-step { font-size: 17px; }
+}

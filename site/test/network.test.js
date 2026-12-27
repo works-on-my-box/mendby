@@ -36,17 +36,23 @@ test("a step's request goes out whole, however long", () => {
 
 test("a question about prices in the open chat asks no contractor and names the board's button, in the words on it", () => {
   assert.ok(front.instructions.includes("- A message that wants prices or offers but has no “Ask <partner>:” is not a step message, even if it says step 1: call no tool. "
-    + "Reply: press Plan the repair, type a limit, then “1 · Sealed offers” on the board."), front.instructions);
-  assert.match(readFileSync(new URL("../public/js/board.js", import.meta.url), "utf8"), /STEP_TITLES = \{ 1: "1 · Sealed offers"/);
+    + "Reply: press Plan the repair, type a limit, then “Ask three contractors”."), front.instructions);
+  // What the button says: stepName, tried in scenes.test.js.
+  assert.ok(readFileSync(new URL("../public/js/board-words.js", import.meta.url), "utf8").includes("${inWord(asked.length)} contractors`"));
   // A step's message has those words.
   assert.match(readFileSync(new URL("../public/js/repair.js", import.meta.url), "utf8"), /r\.requests\.map\(\(q\) => `Ask \$\{q\.tool\}: \$\{q\.request\}`\)/);
 });
 
 // The board has what a missed date can cost under the violation (main.js), and the chat next to it said that this site knows of no penalty.
-test("what a missed date can cost: the reader has the board's own line for every class and no other amount, and the assistant repeats it", () => {
+test("what a missed date can cost: the reader has the board's own line for every class and for a self-closing door, and no other amount, and the assistant repeats it", () => {
   const reader = net.tools.find((t) => t.name === "violation_reader");
-  const board = ["A", "B", "C"].map((letter) => missedDateCost(letter).text);
+  // Violation 19376223 of the city's record.
+  const door = missedDateCost({ class: "C", issued: "2026-12-01", work: { type: "general_repair", verdict: "assign" },
+    text: "§ 27-2005, 27-2007, 27-2041.1 HMC, §238, § 309; § 107 (2) ( C) MDL AND 28 RCNY §25-171: REPLACE OR REPAIR THE SELF-CLOSING DOORS THAT IS MISSING OR DEFECTIVE HINGES IN THE ENTRANCE LOCATED AT APT 9W, 5th STORY, 1st APARTMENT FROM NORTH AT EAST" }).text;
+  assert.match(door, /for a self-closing door\. /);
+  const board = [...["A", "B", "C"].map((letter) => missedDateCost(letter).text), door];
   for (const line of board) assert.ok(reader.instructions.split("\n").includes(line), line);
+  assert.ok(reader.instructions.trim().endsWith(`but for a violation of class C whose text has the word SELF-CLOSING, this line instead:\n${door}`));
   const amounts = (text) => [...new Set(text.match(/\$[\d,]+/g))].sort();
   assert.deepEqual(amounts(reader.instructions), amounts(board.join(" ")));
   assert.doesNotMatch(rules, /\$\d/, "the assistant itself has no amount to give");

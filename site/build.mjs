@@ -31,11 +31,16 @@ import { cp, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises"
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isOrigin } from "../parties/build.mjs";
+import { MAX_ORDER } from "../parties/lib/offer-line.js";
 import { MAX_WINDOWS } from "../parties/lib/tenant.js";
+import { network as contractorNetwork, offerAction } from "../parties/templates/contractor/network.mjs";
 import { DAY_CALLS, MINUTE_CALLS } from "./lib/counts.js";
+import { day } from "../parties/lib/when.js";
+import { filmOf, stageHtml } from "./lib/film.mjs";
 import { MODEL_LABEL } from "./lib/site-model.js";
 import { network } from "./network.mjs";
 import { MAX_ROWS } from "./public/js/open-violations.js";
+import { partyOf } from "./public/js/price-list-party.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
@@ -61,6 +66,8 @@ const AGENT_TOOLS = ["open_violations", "get_case", "get_request", "get_receipt"
 const PROTOCOL = "nsdeploy";
 // The pages whose visits are counted (lib/counts.js), and where the script that tells of them is from there.
 const COUNTED_PAGES = { "index.html": "js/visits.js", "verify/index.html": "../js/visits.js" };
+// The contractor of a visitor's own price list (price-list.html), before there is a line on it.
+const VISITOR = partyOf([]).party;
 
 export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime = null, partnerOrigins = LOCAL_PARTNERS, siteModel = null }) {
   const { name, repoUrl, contact, email } = checkConfig(JSON.parse(await readFile(path.join(ROOT, "site.config.json"), "utf8")));
@@ -76,7 +83,20 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
   const contractors = partners.filter((p) => p.role === "contractor");
   const samples = contractors.filter((p) => p.sample).length;
   const reading = readingCalls(contractors.length);
+  // The first screen's one order comes out of the recorded run, and the numbers under it out of the count of 300 orders: never typed into the page.
+  const dataOf = async (file) => JSON.parse(await readFile(path.join(ROOT, "data", file), "utf8"));
+  const readings = await dataOf("readings/result.json");
+  const record = await dataOf("example-run.json");
+  const { right, of } = readings.assistants;
   const links = {
+    "%STAGE%": stageHtml(filmOf(record, partners)),
+    "%BRAND%": brand("./", name),
+    "%MODEL_LABEL%": MODEL_LABEL,
+    "%RECORDED_ON%": day(record.asOf, { year: true }),
+    "%READ_RIGHT%": String(right),
+    "%READ_WRONG%": String(of - right),
+    "%READ_BY_WORDS%": String(readings.wordMatching.right),
+    "%READ_OF%": String(of),
     "%SAMPLE_CONTRACTORS%": `${COUNTS[samples]} sample contractor${samples === 1 ? "" : "s"}`,
     "%MODEL_CALLS%": range(...SENDING_CALLS.map((n) => n + reading)),
     "%SENDING_CALLS%": range(...SENDING_CALLS),
@@ -105,8 +125,8 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
 
   await mkdir(pub, { recursive: true });
   await cp(path.join(HERE, "public"), pub, { recursive: true });
-  for (const file of ["index.html", "about.html", "404.html", "verify/index.html", "_headers"]) {
-    let text = (await readFile(path.join(pub, file), "utf8")).replaceAll("%NAME%", name).replaceAll("%NETWORK%", networkName);
+  for (const file of ["index.html", "about.html", "price-list.html", "404.html", "verify/index.html", "_headers"]) {
+    let text = (await readFile(path.join(pub, file), "utf8")).replaceAll("%TOPBAR%", () => topbar(file)).replaceAll("%NAME%", name).replaceAll("%NETWORK%", networkName);
     for (const [mark, html] of Object.entries(links)) text = text.replaceAll(mark, () => html);
     // The count of visits needs the functions.
     if (modelUrl && COUNTED_PAGES[file]) text = text.replace("</body>", `<script type="module" src="${COUNTED_PAGES[file]}"></script>\n</body>`);
@@ -132,6 +152,11 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
   for (const file of ["sample-receipt.json", "sample-receipt.sha256", "sample-keys.json"]) await cp(path.join(ROOT, "kit", "examples", file), path.join(pub, "verify", file));
   for (const file of ["offer-line.js", "answer-line.js", "when.js"]) await cp(path.join(ROOT, "parties", "lib", file), path.join(pub, "js", file));
   await cp(path.join(ROOT, "kit", "plain.js"), path.join(pub, "js", "plain.js"));
+  // For the visitor's own price list (js/price-list-read.js): the rules of a contractor's assistant and its action for an
+  // offer, from the contractor template's own files.
+  await cp(path.join(ROOT, "parties", "lib"), path.join(pub, "parties", "lib"), { recursive: true });
+  await cp(path.join(ROOT, "parties", "templates", "contractor", "network.mjs"), path.join(pub, "parties", "templates", "contractor", "network.mjs"));
+  await put("js/contractor-offers.js", await visitorOffers());
   if (copy) await cp(path.resolve(copy), path.join(pub, "copy"), { recursive: true });
   if (runtime) await cp(path.resolve(runtime), path.join(pub, "runtime"), { recursive: true });
 
@@ -143,7 +168,8 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
   const net = network({ name, networkName, partners });
   if (modelUrl) {
     await cp(path.join(HERE, "functions"), path.join(out, "functions"), { recursive: true });
-    await cp(path.join(HERE, "lib"), path.join(out, "lib"), { recursive: true });
+    // Without what only this build runs (lib/*.mjs).
+    await cp(path.join(HERE, "lib"), path.join(out, "lib"), { recursive: true, filter: (file) => !file.endsWith(".mjs") });
     await writeFile(path.join(out, "lib", "site-model.json"), json({ name, agents: await agentStarts(net) }));
   }
   await put(`${networkName}.network.json`, json(net));
@@ -160,7 +186,7 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
     peer_policy: { mode: "closed", deny_origins: [], note: "Calls the partner sites in allowed_peers after the visitor agrees, plus page-local actions." },
     agent_mcp: { protocol: `${PROTOCOL}-agent-mcp/v1`, network: networkName, front_man: front, available: false,
       reason: "This is a static bundle; a public MCP facade requires an application host." },
-    theme: { primary: "#1f4e79" },
+    theme: { primary: "#0a3d2e" },
     linking: { protocol: `${PROTOCOL}-link/v1`,
       exports: [{ network: networkName, front_man: front, aliases: [networkName, front], url: networkName }],
       imports: [], link_updates: { mode: "browser-local" } },
@@ -188,6 +214,26 @@ export function checkConfig({ name, repoUrl, contact, email }) {
   }
   if (!/^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(email ?? "")) throw new Error("site.config.json: email is needed, a mail address such as desk@example.org");
   return { name, repoUrl, contact, email };
+}
+
+// The site's sign and name, the link to its first page: in the bar of every page, and in the bar of the working screen.
+const brand = (href, name) => `<a class="brand" href="${href}"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 1.5 1.5 10.4V22a.8.8 0 0 0 .8.8h19.4a.8.8 0 0 0 .8-.8V10.4z"/><path class="tick" d="m7.2 14.6 3.4 3.4 6.4-7"/></svg>${name}</a>`;
+
+// The bar at the top of every page. On the first one, also what the assistant runs on now, one of three lines by body[data-key]
+// (js/access.js), and the way to its settings (js/face.js).
+function topbar(file) {
+  const up = { "verify/index.html": "../", "404.html": "/" }[file] ?? "";
+  const links = [["about.html", "How it works"], ["price-list.html", "For contractors"], ["verify/", "Check a receipt"]]
+    .map(([href, words]) => `<a href="${up}${href}"${file.replace(/index\.html$/, "") === href ? ' aria-current="page"' : ""}>${words}</a>`);
+  const assistant = `
+    <p class="live"><span data-for="trial">AI model ready: ${MODEL_LABEL}. No API key needed.</span><span data-for="set">Your AI provider is connected.</span><span data-for="needed">No AI model connected yet.</span></p>
+    <button type="button" id="top-settings">AI model settings</button>`;
+  return `<header class="topbar">
+  <div class="wrap topbar-in">
+    ${brand(up || "./", "%NAME%")}
+    <nav class="topnav" aria-label="%NAME%">${links.join("")}</nav>${file === "index.html" ? assistant : ""}
+  </div>
+</header>`;
 }
 
 // The list above the board: the owner's side, which is this site, and the site of every contractor
@@ -249,17 +295,30 @@ function trialTexts(name, trial) {
 function receiptWords(name) {
   return "<li>A receipt holds the address, the violation, the offers within your limit, or no dearer than the one you took, the tenant's yes and no, and the picked visit — no names or phone numbers. "
     + "It leaves your limit out, but shows that the limit is at least the dearest price on it. "
-    + `${name} does not store it. The contractor you book gets its hash, and of what is on it only what step 3 sends. `
+    + `${name} does not store it. The contractor you book gets its hash, and of what is on it only what a booking sends. `
     + "The assistant can read it, like the rest of the main page's data.</li>\n"
     + "      <li>The booking that the contractor's site signs holds the visit, the price, the license number, the address, the apartment, the violation's number and the receipt's hash — no names or phone numbers. "
     + "Check this receipt opens the check page with the receipt and the booking in the part of its address that a browser does not send to any server.</li>";
 }
 
-// The first sentence of the rules of every agent this page runs (its own network's and its
-// partners'), as the runtime puts them at the start of the system message: the trial model
+// The contractor template's js/offers.js, filled in as the build of a contractor's site fills it (fill in parties/build.mjs),
+// with no line on its price list: the page puts in the ones that the visitor types.
+async function visitorOffers() {
+  const { name, trade, borough, correctBy } = offerAction(VISITOR);
+  const values = { offerAction: name, offerTrade: trade, offerBorough: borough, offerCorrectBy: correctBy, maxOrder: String(MAX_ORDER),
+    tradesJson: "[]", tradeNamesJson: "{}", tradeHelpJson: '""', boroughsJson: JSON.stringify(VISITOR.boroughs) };
+  const text = await readFile(path.join(ROOT, "parties", "templates", "contractor", "public", "js", "offers.js"), "utf8");
+  return text.replace(/\{\{(\w+)\}\}/g, (_, key) => {
+    if (!(key in values)) throw new Error(`The contractor template's js/offers.js: no value for {{${key}}}`);
+    return values[key];
+  });
+}
+
+// The first sentence of the rules of every agent this page runs (its own network's, that of a visitor's own price list and
+// its partners'), as the runtime puts them at the start of the system message: the trial model
 // answers only these agents.
 async function agentStarts(net) {
-  const nets = [net];
+  const nets = [net, contractorNetwork(VISITOR)];
   for (const id of (await readdir(path.join(ROOT, "parties", "sites"))).sort()) {
     const party = JSON.parse(await readFile(path.join(ROOT, "parties", "sites", id, "party.json"), "utf8"));
     const { network: partyNetwork } = await import(pathToFileURL(path.join(ROOT, "parties", "templates", party.role, "network.mjs")).href);

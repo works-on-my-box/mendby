@@ -2,23 +2,27 @@
 // owner's choices (choices.mjs): a page of its own, a step with every card answered as it comes, the page loaded again.
 import { pressPlan } from "./press-plan.mjs";
 
-const CARD = "[data-party] .consent, [data-party] .window-card";
+// In the row of its partner, or in the place of the decision on the working screen; data-asks: whose card it is.
+const CARD = "#board .consent, #board .window-card";
 export const plain = (text) => String(text ?? "").replaceAll("\u00a0", " ").replace(/\s+/g, " ").trim();
 // Until nothing runs on the board, live or in the example, and nothing starts by itself. Not page.waitForFunction: it takes the
 // promise of an async function for a yes and waits for nothing.
 export async function idle(page, { timeout = 45_000 } = {}) {
   for (let quiet = 0, from = Date.now(); quiet < 3;) {
     if (Date.now() > from + timeout) throw new Error(`the board was still busy after ${timeout / 1000} seconds`);
-    quiet = await page.evaluate(async () => { const { Board } = await import("/js/board.js"); return !Board.liveBusy && !Board.example?.busy; }) ? quiet + 1 : 0;
+    // A run that the page leads (js/guide.js) is at rest while its card waits for the visitor.
+    quiet = await page.evaluate(async () => { const { Board } = await import("/js/board.js"); return (!Board.liveBusy && !Board.example?.busy) || Boolean(document.body.dataset.guide && document.querySelector("#board .consent")); }) ? quiet + 1 : 0;
     await page.waitForTimeout(100);
   }
 }
 // Every offer is over the owner's limit, as at the start of the example run: the board has said which limit helps, and its
 // button gives that one. Then the tenant's door can be asked about.
 export async function raiseLimit(page) {
-  await page.locator("#board-result .choice", { hasText: "Set limit to $" }).first().click();
+  await page.locator("#board .choice", { hasText: "Set limit to $" }).first().click();
   await page.waitForFunction(() => !document.querySelector('#board [data-step="2"]').disabled, null, { timeout: 15_000 });
 }
+// What stands folded under the visit: about the booking, after the visit, the receipt.
+export const unfold = (page) => page.evaluate(() => { for (const el of document.querySelectorAll("#folds > details, #how-read, #how-read details")) el.open = true; });
 export const noError = (errors) => [`no page error (${errors.join("; ")})`, !errors.length];
 
 // h: what run.mjs has: the main site's address, the browser, the scripted model, its watch on the pages' policy.
@@ -79,10 +83,12 @@ export function byHand({ MAIN, MODEL, router, browser, watchPolicy }) {
   // how: "enter" presses Enter in the limit's field; onCard(seen): before the answer.
   async function step(page, n, { how = "click", onCard = null, answer = "allow" } = {}) {
     await page.evaluate(() => { window.inChat = []; });
+    // In the example run the page presses steps 1 and 2 itself (js/guide.js), and their buttons are not there.
+    const led = n < 3 && await page.evaluate(() => document.body.dataset.guide === "leads");
     if (how === "enter") {
       await page.focus("#owner-limit");
       await page.keyboard.press("Enter");
-    } else await page.click(`[data-step="${n}"]`);
+    } else if (!led) await page.click(`[data-step="${n}"]`);
     const cards = [];
     const from = Date.now();
     while (Date.now() < from + 45_000) {
@@ -91,7 +97,7 @@ export function byHand({ MAIN, MODEL, router, browser, watchPolicy }) {
         await page.waitForTimeout(120);
         const seen = await card.evaluate((el) => {
           const box = (x) => { const { top, bottom } = x.getBoundingClientRect(); return { top: Math.round(top), bottom: Math.round(bottom) }; };
-          return { party: el.closest("[data-party]").dataset.party, kind: el.matches(".consent") ? "card" : "window", card: box(el), buttons: [...el.querySelectorAll("button")].map(box), height: innerHeight,
+          return { party: el.dataset.asks, dock: Boolean(el.closest("#dock")), kind: el.matches(".consent") ? "card" : "window", card: box(el), buttons: [...el.querySelectorAll("button")].map(box), height: innerHeight,
             focused: el.contains(document.activeElement) };
         });
         await onCard?.(seen);

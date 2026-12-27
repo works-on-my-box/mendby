@@ -337,9 +337,60 @@ test("the assistant's read of an address says why no visit is planned, in the pa
   assert.deepEqual(r.counts, { total: 18, planable: 6, overdue: 8, ownerReported: 7 });
 });
 
+// A record as the copy has it, looked at on TODAY, and the line on what a missed date can cost that its card has, or null.
+const SECTION = { door: "§ 27-2005, 27-2007, 27-2041.1 HMC: REPLACE OR REPAIR THE SELF-CLOSING DOORS THAT IS MISSING OR DEFECTIVE IN THE ENTRANCE", device: "§ 27-2005, 2007 ADM CODE REMOVE DEVICE PREVENTING DOOR FROM BEING SELF-CLOSING HOOK AND EYE AT VESTIBULE DOOR",
+  heat: "§ 27-2029 ADM CODE PROVIDE AN ADEQUATE SUPPLY OF HEAT FOR THE APARTMENT", water: "§ 27-2031 ADM CODE PROVIDE HOT WATER AT ALL HOT WATER FIXTURES", system: "§ 27-2028, 2032 ADM CODE PROVIDE AN ADEQUATE SUPPLY OF HEAT FROM AN APPROVED CENTRAL HEATING SYSTEM",
+  boilerRoom: "§ 27-2033 ADM CODE PROVIDE READY ACCESS TO BUILDINGS HEATING SYSTEM DOOR LOCKED AT BOILER ROOM", scalding: "§ 27-2005 ADM CODE & 309 M/D LAW ABATE THE NUISANCE CONSISTING OF HOT WATER EXCEEDING THE MAXIMUM TEMPERATURE OF 130 DEGREES",
+  lead: "§ 27-2056.6 ADM CODE - CORRECT THE LEAD-BASED PAINT HAZARD - PAINT THAT TESTED POSITIVE FOR LEAD CONTENT", leadRecords: "§ 27-2056.7 ADM CODE: CORRECT FAILURE TO PROVIDE TO THE DEPARTMENT WITHIN 45 DAYS OF DEMAND ALL RECORDS",
+  leadVacant: "§ 27-2056.7, 27-2056.17 AND 27-2056.8 ADM CODE - CERTIFY COMPLIANCE WITH LEAD-BASED PAINT HAZARD CONTROL REQUIREMENTS DURING PERIOD OF UNIT VACANCY", registration: "§ 27-2098 ADM CODE FILE WITH THIS DEPARTMENT A REGISTRATION STATEMENT FOR BUILDING.",
+  plaster: "§ 27-2005 ADM CODE REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR THE CEILING" };
+const record = (letter, novdescription, more = {}) => describeViolation({ violationid: "1", class: letter, apartment: "4B", novdescription, novissueddate: "2026-12-02", originalcorrectbydate: "2027-01-06",
+  originalcertifybydate: "2027-01-20", currentstatus: "NOV SENT OUT", currentstatusdate: "2026-12-02", certifieddate: "", ordernumber: "508", ...more }, TODAY, dicts);
+const cardLine = (v) => violationWords(v, { today: TODAY, dicts, officialUrl: HOUSE_PAGE }).penalty;
+const COURT = "Housing Court may set a civil penalty:";
+
+test("the card of a violation: what a missed date can cost, in one line with the link to the city's page; past the date, by how many days", async () => {
+  for (const [letter, amounts] of [["A", "$50–$150 plus $25 a day"], ["B", "$75–$500 plus $25–$125 a day"], ["C", "$150–$1,200 plus $50–$1,200 a day"]]) {
+    assert.deepEqual(cardLine(record(letter, SECTION.plaster)), { text: `If late, ${COURT} ${amounts}`, links: { "civil penalty": CITY_PAGES.penalties } }, letter);
+    assert.equal(cardLine(record(letter, SECTION.plaster, { originalcorrectbydate: "2026-12-12" })).text, `12 days late. ${COURT} ${amounts}`);
+    // The board and the chat have the same words and, but for class C, whose amounts go by the size of the building, the same amounts.
+    assert.ok(missedDateCost(letter).text.includes(`${COURT.slice(0, -1)}. For class ${letter}: `));
+    if (letter !== "C") assert.ok(missedDateCost(letter).text.includes(amounts));
+  }
+  assert.equal(cardLine(record("B", SECTION.plaster, { originalcorrectbydate: "2026-12-23" })).text, `1 day late. ${COURT} $75–$500 plus $25–$125 a day`);
+  assert.match(cardLine(record("B", SECTION.plaster, { originalcorrectbydate: TODAY })).text, /^If late, /);
+  // A date the city has moved counts, not the first one.
+  assert.match(cardLine(record("B", SECTION.plaster, { originalcorrectbydate: "2026-12-12", newcorrectbydate: "2027-01-12" })).text, /^If late, /);
+});
+
+test("the card of a violation: the rows of class C with amounts of their own, and no line where the city's table has none for it", () => {
+  const amounts = (letter, text, more) => cardLine(record(letter, text, more))?.text.split(`${COURT} `)[1] ?? null;
+  for (const [text, own] of [[SECTION.door, "$250–$500 plus $250 a day"], [SECTION.device, "$250–$500 plus $250 a day"], [`${SECTION.door} TO BOILER ROOM, HOT WATER HEATER`, "$250–$500 plus $250 a day"], [SECTION.lead, "$250 a day, up to $10,000"],
+    [SECTION.heat, "$350–$1,500 a day"], [SECTION.water, "$350–$1,500 a day"], [SECTION.system, "$350–$1,500 a day"]]) assert.equal(amounts("C", text), own, text);
+  // The city gives these the day of other class C violations, and not "no time" as for heat and hot water.
+  for (const text of [SECTION.boilerRoom, SECTION.scalding]) assert.equal(amounts("C", text), "$150–$1,200 plus $50–$1,200 a day", text);
+  // A self-closing door of class B is a violation of class B.
+  assert.equal(amounts("B", SECTION.door), "$75–$500 plus $25–$125 a day");
+  for (const [letter, text, more] of [["C", SECTION.leadRecords], ["C", SECTION.leadVacant], ["B", SECTION.leadVacant], ["A", SECTION.registration], ["I", SECTION.plaster],
+    ["B", SECTION.plaster, { novissueddate: "2023-12-07" }], ["B", SECTION.plaster, { novissueddate: "" }], ["B", SECTION.plaster, { novissueddate: undefined }]]) assert.equal(amounts(letter, text, more), null, `${letter} ${text} ${JSON.stringify(more)}`);
+  assert.notEqual(amounts("B", SECTION.plaster, { novissueddate: "2023-12-08" }), null);
+});
+
+test("the card of a violation the owner has reported corrected has no line on a penalty, unless the city has found it not corrected since; nor has an order to vacate", async () => {
+  const all = { ...await cards() };
+  const said = Object.fromEntries(Object.values(all).map((v) => [v.id, v.words.penalty?.text.split(". ")[0].split(",")[0] ?? null]));
+  assert.deepEqual(said, { 1001: null, 1002: "27 days late", 1003: null, 1004: "If late", 1005: "7 days late", 1006: "If late", 1007: null, 1008: null, 1009: "If late", 1010: "1 day late", 1011: "If late",
+    1012: "28 days late", 1013: null, 1014: null, 1015: null, 1016: "If late", 1017: null, 1018: null, 2001: null, 2002: "If late" });
+  // A copy that cannot say whether the owner has reported says nothing of a penalty where the status does not tell.
+  assert.equal(Object.values(await cards({ fields: false })).find((v) => v.id === "1005").words.penalty, null);
+});
+
 test("what a missed date can cost, by class, with the city's page it is read from", () => {
   const start = "If a violation is not corrected and reported in time, Housing Court may set a civil penalty.";
-  const end = "(HPD, Penalties and Fees, read on Dec 24, 2026)";
+  const end = "(HPD, Penalties and Fees, read on Dec 27, 2026)";
+  // On the board, of the violation itself: a self-closing door has its own amounts, as on its card.
+  assert.equal(missedDateCost(record("C", SECTION.door)).text, `${start} For class C: $250–$500 plus $250 a day for a self-closing door. ${end}`);
+  for (const letter of ["A", "B", "C"]) assert.deepEqual(missedDateCost(record(letter, SECTION.plaster)), missedDateCost(letter));
   assert.equal(missedDateCost("A").text, `${start} For class A: $50–$150 plus $25 a day. ${end}`);
   assert.equal(missedDateCost("B").text, `${start} For class B: $75–$500 plus $25–$125 a day. ${end}`);
   assert.equal(missedDateCost("C").text, `${start} For class C: from $150–$750 plus $50–$150 a day in a building of five homes or fewer, to $150–$1,200 plus $150–$1,200 a day in a larger one; `

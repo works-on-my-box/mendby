@@ -24,6 +24,8 @@ import { startRouter, MODEL } from "./scripted-router.mjs";
 import { buildSides } from "./sides.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// What the board says of the visit: its scene, or its own lines.
+const VISIT = "#now:not([hidden]), #board-result";
 const args = process.argv.slice(2);
 const option = (flag, fallback) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : fallback);
 const OUT = path.resolve(option("--out", path.join(ROOT, "dist/shots")));
@@ -210,11 +212,11 @@ async function step(page, n, { answer = "allow", onCard = null, onWindow = null,
   await page.click(`[data-step="${n}"]`);
   const until = Date.now() + waitMs;
   while (Date.now() < until) {
-    for (const card of await page.locator("[data-party] .consent").all()) {
+    for (const card of await page.locator("#board .consent").all()) {
       if (onCard) { await onCard(); onCard = null; }
       await card.locator(`button[data-d="${answer}"]`).click();
     }
-    for (const open of await page.locator("[data-party] [data-open-window]").all()) {
+    for (const open of await page.locator("#board [data-open-window]").all()) {
       if (onWindow) { await onWindow(); onWindow = null; }
       await open.click();
     }
@@ -231,15 +233,17 @@ async function step(page, n, { answer = "allow", onCard = null, onWindow = null,
 }
 
 // One step of the example run, the visitor allowing every card; onCard runs once, at the first card.
+// The page leads through it and presses steps 1 and 2 itself (js/guide.js).
 async function exampleStep(page, n, onCard = null) {
-  await page.click(`[data-step="${n}"]`);
+  if (n === 3) await page.click(`[data-step="${n}"]`);
+  await page.waitForSelector("#board .consent", { timeout: 15_000 });
   const until = Date.now() + 30_000;
   while (Date.now() < until) {
-    for (const card of await page.locator("[data-party] .consent").all()) {
+    for (const card of await page.locator("#board .consent").all()) {
       if (onCard) { await onCard(); onCard = null; }
       await card.locator('button[data-d="allow"]').click();
     }
-    if (!await examplePlaying(page) && !await page.locator("[data-party] .consent").count()) break;
+    if (!await examplePlaying(page) && !await page.locator("#board .consent").count()) break;
     await page.waitForTimeout(100);
   }
   await page.waitForTimeout(300);
@@ -291,18 +295,18 @@ const FLOWS = {
       }
     });
     await shot(page, "board", width, { focus: phone ? "#board" : null, board: true });
-    const card = (screen) => () => shot(page, screen, width, { focus: "[data-party] .consent", block: "center", board: true });
+    const card = (screen) => () => shot(page, screen, width, { focus: "#board .consent", block: "center", board: true });
     await step(page, 1, { onCard: card("consent") });
     await shot(page, "offers", width, { focus: '[data-row="contractors"]', board: true });
     await step(page, 2, { onCard: card("consent-tenant") });
     await shot(page, "tenant", width, { focus: '[data-row="tenant"]', board: true });
     await step(page, 3, { onCard: card("consent-book"), onWindow: () => shot(page, "window-card", width, { focus: ".window-card", block: "center", board: true }) });
     await page.waitForSelector("#board[data-booked]:not([data-booked=''])", { timeout: 20_000 });
-    await shot(page, "booked", width, { focus: "#board-result", block: "center", board: true });
+    await shot(page, "booked", width, { focus: VISIT, block: "center", board: true });
     // The receipt with its Details open: the whole hash and the download.
     if (want("receipt")) {
-      await page.locator("#board-result .receipt-details > summary").click();
-      await shot(page, "receipt", width, { focus: "#board-result", block: "center", board: true });
+      await page.click("#receipt-details > summary");
+      await shot(page, "receipt", width, { focus: "#receipt-details", block: "center", board: true });
     }
     // The chat, opened by the visitor after the booking: each step's message by its name, the
     // first one's exact text open.
@@ -330,7 +334,7 @@ const FLOWS = {
     const { context, page, width } = await open(size);
     await plan(page, 150);
     await step(page, 1);
-    await shot(page, "no-agreement", width, { focus: "#board-result", block: "center", board: true });
+    await shot(page, "no-agreement", width, { focus: VISIT, block: "center", board: true });
     await context.close();
   },
   // No key saved and no trial model: the panel at the top of the board leads to a provider and
@@ -351,8 +355,8 @@ const FLOWS = {
     await page.waitForSelector("#recorded-run:not([hidden])");
     await page.waitForTimeout(300);
     await shot(page, "example", width, { focus: "#board", board: true });
-    await exampleStep(page, 1, () => shot(page, "example-consent", width, { focus: "[data-party] .consent", block: "center", board: true }));
-    await shot(page, "example-offers", width, { focus: "#board-result", block: "center", board: true });
+    await exampleStep(page, 1, () => shot(page, "example-consent", width, { focus: "#board .consent", block: "center", board: true }));
+    await shot(page, "example-offers", width, { focus: VISIT, block: "center", board: true });
     await raiseLimit(page);
     await exampleStep(page, 2);
     // Below the price, and back: once the visit is booked, the limit stays.
@@ -364,15 +368,18 @@ const FLOWS = {
     const limit = await page.inputValue("#owner-limit-range");
     await slide("100");
     await page.waitForTimeout(500);
-    await shot(page, "example-no-agreement", width, { focus: "#board-result", block: "center", board: true });
+    await shot(page, "example-no-agreement", width, { focus: VISIT, block: "center", board: true });
     await slide(limit);
     await page.waitForTimeout(500);
     await exampleStep(page, 3);
+    await shot(page, "example-booked", width, { focus: VISIT, block: "center", board: true });
+    // Once it has shown the booking the window stands under "About this booking".
+    await page.click("#about-booking > summary");
     await shot(page, "example-window", width, { focus: ".example-window", block: "center", board: true });
-    await shot(page, "example-booked", width, { focus: "#board-result", block: "center", board: true });
     if (want("verify")) {
       const tab = context.waitForEvent("page");
-      await page.click("#board-result .check-receipt");
+      await page.click("#receipt-details > summary");
+      await page.click("#board .check-receipt");
       const check = await tab;
       await check.waitForFunction(() => document.querySelector("#verdict")?.textContent, null, { timeout: 15_000 });
       await shot(check, "verify", width);
@@ -587,19 +594,19 @@ const FLOWS = {
       await tabTo((at) => at.text === "See an example run");
       await page.keyboard.press("Enter");
       await page.waitForSelector("#recorded-run:not([hidden])");
-      await page.waitForTimeout(300);
-      await note("the example opens");
-      await tabTo((at) => at.name === "Exit", 3);
-      await tabTo((at) => at.name === "Run it live", 3);
       for (const [n, cards] of [[1, await contractorCards(page)], [2, 1], [3, 1]]) {
-        // Every price is over the limit that the run began with: the button of the one that helps comes before step 2.
+        // The page leads through the recording and presses steps 1 and 2 itself (js/guide.js). Every price is over the limit that the
+        // run began with: the button of the one that helps comes before step 2.
         if (n === 2) {
+          await page.waitForFunction(() => document.body.dataset.press === "limit", null, { timeout: 10_000 });
+          await page.waitForTimeout(200);
           if (!(await note("the offers")).text.startsWith("Set limit to $")) await tabTo((at) => at.text.startsWith("Set limit to $"), 15);
           await page.keyboard.press("Enter");
-          await page.waitForTimeout(500);
         }
-        if ((await note(`before step ${n}`)).name !== `step ${n}`) await tabTo((at) => at.name === `step ${n}`, 15);
-        await page.keyboard.press("Enter");
+        if (n === 3) {
+          if ((await note("before step 3")).name !== "step 3") await tabTo((at) => at.name === "step 3", 15);
+          await page.keyboard.press("Enter");
+        }
         for (let c = 0; c < cards; c++) {
           await page.waitForFunction(() => document.activeElement.classList.contains("consent-title"), null, { timeout: 10_000 });
           await note("a card opens");
@@ -610,11 +617,83 @@ const FLOWS = {
         await page.waitForTimeout(200);
         await note(`step ${n} done`);
       }
-      await tabTo((at) => at.text === "Check this receipt", 10);
+      // The receipt is folded under the booking, after the sites' lines.
+      await tabTo((at) => at.text === "Receipt and details", 14);
+      await page.keyboard.press("Enter");
+      await tabTo((at) => at.text === "Check this receipt", 4);
+      // The way out of the recording is in the bar over it.
+      await page.focus("#run-bar .brand");
+      await tabTo((at) => at.text === "Leave the example", 5);
     } finally {
       await writeFile(path.join(OUT, "keyboard-example.json"), JSON.stringify(log, null, 1));
       await context.close();
     }
+  },
+  // The example order on the working screen, from the main button of the first screen: live on the site's trial model, the page leads
+  // (js/guide.js) and the visitor presses what is a decision. And the recording that plays by itself, at its first card.
+  async desk(size) {
+    await onTrialSite(async () => {
+      const { context, page, width } = await open(size, { key: "none" });
+      // Larkspur's assistant takes its time, as a real one does: its sheet is seen while it reads.
+      await router.control({ scenario: `shots-desk-${width}`, tag: null, slow: { "Sample Larkspur Repairs": 1500 } });
+      bookInWindow(context, width);
+      const press = (what) => page.waitForFunction((w) => document.body.dataset.press === w, what, { timeout: 30_000 });
+      const taken = (screen) => shot(page, screen, width);
+      const allow = (d) => page.locator(`#board .consent [data-d="${d}"]`).first().click();
+      await ready(page);
+      await shot(page, "first-live", width);
+      await page.click("#run-order");
+      await page.waitForSelector("#board:not([hidden])");
+      await taken("desk-start");
+      await press("card");
+      await taken("desk-card");
+      await allow("all");
+      await page.waitForSelector("#board [data-asking]");
+      await taken("desk-reading");
+      await press("limit");
+      await taken("desk-answers");
+      await raiseLimit(page);
+      await press("card");
+      await taken("desk-tenant");
+      await allow("allow");
+      await press("confirm");
+      await taken("desk-visit");
+      await page.click('[data-step="3"]');
+      await press("card");
+      await taken("desk-contractor");
+      await allow("allow");
+      await press("window");
+      await taken("desk-window");
+      await page.click("#board [data-open-window]");
+      await page.waitForSelector("#board[data-booked]:not([data-booked=''])", { timeout: 20_000 });
+      await page.waitForTimeout(400);
+      await taken("desk-booked");
+      await context.close();
+      const recording = await open(size, { key: "none" });
+      await ready(recording.page);
+      await recording.page.click("#watch-recording");
+      await recording.page.waitForSelector("#board .consent");
+      await shot(recording.page, "desk-recording", width);
+      await recording.context.close();
+    });
+  },
+  // The page for a price list of the visitor's own: as it opens, with a line that is not in order, and with an answer.
+  async "price-list"(size) {
+    const { context, page, width } = await open(size);
+    const answered = () => page.waitForSelector("#pl-answer[data-tone]:not([data-tone=''], [data-tone=wait])", { timeout: 30_000 });
+    await page.goto(`${MAIN}/price-list.html`);
+    await page.waitForSelector("body[data-ready]");
+    await shot(page, "price-list", width);
+    await page.locator("#pl-lines [name=usd]").first().fill("");
+    await page.click("#pl-read");
+    await answered();
+    await shot(page, "price-list-line", width, { focus: "#pl-lines" });
+    await page.locator("#pl-lines [name=name]").first().fill("Cabinets");
+    await page.locator("#pl-lines [name=usd]").first().fill("180");
+    await page.click("#pl-read");
+    await answered();
+    await shot(page, "price-list-read", width, { focus: "#pl-answer", block: "center" });
+    await context.close();
   },
   // The about page: how it works, real and sample, privacy, for contractors; and its foot.
   async about(size) {
@@ -654,6 +733,7 @@ const FLOWS = {
 const names = { first: ["first"], steps: ["building", "building-next-step", "board", "consent", "offers", "consent-tenant", "tenant", "consent-book", "window-card", "window", "booked", "receipt", "chat-steps"],
   "not-found": ["not-found-outside", "not-found-none", "not-found-unparsed"], running: ["running", "provider-silent"],
   parties: ["party-larkspur", "party-tamarack", "party-thriftwell", "party-tenant-door"], keyboard: ["keyboard"], trial: ["trial", "trial-step"],
+  desk: ["first-live", "desk-start", "desk-card", "desk-reading", "desk-answers", "desk-tenant", "desk-visit", "desk-contractor", "desk-window", "desk-booked", "desk-recording"], "price-list": ["price-list", "price-list-line", "price-list-read"],
   example: ["example", "example-consent", "example-offers", "example-window", "example-booked", "verify", "verify-details", "example-no-agreement"], "keyboard-example": ["keyboard-example"] };
 for (const [flow, run] of Object.entries(FLOWS)) {
   if (!(names[flow] ?? [flow]).some(want)) continue;

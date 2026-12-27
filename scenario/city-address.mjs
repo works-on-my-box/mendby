@@ -10,7 +10,7 @@ import { shortDate, shortStreet } from "../site/public/js/nyc-copy.js";
 const SERVICE = "https://geosearch.planninglabs.nyc/v2/search";
 const BUTTON = "#answer button[data-look-up]";
 const HPD = "https://hpdonline.nyc.gov/hpdonline/";
-const NOTE = "The button sends the address you typed, and nothing else, to New York City's address service (NYC GeoSearch).";
+const NOTE = "The button sends the address you typed, without the apartment, to New York City's address service (NYC GeoSearch), and nothing else.";
 const UNIT = /^\d{1,2}[A-Z]$/; // an apartment such as 4B
 
 const show = async (page, text) => {

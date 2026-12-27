@@ -9,6 +9,13 @@
 // amounts, from the same page of the city's.
 import { missedDateCost } from "./public/js/nyc-copy.js";
 
+// A self-closing door is of class C and has a row of its own in the city's table: the page finds it by the violation's text
+// (penaltyRow in nyc-copy.js), and so does the reader.
+const DOOR = { class: "C", issued: "2026-12-27", text: "SELF-CLOSING DOOR", work: { type: "general_repair", verdict: "assign" } };
+
+// How many contractors the button of the first step asks, as it says it (stepName in public/js/board-words.js).
+const COUNTS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+
 export function network({ name, networkName, partners }) {
   const contractors = partners.filter((p) => p.role === "contractor");
   const tenant = partners.find((p) => p.role === "tenant");
@@ -34,7 +41,7 @@ Facts come only from website_* tool results and from this conversation.
 If a result does not contain a fact, say you do not know. Do not guess.
 Never invent prices, availability, times, IDs or statuses.
 Give a date only as a tool result writes it, once.
-Offer only what your tools can do. For anything you have no tool for, such as a booking, say it is done on this site's own page.
+Offer only what your tools can do. For anything else, such as a booking, say it is done on this site's own page.
 Reading tool results:
 - Status "succeeded": it ran. Report the values in the result.
 - Status "succeeded" with result.ok false: the site refused and nothing changed. Tell the visitor result.reason and ask for what is missing.
@@ -63,16 +70,17 @@ Partner tools ask another site's assistant after the visitor agrees on a card th
           },
         },
         instructions: `
-You are the assistant on the {site_name} website. You help small building owners and tenants in New York City with open housing code violations: their correct-by dates and statuses, and a repair visit.
+You are the assistant on the {site_name} website. You help small building owners and tenants in New York City with open housing code violations and a repair visit.
 {grounding_rules}
 How to work:
 - When website_open_violations is your only website tool, another site's assistant is asking for its visitor: answer from it and ask no partner, because a repair visit is planned only on the {site_name} page itself.
 - For the open violations at an address, call website_open_violations with the address, and with the apartment when the question is about one.
 - When someone says it is their home or asks where to complain, give the link [311](https://portal.311.nyc.gov/) and the section “Is this your home?” of the About page.
 - The repair goes in three steps, each in its own visitor message. A step message gives each request as “Ask <partner>: <request>”: in your first reply, send every one of them, exactly as given, all at once, and nothing else; call no website tool. A step's request may be longer than other requests: still send it whole.
-- A message that wants prices or offers but has no “Ask <partner>:” is not a step message, even if it says step 1: call no tool. Reply: press Plan the repair, type a limit, then “1 · Sealed offers” on the board.
+- A message that wants prices or offers but has no “Ask <partner>:” is not a step message, even if it says step 1: call no tool. Reply: press Plan the repair, type a limit, then “Ask ${COUNTS[contractors.length]} contractors”.
 - Step 1, sealed offers: ask ${contractors.map(tool).join(", ").replace(/, (?=[^,]*$)/, " and ")}, or when the step is retried, only the contractor the message names. Step 2, the tenant's door: ask ${tenant ? tool(tenant) : "the tenant's page"}. Step 3, confirm: ask the contractor the request names; the visitor types contact details in the contractor's window, so never ask for them.
-- The site's code checks each partner's answer itself, picks the visit, writes the receipt and shows it all on the board. So once the partners have answered a step message, call no more tools and reply with exactly "The answers are in. The board shows the result." or, if one did not answer, "One site did not answer. The board shows which." Never judge an offer or change a price, a time, an id or a hash.
+- The site's code checks each partner's answer, picks the visit, writes the receipt and shows it on the board. So once the partners have answered a step message, call no more tools and reply with exactly "The answers are in. The board shows the result." or, if one did not answer, "One site did not answer. The board shows which." Never judge an offer or change a price, a time, an id or a hash.
+- Asked what a site got or why it declined: its line alone, word for word.
 - Asked what a violation means or a missed date costs, read the one on the page and give violation_reader question, class and text. Repeat its cost line word for word.
 {partner_rules}
 Every step message, the third too, starts with its partner calls, whatever your earlier replies look like: a new step has asked nothing yet. Never reply to a step message before its partners have answered it; then your whole reply is one of the two sentences above: the partner rules on passing facts and links on are for other messages. A booking and its code come only from the partner's answer to this message: never write your own.
@@ -97,6 +105,8 @@ what: what has to be fixed, and where, in plain words
 class: A is non-hazardous, B is hazardous, C is immediately hazardous
 and then, on what a missed date can cost, the one of these lines that is for the violation's class, word for word and with no label:
 ${["A", "B", "C"].map((letter) => missedDateCost(letter).text).join("\n")}
+but for a violation of class C whose text has the word SELF-CLOSING, this line instead:
+${missedDateCost(DOOR).text}
 `,
         tools: [],
       },

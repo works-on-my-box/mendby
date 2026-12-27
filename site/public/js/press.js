@@ -12,6 +12,9 @@ const onBoard = (el) => Boolean(el?.closest?.(BOARD));
 const CLICK_WAIT_MS = 500;
 // The longest any press holds the board, should the browser never say how it ended.
 const LONGEST_MS = 10_000;
+// A press again, and not one of something else: so soon after the first, and so near to it.
+const AGAIN_MS = 1000;
+const AGAIN_PX = 24;
 
 export const Press = {
   pointer: null,          // the id of the pointer that is down on the board; null: no press
@@ -69,6 +72,22 @@ export const Press = {
     // The browser's own click, once every listener of the page has had it.
     page.addEventListener("click", (ev) => { if (ev.isTrusted) this.end(); });
     for (const over of ["pointercancel", "dragstart", "contextmenu", "blur"]) page.addEventListener(over, () => this.end());
+    // A button that has done its work may be gone, and in its place stands a link to another site, or the button of the next scene, such as
+    // Book this visit where Allow was: a press too many on that spot opens nothing and decides nothing.
+    let last = null; // { at, x, y, button, card }; card: it was a button of a card
+    page.addEventListener("click", (ev) => {
+      if (!ev.isTrusted || !ev.detail) return; // a key has no spot
+      const button = ev.target.closest?.("button");
+      const other = button !== last?.button && ev.target.closest?.(last?.card ? 'a[target=_blank], .now-act [data-step="3"]' : "a[target=_blank]");
+      if (last && (ev.timeStamp - last.at >= AGAIN_MS || Math.hypot(ev.clientX - last.x, ev.clientY - last.y) >= AGAIN_PX)) last = null; // a press of something else
+      if (last && other) {
+        ev.preventDefault();
+        if (!button) return;
+        ev.stopImmediatePropagation();
+        last.at = ev.timeStamp;
+        this.end();
+      } else if (button && onBoard(ev.target)) last = { at: ev.timeStamp, x: ev.clientX, y: ev.clientY, button, card: Boolean(button.closest(".consent, .window-card")) };
+    }, true);
   },
 };
 

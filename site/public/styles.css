@@ -1,5 +1,6 @@
-/* The main site: a city utility. System fonts, one light theme, one accent colour; yes and no
-   also have their own colours, always next to the word. No pictures but the mark, no gradients or emoji. */
+/* The main site: how its parts are laid out, one light theme; yes and no have their own colours, always next to the word. Its
+   type, its colours, the bar at the top and the first screen are in face.css, which comes after this file and has the last word;
+   the values here are what is left without it. No photographs, no gradients or emoji. */
 :root {
   --ink: #121826;
   --muted: #4a5363;
@@ -45,36 +46,13 @@ h1, h2, h3 { line-height: 1.2; }
 
 .wrap { max-width: 1280px; margin: 0 auto; padding: 0 24px; }
 
-/* Top bar */
-.topbar { background: var(--surface); border-bottom: 1px solid var(--line); }
-.topbar-in { display: flex; align-items: center; gap: 14px; min-height: 56px; }
-.brand { flex: none; white-space: nowrap; font-weight: 800; font-size: 20px; color: var(--ink); text-decoration: none; letter-spacing: -0.01em; }
-.brand::before { content: ""; display: inline-block; width: 22px; height: 22px; margin-right: 8px; vertical-align: -4px; background: url("mark.svg") center / contain no-repeat; }
-.tagline { color: var(--muted); font-size: 14px; }
-
 /* Two columns: the building on the left, the board on the right; one column on a phone. */
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 28px; align-items: start; padding-top: 28px; padding-bottom: 24px; }
-/* A repair is planned (Board.place): the board has the main column, under the one violation it is for; the rest of the
-   list is folded. The assistant and the license check stay beside it, in a column that scrolls by itself, so that nothing
-   opened there moves the board. */
+/* A repair is planned (Board.place): the board has the main column, and the list is folded; how it stands there is desk.css's. */
 #plan-bar { margin: 22px 0 0; scroll-margin-top: 6px; }
 #plan-list { min-height: 36px; font-size: 15px; font-weight: 600; text-align: left; }
-body[data-plan="on"] #answer { margin-top: 4px; }
-body[data-plan="on"] #answer > :not(.violations), body[data-plan="on"] .violations > :not([data-on-board]),
-body[data-plan="on"] [data-on-board] :is(.v-action > button, .v-booked, .v-tenant) { display: none; }
-body[data-plan="on"] [data-on-board] .v-action { margin-top: 6px; }
-body[data-plan="on"] #board { margin-top: 10px; }
-/* The violation right over the board says all this. */
-body[data-plan="on"] #board[data-listed] :is(.bv-title, .bv-line, #board-violation .bv-text, #board-violation .bv-city) { display: none; }
-@media (min-width: 1024px) {
-  body[data-plan="on"] .layout { grid-template-columns: minmax(0, 1fr) 340px; }
-  body[data-plan="on"] .col-side { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; margin: 0 -8px; padding: 0 8px 4px; }
-}
 
-/* First screen */
-.page-title { grid-column: 1 / -1; font-size: 30px; margin: 0 0 -18px; letter-spacing: -0.015em; }
-/* What the copy has, by its own numbers: its line is kept free until main.js has them. */
-.copy-lead { grid-column: 1 / -1; min-height: 1.4em; margin: 0 0 -8px; font-size: 19px; line-height: 1.4; }
+/* The address; the first screen around it is face.css's */
 #search label { display: block; font-weight: 600; margin-bottom: 6px; }
 .search-row { display: flex; gap: 8px; }
 #q {
@@ -84,24 +62,12 @@ body[data-plan="on"] #board[data-listed] :is(.bv-title, .bv-line, #board-violati
 .examples { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 0; }
 .label { color: var(--muted); font-size: 14px; }
 button.chip {
-  min-height: 36px; padding: 6px 12px; border: 1px solid #8b94a3; border-radius: 6px;
+  min-height: 36px; padding: 6px 12px; border: 1px solid var(--edge); border-radius: 6px;
   background: var(--surface); color: var(--ink); font-size: 15px;
 }
 button.chip:hover { border-color: var(--accent); color: var(--accent); }
-/* The first screen's one order and three price lists, out of the recorded run; gone once a repair is planned. */
-.first-run { margin: 18px 0 0; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; font-size: 14.5px; line-height: 1.4; }
-.first-run h2 { margin: 0; font-size: 19px; }
-.first-run p { margin: 8px 0 0; }
-.first-run .fr-order { overflow-wrap: anywhere; }
-.first-run ul { margin: 8px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
-.first-run li { padding: 6px 0; border-bottom: 1px solid var(--line); }
-.first-run [data-read="declined"] { color: var(--no); }
-.first-run [data-read="declined"] b { color: var(--ink); }
-.first-run .fr-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
-.first-run .fr-small { font-size: 13px; color: var(--muted); }
-body[data-plan] .first-run { display: none; }
 .source { font-size: 13.5px; color: var(--muted); margin: 14px 0 0; max-width: 72ch; }
-.notice { margin: 12px 0 0; padding: 10px 14px; border-left: 4px solid var(--no); background: var(--no-bg); font-size: 14.5px; }
+#stale { margin: 0 0 14px; padding: 10px 14px; border-left: 4px solid var(--no); background: var(--no-bg); font-size: 14.5px; }
 
 /* The building and its violations */
 #answer { margin-top: 28px; scroll-margin-top: 12px; }
@@ -131,6 +97,14 @@ body[data-plan] .first-run { display: none; }
 .due { margin-left: auto; font-weight: 700; font-size: 15px; }
 .violation[data-overdue] .due { color: var(--no); }
 .moved { font-size: 13px; color: var(--muted); margin: 4px 0 0; }
+/* What a missed date can cost, under a violation's number: a line of its own; on a phone it goes on from the number, which leaves half a line free. */
+.v-penalty { display: block; }
+.v-dot { display: none; }
+.v-sum { color: var(--ink); font-weight: 700; }
+@media (max-width: 600px) {
+  .v-penalty, .v-dot { display: inline; }
+  .v-sum { font-weight: 400; }
+}
 .v-text { margin: 8px 0 10px; font-size: 14.5px; line-height: 1.45; }
 /* The city writes whole web addresses in some violations: one word, wider than a small phone. */
 .v-text, .bv-text { overflow-wrap: anywhere; }
@@ -167,32 +141,25 @@ body[data-plan] .first-run { display: none; }
 .sides ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .side {
   display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-height: 32px; padding: 4px 10px;
-  border: 1px solid #8b94a3; border-radius: 6px; background: var(--surface); color: var(--ink); text-decoration: none;
+  border: 1px solid var(--edge); border-radius: 6px; background: var(--surface); color: var(--ink); text-decoration: none;
 }
 .side b { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 .side .party-tag { margin-left: 0; }
 .side .new-tab { color: var(--muted); }
 a.side:hover { border-color: var(--accent); color: var(--accent); }
-.side[aria-current] { border-color: #b6c7da; background: var(--accent-weak); }
+.side[aria-current] { border-color: var(--accent-line); background: var(--accent-weak); }
 /* The way back from the page of a side leads here. */
 .sides:target .side[aria-current] { box-shadow: 0 0 0 3px var(--accent-weak); }
 @media (max-width: 600px) {
   .side { min-height: 40px; }
 }
 
-/* The board "three yes", and its place-holder before a violation is picked */
-#board, .board-empty { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
-#board h2, .board-empty h2 { font-size: 19px; margin: 0; }
-.empty-rows { list-style: none; padding: 0; margin: 14px 0; border-top: 1px solid var(--line); }
-.empty-rows li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.empty-rows span { color: var(--muted); font-size: 14px; text-align: right; }
-.board-empty p { margin: 0; }
-.board-empty .board-empty-sub { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
+/* The board "three yes" */
+#board { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
+#board h2 { font-size: 19px; margin: 0; }
 .board-head { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 #board-sub:empty { display: none; }
 #board-sub { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
-.board-empty .board-how { margin: 4px 0 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
-.board-empty .today { margin: 10px 0; padding: 8px 12px; border-radius: 6px; background: var(--accent-weak); font-size: 14px; line-height: 1.4; }
 #board-violation p { margin: 6px 0 0; }
 .bv-address { font-weight: 700; }
 .bv-line { font-size: 14px; }
@@ -202,11 +169,11 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 .bv-city .bv-text { display: block; overflow: visible; color: var(--ink); }
 /* What the assistant runs on: with no provider, a panel that leads on; on the trial model, a
    line that locks nothing. */
-.key-panel { margin: 8px 0 0; padding: 12px 14px; border-radius: 8px; background: var(--accent-weak); border: 1px solid #b6c7da; }
+.key-panel { margin: 8px 0 0; padding: 12px 14px; border-radius: 8px; background: var(--accent-weak); border: 1px solid var(--accent-line); }
 .key-panel p { margin: 0 0 10px; }
 .key-panel .kp-title { font-weight: 700; }
 .key-panel .kp-line { font-size: 14px; }
-.key-panel .kp-example { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 0; font-size: 13.5px; }
+.key-panel .kp-example { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 0; font-size: 14px; }
 .key-panel[data-state="trial"] { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding: 7px 12px; border-color: var(--line); border-radius: 6px; background: var(--surface); font-size: 13px; }
 .key-panel[data-state="trial"] .kp-title, .key-panel .kp-small { margin: 0; }
 .key-panel[data-state="trial"] .kp-title { font-weight: 400; }
@@ -215,23 +182,23 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 .key-panel .kp-own > summary { margin: 0; cursor: pointer; color: var(--accent); font-weight: 600; }
 .key-panel .kp-own[open] > summary { margin-bottom: 10px; }
 .key-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.key-actions button { min-height: 40px; font-size: 15px; padding: 0 14px; border-radius: 6px; border: 2px solid var(--accent); background: var(--accent); color: #fff; font-weight: 700; }
+.key-actions button { min-height: 40px; font-size: 15px; padding: 0 14px; border-radius: 6px; border: 2px solid var(--green-800); background: var(--green-800); color: #fff; font-weight: 700; }
 .key-actions button.link { min-height: 40px; border: 0; background: none; color: var(--accent); font-weight: 600; padding: 0 6px; }
 #board-result .trial-tail { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 .row { padding: 14px 0; border-bottom: 1px solid var(--line); }
-.row h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.row h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
 /* The limit and step 1 in one line: the number, then the button that sends it off. The label over the number is
    longer than its field, and reaches over the button. */
 .limit-line { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 10px; margin: 0; }
 .limit { display: grid; gap: 4px; width: 110px; white-space: nowrap; font-size: 14px; }
-#owner-limit { width: 110px; height: 42px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 6px; font: inherit; font-size: 16px; }
+#owner-limit { width: 110px; height: 48px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 6px; font: inherit; font-size: 16px; }
 /* While a step runs: the field read only, and why next to it. */
-#owner-limit[readonly] { border-color: #8b94a3; background: var(--wait-bg); }
-#owner-limit-why { flex: 1 1 88px; align-self: center; margin: 0; font-size: 12.5px; line-height: 1.3; color: var(--muted); }
+#owner-limit[readonly] { border-color: var(--edge); background: var(--wait-bg); }
+#owner-limit-why { flex: 1 1 88px; align-self: center; margin: 0; font-size: 13px; line-height: 1.3; color: var(--muted); }
 /* With no limit yet: what to type, on a line of its own under the field. */
 #owner-limit-why.under { flex-basis: 100%; }
 #owner-limit-why:empty { display: none; }
-#owner-status { margin: 8px 0 0; padding-left: 10px; border-left: 4px solid #9aa2ae; font-size: 14px; }
+#owner-status { margin: 8px 0 0; padding-left: 10px; border-left: 4px solid var(--edge); font-size: 14px; }
 .row[data-state="yes"] #owner-status { border-color: var(--yes); color: var(--yes); }
 .row[data-state="no"] #owner-status { border-color: var(--no); color: var(--no); }
 .party { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-top: 8px; }
@@ -239,9 +206,9 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 .party[data-state="yes"] { border-color: var(--yes); box-shadow: inset 4px 0 0 var(--yes); }
 .party-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .party-head a { font-size: 13px; }
-.party-tag { margin-left: 6px; padding: 0 5px; border: 1px solid #8b94a3; border-radius: 4px; font-size: 12px; font-weight: 400; color: var(--muted); }
+.party-tag { margin-left: 6px; padding: 0 5px; border: 1px solid var(--edge); border-radius: 4px; font-size: 13px; font-weight: 400; color: var(--muted); }
 .party-status {
-  margin-left: auto; padding: 2px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
+  margin-left: auto; padding: 2px 9px; border-radius: 999px; font-size: 13px; font-weight: 700;
   background: var(--wait-bg); color: var(--muted);
 }
 .party-status:empty { display: none; }
@@ -253,13 +220,16 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 .party-offer:empty, .party-note:empty, .consent-slot:empty { display: none; }
 .party-offer .price { font-size: 20px; font-weight: 800; }
 .windows { display: flex; flex-wrap: wrap; gap: 4px; }
-.windows .chip { padding: 1px 7px; border: 1px solid var(--line); border-radius: 4px; background: #f6f7f9; font-size: 12.5px; white-space: nowrap; }
+.windows .chip { padding: 1px 7px; border: 1px solid var(--line); border-radius: 4px; background: var(--soft); font-size: 13px; white-space: nowrap; }
 .windows s.chip { color: var(--muted); }
 .windows .answer-yes { border-color: var(--yes); color: var(--yes); background: var(--surface); }
 .windows .answer-no { color: var(--muted); }
 .windows .picked { background: var(--yes-bg); font-weight: 700; }
-.licence, .signed, .verdict, .detail { flex-basis: 100%; font-size: 12.5px; color: var(--muted); }
+.licence, .signed, .verdict, .detail { flex-basis: 100%; font-size: 13px; color: var(--muted); }
 .read-as { font-size: 14px; color: var(--ink); }
+/* Under an answer: in how many seconds it came, or which day the recording is of. */
+.s-took { margin: 4px 0 0; font-size: 13px; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.s-took:empty { display: none; }
 /* Under the contractors: what their assistants made of the city's order and, folded, the request they were all sent and what
    each one's assistant ran for it. */
 #one-order { margin: 10px 0 0; font-size: 14px; line-height: 1.4; }
@@ -268,6 +238,8 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 #systems p { margin: 6px 0 0; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
 .ran > span { display: inline-block; max-width: 100%; }
 .verdict { color: var(--no); font-size: 13px; }
+/* What the price list of a site that declined says itself about the order. */
+.party-offer .list-says { flex-basis: 100%; font-size: 13px; color: var(--ink); text-wrap: balance; }
 /* An offer that cannot be used: its price and the line it was read as, and under them why. */
 .party[data-state="no"] .read-as { flex-basis: auto; }
 /* The city's words, over the rows and under a picked visit, where the line they were read as stands next to them. */
@@ -277,22 +249,37 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 #board-result .compare * + p { margin-top: 6px; }
 .party-note { margin-top: 6px; font-size: 13px; color: var(--no); overflow-wrap: anywhere; }
 
-/* In the main column a row is a line of the board: whose yes it is on the left, the rest of it next to it. */
-@media (min-width: 760px) {
-  body[data-plan="on"] .board-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 18px; align-items: baseline; }
-  body[data-plan="on"] .board-head > :is(#board-sub, #board-cost) { grid-column: 1 / -1; }
-  body[data-plan="on"] .board-head > #board-violation { grid-area: 1 / 2; }
-  body[data-plan="on"] #board:not([data-listed]) .board-head { display: block; }
-  body[data-plan="on"] #board-violation .bv-address { margin: 0; }
-  body[data-plan="on"] .row { display: grid; grid-template-columns: 124px minmax(0, 1fr); column-gap: 16px; padding: 12px 0; }
-  body[data-plan="on"] .row > * { grid-column: 2; }
-  body[data-plan="on"] .row > h3 { grid-column: 1; grid-row: 1; margin: 10px 0 0; }
-  body[data-plan="on"] :is(.steps, #board-answers) { margin-left: 140px; }
-  body[data-plan="on"] .party-offer :is(.detail, .licence, .signed) { flex-basis: auto; }
-  body[data-plan="on"] .party-offer { gap: 2px 12px; margin-top: 4px; }
-}
-@media (min-width: 1200px) {
-  body[data-plan="on"] .limit { display: flex; align-items: center; gap: 10px; width: auto; }
+/* A live run (Run it live) on an example of the day, in place of the recorded violation. */
+#live-note { margin: 0 0 12px; padding: 8px 12px; border-radius: 6px; background: var(--accent-weak); font-size: 14px; line-height: 1.4; }
+/* The sentence on the yeses that a visit needs, read out, and the way to the example run. */
+#board-sub { display: flex; }
+#board-sub a { margin-left: auto; }
+
+/* A contractor's row is a sheet with its price list (.sheet in show.css): while its site is asked a light goes down the lines, in
+   place of the pulsing edge. */
+.party.sheet { margin-top: 10px; border-color: transparent; border-radius: 3px; }
+.party.sheet:first-child { margin-top: 0; }
+.party.sheet[data-asking] { border-color: transparent; animation: none; }
+.party.sheet[data-state="yes"] { border-color: var(--yes); }
+.sheet .windows .chip { background: rgb(255 255 255 / 0.55); border-color: rgb(20 32 27 / 0.2); }
+.sheet :is(.licence, .detail:not(.read-as), .party-head a), .wm-line { color: var(--ink); }
+.sheet .party-head a { order: 1; flex-basis: 100%; overflow-wrap: anywhere; }
+#board .sheet .party-offer { margin-top: 8px; }
+.sheet .party-offer .price { font-size: 22px; line-height: 1.1; }
+.s-lines:empty, .wm-line:empty, .sheet[data-card] .s-lines { display: none; }
+.wm-line { margin: 6px 0 0; font-size: 13px; line-height: 1.35; }
+#wm-order, #own-list { margin: 6px 0 0; font-size: 14px; line-height: 1.4; }
+/* On a folded board a contractor is a line of its sheet's colour, and what was made of its price list stands in that line. */
+#board[data-folded] :is(.s-lines, .s-reading, .s-took, .wm-line) { display: none; }
+.sheet .party-line { border-radius: 3px; }
+@media (hover: hover) { .sheet .party-line:hover { background: rgb(255 255 255 / 0.35); } }
+/* Once the contractors have answered, a sheet keeps the line that was picked, and the one in dots: of the others only the rules are
+   left, and where the sheets stand one under the other not even those. */
+.sheet[data-short] .s-lines li:not(.picked, .wm-pick) { height: 5px; padding: 0; }
+.sheet[data-short] .s-lines li:not(.picked, .wm-pick) span, .sheet[data-short] .s-lines li:not(.picked, .wm-pick)::before { display: none; }
+@media (max-width: 759px) {
+  .party.sheet { margin-top: 8px; padding-top: 7px; }
+  .sheet[data-short] .s-lines li:not(.picked, .wm-pick), .sheet[data-short="none"] .s-lines { display: none; }
 }
 
 /* With a visit picked (Board.foldBoard) the contractors and the tenant are a line each: a button, which opens what is
@@ -303,7 +290,7 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 }
 /* Under a pointer only: a finger leaves it on. It would cover the edge of a row with a yes. */
 @media (hover: hover) {
-  .party-line:hover { background: #f6f7f9; }
+  .party-line:hover { background: var(--soft); }
   .party[data-state="yes"] .party-line:hover { box-shadow: inset 4px 0 0 var(--yes); }
 }
 .party-line .party-tag { margin-left: 2px; white-space: nowrap; }
@@ -328,21 +315,28 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 .consent { margin-top: 10px; padding: 12px; border: 2px solid var(--accent); border-radius: 8px; background: var(--surface); }
 .consent-title { margin: 0; font-size: 15px; }
 .consent-gets { margin: 6px 0 0; font-size: 14px; }
-.consent-host { margin: 2px 0 8px; font: 12.5px/1.4 var(--mono); color: var(--muted); }
+.consent-host { margin: 2px 0 8px; font: 13px/1.4 var(--mono); color: var(--muted); }
 /* What a text of the open chat gives away, said before the visitor allows it. */
 .consent-tells { margin: 0 0 6px; font-size: 14px; font-weight: 700; color: var(--no); }
 .consent-tells + button { margin-top: 4px; }
-.consent-request { margin: 0 0 10px; padding: 6px 8px; border-radius: 4px; background: #f3f5f8; font-size: 13.5px; overflow-wrap: anywhere; }
+.consent-request { margin: 0 0 10px; padding: 6px 8px; border-radius: 4px; background: var(--soft); font-size: 13.5px; overflow-wrap: anywhere; }
 .consent-exact { margin: 0 0 10px; font-size: 13.5px; }
 .consent-exact .consent-request { margin: 6px 0 0; }
 .consent button { margin: 0 6px 6px 0; }
-.consent button[data-d="allow"] { background: var(--accent); color: #fff; }
+.consent button[data-d="allow"] { background: var(--green-800); border-color: var(--green-800); color: #fff; }
+/* On a card of the example run: that its Allow sends nothing. When that run plays by itself (Example.auto), the button it is about to press. */
+.consent-recording { margin: 0 0 8px; font-size: 13.5px; font-weight: 600; }
+#board button[data-pressed] { background: var(--green-900); border-color: var(--green-900); color: #fff; box-shadow: inset 0 3px 5px rgb(0 0 0 / 0.45); transform: translateY(1px); }
+/* Under the line on a model that did not answer: the way over to the recording (Board.offerRecording). */
+#board-message > .choice { display: block; margin: 8px 0 2px; }
+/* Where the screen has a place for the decision (#dock), the card is the only thing in it. */
+.dock-slot > :is(.consent, .window-card, .example-window) { margin-top: 0; }
 /* Step 3: the contractor's own window, asked on the board in the contractor's row. */
 .window-card { margin-top: 10px; padding: 12px; border: 2px solid var(--accent); border-radius: 8px; background: var(--surface); }
 .window-card .consent-title, .window-card .consent-gets { margin: 0 0 10px; }
 .window-card button {
   display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 6px;
-  border: 2px solid var(--accent); background: var(--accent); color: #fff; font-weight: 700; font-size: 15px;
+  border: 2px solid var(--green-800); background: var(--green-800); color: #fff; font-weight: 700; font-size: 15px;
 }
 /* A step's message in the chat: the step's name, the exact text folded under it. */
 #agent-app .ns-msg.user[data-step-message] b { display: block; }
@@ -353,33 +347,33 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 #agent-app .ns-msg.bot .step-own p { margin: 4px 0 0; font-size: 13px; }
 
 /* Under an answer of the open chat: that no partner was asked for it. */
-#agent-app .chat-note { margin: -6px 0 0; font-size: 12.5px; color: var(--muted); }
+#agent-app .chat-note { margin: -6px 0 0; font-size: 13px; color: var(--muted); }
 
 /* The page's model calls one by one, over the runtime's own list */
-#calls-table { width: 100%; margin: 8px 0 10px; border-collapse: collapse; font-size: 12px; line-height: 1.35; }
+#calls-table { width: 100%; margin: 8px 0 10px; border-collapse: collapse; font-size: 13px; line-height: 1.35; }
 #calls-table :is(th, td) { padding: 4px 6px 4px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 #calls-table :is(th, td):nth-child(n+3) { text-align: right; white-space: nowrap; }
 
 /* The three step buttons, the first one next to the limit; the next step is filled */
 .steps { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 14px 0 0; }
-#board .board-how, .steps-note, #board-calls { margin: 8px 0 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+#board .board-how, .steps-note, #board-calls { margin: 8px 0 0; font-size: 13px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
 .step {
-  min-height: 42px; padding: 6px 14px; border-radius: 6px; border: 2px solid var(--accent); text-align: left;
+  min-height: 48px; padding: 6px 14px; border-radius: 6px; border: 2px solid var(--accent); text-align: left;
   background: var(--surface); color: var(--accent); font-weight: 700; font-size: 15px; line-height: 1.2;
 }
 #board[data-next="1"] [data-step="1"]:enabled, #board[data-next="2"] [data-step="2"]:enabled, #board[data-next="3"] [data-step="3"]:enabled {
-  background: var(--accent); color: #fff;
+  background: var(--green-800); border-color: var(--green-800); color: #fff;
 }
-.step:disabled { background: var(--wait-bg); border-color: var(--wait-bg); color: #565e6c; }
+.step:disabled { background: var(--wait-bg); border-color: var(--wait-bg); color: var(--muted); }
 /* Pressed while a message runs: it stays down until it goes out (Board.keepPress). */
-#board .step[aria-pressed="true"]:enabled { background: #163a5a; border-color: #163a5a; color: #fff; box-shadow: inset 0 3px 6px rgb(0 0 0 / 0.5); }
+#board .step[aria-pressed="true"]:enabled { background: var(--green-900); border-color: var(--green-900); color: #fff; box-shadow: inset 0 3px 6px rgb(0 0 0 / 0.5); }
 /* A step that is done, and cannot be sent again: marked as such, not only greyed out. */
 #board[data-next="3"] [data-step="2"]:disabled, #board[data-next="done"] [data-step]:disabled {
   background: var(--yes-bg); border-color: var(--yes-bg); color: var(--yes);
 }
 #board[data-next="3"] [data-step="2"]:disabled::before, #board[data-next="done"] [data-step]:disabled::before { content: "\2713\00a0"; }
 /* A step this violation does not need (step 2 for the whole building): greyed out, never marked done. */
-#board .steps .step[data-skip]:disabled { background: var(--wait-bg); border-color: var(--wait-bg); color: #565e6c; }
+#board .steps .step[data-skip]:disabled { background: var(--wait-bg); border-color: var(--wait-bg); color: var(--muted); }
 #board .steps .step[data-skip]:disabled::before { content: none; }
 /* What the contractors' answers came to, right under the buttons. */
 #board-answers { margin: 0; padding-top: 10px; font-size: 14px; font-weight: 600; }
@@ -388,7 +382,7 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
    the partner being asked has a pulsing edge. It is under the steps with the line of the answers, and both
    stay at the foot of the window while their place is further down; not over a card that waits for the visitor. */
 #board-now[data-running] { position: sticky; bottom: 0; z-index: 1; padding-bottom: 8px; background: var(--surface); }
-#board:has(.consent, .window-card) #board-now { position: static; }
+#board[data-card] #board-now { position: static; }
 #board-activity { position: relative; overflow: hidden; margin: 12px 0 0; padding: 12px 12px 10px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent-weak); font-size: 14px; }
 #board-activity p { margin: 0; }
 /* What the page brings into sight does not touch the edge of the window. */
@@ -406,13 +400,13 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
   .party[data-asking] { animation: none; box-shadow: inset 4px 0 0 var(--accent); }
 }
 #board-message:empty, #board-result:empty { display: none; }
-#board-message { margin: 12px 0 0; padding: 10px 12px; border-left: 4px solid #9aa2ae; border-radius: 4px; background: #f6f7f9; font-size: 14px; overflow-wrap: anywhere; }
+#board-message { margin: 12px 0 0; padding: 10px 12px; border-left: 4px solid var(--edge); border-radius: 4px; background: var(--soft); font-size: 14px; overflow-wrap: anywhere; }
 #board-message[data-tone="refusal"] { border-color: var(--no); background: var(--no-bg); }
 #board-message[data-tone="wait"] { border-color: var(--accent); background: var(--accent-weak); }
 #board-result { margin: 12px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 6px; font-size: 14px; }
 #board-result[data-state="booked"], #board-result[data-state="picked"] { border-color: var(--yes); background: var(--yes-bg); }
 #board-result[data-state="no"] { border-color: var(--no); background: var(--no-bg); }
-#board-result .visit { margin: 2px 0 0; }
+#board-result .booked-visit { margin: 2px 0 0; }
 #board-result .also-fits, #board-result :is(.passed-over, .second-visit, .not-recorded, .choices, .late-cost, .on-the-way, .report) { margin: 6px 0 0; font-size: 13.5px; }
 #board-result .late-cost { color: var(--muted); }
 /* The owner's own choice under the result: another offer, a visit after the deadline, the way back. */
@@ -421,17 +415,17 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
   background: var(--surface); color: var(--accent); font-weight: 700; font-size: 14px;
 }
 .choice:hover:enabled { background: var(--accent-weak); }
-.choice:disabled { border-color: #8b94a3; color: #565e6c; }
+.choice:disabled { border-color: var(--edge); color: var(--muted); }
 /* Copy this job: the building's list on the page is another building's by now. */
 #board:not([data-listed]) .choice[data-job] { display: none; }
 #board-result .sandbox-tail { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 #board-result .why { margin-top: 6px; font-size: 13.5px; }
 #board-result .why p { margin: 4px 0 0; }
 .receipt { margin-top: 8px; font-size: 13px; color: var(--muted); }
-.receipt code { font: 12.5px/1.4 var(--mono); color: var(--ink); word-break: break-all; }
+.receipt code { font: 13px/1.4 var(--mono); color: var(--ink); word-break: break-all; }
 .receipt .copy {
   margin-left: 4px; padding: 1px 9px; border: 1px solid var(--accent); border-radius: 4px;
-  background: var(--surface); color: var(--accent); font-size: 12.5px; font-weight: 600;
+  background: var(--surface); color: var(--accent); font-size: 13px; font-weight: 600;
 }
 /* As small as the line it stands in, and for a finger as high as the other buttons. */
 .receipt .copy { position: relative; }
@@ -440,7 +434,7 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 .receipt-details p { margin: 4px 0 0; }
 #board-result summary, .consent-exact summary { cursor: pointer; color: var(--accent); font-weight: 600; }
 button.link { padding: 0; border: 0; background: none; color: var(--accent); text-decoration: underline; font-size: inherit; }
-.receipt .check-receipt { margin-left: 8px; font-size: 12.5px; font-weight: 600; }
+.receipt .check-receipt { margin-left: 8px; font-size: 13px; font-weight: 600; }
 
 /* The example run: a band over the board while it plays, the slider of the owner's limit, the
    contractor's window as it looked in the recorded run, and the mark on the recorded reference. */
@@ -451,22 +445,22 @@ body[data-example] .steps-note, body[data-example] #assistant-note-text { displa
 .example-band p { margin: 0; }
 .example-band .eb-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .example-band button { min-height: 40px; padding: 0 14px; border-radius: 6px; border: 2px solid var(--accent); background: var(--surface); color: var(--accent); font: inherit; font-size: 15px; font-weight: 700; }
-.example-band button[data-example-live] { background: var(--accent); color: #fff; }
-.example-tag { padding: 0 5px; border: 1px solid #8b94a3; border-radius: 4px; font-size: 12px; font-weight: 400; color: var(--muted); }
+.example-band button[data-example-live] { background: var(--green-800); border-color: var(--green-800); color: #fff; }
+.example-tag { padding: 0 5px; border: 1px solid var(--edge); border-radius: 4px; font-size: 13px; font-weight: 400; color: var(--muted); }
 .limit-range { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-size: 14px; }
 .limit-range input { flex: 1; min-width: 160px; max-width: 300px; accent-color: var(--accent); }
 .example-window { margin-top: 10px; }
 .example-window .ew-title { margin: 0 0 6px; font-size: 14px; font-weight: 700; }
-.ew-frame { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #f6f7f9; font-size: 13.5px; }
+.ew-frame { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); font-size: 13.5px; }
 .ew-frame p { margin: 0 0 8px; }
-.ew-frame .ew-host { margin-bottom: 4px; font: 12.5px/1.4 var(--mono); color: var(--muted); }
+.ew-frame .ew-host { margin-bottom: 4px; font: 13px/1.4 var(--mono); color: var(--muted); }
 .ew-frame .ew-heading { font-weight: 700; }
 .ew-frame dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0 0 8px; }
 .ew-frame dt { font-weight: 600; color: var(--muted); }
 .ew-frame dd { margin: 0; }
-.ew-frame code { font: 12.5px/1.4 var(--mono); }
+.ew-frame code { font: 13px/1.4 var(--mono); }
 .ew-fields { display: flex; flex-wrap: wrap; gap: 8px; }
-.ew-fields span { flex: 1; min-width: 120px; padding: 6px 8px; border: 1px solid #8b94a3; border-radius: 4px; background: var(--surface); color: var(--muted); }
+.ew-fields span { flex: 1; min-width: 120px; padding: 6px 8px; border: 1px solid var(--edge); border-radius: 4px; background: var(--surface); color: var(--muted); }
 .ew-frame .ew-done { margin: 0; font-weight: 600; }
 
 /* The assistant: status, settings and the folded chat, at the foot of the board */
@@ -478,10 +472,10 @@ body[data-plan] :is(.assistant-start, .assistant-note, .sides) { display: none; 
 body[data-plan="on"] #assistant { margin-top: 0; padding-top: 0; border-top: 0; }
 @media (max-width: 1023px) { body[data-plan="on"] #assistant { padding-top: 14px; border-top: 1px solid var(--line); } }
 #assistant-status { margin: 0; font-size: 14px; font-weight: 600; }
-#assistant-status::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: #9aa2ae; }
+#assistant-status::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--edge); }
 body[data-key="set"] #assistant-status::before, body[data-key="trial"] #assistant-status::before { background: var(--yes); }
 /* In the example run no model runs: the status is a calm line, never a call to connect one. */
-body[data-example] #assistant-status::before { background: #9aa2ae; }
+body[data-example] #assistant-status::before { background: var(--edge); }
 .assistant-note { margin: 6px 0 10px; font-size: 13px; color: var(--muted); }
 /* Read out, not shown: the provider line next to the settings (on screen the board's own line shows
    it), and that a link opens a new tab (on screen an arrow). */
@@ -519,7 +513,7 @@ body[data-example] #assistant-status::before { background: #9aa2ae; }
 .site-foot p { margin: 6px 0 0; }
 
 /* What a run on the board is made of, the samples, the model and its calls: said once, calmly, in a line, the rest folded under it. */
-#about-run { margin: 14px 0 0; padding: 7px 12px; border: 1px solid #b6c7da; border-radius: 6px; background: var(--accent-weak); font-size: 13px; }
+#about-run { margin: 14px 0 0; padding: 7px 12px; border: 1px solid var(--accent-line); border-radius: 6px; background: var(--accent-weak); font-size: 13px; }
 #about-run > summary { cursor: pointer; font-weight: 600; }
 #about-run > p { margin: 8px 0 0; }
 /* The about page */
@@ -552,10 +546,11 @@ body[data-example] #assistant-status::before { background: #9aa2ae; }
 .verify-how { color: var(--muted); }
 #details label { display: block; margin: 14px 0 6px; font-weight: 600; }
 #details textarea, #details input[type=text] {
-  width: 100%; padding: 8px; border: 1px solid #8b94a3; border-radius: 6px; background: var(--surface);
+  width: 100%; padding: 8px; border: 1px solid var(--edge); border-radius: 6px; background: var(--surface);
   font: 13px/1.4 var(--mono); color: var(--ink);
 }
 #details textarea { height: 180px; }
+#details input[type=file] { max-width: 100%; } /* Safari gives it its own width, more than a phone has */
 .verify-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; }
 .verify-actions button {
   min-height: 40px; padding: 0 14px; border-radius: 6px; border: 2px solid var(--accent);
@@ -568,25 +563,73 @@ body[data-example] #assistant-status::before { background: #9aa2ae; }
 }
 /* What a finger presses: the examples, the recorded run, an address looked up, and all that the board asks. */
 @media (max-width: 1023px), (pointer: coarse) {
-  button.chip, .button-link, #owner-limit, .step, .party-line, .choice, :is(.consent, .window-card, .example-band) button { min-height: 44px; }
+  button.chip, .button-link, .party-line, .choice, :is(.consent, .window-card, .example-band) button { min-height: 44px; }
 }
 @media (max-width: 600px) {
   .wrap { padding-left: 16px; padding-right: 16px; }
-  .tagline { font-size: 13px; }
-  .page-title { font-size: 24px; margin-bottom: -8px; }
-  .copy-lead { margin-bottom: -10px; font-size: 16px; }
   #search button { padding: 0 16px; }
   .examples { gap: 6px; margin-top: 10px; }
   button.chip { padding: 4px 10px; font-size: 14.5px; line-height: 1.35; }
-  /* The one order and what came of it, the no too, on the first screen. */
-  .first-run { margin-top: 12px; padding: 10px 12px; font-size: 13.5px; line-height: 1.35; }
-  .first-run h2 { font-size: 17px; }
-  .first-run :is(p, ul) { margin-top: 6px; }
-  .first-run li { padding: 4px 0; }
   .counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .violation { padding: 12px; }
   .due { margin-left: 0; flex-basis: 100%; }
-  #board, .board-empty { padding: 16px; }
+  #board { padding: 16px; }
   .steps .step { padding: 6px 10px; }
   #board[data-folded] .steps { grid-template-columns: 1fr; }
+}
+
+/* The page of a visitor's own price list (price-list.html): the lines on the left, the order and what the assistant made of it on
+   the right; one column on a phone, each line of the list a card with its fields named. */
+.price-list { padding-top: 28px; padding-bottom: 28px; }
+.price-list h1 { font-size: 30px; margin: 0 0 8px; letter-spacing: -0.015em; }
+.price-list .lead { max-width: 80ch; margin: 0 0 20px; color: var(--muted); }
+#pl-form { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 28px; align-items: start; }
+.price-list fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.price-list legend { padding: 0; margin-bottom: 8px; font-size: 19px; font-weight: 700; }
+#pl-lines { margin: 0; padding: 0; list-style: none; }
+#pl-lines li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 92px auto; gap: 4px 10px; align-items: start; margin: 0 0 8px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+#pl-lines li[data-read] { border-color: var(--yes); box-shadow: inset 4px 0 0 var(--yes); }
+#pl-lines label span { display: block; margin-bottom: 3px; font-size: 13px; color: var(--muted); }
+#pl-lines :is(input, textarea) { display: block; width: 100%; min-height: 40px; padding: 7px 9px; border: 1px solid var(--edge); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; line-height: 1.35; }
+/* As high as its text where the browser can do that; elsewhere two lines, three on a phone, and a handle. */
+#pl-lines textarea { min-height: 62px; resize: vertical; field-sizing: content; }
+#pl-lines [aria-invalid] { border: 2px solid var(--no); }
+#pl-lines button { align-self: center; min-height: 40px; font-size: 14px; }
+.pl-more { margin: 4px 0 0; }
+.pl-more button { min-height: 40px; font-weight: 600; }
+.pl-more button:disabled { color: var(--muted); text-decoration: none; }
+.pl-more small { color: var(--muted); }
+#pl-order-list label { display: flex; gap: 9px; padding: 7px 10px; border: 1px solid var(--line); border-top-width: 0; background: var(--surface); font-size: 13.5px; line-height: 1.35; cursor: pointer; }
+#pl-order-list label:first-child { border-top-width: 1px; border-radius: 8px 8px 0 0; }
+#pl-order-list label:last-child { border-radius: 0 0 8px 8px; }
+#pl-order-list label:has(input:checked) { background: var(--accent-weak); }
+#pl-order-list input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+#pl-order-list span { min-width: 0; overflow-wrap: anywhere; }
+#pl-order-list small { display: block; font-size: 13px; color: var(--muted); }
+#pl-order-note { margin: 6px 0 0; font-size: 14px; color: var(--no); }
+#pl-order-note:empty { display: none; }
+#pl-read { width: 100%; min-height: 48px; margin: 14px 0 0; padding: 6px 16px; border: 2px solid var(--accent); border-radius: 6px; background: var(--accent); color: #fff; font-weight: 700; }
+#pl-read[aria-disabled="true"] { background: var(--wait-bg); border-color: var(--line); color: var(--muted); cursor: default; }
+#pl-answer { margin: 12px 0 0; padding: 12px 14px; border-radius: 8px; background: var(--wait-bg); font-size: 15px; overflow-wrap: anywhere; }
+#pl-answer:empty { display: none; }
+#pl-answer:is([data-tone="yes"], [data-tone="no"]) { font-size: 20px; font-weight: 700; line-height: 1.3; }
+#pl-answer[data-tone="yes"] { background: var(--yes-bg); color: var(--yes); }
+#pl-answer[data-tone="no"], #pl-answer[data-tone="refusal"] { background: var(--no-bg); color: var(--no); }
+#pl-where, #pl-runs { margin: 8px 0 0; font-size: 13.5px; color: var(--muted); }
+.pl-file { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.pl-file p { margin: 8px 0 0; font-size: 13.5px; color: var(--muted); }
+.pl-file .button-link { min-height: 44px; }
+@media (max-width: 1023px) {
+  #pl-form { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+}
+@media (max-width: 600px) {
+  .price-list { padding-top: 18px; }
+  .price-list h1 { font-size: 24px; }
+  #pl-lines li { grid-template-columns: minmax(0, 1fr) 104px; }
+  #pl-lines label:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  #pl-lines button { grid-column: 1 / -1; justify-self: end; min-height: 44px; margin: -4px 0 -10px; padding: 0 4px; }
+  #pl-lines input { min-height: 44px; }
+  #pl-lines textarea { min-height: 82px; }
+  .pl-more button { min-height: 44px; }
+  #pl-order-list label { min-height: 44px; padding: 9px 10px; }
 }

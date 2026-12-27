@@ -22,7 +22,7 @@ export async function askCity(typed, { fetch = globalThis.fetch, wait = WAIT_MS 
 
 // What the page says before the press and after it. since: the copy's first date to correct, in words.
 export const CITY_BUTTON = "Look up this address with the city";
-export const CITY_NOTE = "The button sends the address you typed, and nothing else, to New York City's address service (NYC GeoSearch).";
+export const CITY_NOTE = "The button sends the address you typed, without the apartment, to New York City's address service (NYC GeoSearch), and nothing else.";
 export const cityWords = {
   found: (typed, at) => `The city's address service says ${withoutApartment(typed)} is the building at ${at}. Its violations are listed under that address.`,
   known: (at, since) => `The city knows this address as ${at}. This copy has no violation of that building with a date to correct from ${since} on: it may have none, or only older ones. HPD Online lists every one.`,

@@ -13,6 +13,8 @@ import { hoursLong, timeRange } from "../js/when.js";
 const SITE_NAME = "{{name}}";
 const DOOR_PAGE = "Door times"; // what the tenant's page calls itself
 const STYLES_MS = 4000;
+// Under the visit, and after the booking for as long as the window is open: the browser runtime closes it once it has the answer.
+const NO_BOOKINGS = "A sample contractor keeps no calendar of bookings, so the same hour can be booked twice. A real contractor's site answers from its own calendar.";
 // "1f56ebdb…739558ed": the receipt's hash, short; the whole hash is in its title.
 const short = (sha256) => `${sha256.slice(0, 8)}…${sha256.slice(-8)}`;
 const showHash = (el, sha256) => Object.assign(el, { textContent: short(sha256), title: sha256 }).setAttribute("data-sha256", sha256);
@@ -116,7 +118,8 @@ export class VisitWindow {
         <dt>Tenant's door</dt><dd class="door"></dd>
         <dt>License</dt><dd class="licence"></dd>
         <dt>Receipt</dt><dd class="hash"></dd>
-      </dl>`;
+      </dl>
+      <p class="note">${NO_BOOKINGS}</p>`;
     main.querySelector(".asked").textContent = `The assistant on ${from} asked us to book this visit. Type your details here, not in the chat. Its chat gets only the booking reference.`;
     main.querySelector(".contractor").textContent = offer.contractor.replace(/^Sample /, "");
     // The line of this site's own price list that the offer is for, as its server reads it from the offer's id.
@@ -124,8 +127,9 @@ export class VisitWindow {
     main.querySelector(".text").textContent = place.text;
     main.querySelector(".where").textContent = `${place.address}, ${placeWords(place.apartment)}`;
     const { hours, finishDays } = offer;
+    // What the one visit finishes is the line of this site's price list, not all that the city ordered: nobody here has compared the two.
     main.querySelector(".when").textContent = `${timeRange(visit.window, hours, { year: true })}. `
-      + (finishDays ? `First of two visits: the second, ${finishDays} day${finishDays === 1 ? "" : "s"} later, is not booked here.` : "This one visit finishes the work.");
+      + (finishDays ? `First of two visits: the second, ${finishDays} day${finishDays === 1 ? "" : "s"} later, is not booked here.` : `By our offer, this one visit finishes our “${TRADE_NAMES[offer.trade]}” work.`);
     const said = place.apartment ? JSON.parse(door.statement) : null;
     const upTo = said?.terms[0].maxHours;
     main.querySelector(".door").textContent = said
@@ -148,7 +152,7 @@ export class VisitWindow {
         error.hidden = false;
         return;
       }
-      main.innerHTML = `<p class="done"></p><p>Receipt <span class="hash"></span></p>`;
+      main.innerHTML = `<p class="done"></p><p>Receipt <span class="hash"></span></p><p class="note">${NO_BOOKINGS}</p>`;
       main.querySelector(".done").textContent = `Booked. Your reference is ${result.reference}.`;
       showHash(main.querySelector(".hash"), result.receiptSha256);
       resolve({

@@ -6,17 +6,12 @@
 // and license, picks the visit with the Accord solver and writes the receipt and its hash in the
 // visitor's browser now. No model and no partner site is asked. The owner's limit can be moved,
 // and the code works the visit out again. Exit puts the page back as it was; Run it live opens
-// the same violation from today's copy, on whatever the assistant runs on now.
-//
-// The recording is on the first screen, too, before anything is pressed (#first-run): its one city order and what each
-// contractor's assistant found for it on its own price list.
+// the same violation from today's copy, on whatever the assistant runs on now (runLive in main.js).
 import { Board } from "./board.js";
-import { firstReadWords, firstRunTitle, notAskedWords, notRecordedWords, orderedWords, shortAddress, shortHash, shownName } from "./board-words.js";
+import { againWords, notAskedWords, notRecordedWords, shortAddress, shortHash } from "./board-words.js";
 import { shortDate, sourceLine } from "./nyc-copy.js";
-import { readOfferLine } from "./offer-line.js";
 import { ready, repair } from "./page.js";
 import { Press } from "./press.js";
-import { orderOf } from "./repair.js";
 import { trustedHtml } from "./trusted-html.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -25,6 +20,8 @@ const HASH = "#recorded-run";
 const QUIET_STATUS = "Example run: no AI model is used and nothing is sent to any site.";
 // How long a partner's row shows that it is being asked before its recorded answer comes in.
 const ASK_MS = 600;
+// And how long the contractor's window, as the recorded run showed it, has the place of the decision before the visit is booked.
+const WINDOW_MS = 2500;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let loading = null;
@@ -48,6 +45,7 @@ export const Example = {
   busy: false,
   allowed: [],           // the contractors that the visitor let step 1 of this example ask with no more cards (Allow all 3 on a card)
   tenantAsked: false,    // the visitor allowed asking the tenant's page in this example
+  auto: false,           // it plays by itself (js/guide.js): a card is allowed after a while with no press (Board.consent), until Exit
 
   async start() {
     if (this.on) return this.focus();
@@ -65,8 +63,8 @@ export const Example = {
     if (location.hash !== HASH || Board.liveBusy) return;
     const violation = record.building.violations.find((v) => v.id === record.violationId);
     this.record = record;
-    this.saved = { repair: { ...repair }, unopened: Board.unopened, notes: new Map(Board.notes), questions: new Map(Board.questions), silent: Board.silent, rows: Board.rows, ran: Board.ran, trouble: Board.trouble,
-      turn: Board.turn, holdUntil: Board.holdUntil, message: $("#board-message")?.textContent ?? "", source: $("#source").textContent, stale: $("#stale").hidden };
+    this.saved = { repair: { ...repair }, unopened: Board.unopened, notes: new Map(Board.notes), questions: new Map(Board.questions), silent: Board.silent, rows: Board.rows, ran: Board.ran, took: Board.took, limitTrace: Board.limitTrace, ownLimit: Board.ownLimit, trouble: Board.trouble,
+      turn: Board.turn, holdUntil: Board.holdUntil, message: Board.message, source: $("#source").textContent, stale: $("#stale").hidden };
     this.on = true;
     this.run += 1;
     this.consentAbort = new AbortController();
@@ -156,12 +154,15 @@ export const Example = {
   },
 
   clearSlots() {
-    for (const slot of document.querySelectorAll(".consent-slot")) slot.innerHTML = trustedHtml("");
-    for (const card of document.querySelectorAll("[data-asking]")) card.removeAttribute("data-asking");
+    for (const slot of document.querySelectorAll(".consent-slot, .dock-slot")) slot.innerHTML = trustedHtml("");
+    for (const card of document.querySelectorAll("#board [data-asking]")) card.removeAttribute("data-asking");
   },
 
-  // live: a violation of the recorded building to open from today's copy once the page is back.
-  exit({ live = null } = {}) {
+  // The recording itself, for a live run of its violation (runLive in main.js).
+  recording: () => load(),
+
+  // live: the visitor goes on to a live run (main.js), which brings its own board into sight.
+  exit({ live = false } = {}) {
     if (!this.on) return;
     if (this.exiting) return this.exiting;
     this.run += 1;
@@ -178,8 +179,9 @@ export const Example = {
     // the board is drawn only once the press on Exit is over.
     await Promise.allSettled([repair.answering, this.limiting, Press.over()]);
     this.on = false;
+    this.auto = false;
     this.exiting = null;
-    const { saved, record } = this;
+    const { saved } = this;
     delete document.body.dataset.example;
     this.loud();
     const el = $("#recorded-run");
@@ -197,6 +199,9 @@ export const Example = {
     Board.silent = saved.silent;
     Board.rows = saved.rows;
     Board.ran = saved.ran;
+    Board.took = saved.took;
+    Board.limitTrace = saved.limitTrace;
+    Board.ownLimit = saved.ownLimit;
     Board.trouble = saved.trouble;
     // The provider's line says who was asked and who was not in the message it is about.
     Board.turn = saved.turn;
@@ -213,10 +218,7 @@ export const Example = {
     // The list is the page's own again: the board goes back to where it stood before it comes into sight.
     Board.place();
     if (location.hash === HASH) history.replaceState(history.state, "", location.pathname + location.search);
-    if (live) {
-      document.dispatchEvent(new CustomEvent("example-live", { detail: { q: record.building.label, plan: live } }));
-      return;
-    }
+    if (live) return;
     // The page's own list is back, and its length is not the example's: the board has moved under the visitor.
     const heading = $("#board-heading");
     if (heading && !$("#board").hidden) {
@@ -247,6 +249,7 @@ export const Example = {
         if (n === 1 && this.allowed.includes(partner.id)) {
           repair.noteAsked(partner.id, "allowed");
           Board.notes.delete(partner.id);
+          Board.noteSent(partner, n, q.request, { live: false });
         } else {
           // The request a live run sends now: the recorded run's may be in the words of an earlier version of the site.
           decision = await Board.consent({ peerOrigin: new URL(partner.url).host, requestText: q.request }, this.consentAbort.signal);
@@ -256,19 +259,24 @@ export const Example = {
         if (decision === "decline") continue;
         if (n === 2) this.tenantAsked = true;
         if (n === 3) this.window(partner);
-        const row = document.querySelector(`[data-party="${partner.id}"]`);
+        const row = document.querySelector(`#board [data-party="${partner.id}"]`);
         row?.setAttribute("data-asking", "");
-        await wait(ASK_MS);
+        await wait(n === 3 ? WINDOW_MS : ASK_MS);
         if (run !== this.run) return;
         row?.removeAttribute("data-asking");
         const answers = recorded.answers.filter((a) => a.partner === partner.id);
-        if (!answers.length) Board.notes.set(partner.id, `Did not answer. Press step ${n} again to ask it.`);
+        const request = Board.letOut.get(partner.id);
+        if (!answers.length) {
+          Board.notes.set(partner.id, `Did not answer. ${againWords(n)}`);
+          Board.cameBack(request, partner, { reason: Board.notes.get(partner.id) });
+        }
         for (const answer of answers) {
           const r = await repair.takeAnswer(partner.id, answer.text, { returned: answer.returned ?? null });
           if (run !== this.run) return;
           // The action its assistant ran in the recorded run, for the offer or to decline, for the board's lines on the calls.
           if (answer.action) Board.ran.set(answer.returned?.[0]?.line ?? partner.id, answer.action);
           if (!r.ok && r.reason) Board.notes.set(partner.id, r.reason);
+          Board.cameBack(request, partner, r);
         }
         Board.asking.left.delete(partner.id);
         Board.render();
@@ -307,44 +315,19 @@ export const Example = {
     return this.record.steps.find((s) => s.step === 2)?.answers.find((a) => a.partner === repair.tenant.id);
   },
 
-  // The panel of the first screen, out of the recording and whatever is in it: an offer, a no or no answer. It stands under
-  // the examples, and once an address has its answer on the page, under that; with a repair planned it is gone (styles.css).
-  async showFirst() {
-    const panel = $("#first-run");
-    const [record] = await Promise.all([load(), ready]);
-    const { answers, requests } = record.steps.find((s) => s.step === 1);
-    const lists = listsOf(record);
-    const rows = await Promise.all(repair.contractors.filter((p) => requests.some((q) => q.partner === p.id)).map(async (p) => {
-      const answer = answers.findLast((a) => a.partner === p.id);
-      const { line, declined } = answer?.returned?.at(-1) ?? {};
-      const { offer } = await readOfferLine(line ?? answer?.text);
-      const row = document.createElement("li");
-      const read = offer ?? (declined ? null : undefined);
-      row.append(Object.assign(document.createElement("b"), { textContent: shownName(p.name) }), ` · ${firstReadWords(read, lists.get(p.id))}`);
-      row.dataset.read = offer ? "offer" : declined ? "declined" : "none";
-      return row;
-    }));
-    const violation = record.building.violations.find((v) => v.id === record.violationId);
-    $("h2", panel).textContent = firstRunTitle(rows.length);
-    $(".fr-order", panel).textContent = orderedWords(orderOf(violation, record.building.label));
-    $("ul", panel).replaceChildren(...rows);
-    $(".fr-small", panel).textContent = `Recorded ${shortDate(record.asOf)} · sample contractors · a real city order`;
-    const place = () => { if (document.body.dataset.answered && panel.previousElementSibling?.id !== "answer") $("#answer").after(panel); };
-    place();
-    new MutationObserver(place).observe(document.body, { attributes: true, attributeFilter: ["data-answered"] });
-    panel.hidden = false;
-  },
-
   // Step 3: where a live run opens the contractor's own window, a card with what that window
   // showed in the recorded run, and its booking reference, marked as an example.
   window(partner) {
     const w = this.record.window;
-    const slot = document.querySelector(`[data-party="${partner.id}"] .consent-slot`);
-    if (!slot || !w) return;
-    const rows = [["Contractor", w.contractor], ["Work", w.work], ["When", w.when], ["Price", w.price], ["License", w.license]]
+    if (!w) return;
+    document.body.dataset.card = "booking";
+    const slot = Board.cardSlot(partner.id);
+    // A window recorded before said that this visit finishes the work, which nobody has judged: the owner compares the city's words with the line.
+    const when = w.when.replace(/\. This one visit finishes the work\.$/, "");
+    const rows = [["Contractor", w.contractor], ["Work", w.work], ["When", when], ["Price", w.price], ["License", w.license]]
       .map(([dt, dd]) => `<dt>${dt}</dt><dd>${esc(dd)}</dd>`).join("");
     slot.innerHTML = trustedHtml(`
-      <div class="example-window" role="group" aria-labelledby="example-window-title">
+      <div class="example-window" role="group" aria-labelledby="example-window-title" data-asks="${esc(partner.id)}">
         <p class="ew-title" id="example-window-title">In a live run the contractor's own window opens here</p>
         <div class="ew-frame">
           <p class="ew-host">${esc(new URL(partner.url).host)}</p>
@@ -354,6 +337,9 @@ export const Example = {
           <p class="ew-done">Booked. Your reference is <b>${esc(w.reference)}</b> <span class="example-tag">example</span></p>
         </div>
       </div>`);
+    Board.render();
+    // The press on Book this visit may have moved the page (moveOff in board.js).
+    slot.firstElementChild.scrollIntoView({ block: "nearest" });
   },
 
   // The owner's limit, moved in the example: the code works the visit out again. The tenant's
@@ -378,10 +364,13 @@ export const Example = {
     const run = this.run;
     // The step pressed meanwhile was for the visit at the limit before.
     Board.forgetPressed();
+    const from = repair.ownerLimit;
     const r = await repair.setOwnerLimit(value);
     if (run !== this.run) return;
     if (!r.ok) Board.say(r.reason);
     else {
+      if (repair.ownerLimit !== from) Board.ownLimit = true;
+      Board.noteLimit(from);
       Board.say("");
       if (this.tenantAsked && repair.step === 2 && !this.notAsked()) {
         const answer = this.tenantAnswer();
@@ -395,8 +384,8 @@ export const Example = {
 
 if (typeof document !== "undefined") {
   Board.example = Example;
-  // Without the recording, or the copy, there is no panel.
-  Example.showFirst().catch((error) => console.warn("The first screen's example was not shown", error));
+  // Read at once, not at the press: the example and a live run begin with no wait. Without it they say so then.
+  load().catch(() => {});
   document.addEventListener("assistant-ready", () => { if (Example.on) Example.quiet(); });
   document.addEventListener("board-live-idle", () => {
     if (location.hash === HASH && !Example.on) Example.start();
@@ -409,7 +398,6 @@ if (typeof document !== "undefined") {
     // A link to the example when the address already ends with it changes nothing: open it here.
     if (ev.target.closest?.(`a[href="${HASH}"]`) && location.hash === HASH && !Example.on) Example.start();
     if (ev.target.closest?.("[data-example-exit]")) Example.exit();
-    if (ev.target.closest?.("[data-example-live]")) Example.exit({ live: Example.record.violationId });
   });
   // The limit in the example: the slider as it moves, the field once it is changed; the board's
   // own handler of the field is for a live run.

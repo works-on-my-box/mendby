@@ -253,6 +253,24 @@ test("a contractor's window stops the message's clock while it is open, and lets
   assert.equal(await Board.inWindow(async () => "done", undefined), "done");
 });
 
+test("who goes on without a slow site ends the step's message at once: its model calls and what the site itself is asked, and that is no refusal of a model", async (t) => {
+  const { Board } = await page(t);
+  const composition = { deadline: Date.now() + 90_000 };
+  composition.clock = new DeadlineClock(composition);
+  Object.assign(Board, { composition, leaving: new AbortController(), trouble: null });
+  assert.equal(await Board.orLeaving(Promise.resolve("its answer")), "its answer");
+  const waits = Board.orLeaving(new Promise(() => {}));
+  assert.equal(composition.clock.signal.aborted, false);
+  Board.goOnWithout();
+  await assert.rejects(waits, /^TimeoutError: This step ended here: you went on to the tenant's page before every site had answered\.$/);
+  assert.equal(composition.clock.signal.reason.message, "This step ended here: you went on to the tenant's page before every site had answered.");
+  await assert.rejects(Board.orLeaving(new Promise(() => {})), /went on/, "nor is it asked for anything more in this message");
+  Board.watchModel({ kind: "model_call", phase: "end", status: "error", id: "m1", error: composition.clock.signal.reason.message });
+  assert.equal(Board.trouble, null);
+  composition.clock.end();
+  Object.assign(Board, { composition: null, leaving: new AbortController() }); // as the next message begins (turnStarted)
+});
+
 // A step's message from its press to its end, as the board sees it: a page with nothing on it but the chat's
 // field and its Send button, whose press begins a message as on the real page (site.js), and the runtime's
 // events given by hand. Whether the page draws it right is for scenario/run.mjs.
@@ -261,7 +279,7 @@ const REPLY_MISSING = "Not every site answered. The board shows which.";
 const REPLY_NONE = "No site was asked. The board says why.";
 // The same as the assistant's rules word it (site/network.mjs).
 const ITS_MISSING = "One site did not answer. The board shows which.";
-const NOT_ASKED = "Not asked. Press step 1 again to ask it.";
+const NOT_ASKED = "Not asked. Ask the contractors again.";
 const u = (content) => ({ role: "user", content });
 const a = (content) => ({ role: "assistant", content });
 const building = { id: "300001", label: "100 SAMPLE STREET, Brooklyn 11201", address: { boroid: "3" }, officialUrl: "https://hpdonline.nyc.gov/hpdonline/building/300001" };

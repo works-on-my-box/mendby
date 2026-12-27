@@ -3,6 +3,7 @@
 // buildings and violations are looked for in the copy itself, so another day's copy gives other ones.
 import { byHand, plain } from "./by-hand.mjs";
 import { inCopy } from "./in-copy.mjs";
+import { pressExample } from "./press-plan.mjs";
 import { shortDate, UNNAMED_APARTMENT } from "../site/public/js/nyc-copy.js";
 
 const UNIT = /^\d{1,2}[A-Z]$/; // an apartment such as 4B
@@ -28,6 +29,7 @@ const list = (page) => page.evaluate(() => {
     all: rows.map((r) => r.dataset.violation), seen: rows.filter((r) => r.getClientRects().length).map((r) => r.dataset.violation), places: rows.map((r) => r.querySelector(".v-title, .apt")?.textContent.split(" · ").at(-1) ?? ""),
     marked: rows.filter((r) => r.hasAttribute("data-selected")).map((r) => r.dataset.violation), button: document.querySelector("#show-all")?.textContent ?? null,
     choice: choice && { label: choice.closest("label").firstChild.textContent.trim(), value: choice.selectedOptions[0].textContent, options: [...choice.options].map((o) => o.textContent) },
+    desk: [...document.querySelectorAll("#notice .n-foot")].filter((el) => el.checkVisibility()).map((el) => /violation (\d+)/.exec(el.textContent)?.[1]), // the violation on the desk, in the place of the list
     none: document.querySelector("#no-apartment")?.textContent ?? null, focus: document.activeElement.dataset?.violation ?? document.activeElement.id, height: document.documentElement.scrollHeight,
     width: document.documentElement.scrollWidth, live: document.querySelector("#answer").getAttribute("aria-live") };
 });
@@ -199,10 +201,10 @@ export function listCases(h) {
     const ten = all.slice(0, FIRST_ROWS);
     return [
       [`the violation is the ${all.indexOf(far) + 1}th of ${all.length}`, all.indexOf(far) >= FIRST_ROWS],
-      ["by the page's address: on the board, the list folded to it", equal([board.seen, board.marked], [[far], [far]])],
+      ["by the page's address: on the desk, in the place of the list", equal([board.seen, board.desk, board.marked], [[], [far], [far]])],
       ["the same search: the first ten, and the violation of the board", equal([again.seen, again.marked, again.button], [[...ten, far], [far], `Show all ${all.length}`])],
-      ["another one planned: the list is folded to that one", equal([other.seen, other.marked], [[near], [near]])],
-      ["and to a third one", equal([last.seen, last.marked], [[farther], [farther]])],
+      ["another one planned: that one is on the desk", equal([other.seen, other.desk, other.marked], [[], [near], [near]])],
+      ["and a third one", equal([last.seen, last.desk, last.marked], [[], [farther], [farther]])],
     ];
   });
 
@@ -211,12 +213,11 @@ export function listCases(h) {
     const b = await long();
     const page = await open();
     const buttons = page.locator("#examples button");
-    await buttons.nth(2).waitFor();
+    await buttons.nth(2).waitFor({ state: "attached" });
     const out = [];
     for (const i of [0, 1, 2]) {
-      await page.evaluate(() => { delete document.body.dataset.answered; });
-      await buttons.nth(i).click();
-      await page.waitForSelector("body[data-answered]");
+      await pressExample(page, i);
+      await page.waitForSelector('body[data-answered="found"] #answer [data-selected]');
       const l = await list(page);
       const place = l.all.indexOf(l.marked[0]);
       const { inSight } = await card(page, l.marked[0]);
@@ -230,13 +231,13 @@ export function listCases(h) {
     await page.waitForFunction(() => document.body.dataset.example === "on");
     const run = await list(page);
     const inRun = await sends();
-    await page.click("[data-example-exit]");
+    await page.click("#leave-example");
     await page.waitForFunction(() => document.body.dataset.example !== "on");
     const after = await list(page);
     const backSends = await sends();
     await page.selectOption("#your-apartment", { label: "All apartments" });
     return [...out,
-      [`the example run: folded to its violation, and nothing to send a landlord (${inRun})`, equal(run.seen, run.marked) && run.marked.length === 1 && inRun === 0],
+      [`the example run: its violation on the desk in the place of the list, and nothing to send a landlord (${inRun})`, !run.seen.length && equal(run.desk, run.marked) && run.marked.length === 1 && inRun === 0],
       ["Exit gives the visitor's list back with its apartment picked, and the lines for the tenant", equal([after.all, after.seen, after.choice, after.button], [before.all, before.seen, before.choice, before.button]) && sent > 0 && backSends === sent],
       ["and the choice still works", !equal((await list(page)).all, before.all)],
     ];

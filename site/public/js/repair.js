@@ -56,16 +56,16 @@ const oneLine = (words) => {
 const quote = (words) => `“${oneLine(words)}”`;
 // Why the tenant's answer was refused, as the board shows it.
 const ANSWER_REFUSED = {
-  noLine: "Answer refused: the tenant's page answered without its answer line, so the site cannot check it. Press step 2 again to ask it.",
-  changed: "Answer refused: the tenant's answer was changed on the way, so it does not match what the tenant's page wrote. Press step 2 again to ask it.",
+  noLine: "Answer refused: the tenant's page answered without its answer line, so the site cannot check it. Ask the tenant's page again.",
+  changed: "Answer refused: the tenant's answer was changed on the way, so it does not match what the tenant's page wrote. Ask the tenant's page again.",
   otherPage: "Answer refused: this answer line is not from the tenant's page.",
-  notGiven: "Answer refused: the tenant's page did not give this answer line. Press step 2 again to ask it.",
-  noLength: "Answer refused: the tenant's page did not say how long a visit its yes covers. Press step 2 again to ask it.",
-  otherTimes: "Answer refused: the tenant's page answered for other times than the ones it was asked about. Press step 2 again to ask it.",
-  unsigned: "Answer refused: the tenant's page did not sign this answer. Press step 2 again to ask it.",
-  signature: "Answer refused: the signature on this answer does not fit the key on the tenant's page. Press step 2 again to ask it.",
-  "no-key": "Answer refused: the signing key of the tenant's page could not be read. Press step 2 again to ask it.",
-  day: "Answer refused: the tenant's page signed this answer on another day than today on this computer. Check the computer's date, then press step 2 again.",
+  notGiven: "Answer refused: the tenant's page did not give this answer line. Ask the tenant's page again.",
+  noLength: "Answer refused: the tenant's page did not say how long a visit its yes covers. Ask the tenant's page again.",
+  otherTimes: "Answer refused: the tenant's page answered for other times than the ones it was asked about. Ask the tenant's page again.",
+  unsigned: "Answer refused: the tenant's page did not sign this answer. Ask the tenant's page again.",
+  signature: "Answer refused: the signature on this answer does not fit the key on the tenant's page. Ask the tenant's page again.",
+  "no-key": "Answer refused: the signing key of the tenant's page could not be read. Ask the tenant's page again.",
+  day: "Answer refused: the tenant's page signed this answer on another day than today on this computer. Check the computer's date, then ask the tenant's page again.",
   browser: "Answer refused: this browser cannot check signatures. Update the browser, or see the example run.",
 };
 // Why a contractor's signature was refused, as the assistant reads it; the board has its own words
@@ -85,7 +85,7 @@ const MAX_TEXT = 600;                      // how much of the city's text a cont
 const BOOKING_REFUSED = {
   unsigned: "Not booked: the contractor's site did not sign the booking.",
   other: "Not booked: the contractor's site signed a booking for another visit, address or receipt.",
-  "no-key": "Not booked: the contractor's signing key could not be read from its site. Press step 3 again.",
+  "no-key": "Not booked: the contractor's signing key could not be read from its site. Press “Book this visit” again.",
   browser: "Not booked: this browser cannot check signatures. Update the browser, or see the example run.",
 };
 
@@ -369,21 +369,21 @@ export class Repair {
       list = asked.map((p) => ({ partner: p.name, tool: p.tool, request: job }));
     } else if (step === 2) {
       if (!this.doorNeeded) {
-        return { ok: false, reason: "This violation is for the whole building, so there is no apartment door to ask about: step 2 is not needed. The visit is picked after step 1, and step 3 books it." };
+        return { ok: false, reason: "This violation is for the whole building, so there is no apartment door to ask about. The visit is picked once the contractors have answered, and then it can be booked." };
       }
-      if (!this.offers.size) return { ok: false, reason: "Step 1 first: there is no offer that is valid today." };
+      if (!this.offers.size) return { ok: false, reason: "Ask the contractors first: there is no offer that is valid today." };
       if (!this.askedWindows?.length) return { ok: false, reason: this.outcome?.text ?? "No offered window is still possible." };
       // The tenant's page is one household's and knows its own apartment: neither it nor a model is told.
       list = [{ partner: this.tenant.name, tool: this.tenant.tool, request: `Is the apartment door open at ${this.doorWindows.join(",")}?` }];
     } else if (step === 3) {
-      if (!this.receipt) return { ok: false, reason: `Step ${this.doorNeeded ? 2 : 1} first: no visit has been picked yet.` };
+      if (!this.receipt) return { ok: false, reason: `Ask ${this.doorNeeded && this.offers.size ? "the tenant's page" : "the contractors"} first: no visit has been picked yet.` };
       const d = this.receipt.receipt.decision;
       const offer = this.offers.get(d.party);
-      if (this.past(offer)) return { ok: false, reason: `The picked offer was valid until ${shortDate(offer.validUntil)}. Press step 1 again for a new one.` };
+      if (this.past(offer)) return { ok: false, reason: `The picked offer was valid until ${shortDate(offer.validUntil)}. Ask the contractors again for a new one.` };
       // Left open past midnight: the contractor would refuse yesterday's yes. The tenant's page answers for offers of today only, so step 1 comes first.
       const yes = this.doorSigned && readStatement(this.doorSigned).day;
       if (yes && yes !== this.today()) {
-        return { ok: false, reason: `The tenant's page gave its yes on ${shortDate(yes)}, and a contractor books only on a yes of the same day. Press step 1 again for offers of today, then step 2.` };
+        return { ok: false, reason: `The tenant's page gave its yes on ${shortDate(yes)}, and a contractor books only on a yes of the same day. Ask the contractors again for offers of today, then the tenant's page.` };
       }
       const partner = this.partners.find((p) => p.id === d.party);
       list = [{ partner: partner.name, tool: partner.tool,
@@ -862,7 +862,7 @@ export class Repair {
   // maxHours: the longest visit its yes is for; null, in the tests of other checks, for any.
   async pickVisit(answers, signed = null, maxHours = null) {
     if (!this.doorNeeded) return { ok: false, reason: "This violation is for the whole building: the tenant's door is not part of this visit." };
-    if (!this.askedWindows?.length) return { ok: false, reason: "Step 1 first: no offered window is still possible." };
+    if (!this.askedWindows?.length) return { ok: false, reason: "Ask the contractors first: no offered window is still possible." };
     const asked = this.doorWindows;
     const given = new Map();
     for (const a of answers) {
@@ -928,7 +928,7 @@ export class Repair {
     }
     if (window !== d.window) return { ok: false, reason: `The contractor confirmed ${window}; the picked visit is ${d.window}.` };
     if (from !== d.party || reference !== right) {
-      return { ok: false, reason: "Not booked: the booking reference does not match this visit and its receipt. Press step 3 again." };
+      return { ok: false, reason: "Not booked: the booking reference does not match this visit and its receipt. Press “Book this visit” again." };
     }
     if (usd !== undefined && usd !== d.usd) {
       return { ok: false, reason: `The contractor booked this visit at $${usd}, not the $${d.usd} of its offer (reference ${reference}). Check with the contractor before the visit.` };

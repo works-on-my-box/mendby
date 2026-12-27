@@ -1,0 +1,285 @@
+/* The site's face, on top of styles.css: its type, its colours, the bar at the top of every page, the first screen and what stands
+   under it. A notice of the city on a wall by the door, and three price lists on copy paper of three colours: the green of a street
+   sign, paper, canary, pink and sky. The stage and the price lists themselves are show.css's. */
+
+/* The middle dot (U+00B7) of Overpass eats the space after it: the range of each face leaves the dot to the next font. Arial, the
+   next one, is as wide as Overpass, so that no line moves when the face comes in. */
+@font-face {
+  font-family: "Overpass"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("fonts/overpass-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+20-7E, U+A0-B6, U+B8-FF, U+131, U+152-153, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2212;
+}
+@font-face {
+  font-family: "Overpass Mono"; font-style: normal; font-weight: 300 700; font-display: swap; src: url("fonts/overpass-mono-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+20-7E, U+A0-B6, U+B8-FF, U+131, U+152-153, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2212;
+}
+
+:root {
+  --green-900: #062e23; --green-800: #0a3d2e; --green-700: #0f5340; --green-600: #12704f;
+  --paper: #f6f3ec; --surface: #ffffff; --ink: #14201b; --muted: #4b5a53; --line: #d7d2c4;
+  --notice: #fffdf6; --canary: #ffe98a; --pink: #ffcfc7; --sky: #cfe2ff;
+  --cta: #ffd43b; --cta-edge: #b98f00;
+  --yes: #0b6b3a; --yes-bg: #e3f3e9; --no: #a3201c; --no-bg: #fbe9e7;
+  --class-a: #dfe5ea; --class-b: #f28c28; --class-c: #b3261e;
+  --on-green: #ffffff; --on-green-muted: #cfe6dc;
+  /* The edge of a control, a soft fill, and the lines of a green panel. */
+  --edge: #84918a; --soft: #f3efe4; --accent-line: #a9cdbd;
+  --bg: var(--paper); --accent: var(--green-600); --accent-weak: #e3f0ea; --wait-bg: #ebe6d9;
+  --sans: "Overpass", Arial, "Helvetica Neue", Roboto, system-ui, sans-serif;
+  --mono: "Overpass Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+body { font-family: var(--sans); }
+h1, h2 { letter-spacing: -0.01em; }
+code { font-family: var(--mono); }
+/* The small letters of Overpass stand above the middle of their line: what is centred in a button or a label sits a little lower. */
+#search button, .v-action button:not(.link), .button-link, #license-form button, .key-actions button:not(.link), .verify-actions button, .consent button, .window-card button, .example-band button { padding-top: 3px; }
+button.chip { padding-top: 8px; padding-bottom: 5px; }
+.step { padding-top: 8px; padding-bottom: 5px; }
+.choice { padding-top: 6px; padding-bottom: 3px; }
+#pl-read { padding-top: 9px; }
+.party-tag, .party-status { padding-top: 2px; padding-bottom: 0; }
+
+@media (min-width: 1200px) { .wrap { padding-left: 32px; padding-right: 32px; } }
+
+/* ---- the bar ---- */
+.topbar { background: var(--green-800); color: var(--on-green); }
+.topbar-in { display: flex; align-items: center; gap: 28px; min-height: 60px; }
+.brand { display: inline-flex; flex: none; align-items: center; gap: 9px; min-height: 44px; padding-top: 2px; color: #fff; font-size: 23px; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; text-decoration: none; }
+.brand svg { width: 26px; height: 26px; margin-top: -3px; }
+.brand .tick { fill: none; stroke: var(--green-800); stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+.topnav { display: flex; gap: 22px; margin-left: 12px; }
+.topnav a { padding: 10px 0; color: #fff; font-size: 15px; font-weight: 600; white-space: nowrap; text-underline-offset: 4px; }
+.topnav a[aria-current] { text-decoration-color: var(--cta); text-decoration-thickness: 3px; }
+.live { margin: 0 0 0 auto; font-size: 14.5px; font-weight: 600; white-space: nowrap; color: var(--on-green-muted); }
+.live span { display: none; }
+.live span::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 9px; border-radius: 50%; background: #5fe3a1; box-shadow: 0 0 0 4px rgb(95 227 161 / 0.22); }
+.live [data-for="needed"]::before { background: #a9bab2; box-shadow: none; }
+body[data-key="trial"] .live [data-for="trial"], body[data-key="set"] .live [data-for="set"], body[data-key="needed"] .live [data-for="needed"] { display: inline; }
+#top-settings { flex: none; height: 44px; padding: 3px 14px 0; border: 2px solid #fff; border-radius: 6px; background: none; color: #fff; font-size: 15px; font-weight: 700; }
+#top-settings:hover { background: var(--green-700); }
+/* While the example run plays no model runs, and its settings are put away. */
+body[data-example] :is(.live, #top-settings) { visibility: hidden; }
+:is(.topbar, .hero) :focus-visible { outline-color: var(--cta); }
+
+/* ---- the first screen ---- */
+.hero { background: var(--green-800); color: var(--on-green); }
+/* No margins of the browser's own here; any class says more than this. */
+:where(.hero) :is(p, ul, ol, h1) { margin: 0; padding: 0; }
+:where(.hero) :is(ul, ol) { list-style: none; }
+.hero-in { display: grid; grid-template-columns: minmax(0, 1fr) 640px; gap: 48px; align-items: center; padding-top: 22px; padding-bottom: 34px; }
+#intro-heading { margin: 0; font-size: clamp(44px, 4.46vw, 57px); font-weight: 800; line-height: 1.04; letter-spacing: -0.02em; }
+.hero-sub { margin-top: 20px; max-width: 30em; font-size: 18.5px; line-height: 1.45; color: var(--on-green-muted); text-wrap: pretty; }
+.hero-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: 28px; }
+#run-order { display: inline-flex; flex: none; align-items: center; gap: 10px; min-height: 62px; padding: 4px 26px 0; border: 0; border-radius: 9px; background: var(--cta); color: var(--ink); font-size: 20px; font-weight: 800; line-height: 1.1; box-shadow: 0 3px 0 var(--cta-edge); }
+#run-order:hover { background: #ffdf6b; }
+#run-order:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--cta-edge); }
+#run-order svg { width: 18px; height: 18px; margin-top: -3px; }
+.cta-note { flex: 1 1 200px; padding-top: 2px; font-size: 15px; line-height: 1.42; color: var(--on-green-muted); }
+#watch-recording { min-height: 44px; margin: -8px auto -12px 0; padding: 3px 0 0; border: 0; background: none; color: var(--on-green-muted); font-size: 14.5px; font-weight: 400; text-align: left; text-decoration: underline; text-underline-offset: 4px; }
+#watch-recording:hover { color: #fff; }
+/* With no model to run on, the button says that it plays the recording, and the line next to it why. */
+.cta-recorded, .cta-used-up, body[data-key="needed"] .cta-live, body[data-trial="used-up"] .cta-no-model { display: none; }
+body[data-key="needed"] .cta-recorded, body[data-trial="used-up"] .cta-used-up { display: inline; }
+.address { margin-top: 30px; padding-top: 24px; border-top: 1px solid rgb(255 255 255 / 0.2); max-width: 33em; }
+#search label { margin-bottom: 8px; font-size: 15.5px; font-weight: 700; }
+#q { height: 50px; padding-top: 3px; border-color: #fff; background: #fff; }
+#search button { height: 50px; border-color: #fff; background: transparent; font-size: 17px; font-weight: 800; }
+#search button:hover { background: var(--green-700); }
+/* The first look is this one picture: what is under it begins at the foot of the window. The line next to the button breaks at its dot. */
+@media (min-width: 1160px) { .cta-note { max-width: 240px; }.hero-in { min-height: min(100vh - 60px, 800px); } }
+#run-again { min-height: 44px; padding: 4px 0 0; border: 0; background: none; color: #fff; font-size: 15px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+
+/* The first screen folds to the form of the address: from the first moment on a page with an address of its own (js/first.js), once
+   an address is on its way (js/face.js) or has its answer, and with a repair planned. */
+.when-folded { display: none; }
+:is(html[data-q] body, body[data-answered], body[data-plan]) :is(.when-open, .when-empty) { display: none !important; }
+:is(html[data-q] body, body[data-answered], body[data-plan]) .when-folded { display: block; }
+:is(html[data-q] body, body[data-answered], body[data-plan]) .hero-in { display: block; min-height: 0; padding-top: 0; padding-bottom: 18px; }
+:is(html[data-q] body, body[data-answered], body[data-plan]) #intro-heading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:is(html[data-q] body, body[data-answered], body[data-plan]) .address { display: flex; align-items: flex-end; gap: 8px 28px; max-width: none; margin-top: 0; padding-top: 0; border-top: 0; }
+:is(html[data-q] body, body[data-answered], body[data-plan]) #search { flex: 0 1 46em; min-width: 0; }
+
+/* ---- under the first screen ---- */
+.layout { padding-top: 24px; }
+/* The line is kept free until main.js has the copy's numbers. */
+#copy-lead { min-height: 1.45em; margin: 0 0 14px; font-size: 17px; font-weight: 700; line-height: 1.45; }
+.col-main { display: flex; flex-direction: column; min-width: 0; }
+.col-main > * { min-width: 0; }
+/* An address on its way: its answer has this place, and pushes nothing that the visitor sees. */
+html[data-q] body:not([data-answered]) .col-main { min-height: 100vh; }
+.try { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.try p { margin: 0; }
+.try-label { font-size: 15px; font-weight: 700; }
+button.chip { border: 1.5px solid var(--edge); }
+button.chip:hover { background: var(--accent-weak); }
+.source { margin: 12px 0 0; max-width: none; }
+/* Once the copy is there, the line on it has its place under what is found, also while that is on its way; before that it says why nothing is. */
+:is(html[data-q] body[data-ready], body[data-ready]:is([data-answered], [data-plan])) #source { order: 1; margin-top: 18px; }
+/* How often each of the two reads a city order right: a bar each, as long as its share. */
+.why-ai { margin-top: 24px; padding: 18px 20px 15px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+:is(.why-ai, .yeses) h2 { margin: 0; font-size: 26px; font-weight: 800; }
+.why-ai dl { display: grid; gap: 9px; margin: 13px 0 0; }
+.why-ai dl > div { --share: calc(100% * var(--right) / var(--of)); display: grid; grid-template-columns: 200px minmax(0, 1fr) 104px; align-items: center; gap: 14px; }
+.why-ai dl > div::before { content: ""; grid-area: 1 / 2; height: 24px; border-radius: 4px; background: linear-gradient(var(--bar, #a9b3ad) 0 0) left / var(--share) 100% no-repeat #ebe6d9; }
+.why-ai dl > div:last-child { --bar: var(--green-600); }
+.why-ai :is(dt, dd) { margin: 0; padding-top: 3px; font-size: 16px; font-weight: 700; line-height: 1.2; }
+.why-ai dd { grid-column: 3; font-size: 18px; font-weight: 800; white-space: nowrap; }
+.why-ai > p { margin: 12px 0 0; font-size: 15px; line-height: 1.45; color: var(--muted); }
+.yeses { margin-top: 28px; }
+.yeses ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 12px 0 0; padding: 0; list-style: none; counter-reset: yes; }
+.yeses li { counter-increment: yes; padding: 16px 16px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.yeses li b { display: flex; align-items: center; gap: 8px; font-size: 16.5px; line-height: 1.2; letter-spacing: -0.01em; }
+.yeses li b::before { content: counter(yes); display: grid; flex: none; place-items: center; width: 28px; height: 28px; margin-top: -3px; padding-top: 3px; border-radius: 50%; background: var(--green-800); color: #fff; font-size: 15px; line-height: 1; }
+.yeses li span { display: block; margin-top: 8px; font-size: 15px; line-height: 1.4; color: var(--muted); }
+.today { margin: 16px 0 0; padding: 13px 16px 11px; border-left: 4px solid var(--green-600); border-radius: 4px; background: var(--accent-weak); font-size: 15px; line-height: 1.45; }
+.ways { margin: 14px 0 0; font-size: 15px; }
+
+/* ---- a building and its violations ---- */
+#answer { margin-top: 0; }
+.building h2 { font-size: 26px; font-weight: 800; }
+.counts li { font-size: 13.5px; }
+.counts b { font-size: 26px; font-weight: 800; }
+.violation { padding: 16px 18px; border-radius: 10px; }
+.cls { gap: 8px; font-size: 13px; letter-spacing: 0.06em; }
+.cls b { width: 26px; height: 26px; padding-top: 3px; border: 0; border-radius: 50%; font-size: 15px; font-weight: 800; line-height: 1; }
+[data-class="A"] .cls b, .cls[data-class="A"] b { background: var(--class-a); color: var(--ink); }
+[data-class="B"] .cls b, .cls[data-class="B"] b { background: var(--class-b); color: var(--ink); }
+[data-class="C"] .cls b, .cls[data-class="C"] b { background: var(--class-c); color: #fff; }
+.due { font-weight: 800; }
+.v-title { font-size: 19px; font-weight: 800; line-height: 1.3; }
+.moved, .official { line-height: 1.45; }
+.moved { font-size: 14px; }
+.v-meta :is(dt, small) { font-size: 13px; }
+.v-action button:not(.link) { min-height: 44px; padding-left: 18px; padding-right: 18px; border-color: var(--green-800); background: var(--green-800); color: #fff; font-size: 16px; }
+.v-action button:not(.link):hover { border-color: var(--green-700); background: var(--green-700); }
+.your-apartment select { padding-top: 3px; border-color: var(--edge); }
+
+/* ---- the side column ---- */
+/* Whose side is which, one under the other as the sheets of one pad: each contractor's edge has the colour of its price list. */
+.sides { margin-bottom: 18px; font-size: 15px; }
+.sides-label { margin-bottom: 8px; font-size: 17px; font-weight: 800; line-height: 1.3; }
+.sides ul { display: block; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.sides li + li { border-top: 1px solid var(--line); }
+.side { display: flex; min-height: 44px; padding: 8px 14px 5px 12px; border: 0; border-left: 8px solid var(--line); border-radius: 0; }
+.side b { flex: none; width: 104px; font-size: 13px; }
+.side .new-tab { margin-left: auto; }
+.sides li:nth-child(3n + 2) .side { border-left-color: var(--canary); }
+.sides li:nth-child(3n + 3) .side { border-left-color: var(--pink); }
+.sides li:nth-child(3n + 4) .side { border-left-color: var(--sky); }
+.sides li:first-child .side { border-left-color: var(--green-800); }
+.sides li:last-child .side { border-left-color: #243b53; }
+a.side:hover { background: var(--soft); color: inherit; }
+.sides:target ul { box-shadow: 0 0 0 4px var(--accent-line); }
+.sides:target .side[aria-current] { box-shadow: none; }
+.side .party-tag, .party-tag { border-color: var(--edge); font-size: 13px; }
+#assistant h2, .licence-check h2 { font-size: 19px; font-weight: 800; }
+#assistant-status::before, body[data-example] #assistant-status::before { background: #93a29a; }
+body[data-key="set"] #assistant-status::before, body[data-key="trial"] #assistant-status::before { background: var(--yes); }
+/* The open chat (body[data-chat], js/face.js) has the width to be read in: on the first screen the page's whole width under all else, with the
+   license check beside it, as on the working screen; next to a building's list a half. */
+@media (min-width: 1024px) {
+  body[data-chat]:not([data-plan]) .layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  body[data-chat]:not([data-plan], [data-answered]) .layout { grid-template-columns: minmax(0, 1fr); }
+  body[data-chat]:not([data-plan], [data-answered]) .col-side { display: grid; grid-template-columns: minmax(0, 1fr) 330px; grid-template-rows: auto auto 1fr; gap: 0 24px; align-items: start; }
+  body[data-chat]:not([data-plan], [data-answered]) #assistant { grid-area: 1 / 1 / -1 / 2; margin: 0; padding: 0; border: 0; }
+  body[data-chat]:not([data-plan], [data-answered]) :is(.sides, .licence-check) { grid-column: 2; margin-top: 0; }
+}
+/* Under an answer: the button that the violation has in its building's list. */
+.chat-plan { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 2px 0 0; font-size: 15px; }
+#agent-app .chat-plan button { min-height: 44px; padding: 3px 18px 0; border: 0; border-radius: 6px; background: var(--green-800); color: #fff; font-size: 16px; font-weight: 700; cursor: pointer; }
+#agent-app .chat-plan button:hover { background: var(--green-700); }
+/* The list of the agents, once one of them has been asked (Board.noteSent). */
+#agent-app:not([data-agents]) .ns-agents { display: none; }
+/* The assistant's own window, by the names of the runtime that draws it. */
+#agent-app { --ns-font: var(--sans); --ns-primary: var(--green-800); --ns-fg: var(--ink); --ns-panelbg: var(--soft); --ns-msgbg: var(--soft); }
+#agent-app .drawer { font-size: 15px; }
+#agent-app .drawer > summary { min-height: 45px; padding: 12px 14px 9px; }
+#agent-app :is(.ns-settings-body, .ns-settings-body summary, .ns-hint, .ns-in-use, .ns-devtoggle, .ns-llmbadge, .ns-agents h3, .ns-anode .ns-arole, .ns-anode .ns-aaddr, .ns-key-providers small, .ns-w-fdesc) { font-size: 13px; }
+#agent-app :is(input, select, textarea, button) { font-family: var(--sans); }
+#agent-app .ns-settings-body :is(input:not([type=checkbox], [type=radio]), select) { min-height: 38px; border-color: var(--edge); font-size: 15px; }
+#agent-app .ns-settings-body button { min-height: 38px; padding: 8px 14px 5px; font-weight: 700; }
+#agent-app .ns-inputbar :is(input, button) { min-height: 42px; padding-top: 10px; font-size: 15px; }
+#agent-app .ns-inputbar input { border-color: var(--edge); }
+#agent-app .ns-llmbadge:is(.pending, .real) { border-color: var(--yes); background: var(--yes-bg); color: var(--yes); }
+#agent-app .ns-anode .ns-adot { background: #b9c4be; }
+#license-form input { padding-top: 3px; border-color: var(--edge); }
+#license-form label, .site-foot, .source { font-size: 14px; }
+#license-form button, .verify-actions button:not(.plain) { border-color: var(--green-800); background: var(--green-800); }
+
+/* ---- the other pages: the green of the bar goes on behind their first words ---- */
+:is(.about, .verify, .price-list, .lost) { padding-top: 0; }
+:is(.about, .verify, .price-list, .lost) h1, :is(.verify, .price-list) .lead {
+  margin: 0; max-width: none; color: #fff; background: var(--green-800); box-shadow: 0 0 0 100vmax var(--green-800); clip-path: inset(-1px -100vmax 0);
+}
+:is(.about, .verify, .price-list, .lost) h1 { padding: 16px 0 22px; font-size: 40px; font-weight: 800; line-height: 44px; letter-spacing: -0.02em; }
+:is(.verify, .price-list) h1 { padding-bottom: 6px; }
+:is(.verify, .price-list) .lead { padding: 0 0 22px; font-size: 17.5px; line-height: 26px; color: var(--on-green-muted); }
+:is(.about, .lost) h1, :is(.verify, .price-list) .lead { margin-bottom: 24px; }
+.about h2 { font-size: 26px; font-weight: 800; }
+.about h3 { font-size: 19px; font-weight: 800; }
+#verdict { font-size: 22px; font-weight: 800; line-height: 1.3; }
+#details :is(textarea, input[type=text]) { border-color: var(--edge); }
+.lost p { font-size: 18px; }
+
+/* A price list of one's own: the lines on canary paper, the city's orders on white. */
+.price-list legend { font-size: 21px; font-weight: 800; }
+#pl-list { padding: 0 16px 14px; border-radius: 4px; background: var(--canary); box-shadow: 0 5px 12px rgb(0 0 0 / 0.16); }
+#pl-list legend { float: left; width: 100%; padding: 14px 0 0; }
+#pl-list legend + * { clear: both; }
+#pl-lines li { border-color: rgb(20 32 27 / 0.28); }
+#pl-lines :is(input, textarea) { border-color: var(--edge); }
+#pl-list :is(.link, small) { color: var(--ink); }
+#pl-order-list label { border-color: var(--line); background: var(--notice); }
+#pl-order-list label > span { font-family: var(--mono); font-weight: 500; }
+#pl-order-list small { font-family: var(--sans); font-weight: 400; }
+#pl-read { min-height: 52px; border-color: var(--green-800); background: var(--green-800); font-size: 17px; font-weight: 800; }
+
+/* ---- one column ---- */
+@media (max-width: 1159px) {
+  .topbar-in { gap: 14px; }
+  .topnav { gap: 14px; margin-left: 2px; }
+  .topnav a, .live { font-size: 14px; }
+  .hero-in { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  #intro-heading { text-wrap: balance; }
+  .hero-sub, .address { max-width: 44em; }
+  .yeses ol { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+}
+@media (max-width: 1023px) {
+  .live { display: none; }
+  #top-settings { margin-left: auto; }
+}
+@media (max-width: 900px) {
+  .topbar-in { min-height: 54px; gap: 12px; }
+  .topnav { display: none; }
+  #top-settings { height: 44px; padding: 3px 10px 0; font-size: 14px; }
+  .hero-in { gap: 24px; padding-top: 6px; padding-bottom: 22px; }
+  #intro-heading { font-size: 34px; text-wrap: wrap; }
+  .hero-sub { margin-top: 12px; font-size: 16px; line-height: 1.4; }
+  /* The button, the line under it and the form of the address; the way to the recording after them. */
+  .hero-text { display: flex; flex-direction: column; }
+  .hero-text > .hero-cta { display: contents; }
+  #run-order { margin-top: 16px; min-height: 56px; justify-content: center; padding: 4px 12px 0; font-size: 19px; }
+  .cta-note { flex: none; margin-top: 8px; font-size: 14px; text-align: center; }
+  #watch-recording { order: 1; margin: 8px auto -8px; text-align: center; }
+  .address { margin-top: 11px; padding-top: 13px; }
+  #search label { font-size: 15px; }
+  :is(html[data-q] body, body[data-answered], body[data-plan]) .address { display: block; }
+  :is(html[data-q] body, body[data-answered], body[data-plan]) .hero-in { padding-bottom: 6px; }
+  :is(.about, .verify, .price-list, .lost) h1 { padding-top: 8px; font-size: 32px; line-height: 36px; }
+  :is(.verify, .price-list) .lead { font-size: 16px; line-height: 23px; }
+}
+/* What a finger presses is as high as a finger; next to a mouse it may be lower. */
+@media (min-width: 1024px) and (pointer: fine) { button.chip { min-height: 38px; } }
+@media (max-width: 1023px), (pointer: coarse) { #license-form :is(input, button), .your-apartment select { height: 44px; } }
+@media (max-width: 760px) { #copy-lead { min-height: 2.9em; } }
+@media (max-width: 430px) { #copy-lead { min-height: 4.35em; } }
+@media (max-width: 600px) {
+  .layout { padding-top: 18px; }
+  .try-label { width: 100%; }
+  .why-ai { padding: 15px 14px 12px; }
+  .why-ai h2 { font-size: 23px; }
+  .why-ai dl { gap: 13px; }
+  .why-ai dl > div { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+  .why-ai dl > div::before { grid-area: 2 / 1 / 3 / -1; height: 18px; }
+  .why-ai dd { grid-column: 2; }
+  .violation { padding: 14px; }
+}

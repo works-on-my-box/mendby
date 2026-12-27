@@ -72,7 +72,7 @@ export function visitorCases({ MAIN, browser, counts, contractors, party, play, 
       const again = await page.evaluate(() => !document.querySelector('[data-step="1"]').disabled);
       await nextMinute(page);
       await page.click('[data-step="1"]');
-      for (const id of contractors) await page.click(`[data-party="${id}"] .consent [data-d="allow"]`, { timeout: 20_000 });
+      for (const id of contractors) await page.click(`.consent[data-asks="${id}"] [data-d="allow"]`, { timeout: 20_000 });
       await page.waitForFunction((id) => document.querySelector(`[data-party="${id}"] .party-status`).textContent !== "Waiting", contractors[0], { timeout: 30_000 });
       return { again, next: await page.evaluate(() => [...document.querySelectorAll("#contractor-cards .party-status")].map((s) => s.textContent)) };
     } }), (r) => {

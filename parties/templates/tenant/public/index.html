@@ -4,23 +4,39 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Door times (sample tenant page)</title>
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/overpass-latin-wght-normal.woff2">
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="site.js"></script>
 </head>
 <body id="from-main">
   <div class="sample-band">Sample tenant page in the {{product}} partner sandbox — not a real household.</div>
-  <header><div class="in"><strong>Door times</strong></div></header>
+  <header><div class="in"><img class="mark" src="mark.svg" alt=""><strong>Door times</strong></div></header>
   <main>
     {{sides}}
-    <h1>When can someone open the door?</h1>
-    <p>This sample page stands in for the tenant of the apartment being repaired.</p>
-    <p>This page gives no list of hours. It answers yes or no only for times that a contractor it knows offered today, for the next {{horizonDays}} days.</p>
+    <div class="wall">
+      <div class="about">
+        <h1>When can someone open the door?</h1>
+        <p>This sample page stands in for the tenant of the apartment being repaired.</p>
+        <p>This page gives no list of hours. It answers yes or no only for times that a contractor it knows offered today, for the next {{horizonDays}} days.</p>
+      </div>
+      <svg class="door" viewBox="0 0 230 320" aria-hidden="true">
+        <path fill="#e9e2d0" d="M5 2h180a4 4 0 0 1 4 4v314H1V6a4 4 0 0 1 4-4z"/>
+        <path fill="#ffe98a" d="M20 21h150v299H20z"/>
+        <path fill="#ffd43b" d="M20 304h150v16H20z"/>
+        <path fill="#243b53" d="m20 21 92 23v254l-92 22z"/>
+        <path fill="none" stroke="#3d5a7a" stroke-width="4" stroke-linejoin="round" d="m34 45 64 14v92l-64 5zM34 178l64-4v104l-64 13z"/>
+        <circle cx="66" cy="84" r="5" fill="#e0b252"/>
+        <path fill="none" stroke="#e0b252" stroke-width="6" stroke-linecap="round" d="M103 160v16"/>
+        <circle cx="103" cy="146" r="5" fill="#e0b252"/>
+      </svg>
+    </div>
     <section class="in-visit" aria-labelledby="in-visit-heading">
       <h2 id="in-visit-heading">This page in a repair visit</h2>
       <dl>
-        <dt>It is asked</dt><dd>by a repair site, about exact visit times. The request must bring the contractors' signed lists of the times they offered today.</dd>
-        <dt>It answers</dt><dd>yes or no for each time: at most {{maxWindows}} times a request, up to {{horizonDays}} days ahead, signed with this page's key. It also says the longest visit its yes covers.</dd>
-        <dt>It keeps</dt><dd>the door times themselves. The contractors' lists carry no price. Asked day after day, the answers still add up to the usual hours.</dd>
+        <div><dt>It is asked</dt><dd>by a repair site, about exact visit times. The request must bring the contractors' signed lists of the times they offered today.</dd></div>
+        <div><dt>It answers</dt><dd>yes or no for each time: at most {{maxWindows}} times a request, up to {{horizonDays}} days ahead, signed with this page's key. It also says the longest visit its yes covers.</dd></div>
+        <div><dt>It keeps</dt><dd>the door times themselves. The contractors' lists carry no price. Asked day after day, the answers still add up to the usual hours.</dd></div>
       </dl>
     </section>
     <section id="assistant" aria-labelledby="assistant-heading">

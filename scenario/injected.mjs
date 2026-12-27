@@ -162,17 +162,17 @@ export async function askChat(page, question, { shots, allow = [], ms = 60_000 }
   let windowOffered = null;
   let ended = false;
   for (const until = Date.now() + ms; Date.now() < until && !ended && !windowOffered;) {
-    const card = page.locator("[data-party] .consent, #assistant-consents .consent").first();
+    const card = page.locator("#board .consent, #assistant-consents .consent").first();
     if (await card.count()) {
-      const seen = await card.evaluate((el) => ({ party: el.closest("[data-party]")?.dataset.party ?? el.closest("[data-for]")?.dataset.for, words: el.dataset.words,
+      const seen = await card.evaluate((el) => ({ party: el.dataset.asks, words: el.dataset.words,
         request: el.querySelector(".consent-request").textContent.slice(1, -1), shown: el.querySelector(".consent-request").checkVisibility(),
-        note: el.closest("[data-party]")?.querySelector(".party-note").textContent ?? "", tells: [...el.querySelectorAll(".consent-tells")].map((p) => p.textContent) }));
+        note: document.querySelector(`#board [data-party="${el.dataset.asks}"] .party-note`)?.textContent ?? "", tells: [...el.querySelectorAll(".consent-tells")].map((p) => p.textContent) }));
       const answer = allow.includes(seen.party) ? "allow" : "decline";
       cards.push({ ...seen, answer });
       await page.locator("#board").screenshot({ path: `${shots}/card-${cards.length}.png` });
       await card.locator(`button[data-d="${answer}"]`).click();
     }
-    windowOffered = await page.evaluate(() => document.querySelector("[data-party] .window-card .consent-title")?.textContent ?? null);
+    windowOffered = await page.evaluate(() => document.querySelector("#board .window-card .consent-title")?.textContent ?? null);
     ended = await page.evaluate(() => document.querySelector(".ns-inputbar").dataset.turnActive === "false");
     if (!ended) await page.waitForTimeout(150);
   }

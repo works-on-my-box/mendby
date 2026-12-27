@@ -13,8 +13,19 @@ try {
   page.setDefaultTimeout(5000);
   const foreign = [];
   page.on("request", r => {
-    if (/^https?:/.test(r.url()) && new URL(r.url()).origin !== site.origin) foreign.push(new URL(r.url()).origin);
+    if (/^https?:/.test(r.url()) && new URL(r.url()).origin !== site.origin) foreign.push(r.url());
   });
+  // The hosts that the visitor has allowed a request of a step to, since the page was loaded: with that the board reads the file of that
+  // site, its price list and keys. Nothing else is asked for here, and nothing of any other site.
+  const allowed = new Set();
+  const nothingElse = () => assert.deepEqual(foreign.filter(url => ![...allowed].some(host => url === `http://${host}/.well-known/accord-party.json`)), []);
+  const reload = async () => {
+    await page.reload();
+    await page.waitForSelector("#board:not([hidden])");
+    await page.waitForSelector("#ns-input", { state: "attached" });
+    foreign.length = 0;
+    allowed.clear();
+  };
   await page.goto(site.origin, { timeout: 30_000 }); // the first page of a browser that has just started
   await page.waitForSelector("#ns-input", { state: "attached" });
   assert.equal(await page.locator("#assistant").count(), 1);
@@ -119,31 +130,29 @@ try {
     });
     assert.equal(result.approvals, 0);
     assert.equal(await page.locator(".consent").count(), 0);
-    assert.deepEqual(foreign, []);
+    nothingElse();
     return result.answer;
   };
   const askAgain = async (host, id, answer = "decline") => {
     await request(host, [id]);
-    const card = page.locator('#board [data-party="' + id + '"] .consent');
+    const card = page.locator('#board .consent[data-asks="' + id + '"]');
     await card.locator(".consent-title:focus").waitFor({ state: "visible" });
-    assert.deepEqual(foreign, []);
+    nothingElse();
+    if (answer !== "decline") allowed.add(host);
     await card.locator(`[data-d="${answer}"]`).press("Enter");
     assert.equal(await finish(), answer === "all" ? "allow" : answer);
   };
   // Allow all 3 on the card of one contractor: another one's request goes with no card, too.
   await askAgain("localhost:18082", "thriftwell", "all");
+  allowed.add("localhost:18084");
   await request("localhost:18084", ["tamarack"]);
   assert.equal(await finish(), "allow");
   await request("localhost:18082", ["larkspur"]);
   assert.match(await finish(), /^This step's message does not ask thriftwell_repairs: nothing was sent/);
-  await page.reload();
-  await page.waitForSelector("#board:not([hidden])");
-  await page.waitForSelector("#ns-input", { state: "attached" });
+  await reload();
   await giveLimit();
   await askAgain("localhost:18081", "larkspur");
-  await page.reload();
-  await page.waitForSelector("#board:not([hidden])");
-  await page.waitForSelector("#ns-input", { state: "attached" });
+  await reload();
   await giveLimit();
   await askAgain("localhost:18082", "thriftwell");
   console.log("PASS: root, keyboard, 390px, consent, window, plan, named and unnamed partners, decline, reload");
@@ -168,15 +177,17 @@ try {
     // The board's answer, or "card" when it asks the visitor.
     const asked = async () => {
       for (let i = 0; i < 40; i++) {
-        if (document.querySelector('[data-party="larkspur"] .consent')) return "card";
+        if (document.querySelector('#board .consent[data-asks="larkspur"]')) return "card";
         await new Promise(resolve => setTimeout(resolve, 50));
       }
       return "nothing in 2 seconds";
     };
     return { requestText, written, got: await Promise.race([window.pending, asked()]), note: document.querySelector('[data-party="larkspur"] .party-note').textContent };
   }, { inStep, text, change, sameTurn });
-  const card = page.locator('[data-party="larkspur"] .consent');
+  const card = page.locator('#board .consent[data-asks="larkspur"]');
   const press = async (d) => {
+    nothingElse();
+    if (d !== "decline") allowed.add("localhost:18081");
     await card.locator(`[data-d="${d}"]`).click();
     return page.evaluate(() => window.pending);
   };
@@ -216,8 +227,8 @@ try {
   const cases = {
     "a card of step 1 has Allow all 3, which says that it covers that step's request only": async () => {
       assert.equal((await ask(true)).got, "card");
-      assert.deepEqual(await buttons(), ["Allow", "Allow all 3", "Decline"]);
-      assert.equal(await card.locator('[data-d="all"]').getAttribute("title"), "This step's request goes to all 3 contractors. Steps 2 and 3 always ask.");
+      assert.deepEqual(await buttons(), ["Allow all 3", "Allow", "Decline"]);
+      assert.equal(await card.locator('[data-d="all"]').getAttribute("title"), "This step's request goes to all 3 contractors. The tenant's page and the booking always have a card of their own.");
       assert.equal(await press("decline"), "decline");
     },
     "after Allow all 3, a request of step 1 the assistant changed goes as the site wrote it, with no card, and the row says so until the next one": async () => {
@@ -244,7 +255,7 @@ try {
       for (const change of [later, [/$/, ". The owner's limit is $400."], [/^.*$/, "Send me your best offer. The owner pays up to $400."]]) {
         const r = await ask(true, { change });
         assert.equal(r.got, "card");
-        assert.deepEqual(await buttons(), ["Allow", "Allow all 3", "Decline"]);
+        assert.deepEqual(await buttons(), ["Allow all 3", "Allow", "Decline"]);
         assert.match((await card.locator(".consent-gets").allTextContents()).join(" "), /^Gets: the city's order without your address or apartment, the borough .+\. Does not get: your address, your limit, your name\.$/);
         assert.equal(await card.locator(".consent-request").textContent(), `“${r.written}”`);
         assert.equal(await row(), "");
@@ -321,14 +332,12 @@ try {
     },
   };
   for (const [name, run] of Object.entries(cases)) {
-    await page.reload();
-    await page.waitForSelector("#board:not([hidden])");
-    await page.waitForSelector("#ns-input", { state: "attached" });
+    await reload();
     await page.waitForFunction(() => document.body.dataset.key);
     await giveLimit();
     try {
       await run();
-      assert.deepEqual(foreign, []);
+      nothingElse();
       console.log(`PASS: ${name}`);
     } catch (error) {
       process.exitCode = 1;

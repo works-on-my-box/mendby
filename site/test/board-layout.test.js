@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { day } from "../../parties/lib/when.js";
 import { buildSite } from "../build.mjs";
 
 let index, aboutRunWords, answeredWords, listLink, waitingWords;
@@ -15,10 +16,10 @@ before(async () => {
   ({ aboutRunWords, answeredWords, listLink, waitingWords } = await import(pathToFileURL(`${out}public/js/board-words.js`).href));
 });
 
-test("the board from its top: the limit and step 1 in one form, the contractors, the tenant, steps 2 and 3, what they came to, then, folded, what the run is made of", () => {
+test("the board from its top: the city's order, the limit and step 1 in one form, where the visit stands now, what the board says without a scene, steps 2 and 3, the contractors, the tenant, the folds, the card that waits and the journal, then, folded, what the run is made of", () => {
   const board = /<section id="board"[^]*?<\/section>/.exec(index)[0];
-  const parts = ['id="board-violation"', 'id="recorded-run"', 'id="owner-limit"', 'data-step="1"', 'id="city-order"', 'id="contractor-cards"', 'id="one-order"', 'id="systems"', 'id="tenant-card"', 'data-step="2"', 'data-step="3"',
-    'id="board-answers"', 'id="board-activity"', 'id="board-message"', 'id="board-result"', '<details id="about-run"><summary>', "<b>Partner sandbox:</b>", 'class="board-how"', 'class="steps-note"', 'id="key-panel"', 'id="board-calls"', "</details>\n  </section>"];
+  const parts = ['id="recorded-run"', 'data-row="owner"', 'id="notice"', 'id="board-violation"', 'id="owner-limit"', 'data-step="1"', 'id="limit-trace"', 'id="now"', 'class="now-title"', 'class="now-line"', 'class="now-note"', 'class="now-act"', 'id="board-message"', 'id="board-result"', 'data-step="2"', 'data-step="3"', 'id="board-answers"', 'id="board-activity"',
+    'id="city-order"', 'id="contractor-cards"', 'id="wm-order"', 'id="how-read"', 'id="one-order"', 'id="systems"', 'id="tenant-card"', 'id="about-booking"', 'id="after-visit"', 'id="receipt-details"', 'id="dock"', "Your decision", '<div class="dock-slot"></div>', 'id="journal"', "What has left this page", 'class="j-lines"', '<details id="about-run"><summary>', "<b>Partner sandbox:</b>", 'class="board-how"', 'class="steps-note"', 'id="key-panel"', 'id="board-calls"', "</details>\n  </section>"];
   const at = parts.map((part) => board.lastIndexOf(part));
   assert.ok(at.every((place) => place > 0), parts.filter((part, i) => at[i] < 0).join());
   assert.deepEqual(at, [...at].sort((a, b) => a - b));
@@ -27,31 +28,75 @@ test("the board from its top: the limit and step 1 in one form, the contractors,
   assert.match(board, /<form id="limit-form"[^>]* novalidate>[^]*id="owner-limit"[^]*data-step="1"[^]*<\/form>/);
 });
 
-test("how it works is told on the board with no repair on it; under the steps of a planned one a short line is left of it", () => {
-  const lines = (part) => [...part.matchAll(/<p class="board-how">([^<]*)<\/p>/g)].map((m) => m[1]);
+test("under the steps of a planned repair a short line says how it works", () => {
   const board = /<section id="board"[^]*?<\/section>/.exec(index)[0];
-  const empty = /<section class="board-empty"[^]*?<\/section>/.exec(index)[0];
-  assert.deepEqual(lines(empty), ["No shared API: each site's own AI assistant reads the request, its server signs the answer, and Mendby's code checks it and picks the visit. Nothing is sent until you allow it."]);
-  assert.deepEqual(lines(board), ["You decide. Code writes each question and checks every answer."]);
+  assert.deepEqual([...board.matchAll(/<p class="board-how">([^<]*)<\/p>/g)].map((m) => m[1]), ["You decide. Code writes each question and checks every answer."]);
 });
 
-test("the first screen: what the site is for, and right under it a line for the copy's own numbers, which the page has none of", () => {
-  assert.match(index, /<h1 id="intro-heading" class="page-title">Fix a New York City housing violation before its legal deadline\.<\/h1>\s*<!--[^>]*-->\s*<p id="copy-lead" class="copy-lead"><\/p>\s*<main /);
+test("the bar of the working screen: live or recorded, never both in words that do not say which, and the three yeses, none of them there yet", async () => {
+  const bar = /<header id="run-bar"[^]*?<\/header>/.exec(index)[0].replace(/<(?!\/?(?:p|span|button|i)\b)[^>]*>/g, "");
+  const record = JSON.parse(await readFile(new URL("../../data/example-run.json", import.meta.url), "utf8"));
+  assert.ok(index.indexOf('id="run-bar"') < index.indexOf('class="hero"'));
+  const [live, recording] = ["live", "recording"].map((mode) => new RegExp(`<p class="mode" data-mode="${mode}">([^]*?)</p>`).exec(bar)[1].replace(/<span class="mode-more">([^<]*)<\/span>/g, "$1").replace(/<[^>]+>/g, "|").replace(/\|+/g, "|"));
+  assert.equal(live, "Live |Qwen3.8 Flash answers now, on each site. No API key needed.|Your AI provider answers now, on each site.|");
+  assert.equal(recording, `Recording |of ${day(record.asOf, { year: true })}. No model is asked, nothing is sent.|`);
+  assert.deepEqual([...bar.matchAll(/<button type="button" id="([^"]+)">([^<]+)</g)].map((m) => [m[1], m[2]]), [["run-live", "Run it live"], ["run-settings", "AI model settings"], ["leave-example", "Leave the example"]]);
+  const yeses = /<ul id="yeses"[^]*?<\/ul>/.exec(index)[0];
+  assert.deepEqual([...yeses.matchAll(/<li data-yes="(\w+)">([^<]+)<\/li>/g)].map((m) => [m[1], m[2]]), [["limit", "Your limit"], ["contractor", "A licensed contractor"], ["door", "The tenant's door"]]);
+  assert.match(index, /<\/header>[^]*?<p id="opening" class="wrap" role="status" hidden><\/p>/);
+});
+
+test("the first screen: what the site is for, the one button and the way to the recording, the address and the stage", () => {
+  const hero = /<div class="hero">([^]*?)<div class="wrap layout">/.exec(index)[1];
+  const parts = ['class="topbar"', '<h1 id="intro-heading">The city ordered the repair. It still needs three yeses.</h1>',
+    "<p class=\"hero-sub when-open\">Each open violation waits for the owner's budget, a licensed contractor and the tenant's open door. Mendby gets the three yeses from separate websites.</p>",
+    'id="run-order"', '<span class="cta-live">Run this order live</span>', '<span class="cta-recorded">Watch the recorded run</span>', '<span class="cta-live">about a minute · you press Allow · no API key, no account</span>',
+    "Today's share of the trial model is used up. ", "No AI model is connected. ", "Connect your own AI provider to run it live.", '<button type="button" id="watch-recording" class="cta-live">or watch the recording play by itself</button>',
+    '<label for="q">Owner or tenant of a New York City rental: type the address.</label>', 'id="q"', 'id="run-again"', 'id="stage"'];
+  const at = parts.map((part) => hero.indexOf(part));
+  assert.ok(at.every((place, i) => place > (at[i - 1] ?? -1)), parts.filter((_, i) => at[i] <= (at[i - 1] ?? -1)).join());
   assert.doesNotMatch(index, /open violations in/);
+  assert.doesNotMatch(index, /%[A-Z_]+%/);
 });
 
-test("the first screen's panel stands under the examples, with nothing in it that the recorded run is to say, and is out of sight until that is there; next to it what works today without a contractor", () => {
-  const intro = /<section class="intro"[^]*?<\/form>\s*([^]*)<p id="plan-bar"/.exec(index)[1];
-  const at = ['id="examples"', '<section id="first-run"', 'id="source"', 'id="stale"'].map((part) => intro.indexOf(part));
+test("why an assistant on each site: the count of 300 orders, out of its file, with the way to how it was counted", async () => {
+  const { assistants, wordMatching } = JSON.parse(await readFile(new URL("../../data/readings/result.json", import.meta.url), "utf8"));
+  const why = /<section class="why-ai when-empty"[^]*?<\/section>/.exec(index)[0];
+  assert.match(why, /<h2 id="why-ai-heading">Why an AI assistant on each site\?<\/h2>/);
+  assert.deepEqual([...why.matchAll(/<div style="--right: (\d+); --of: (\d+)"><dt>([^<]+)<\/dt><dd>([^<]+)<\/dd>/g)].map((m) => m.slice(1)), [
+    [String(wordMatching.right), String(wordMatching.of), "Plain word matching", `${wordMatching.right} of ${wordMatching.of}`],
+    [String(assistants.right), String(assistants.of), "Each site's own assistant", `${assistants.right} of ${assistants.of}`]]);
+  assert.ok(why.includes(`<p>${assistants.of} city orders drawn at random. The answer key was written before any run. <a href="about.html#how-well">How it was counted</a></p>`));
+});
+
+test("the face comes after the styles, and what folds the first screen of a page with an address before both", async () => {
+  const head = /<head>[^]*?<\/head>/.exec(index)[0];
+  const at = ['<script src="js/first.js"></script>', 'href="styles.css"', 'href="face.css"', 'href="show.css"', 'href="desk.css"'].map((part) => head.indexOf(part));
   assert.ok(at.every((place, i) => place > (at[i - 1] ?? -1)), at.join());
-  const panel = /<section id="first-run"[^]*?<\/section>/.exec(intro)[0];
-  assert.match(panel, /^<section id="first-run" [^>]*hidden>/);
-  assert.deepEqual([...panel.matchAll(/>([^<>]*[^<>\s][^<>]*)</g)].map((m) => m[1]),
-    ["Each contractor's own AI assistant read the city's words into its own price list. No shared list, no API.", "See this run"]);
-  assert.match(panel, /<a class="button-link" href="#recorded-run">See this run<\/a>/);
-  const empty = /<section class="board-empty"[^]*?<\/section>/.exec(index)[0].replace(/<\/?b>/g, "");
-  assert.ok(empty.includes("Works today for every address here: the city's order, its date, a message to your landlord, a job sheet for your own contractor. The visit itself runs on sample contractors until real ones connect."));
-  assert.equal(index.match(/<a href="about\.html">How it works<\/a>/g).length, 2);
+  const pages = { "about.html": "", "price-list.html": "", "verify/index.html": "../", "404.html": "/" };
+  for (const [file, up] of Object.entries(pages)) {
+    const page = await readFile(fileURLToPath(new URL(`../../dist/test-site-layout/public/${file}`, import.meta.url)), "utf8");
+    assert.ok(page.indexOf(`href="${up}face.css"`) > page.indexOf(`href="${up}styles.css"`), file);
+    const bar = /<header class="topbar">[^]*?<\/header>/.exec(page)[0];
+    assert.deepEqual([...bar.matchAll(/<a [^>]*href="([^"]+)"[^>]*>(?:<svg[^]*?<\/svg>)?([^<]+)/g)].map((m) => [m[1], m[2]]),
+      [[up || "./", "Mendby"], [`${up}about.html`, "How it works"], [`${up}price-list.html`, "For contractors"], [`${up}verify/`, "Check a receipt"]], file);
+    assert.equal([...bar.matchAll(/aria-current="page"/g)].length, file === "404.html" ? 0 : 1, file);
+    assert.doesNotMatch(bar, /top-settings|class="live"/);
+  }
+  assert.match(index, /<button type="button" id="top-settings">AI model settings<\/button>/);
+  for (const [key, words] of [["trial", "AI model ready: Qwen3.8 Flash. No API key needed."], ["set", "Your AI provider is connected."], ["needed", "No AI model connected yet."]]) assert.ok(index.includes(`<span data-for="${key}">${words}</span>`), key);
+});
+
+test("under the first screen: a line for the copy's own numbers, which the page has none of, the examples of the day, the line on the copy, the three yeses, what works today without a contractor and the ways on; then the building's list", () => {
+  const main = /<main class="col-main">[^]*<\/main>/.exec(index)[0].replace(/<\/?b>/g, "");
+  const parts = ['id="stale"', '<p id="copy-lead" class="when-empty"></p>', "Real addresses to try today:", 'id="examples"', 'id="source"', "Why an AI assistant on each site?", "How a visit gets its three yeses", "You type the most you would pay. No contractor and no tenant's page gets it.",
+    "Each contractor's site answers with a sealed, signed offer. Code checks the price, the times and the license.", "The tenant's page says yes or no to exact times. It gets no address and no price.",
+    "Works today for every address here: the city's order, its date, a message to your landlord, a job sheet for your own contractor. The visit itself runs on sample contractors until real ones connect.",
+    '<a href="price-list.html">A contractor? Try your own price list</a>', "For developers:", 'id="plan-bar"', 'id="answer"'];
+  const at = parts.map((part) => main.indexOf(part));
+  assert.ok(at.every((place, i) => place > (at[i - 1] ?? -1)), parts.filter((_, i) => at[i] <= (at[i - 1] ?? -1)).join());
+  // Who a page with an address has come for does not scroll past what is for a first visitor.
+  for (const part of ['class="try when-empty"', 'class="yeses when-empty"']) assert.ok(main.includes(part), part);
 });
 
 test("the summary of the folded lines: samples, whose model, how many calls the steps have made", () => {
@@ -64,7 +109,7 @@ test("the summary of the folded lines: samples, whose model, how many calls the 
 test("the main column ends with the building's list, and the board comes after it there; the chat and the license check are in the side column", () => {
   assert.match(index, /<main class="col-main">[^]*<p id="plan-bar" hidden><button[^>]* id="plan-list"><\/button><\/p>\s*<div id="answer" aria-live="polite"><\/div>\s*<\/main>/);
   const side = /<aside class="col-side">[^]*?<\/aside>/.exec(index)[0];
-  assert.ok(side.indexOf('id="assistant"') > side.indexOf('class="board-empty"') && side.indexOf('class="licence-check"') > side.indexOf('id="assistant"'));
+  assert.ok(side.indexOf('id="assistant"') > side.indexOf('id="board"') && side.indexOf('class="licence-check"') > side.indexOf('id="assistant"'));
 });
 
 test("the link over the violation: the whole list and how long it is, or the way back", () => {

@@ -122,7 +122,7 @@ export function pickVisits(candidates, today) {
     const e = candidates[kind]?.find((x) => left(daysBetween(today, x.correct_by)) && !picked.some((p) => p.boro === x.boro));
     if (!e) continue;
     const address = `${e.housenumber} ${shortStreet(e.streetname)}, ${titleCase(e.boro)}`;
-    picked.push({ id: String(e.buildingid), file: e.file, violation: e.violationid, boro: e.boro, address,
+    picked.push({ kind, id: String(e.buildingid), file: e.file, violation: e.violationid, boro: e.boro, address,
       label: `${address} · ${says(e.correct_by, daysBetween(today, e.correct_by))}` });
   }
   return picked;
@@ -246,9 +246,14 @@ const FLOOR = new RegExp(`\\b((?:\\d{1,3}(?:ST|ND|RD|TH)?|${Object.keys(ORDINALS
 // One written with no such word, as a part of the address of its own or right after the street: "2E", "12", "4-B", "C3".
 const BARE_APARTMENT = /^(?:\d{1,4}[- ]?[A-Z]{0,2}|[A-Z][- ]?\d{1,4}|REAR)$/;
 
+// A part of a borough, written as a part of the address of its own: "South Bronx", "S. Bronx", "Downtown Brooklyn".
+const AREA = /^(?:NORTH|SOUTH|EAST|WEST|[NSEW]\.?|UPPER|LOWER|CENTRAL|DOWNTOWN|MIDTOWN|UPTOWN) (MANHATTAN|BRONX|BROOKLYN|QUEENS|STATEN ISLAND)$/;
+
 // Split typed text into house number, street, borough, ZIP code and apartment, and say whether it names a
 // place outside New York City: another state, a ZIP code outside the city, another country.
 // knownZips: the ZIP codes of the copy, which count as the city's (a few lie on its border).
+// area: "South Bronx", when a side stands right between the street and the borough with no comma. It is in street, too: only
+// the streets of the copy tell whose it is (NycCopy.read).
 export function parseAddress(text, knownZips = null) {
   let s = String(text).toUpperCase().replace(/\s+/g, " ").trim();
   let apartment = null;
@@ -276,6 +281,7 @@ export function parseAddress(text, knownZips = null) {
     if (st && STATES.includes(st[2])) { note(`${st[2]} is another state`); continue; }
     if (st && st[2] === "NY") w = (st[1] || "").trim();
     if (!w) continue;
+    w = w.match(AREA)?.[1] ?? w;
     if (w in BOROS) {
       // "New York" is the postal name of Manhattan, but people also write it for other boroughs
       if (BOROS[w] && (!boro || soft)) { boro = BOROS[w]; soft = w === "NEW YORK"; }
@@ -284,9 +290,11 @@ export function parseAddress(text, knownZips = null) {
   }
   // a borough written at the end without a comma: "... ST BROOKLYN NY"; not the whole street of "1 NEW YORK", as typed so far
   main = main.replace(/\s+NY$/, "");
+  let beside = null;
   for (const name of Object.keys(BOROS)) {
     if (BOROS[name] && main.endsWith(" " + name) && main.slice(0, -name.length - 1).includes(" ")) {
       if (!boro) { boro = BOROS[name]; soft = name === "NEW YORK"; }
+      if (name !== "NEW YORK") beside = name;
       main = main.slice(0, -name.length - 1);
       break;
     }
@@ -294,7 +302,9 @@ export function parseAddress(text, knownZips = null) {
   main = main.replace(/^(\S+ .+) REAR$/, (all, before) => { take(all, "REAR"); return before; });
   const m = main.match(/^(\d+(?:[A-Z]|REAR|FRONT)?(?:\s*-\s*[A-Z]?\d+[A-Z]?)?(?: 1\/2)?)\s+(.*)$/);
   if (!m) return { number: null, street: normStreet(main), zip, boro, boroSoft: soft, outside, apartment };
-  return { number: m[1].replace(/\s*-\s*/g, "-"), street: normStreet(m[2]), zip, boro, boroSoft: soft, outside, apartment };
+  const street = normStreet(m[2]), side = street.split(" ").at(-1);
+  return { number: m[1].replace(/\s*-\s*/g, "-"), street, zip, boro, boroSoft: soft, outside, apartment,
+    ...(beside && SIDES.has(side) ? { area: titleCase(`${side} ${beside}`) } : {}) };
 }
 
 // Whether a text names the address of this label ("19 EAST 109 STREET, Manhattan 10029"): its house number
@@ -608,6 +618,7 @@ export const CITY_PAGES = {
 // The lines the page shows with a violation (a result of describeViolation), each
 // { text, links: { words of the text: address } }:
 //   record    its number and dates, as the city's page has them
+//   penalty   what a missed date can cost (penaltyLine), or null
 //   lines     what the record says of the owner's report, of the city's own check and of an order
 //             to vacate, and what follows from it
 //   means     what the city means by the status
@@ -646,6 +657,7 @@ export function violationWords(v, { today, dicts, officialUrl }) {
   const byDate = st.owner_reported !== "yes";
   return {
     record: [`Violation ${v.id}`, v.issued && `issued ${date(v.issued)}`, v.statusDate && `status since ${date(v.statusDate)}`].filter(Boolean).join(" · "),
+    penalty: penaltyLine(v, st),
     lines,
     means: !st.known ? null : { links: glossary, text: st.definition ? `What the city means by this status: “${st.definition}” (HPD, Violation Status glossary)`
       : st.without_definition ?? "The city's glossary gives no definition of this status." },
@@ -683,16 +695,53 @@ export function jobForContractor(v, { address, today }) {
     "A home improvement contractor license (DCWP) is needed."].join(" ");
 }
 
-// What a missed date can cost, by class: the city's amounts for violations issued since Dec 8, 2023.
+// What a missed date can cost: the rows of the city's table for violations issued since Dec 8, 2023. from: the amounts on the
+// card of a violation, from the least to the most where the row has more than one; all: those of the board and the chat, where
+// they say more. The three rows after C are of class C, with amounts of their own.
+const PENALTIES_SINCE = "2023-12-08";
 const PENALTIES = {
-  A: "$50–$150 plus $25 a day",
-  B: "$75–$500 plus $25–$125 a day",
-  C: "from $150–$750 plus $50–$150 a day in a building of five homes or fewer, to $150–$1,200 plus $150–$1,200 a day in a larger one; "
-    + "lead paint, heat and self-closing doors have their own amounts",
+  A: { from: "$50–$150 plus $25 a day" },
+  B: { from: "$75–$500 plus $25–$125 a day" },
+  // By the size of the building, which the copy does not have.
+  C: { from: "$150–$1,200 plus $50–$1,200 a day",
+    all: "from $150–$750 plus $50–$150 a day in a building of five homes or fewer, to $150–$1,200 plus $150–$1,200 a day in a larger one; "
+      + "lead paint, heat and self-closing doors have their own amounts" },
+  door: { from: "$250–$500 plus $250 a day", all: "$250–$500 plus $250 a day for a self-closing door" },
+  lead: { from: "$250 a day, up to $10,000" },
+  // $350–$1,250 a day, and $500–$1,500 a day for subsequent violations.
+  heat: { from: "$350–$1,500 a day" },
 };
-export function missedDateCost(classLetter) {
-  return { text: `If a violation is not corrected and reported in time, Housing Court may set a civil penalty. For class ${classLetter}: ${PENALTIES[classLetter]}. `
-    + "(HPD, Penalties and Fees, read on Dec 24, 2026)", links: { "Penalties and Fees": CITY_PAGES.penalties } };
+const COURT = "Housing Court may set a civil penalty";
+
+// The row of a violation (a result of describeViolation), or null where the table has none that is surely its own: an order to
+// vacate, the records and notices about lead paint, a registration, a violation issued before the amounts of today. The
+// city's days to correct tell the rows of class C apart in the same way: 14 for a self-closing door, none for heat and hot water.
+function penaltyRow(v) {
+  if (v.work.verdict === "order" || !(v.issued >= PENALTIES_SINCE)) return null;
+  const text = plainText(v.text);
+  if (/\bREGISTRATION STATEMENT\b/.test(text)) return null;
+  if (v.work.type === "lead" || /\b27-2056\b/.test(text)) return v.class === "C" && /27-2056\.6\b/.test(text) ? "lead" : null;
+  // By the text, not by the kind of work: such a door may be the one of a boiler room. Rubbish in its way is not about the door.
+  if (v.class === "C" && v.work.type && /\bSELF[- ]?CLOSING\b/.test(text)) return "door";
+  if (v.class === "C" && /27-20(28|29|31)\b/.test(text)) return "heat";
+  return ["A", "B", "C"].includes(v.class) ? v.class : null;
+}
+
+// On the board and in the chat. of: a class, or a violation, whose own row counts.
+export function missedDateCost(of) {
+  const [letter, row] = typeof of === "string" ? [of, of] : [of.class, penaltyRow(of) ?? of.class];
+  return { text: `If a violation is not corrected and reported in time, ${COURT}. For class ${letter}: ${PENALTIES[row].all ?? PENALTIES[row].from}. `
+    + "(HPD, Penalties and Fees, read on Dec 27, 2026)", links: { "Penalties and Fees": CITY_PAGES.penalties } };
+}
+
+// On the card of a violation, in the same words, short. None where the owner has reported the correction and the city has not
+// found otherwise, nor where the copy cannot say whether there is a report. Past the date it says by how many days, and not
+// that a penalty is due: a court sets it.
+function penaltyLine(v, st) {
+  const row = penaltyRow(v);
+  const open = st.city_found ? st.city_found !== "corrected" : st.reported === false;
+  if (!row || !open) return null;
+  return { text: `${v.daysLeft < 0 ? `${plural(-v.daysLeft, "day")} late. ` : "If late, "}${COURT}: ${PENALTIES[row].from}`, links: { "civil penalty": CITY_PAGES.penalties } };
 }
 
 // ---- licenses ----
@@ -797,7 +846,7 @@ export class NycCopy {
   // Typed text read by the copy's own ZIP codes and streets: an apartment written right after the street with
   // no word before it ("206 East 118 Street 4B") is one when the copy has the street without it and not with it.
   read(text) {
-    const a = parseAddress(text, this.zips);
+    const typed = parseAddress(text, this.zips), a = this.besideArea(typed) ?? typed;
     if (this.knowsStreet(a.street)) return a;
     // A house behind another one or in front of it has that in its number: "187 REAR" on Hester Street.
     const [, side, street] = a.street.match(/^(REAR|FRONT) (.+)$/) ?? [];
@@ -807,6 +856,16 @@ export class NycCopy {
       if (known) return known;
     }
     return a;
+  }
+
+  // "East 179 Street South Bronx": the side is the area's, and not the street's, when the copy has East 179 Street in that borough
+  // and no East 179 Street South. The address without it, sided being the street as typed; else null.
+  besideArea(a) {
+    const inBoro = (name) => (this.byStreet.get(streetKey(name)) ?? []).some((x) => this.boroOf(x) === a.boro)
+      || (this.dicts.aliases.get(streetKey(name)) ?? []).some((al) => al.borough === a.boro);
+    if (!a.area || inBoro(a.street)) return null;
+    const known = this.onStreet({ ...a, street: a.street.slice(0, a.street.lastIndexOf(" ")) });
+    return known && inBoro(known.street) ? { ...known, sided: a.street } : null;
   }
 
   // The address when its street is one of the copy, with an apartment that stands right after it told apart; else null.
@@ -946,6 +1005,8 @@ export class NycCopy {
     }
     if (!hits.length) ({ hits, note } = this.hyphened(a) ?? { hits, note });
     if (!hits.length) return { kind: "none", address: a };
+    // Another street of the city may have that name, which the copy does not have: the visitor is told how the address was read.
+    if (a.sided) note ??= `Showing ${a.number} ${this.streetNames[hits[0].street]}, ${BORO_NAMES[a.boro]}: this copy has no ${a.sided} there, so “${a.area}” is read as the area.`;
     return { kind: "found", hits, note, apartment: a.apartment, building: await this.building(hits[0]) };
   }
 
@@ -955,7 +1016,8 @@ export class NycCopy {
   async atCity(text, answers) {
     await this.loadBuildings();
     const a = this.read(text), boro = this.typedBoro(a);
-    const same = answers.map((x) => ({ ...x, boro: BOROS[x.boro.toUpperCase()] })).filter((x) => sameAddress(a, x) && x.boro && (!boro || x.boro === boro))
+    const typed = (x) => sameAddress(a, x) || Boolean(a.sided && sameAddress({ ...a, street: a.sided }, x));
+    const same = answers.map((x) => ({ ...x, boro: BOROS[x.boro.toUpperCase()] })).filter((x) => typed(x) && x.boro && (!boro || x.boro === boro))
       .sort((x, y) => (y.zip === a.zip) - (x.zip === a.zip));
     if (!same.length) return null;
     const at = ({ number, street, boro: b, zip }) => `${(b === "4" && withHyphen(number)) || number} ${street}, ${BORO_NAMES[b]} ${zip}`.trim();

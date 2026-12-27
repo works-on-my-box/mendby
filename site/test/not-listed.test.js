@@ -66,6 +66,36 @@ test("words that may be of the street's own name are not left out: another stree
   assert.deepEqual(await found(copy, "1520 Sedgwik Ave"), ["no-street", "SEDGWICK AVENUE"]);
 });
 
+test("a part of a borough, such as the South Bronx: the borough is read from it, and the side is not the street's when the copy has no such street there; the visitor is told", async () => {
+  const copy = await withStreets({ ...STREETS, "EAST 179 STREET": [[BRONX, "225"]], "GERARD AVENUE": [[BRONX, "705"]], "ANDREWS AVENUE": [[BRONX, "1900"]], "ANDREWS AVENUE SOUTH": [[BRONX, "1665"]], "PARK AVENUE SOUTH": [[MANHATTAN, "300"]],
+    "PARK AVENUE": [[MANHATTAN, "100"], [BROOKLYN, "300"], [BRONX, "3000"]], "BRONX PARK EAST": [[BRONX, "2100"]], "THOMPSON STREET": [["5-10304", "69", "", 9], [MANHATTAN, "69"]] });
+  const SHOWN = (address, boro, street, area) => `Showing ${address}, ${boro}: this copy has no ${street} there, so “${area}” is read as the area.`;
+  for (const [text, building, note] of [
+    ["225 East 179 Street South Bronx", "225 EAST 179 STREET, Bronx 10453", SHOWN("225 EAST 179 STREET", "Bronx", "EAST 179 STREET SOUTH", "South Bronx")],
+    ["225 E 179th St S Bronx NY 10453", "225 EAST 179 STREET, Bronx 10453", SHOWN("225 EAST 179 STREET", "Bronx", "EAST 179 STREET SOUTH", "South Bronx")],
+    ["705 Gerard Ave West Bronx, NY", "705 GERARD AVENUE, Bronx 10453", SHOWN("705 GERARD AVENUE", "Bronx", "GERARD AVENUE WEST", "West Bronx")],
+    ["215 98 St South Brooklyn", "215 98 STREET, Brooklyn 11209", SHOWN("215 98 STREET", "Brooklyn", "98 STREET SOUTH", "South Brooklyn")],
+    // Park Avenue South is a street of Manhattan, and not of the Bronx.
+    ["3000 Park Ave South Bronx", "3000 PARK AVENUE, Bronx 10453", SHOWN("3000 PARK AVENUE", "Bronx", "PARK AVENUE SOUTH", "South Bronx")],
+    ["300 Park Ave South Manhattan", "300 PARK AVENUE SOUTH, Manhattan 10031", null],
+    ["1665 Andrews Ave South Bronx", "1665 ANDREWS AVENUE SOUTH, Bronx 10453", null], ["2100 Bronx Park East Bronx", "2100 BRONX PARK EAST, Bronx 10453", null],
+    // After a comma there is nothing to tell apart, and the borough counts: another one has the same address, with more violations.
+    ["225 East 179 Street, South Bronx", "225 EAST 179 STREET, Bronx 10453", null], ["225 E 179th St, S. Bronx, NY 10453", "225 EAST 179 STREET, Bronx 10453", null],
+    ["69 Thompson St, Lower Manhattan", "69 THOMPSON STREET, Manhattan 10031", null], ["69 Thompson St", "69 THOMPSON STREET, Staten Island 10304", null], ["69 Thompson St, Downtown Brooklyn", undefined, undefined],
+  ]) {
+    const r = await copy.find(text);
+    assert.deepEqual([r.building?.label, r.note], [building, note], text);
+  }
+  assert.equal((await copy.find("225 East 179 Street Apt 4B South Bronx")).apartment, "4B");
+  assert.equal((await copy.find("225 East 179 Street 4B South Bronx")).apartment, "4B");
+  // The street is there and the building is not; the side stands before the comma and is the street's; a street that only begins so.
+  assert.deepEqual(await found(copy, "9 East 179 Street South Bronx"), ["none", null]);
+  assert.deepEqual(await found(copy, "705 Gerard Ave South, Bronx"), ["no-street", null]);
+  assert.deepEqual(await found(copy, "2100 Bronx Park West Bronx"), ["no-street", null]);
+  // The city's address service is taken at its word for the street with the side and without it.
+  for (const street of ["EAST 179 STREET", "EAST 179 STREET SOUTH"]) assert.ok(await copy.atCity("9 East 179 Street South Bronx", [{ number: "9", street, boro: "Bronx", zip: "10453", bin: "" }]), street);
+});
+
 test("no building under this address: what that means, on the page and to an assistant, in the same words; and nobody else is asked", async (t) => {
   const copy = await withStreets(STREETS);
   const asked = t.mock.method(globalThis, "fetch", async (url) => { throw new Error(`asked ${url}`); });

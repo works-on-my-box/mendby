@@ -197,7 +197,7 @@ const visits = {
 test("the examples of the day: a door, a public hall and an overdue one, each in a borough of its own, and what the button says", () => {
   const on = (today) => pickVisits(visits, today).map((e) => [e.violation, e.label]);
   assert.deepEqual(pickVisits(visits, "2026-12-24")[0],
-    { id: "91", file: "f", violation: "1", boro: "BRONX", address: "19 E 109th St, Bronx", label: "19 E 109th St, Bronx · plaster in an apartment, due Jan 14" });
+    { kind: "door", id: "91", file: "f", violation: "1", boro: "BRONX", address: "19 E 109th St, Bronx", label: "19 E 109th St, Bronx · plaster in an apartment, due Jan 14" });
   assert.deepEqual(on("2026-12-24"), [["1", "19 E 109th St, Bronx · plaster in an apartment, due Jan 14"], ["4", "19 E 109th St, Brooklyn · public hall, no tenant's door"],
     ["7", "19 E 109th St, Manhattan · overdue 12 days"]]);
   // Five days ahead is far enough for a visit in time, four is not.

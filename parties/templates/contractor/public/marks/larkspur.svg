@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <path d="M32 62V8" fill="none" stroke="{{colour}}" stroke-width="3.5" stroke-linecap="round"/>
+  <g fill="{{colour}}">
+    <circle cx="32" cy="5.5" r="3.5"/>
+    <path d="M30 17c-2-6-7-7-11-5 1 5 6 8 11 5zM34 17c2-6 7-7 11-5-1 5-6 8-11 5z"/>
+    <path d="M30.5 32C31 23 24 17 15 18c-1 9 6 15 15.5 14zM33.5 32C33 23 40 17 49 18c1 9-6 15-15.5 14z"/>
+    <path d="M30.5 49C31 39 23 32 12 33.5 11 43.5 19 50.5 30.5 49zM33.5 49C33 39 41 32 52 33.5 53 43.5 45 50.5 33.5 49z"/>
+    <path d="M31 61C29 52 20 47 8 48c3 9 12 14 23 13zM33 61c2-9 11-14 23-13-3 9-12 14-23 13z"/>
+  </g>
+  <path d="M30 31 21 23M34 31l9-8M30 48 18.5 38.5M34 48l11.5-9.5" fill="none" stroke="{{sheet}}" stroke-width="1.8" stroke-linecap="round"/>
+</svg>

@@ -7,7 +7,7 @@ import { inCopy } from "./in-copy.mjs";
 import { pressPlan } from "./press-plan.mjs";
 
 const NAMES = { larkspur: "Larkspur Repairs", tamarack: "Tamarack Repairs" };
-const CARD = "[data-party] .consent";
+const CARD = "#board .consent";
 const STAYS = "This visit is booked, so the limit and the choice stay as they are.";
 const EVERY_DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const daily = (...hours) => Object.fromEntries(EVERY_DAY.map((day) => [day, hours]));
@@ -17,10 +17,12 @@ const look = async (page) => {
     const { repair } = await import("/js/page.js");
     const text = (selector) => document.querySelector(selector)?.innerText ?? "";
     const board = document.querySelector("#board");
+    const count = (el) => (el?.checkVisibility() ? el.innerText.match(/\S+/g) ?? [] : []).length;
     const limit = document.querySelector("#owner-limit");
-    return { owner: text("#owner-status"), result: text("#board-result"), message: text("#board-message"), way: document.querySelector(".on-the-way")?.textContent, report: document.querySelector(".report")?.textContent, reportLink: document.querySelector(".report a")?.href ?? "",
-      buttons: [...document.querySelectorAll("#board-result .choice")].map((x) => x.textContent), limit: limit.value, locked: limit.readOnly, why: text("#owner-limit-why"), next: board.dataset.next, booked: board.dataset.booked ?? "", receipt: board.dataset.receipt ?? "",
-      steps: [...board.querySelectorAll("[data-step]")].map((x) => !x.disabled), focus: document.activeElement.dataset?.step ?? document.activeElement.id, words: (board.innerText.match(/\S+/g) ?? []).length,
+    // The owner's yes is there for a screen reader only: the innerText of WebKit has no words of it.
+    return { owner: document.querySelector("#owner-status").textContent, result: window.boardSays(), message: text("#board-message"), way: document.querySelector(".on-the-way")?.textContent, report: document.querySelector(".report")?.textContent, reportLink: document.querySelector(".report a")?.href ?? "",
+      buttons: [...document.querySelectorAll("#board .choice")].map((x) => x.textContent), limit: limit.value, locked: limit.readOnly, why: text("#owner-limit-why"), next: board.dataset.next, booked: board.dataset.booked ?? "", receipt: board.dataset.receipt ?? "",
+      steps: [...board.querySelectorAll("[data-step]")].map((x) => !x.disabled), focus: document.activeElement.dataset?.step ?? document.activeElement.id, words: ["#dock", "#journal", "#notice"].reduce((n, beside) => n - count(board.querySelector(beside)), count(board)),
       rows: Object.fromEntries([...board.querySelectorAll("[data-party]")].map((el) => [el.dataset.party, el.innerText])), certifyBy: repair.violation?.certifyBy ?? null, answers: Object.values(repair.answers ?? {}), sideways: document.documentElement.scrollWidth - innerWidth };
   });
   for (const key of ["owner", "result", "message", "way", "report", "why"]) seen[key] = plain(seen[key]);
@@ -35,7 +37,7 @@ export function limitCases(h) {
   const phone = { width: 390, height: 844, device: { hasTouch: true, ...(BROWSER === "firefox" ? {} : { isMobile: true }) } };
   const press = async (page, n, options) => { await step(page, n, options); return look(page); };
   const choose = async (page, text) => {
-    await page.locator("#board-result .choice", { hasText: text }).first().click();
+    await page.locator("#board .choice", { hasText: text }).first().click();
     await page.waitForTimeout(400);
     return look(page);
   };
@@ -83,7 +85,7 @@ export function limitCases(h) {
     await press(page, 1, { onCard: note(5) });
     const [first, second, third] = [cards[1][0], cards[2][0], cards[3][0]];
     return [
-      [`one card for all three (${cards[1].map((c) => c.party)}): ${first.buttons.join(", ")}`, cards[1].length === 1 && first.buttons.join() === "Allow,Allow all 3,Decline" && contractors.every((id) => /\$\d+/.test(one.rows[id]))],
+      [`one card for all three (${cards[1].map((c) => c.party)}): ${first.buttons.join(", ")}`, cards[1].length === 1 && first.buttons.join() === "Allow all 3,Allow,Decline" && contractors.every((id) => /\$\d+/.test(one.rows[id]))],
       [`what it says: ${first.gets.join(" | ")}`, first.gets.length === 2 && /^Gets: the city's order without your address or apartment, the borough \(.+\), the deadline \(.+\)\.$/.test(first.gets[0]) && first.gets[1] === "Does not get: your address, your limit, your name."],
       [`step 2 asks all the same: ${second?.gets.join(" | ")}`, cards[2].length === 1 && second.buttons.join() === "Allow,Decline" && /^Gets: \d+ visit times? and the contractors' signed lists of (them|it)\.$/.test(second.gets[0]) && second.gets[1] === "Does not get: the address, the apartment, the prices."],
       [`and so does step 3, with the address named: ${third?.gets.join(" | ")}`, cards[3].length === 1 && third.buttons.join() === "Allow,Decline"
@@ -91,7 +93,7 @@ export function limitCases(h) {
       [`while that card stands and after Decline nothing has gone to a site (${third?.sent - before}, ${sent.length > before}), no request has the address in it (${told.length}), no window opened (${opened})`, third?.sent === before && !told.length && !opened && !declined.booked],
       [`then Allow, and it is booked (${booked.booked})`, /^LKB-/.test(booked.booked)],
       [`the next repair has cards again (${cards[4].map((c) => `${c.party}: ${c.buttons.join(", ")}`).join("; ")}): after a no to the first contractor the second one's is for both that are left`, cards[4].map((c) => c.party).join() === contractors.slice(0, 2).join()
-        && cards[4].map((c) => c.buttons.join()).join("|") === "Allow,Allow all 3,Decline|Allow,Allow both,Decline"],
+        && cards[4].map((c) => c.buttons.join()).join("|") === "Allow all 3,Allow,Decline|Allow both,Allow,Decline"],
       [`whose no it was: ${statuses.join(", ")}; ${other.rows[contractors[1]]}`, statuses[0] === "You declined" && statuses[1] === "Picked"],
       [`step 1 pressed again asks the first one alone (${cards[5].map((c) => `${c.party}: ${c.buttons.join(", ")}`)})`, cards[5].length === 1 && cards[5][0].party === contractors[0] && cards[5][0].buttons.join() === "Allow,Decline"],
       [`the calls of the repair before are not in its count: ${counts.join(", then ")}`, counts[0] === "your AI provider" && counts[1] === "4 model calls"],
@@ -121,12 +123,12 @@ export function limitCases(h) {
     await reload(page);
     const loaded = await look(page);
     return [
-      [`under every price: ${none.result.slice(0, 80)} ${JSON.stringify(none.buttons)}`, none.result.startsWith(`No visit fits yet. Raise your limit by $${prices.tamarack - 100} and an offer fits.`) && none.buttons.join() === `Set limit to $${prices.tamarack}`],
+      [`under every price: ${none.result.slice(0, 80)} ${JSON.stringify(none.buttons)}`, none.result.startsWith(`No visit fits your limit of $100. The lowest offer that can be used is $${prices.tamarack}. `) && none.buttons.join() === `Set limit to $${prices.tamarack}`],
       [`the button gives that limit (${low.limit}), and step 2 is next with the focus on it (${low.focus})`, low.limit === String(prices.tamarack) && low.next === "2" && low.focus === "2"],
       [`no to the times within the limit: ${refused.result.slice(0, 240)}`, new RegExp(`The tenant's page said no to (the one time|all \\d times) by the deadline within your limit\\. ${NAMES.larkspur} has times by the deadline at \\$${prices.larkspur}, \\$${prices.larkspur - prices.tamarack} over your limit; the tenant has not been asked about them\\.`).test(refused.result)],
       ["not a word that the door is shut at every time, and the tenant's row says no to these times only", !/not open at any offered time|No visit was possible/.test(refused.result) && refused.rows["tenant-door"].includes("No to these times")],
       [`the first button: ${JSON.stringify(refused.buttons)}; its limit: ${high.limit}`, refused.buttons[0] === `Set limit to $${prices.larkspur}` && high.limit === String(prices.larkspur) && high.next === "2" && high.focus === "2"],
-      [`a visit by the deadline: ${picked.result.slice(0, 80)}`, picked.result.startsWith(`Visit picked: ${NAMES.larkspur}, `) && picked.owner.startsWith(`Yes: $${prices.larkspur} is within your limit of $${prices.larkspur}, and the visit is on `)],
+      [`a visit by the deadline: ${picked.result.slice(0, 80)}`, new RegExp(`^Visit picked: [^·]+ · \\$${prices.larkspur} ${NAMES.larkspur} · \\d+ days? before the deadline `).test(picked.result) && picked.owner.startsWith(`Yes: $${prices.larkspur} is within your limit of $${prices.larkspur}, and the visit is on `)],
       ["loaded again: the same", loaded.limit === picked.limit && loaded.result === picked.result],
     ];
   });
@@ -278,7 +280,7 @@ export function limitCases(h) {
       const two = await press(page, 2);
       const booked = await press(page, 3);
       return [
-        [`after step 1 the board has ${one.words} words, and ${raised.words} with the limit that helps, 260 at most, after step 2 ${two.words}, 240 at most`, one.words <= 260 && raised.words <= 260 && two.words <= 240],
+        [`after step 1 the board has ${one.words} words, and ${raised.words} with the limit that helps, 192 at most, after step 2 ${two.words}, 200 at most`, one.words <= 192 && raised.words <= 192 && two.words <= 200],
         [`Allow all 3 there too, and the booking locks the limit (${booked.booked}): ${booked.why}`, Boolean(booked.booked) && booked.locked && booked.why === STAYS],
         [`no sideways scroll (${[one, two, booked].map((s) => s.sideways)})`, [one, two, booked].every((s) => s.sideways <= 0)],
       ];

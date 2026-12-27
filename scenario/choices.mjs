@@ -5,6 +5,7 @@
 import { readFile } from "node:fs/promises";
 import { byHand, idle, plain, raiseLimit } from "./by-hand.mjs";
 import { textColours } from "./contrast.mjs";
+import { alone } from "./desk.mjs";
 import { inCopy } from "./in-copy.mjs";
 import { pressPlan } from "./press-plan.mjs";
 import { byCode } from "./price-lines.mjs";
@@ -38,22 +39,23 @@ const look = async (page) => {
     const { repair } = await import("/js/page.js");
     const text = (selector) => document.querySelector(selector)?.innerText ?? "";
     const box = (selector) => document.querySelector(selector)?.getBoundingClientRect();
-    // The words in sight; of the board without the folded lines on the systems, which a case opens.
-    const count = (el) => (el.innerText.match(/\S+/g) ?? []).length;
+    // The words in sight; of the board without the folded lines on the systems, which a case opens, and without what stands beside it on the
+    // working screen, the city's order, the card that waits and the list of what has left the page.
+    const all = (el) => (el?.checkVisibility() ? el.innerText.match(/\S+/g) ?? [] : []).length;
+    const count = (el) => ["#dock", "#journal", "#notice"].reduce((n, beside) => n - all(el.querySelector(beside)), all(el));
     const board = document.querySelector("#board");
     const result = box("#board-result");
-    const systems = document.querySelector("#systems");
-    const oneOrder = document.querySelector("#one-order");
-    return { owner: text("#owner-status"), result: text("#board-result"), why: document.querySelector("#board-result .why p")?.textContent ?? "", message: text("#board-message"), answers: text("#board-answers"),
+    // How the contractors' assistants read the order is in the fold under the sheets: a line for each of them, and the calls.
+    const reads = window.boardReads();
+    return { title: text("#now:not([hidden]) .now-title"), reads: reads.sites, owner: document.querySelector("#owner-status").textContent, result: window.boardSays(), why: document.querySelector("#board-result .why p, #receipt-details .why")?.textContent ?? "", message: text("#board-message"), answers: text("#board-answers"),
       second: text(".second-visit"), over: text(".passed-over"), fits: [...document.querySelectorAll(".also-fits")].map((el) => el.innerText), cost: text(".late-cost"), notRecorded: text(".not-recorded"),
-      oneOrder: oneOrder?.checkVisibility() ? oneOrder.innerText : "", byKind: /\bkind of work\b/.test(board.innerText),
-      systems: { shown: Boolean(systems?.checkVisibility()), open: Boolean(systems?.open), title: systems?.querySelector("summary")?.innerText ?? "", under: systems?.previousElementSibling === oneOrder && oneOrder?.previousElementSibling?.id === "contractor-cards",
-        inside: [...systems?.querySelectorAll("p") ?? []].map((p) => p.textContent) },
+      fold: reads.title, oneOrder: reads.order, byKind: /\bkind of work\b/.test(board.innerText),
+      systems: { shown: Boolean(reads.systems), open: Boolean(reads.systems?.open), title: reads.systems?.title ?? "", under: Boolean(document.querySelector("#contractor-cards ~ #how-read:not([open]) #one-order ~ #systems")), inside: reads.systems?.inside ?? [] },
       // Among the folded lines at the foot of the board: what is there to read once they are opened.
       about: text("#about-run > summary"), how: [...document.querySelectorAll("#about-run .board-how")].map((el) => el.textContent),
       stepsNote: [...document.querySelectorAll("#about-run .steps-note")].filter((el) => getComputedStyle(el).display !== "none").map((el) => el.textContent).join(""),
-      sub: text("#board-sub"), chips: Object.fromEntries([...document.querySelectorAll("#contractor-cards [data-party]")].map((el) => [el.dataset.party, el.querySelectorAll(".chip").length])), words: count(board) - (systems?.open ? [...systems.querySelectorAll("p")].reduce((sum, p) => sum + count(p), 0) : 0), height: Math.round(board.getBoundingClientRect().height),
-      buttons: [...document.querySelectorAll("#board-result .choice")].map((x) => [x.textContent, x.disabled]), state: document.querySelector("#board-result").dataset.state,
+      sub: text("#board-sub"), times: Object.fromEntries([...document.querySelectorAll("#read-sites li")].map((el) => [el.textContent.split(" ")[0].toLowerCase(), el.querySelectorAll(".chip").length])), chips:Object.fromEntries([...document.querySelectorAll("#contractor-cards [data-party]")].map((el) => [el.dataset.party, el.querySelectorAll(".chip").length])), words: count(board) - (document.querySelector("#how-read[open]") ? all(document.querySelector("#how-read")) - all(document.querySelector("#how-read > summary")) : 0), height: Math.round(board.getBoundingClientRect().height),
+      buttons: [...document.querySelectorAll("#board .choice")].map((x) => [x.textContent, x.disabled]), state: document.querySelector("#board-result").dataset.state,
       rows: Object.fromEntries([...document.querySelectorAll("#contractor-cards [data-party]")].map((el) => [el.dataset.party, { status: el.querySelector(".party-status").textContent, offer: el.querySelector(".party-offer").innerText, note: el.querySelector(".party-note").innerText }])),
       limit: document.querySelector("#owner-limit").value, next: board.dataset.next, booked: board.dataset.booked, receipt: board.dataset.receipt, steps: [...document.querySelectorAll("#board [data-step]")].map((x) => !x.disabled),
       focus: document.activeElement.id || document.activeElement.dataset?.step || document.activeElement.tagName, resultInSight: result.top >= -1 && result.bottom <= innerHeight + 1,
@@ -62,12 +64,15 @@ const look = async (page) => {
   });
   for (const key of ["owner", "result", "why", "message", "oneOrder", "answers", "second", "over", "cost", "notRecorded", "stepsNote"]) seen[key] = plain(seen[key]);
   for (const list of [seen.fits, seen.how, seen.systems.inside]) list.forEach((text, i) => { list[i] = plain(text); });
+  seen.title = plain(seen.title);
   seen.systems.title = plain(seen.systems.title);
+  const lines = seen.reads.map(plain);
+  seen.reads = Object.fromEntries(Object.entries(NAMES).map(([id, name]) => [id, lines.find((line) => line.startsWith(`${name} `)) ?? ""]));
   for (const row of Object.values(seen.rows)) for (const key of Object.keys(row)) row[key] = plain(row[key]);
   return seen;
 };
 const choose = async (page, text) => {
-  await page.locator("#board-result .choice", { hasText: text }).first().click();
+  await page.locator("#board .choice", { hasText: text }).first().click();
   await page.waitForTimeout(400);
   return look(page);
 };
@@ -126,7 +131,7 @@ export function choiceCases(h) {
       const picked = says(`Visit picked by you: ${NAMES.tamarack}, <day>, <n>–<n> AM, $${tamarack.usd}.`);
       const secondVisit = `Second visit: not booked here, and the tenant was not asked about it. ${NAMES.tamarack} agrees its time with the tenant at the first visit.`;
       return [
-        [`the row of an offer that can be used says how long its visit is and whether another follows: ${one.rows.larkspur.offer} | ${one.rows.tamarack.offer}`, ["larkspur", "tamarack"].every((id) => one.rows[id].offer.includes(lengthOf(one.terms[id]))) && tamarack.finishDays > 0],
+        [`under the sheets, of an offer that can be used, how long its visit is and whether another follows: ${one.reads.larkspur} | ${one.reads.tamarack}`, ["larkspur", "tamarack"].every((id) => one.reads[id].includes(lengthOf(one.terms[id]))) && tamarack.finishDays > 0],
         [`next to the picked visit: ${two.fits.join(" | ")}`, two.fits.length === 1 && says(`Also fits: ${NAMES.tamarack}, <day>, <n> AM, $${tamarack.usd} — needs a second visit, done <n> day<s> later by its offer, $${larkspur.usd - tamarack.usd} less. ${TAKE}`).test(two.fits[0]) && !/Set your limit/.test(two.result)],
         honest(two),
         [`taken: ${taken.result.slice(0, 80)}`, taken.state === "picked" && picked.test(taken.result.split(" The city ordered: ")[0])],
@@ -204,7 +209,7 @@ export function choiceCases(h) {
       const seen = { plan: await look(page) };
       // A refusal is no Allow: the line on where a request goes first stays.
       await page.click('[data-step="1"]');
-      const card = page.locator("[data-party] .consent");
+      const card = page.locator("#board .consent");
       const answer = async (d) => { await card.first().locator(`button[data-d="${d}"]`).click({ timeout: 20_000 }); await page.waitForTimeout(150); };
       await answer("decline");
       await card.first().waitFor({ timeout: 20_000 });
@@ -215,6 +220,7 @@ export function choiceCases(h) {
       await idle(page);
       seen.allButOne = await look(page);
       seen.one = await press(page, 1);
+      await page.click("#how-read > summary");
       await page.click("#systems summary");
       seen.opened = await look(page);
       seen.two = await press(page, 2);
@@ -232,15 +238,16 @@ export function choiceCases(h) {
         [`one line on who decides, always: ${seen.one.how.join(" | ")}`, all.every(([, s]) => s.how.join("|") === HOW)],
         [`it, the samples and the model are folded at the foot of the board: ${seen.plan.about}; ${seen.one.about}`, seen.plan.about === "About this run: sample partners, your AI provider" && /^About this run: sample partners, your AI provider, \d+ model calls$/.test(seen.one.about)],
         [`the way to the example run until step 1 is on its way: ${at((s) => /See an example run$/.test(s.sub))}; what is needed until a visit is picked: ${at((s) => s.sub !== "")}`, at((s) => /See an example run$/.test(s.sub)) === "plan" && at((s) => s.sub === "") === "two,loaded,booked"],
-        [`the times of an offer stand in its row until the tenant's page has answered for all of them: ${JSON.stringify([seen.one.chips, seen.two.chips])}`, seen.one.chips.larkspur === 3 && seen.one.chips.thriftwell === 0 && Object.values(seen.two.chips).every((n) => !n)],
-        [`right under the contractors, once step 1 waits for none of them, what their assistants made of the one order: ${seen.allButOne.oneOrder} ${seen.one.oneOrder}`, at((s) => s.oneOrder === ONE_ORDER) === "one,opened"
-          && at((s) => s.oneOrder) === "allButOne,one,opened" && seen.allButOne.oneOrder === "One city order, read by two assistants into two price lists. Each through its site's own action: price_job, quote."],
+        [`the times of an offer stand under the sheets, and not on the sheet: ${JSON.stringify([seen.one.times, seen.one.chips, seen.two.chips])}`, seen.one.times.larkspur === 3 && [seen.one, seen.two].every((s) => Object.values(s.chips).every((n) => !n))],
+        [`right under the contractors, once step 1 waits for none of them, what their assistants made of the one order: ${seen.allButOne.oneOrder} ${seen.one.oneOrder}`, at((s) => s.oneOrder === ONE_ORDER) === "one,opened,two,loaded,booked"
+          && at((s) => s.oneOrder) === "allButOne,one,opened,two,loaded,booked" && seen.allButOne.oneOrder === "One city order, read by two assistants into two price lists. Each through its site's own action: price_job, quote."],
         ["no line says that a price is by the kind of work", !all.some(([, s]) => s.byKind)],
-        [`under that line, folded, the calls, and not on a page loaded again: ${at((s) => s.systems.shown)}`, at((s) => s.systems.shown) === "allButOne,one,opened,two" && seen.one.systems.title === SYSTEMS && !seen.one.systems.open && seen.one.systems.under],
+        [`under that line, folded, the calls, also on a page loaded again: ${at((s) => s.systems.shown)}`, at((s) => s.systems.shown) === "allButOne,one,opened,two,loaded,booked" && seen.one.systems.title === SYSTEMS && !seen.one.systems.open && seen.one.systems.under],
+        [`and all of it is one fold, closed: ${seen.one.fold}`, seen.one.fold === "How the three sites read it" && seen.allButOne.fold === "How the two sites read it"],
         [`inside it: ${seen.opened.systems.inside.join(" | ")}`, seen.opened.systems.open && seen.opened.systems.inside.join("|") === inside.join("|")],
         ["opened, it stays open after step 2", seen.two.systems.open],
         ["no contractor's row says what its assistant ran", all.every(([, s]) => Object.values(s.rows).every((row) => !/own action/.test(row.offer)))],
-        [`after step 1 the board has ${seen.one.words} words, 260 at most, after step 2 ${seen.two.words}, 240 at most; it is ${seen.one.height} px high${w < 500 ? ", 1650 at most" : ""}`, seen.one.words <= 260 && seen.two.words <= 240 && (w > 500 || seen.one.height <= 1650)],
+        [`after step 1 the board has ${seen.one.words} words, 184 at most, after step 2 ${seen.two.words}, 250 at most; it is ${seen.one.height} px high${w < 500 ? ", 1550 at most" : ""}`, seen.one.words <= 184 && seen.two.words <= 250 && (w > 500 || seen.one.height <= 1550)],
         [`no sideways scroll (${all.map(([, s]) => s.sideways)})`, all.every(([, s]) => s.sideways <= 0)],
       ];
     });
@@ -281,10 +288,12 @@ export function choiceCases(h) {
 
   // The owner takes the late visit, and nobody is at the tenant's door at the late times either: the board says that new times come
   // on another day only, also when step 1 is pressed again at once, and that a higher limit brings another offer while it does.
-  const NO_LATER = "The tenant's door is not open at any later offered time either. The contractors offer new times on another day: press step 1 again then.";
+  const NO_LATER = "The tenant's door is not open at any later offered time either. The contractors offer new times on another day: ask them again then.";
   const EXPIRED = `${NAMES.thriftwell}: its license expired on `;
   // The result without the line on Thriftwell's license, which stands last.
   const shut = (s) => ({ ...s, result: s.result.split(` ${EXPIRED}`)[0], licence: s.result.includes(` ${EXPIRED}`) });
+  // The board says nothing of a visit that cannot be: no line of its own, or the scene in which the tenant's page is next.
+  const goesOn = (s) => s.result === "" || (/^\d answered: \d usable\b/.test(s.result) && s.result.includes(" Next, the tenant's door: "));
   const raise = (from, to) => `Raise your limit by $${to - from} and an offer fits.`;
   // The one button under such a line: the limit that it tells of.
   const helps = (s, usd) => s.buttons.length === 1 && s.buttons[0][0] === `Set limit to $${usd}` && !s.buttons[0][1];
@@ -313,7 +322,7 @@ export function choiceCases(h) {
         [`step 1 pressed again on the same day: ${one.result}`, one.result === two.result && one.licence && one.state === "no" && helps(one, high) && one.next === "1"],
         ["loaded again after it: the same", same(one, oneLoaded)],
         [`the button raises the limit (${raised.limit}): step 2 is next (${raised.next}) with the focus on it (${raised.focus}), on the times of the dearer offer`, raised.limit === String(high) && raised.next === "2" && raised.focus === "2" && raised.steps[1]
-          && raised.state === "" && raised.result === ""],
+          && raised.state === "" && goesOn(raised)],
         [`no to these too, and the limit is no help any more: ${more.result}`, more.result === NO_LATER && more.licence && more.state === "no" && !more.buttons.length],
         ["loaded again: the same", same(more, moreLoaded)],
         honest(more),
@@ -339,7 +348,7 @@ export function choiceCases(h) {
     const after = (s, first) => s.result.endsWith(` ${NO_LATER}`) && says(first).test(s.result.slice(0, -NO_LATER.length - 1)) && s.licence && s.state === "no" && !s.buttons.length;
     return [
       [`the late times refused: ${late.result}`, late.result === `${NO_LATER} ${raise(low, high)}`],
-      [`the limit raised: a visit by the deadline is possible again (${raised.next})`, raised.next === "2" && raised.result === ""],
+      [`the limit raised: a visit by the deadline is possible again (${raised.next})`, raised.next === "2" && goesOn(raised)],
       [`no to its times too: ${two.result}`, after(two, "The tenant's door is not open at any offered time by the deadline (<day>).")],
       ["loaded again: the same", same(two, loaded)],
       [`the limit lowered again: ${lowered.result}`, after(lowered, "No usable offer has a time by the deadline (<day>).")],
@@ -361,7 +370,7 @@ export function choiceCases(h) {
     const all = await press(page, 2);
     const allLoaded = await again(page);
     return [
-      [`no to the first times: ${six.result}`, six.result === "No visit fits yet. The tenant's page said no to all 6 times we asked about. Press step 2 again to ask about the 3 later times." && six.next === "2" && six.steps[1]],
+      [`no to the first times: ${six.result}`, six.result === "No visit fits yet. The tenant's page said no to all 6 times we asked about. Ask the tenant's page again about the 3 later times." && six.next === "2" && six.steps[1]],
       ["loaded again: the same", same(six, loaded)],
       [`no to the others too: ${all.result}`, all.result === NO_LATER && all.state === "no" && !all.buttons.length],
       ["loaded again: the same", same(all, allLoaded)],
@@ -383,10 +392,11 @@ export function choiceCases(h) {
       [`the button: ${JSON.stringify(one.buttons)}`, one.buttons.length === 1 && one.buttons[0][0].startsWith(LATE)],
       [`taken, and picked at once: ${late.owner}`, late.state === "picked" && late.next === "3" && Boolean(late.visit.late)],
       honest(late),
-      [`a limit below the prices: ${low.result}`, low.state === "no" && low.result.startsWith(`No visit fits yet. ${raise(tamarack.usd - 1, tamarack.usd)}`)],
+      [`a limit below the prices: ${low.result}`, low.state === "no" && low.result.startsWith(`No visit fits your limit of $${tamarack.usd - 1}. The lowest offer that can be used is $${tamarack.usd}. `) && helps(low, tamarack.usd)],
       ["loaded again: the same", same(low, lowLoaded)],
       [`and back: ${back.owner}`, back.state === "picked" && back.receipt === late.receipt],
-      ["no word of a tenant or of a door", [late, low, back].every((s) => !/tenant|door/i.test(s.result + s.why + s.owner))],
+      // The city's own order and a contractor's price list may well be about a door of the building.
+      ...[[late, low, back].flatMap((s) => /.{0,60}(?:tenant|\b(?:at|opens?|apartment) (?:the |their )?door\b).{0,40}/i.exec(`${s.result} ${s.why} ${s.owner}`.replace(/“[^”]*”/g, "")) ?? [])].map((said) => [`no word of a tenant or of their door (${said.join(" | ") || "none"})`, !said.length]),
     ];
   }, daysAway(21));
 
@@ -399,7 +409,7 @@ export function choiceCases(h) {
     const taken = await choose(page, TAKE);
     const back = await choose(page, BACK);
     return [
-      [`the line: ${taken.result}`, taken.result === `Press step 2 again: the tenant's page has not answered for this time yet. ${BACK}` && taken.next === "2"],
+      [`the line: ${taken.result}`, taken.result === `Ask the tenant's page again: it has not answered for this time yet. ${BACK}` && taken.next === "2"],
       ["and the way back", !back.visit && back.next === "2" && !/has not answered/.test(back.result)],
     ];
   });
@@ -447,7 +457,9 @@ export function choiceCases(h) {
     await note("too late, before the choice", late.page);
     const { page } = await open(target);
     await step(page, 1);
+    await page.click("#how-read > summary");
     await page.click("#systems summary");
+    await note("one offer that fits, and how the sites read the order", page);
     await step(page, 2);
     await note("the visit picked", page);
     await choose(page, TAKE);
@@ -498,7 +510,8 @@ export function choiceCases(h) {
   // An example run that booked one contractor, with another one taken: no window of it was recorded, and the board says so.
   cases["example-other"] = made(async (open) => {
     const json = await twoThatFit();
-    const { page } = await open(null, { routes: (c) => c.route("**/data/example-run.json", (route) => route.fulfill({ json })) });
+    // Here an offer fits at once, and every step is pressed by the case.
+    const { page } = await open(null, { routes: async (c) => { await alone(c); await c.route("**/data/example-run.json", (route) => route.fulfill({ json })); } });
     const source = async () => plain(await page.locator("#source").innerText());
     const live = await source();
     await page.evaluate(() => { location.hash = "#recorded-run"; });
@@ -536,8 +549,8 @@ export function choiceCases(h) {
       [`step 3 is closed (${taken.steps}), and no window opens when it is pressed (${pressed.cards})`, !taken.steps[2] && pressed.cards === 0 && pressed.rows.tamarack.note === ""],
       ["back: step 3 is open again", back.steps[2] && back.notRecorded === ""],
       [`the same by the limit: ${byLimit.notRecorded}`, byLimit.notRecorded === `${NOT_RECORDED} Set the limit back to $${limit} to go on with that one.` && !byLimit.steps[2] && !byLimit.result.includes(BACK)],
-      [`after step 1 what the assistants made of the one order, and no word on actions, which this run was recorded without: ${one.oneOrder}`, one.oneOrder === READ_IT && !one.systems.shown && two.oneOrder === ""],
-      [`the line of a price list that has no name in the record is called by its code: ${one.rows.tamarack.offer.slice(0, 50)}`, one.rows.tamarack.offer.includes(`Read as its “${byCode(one.terms.tamarack.trade)}” · `)],
+      [`after step 1 what the assistants made of the one order, and no word on actions, which this run was recorded without: ${one.oneOrder}`, one.oneOrder === READ_IT && !one.systems.shown && two.oneOrder === READ_IT],
+      [`the line of a price list that has no name in the record is called by its code: ${one.reads.tamarack.slice(0, 70)}`, one.reads.tamarack.includes(`Read as its “${byCode(one.terms.tamarack.trade)}” · `)],
       ["at the recorded limit step 3 is open again", again.steps[2] && again.notRecorded === "" && again.receipt === two.receipt],
       [`no word of the model in the example (${taken.stepsNote}); after it, with no Allow pressed yet, the line is there`, [taken, back, again].every((s) => s.stepsNote === "" && s.how.join() === HOW) && planned.stepsNote === FIRST],
     ];
@@ -557,11 +570,12 @@ export function choiceCases(h) {
       await page.waitForSelector("#recorded-run:not([hidden])");
       const start = await look(page);
       const one = await press(page, 1);
+      await page.click("#how-read > summary");
       if (one.systems.shown) await page.click("#systems summary");
       const opened = await look(page);
       await raiseLimit(page);
       const two = await press(page, 2);
-      return { start, one, opened, two, compared: (await page.locator("#board-result .compare p").allTextContents()).map(plain) };
+      return { start, one, opened, two, compared: (await page.locator("#now .now-note p").allTextContents()).map(plain), city: plain(await page.locator("#notice").innerText()) };
     };
     const all = await played(contractors);
     const less = await played(contractors.slice(1));
@@ -571,8 +585,9 @@ export function choiceCases(h) {
     const note = EXAMPLE.priceLists.tamarack.tradeNotes[/; trade=([a-z_]+);/.exec(answered("tamarack").text)[1]];
     const ONE_DECLINED = "One city order, read by three assistants into two price lists; one declined.";
     return [
-      [`three readings of one order: ${contractors.map((id) => `${all.one.rows[id].status} ${all.one.rows[id].offer.slice(0, 60)}`).join(" | ")}`, ["larkspur", "tamarack"].every((id) => all.one.rows[id].offer.includes(`Read as its “${read(id)}” Not usable: `)) && all.one.rows.thriftwell.status === "Declined"],
-      [`under the visit the city's words next to the line that they were read as: ${all.compared.join(" | ")}`, all.compared.length === 3 && all.compared[0] === `The city ordered: “${order}”` && all.compared[1] === `Tamarack Repairs' assistant read this as its “${read("tamarack")}”: ${note}.`],
+      [`three readings of one order: ${contractors.map((id) => `${all.one.rows[id].status} ${all.one.rows[id].offer} · ${all.one.reads[id].slice(0, 60)}`).join(" | ")}`, ["larkspur", "tamarack"].every((id) => all.one.reads[id].includes(` Read as its “${read(id)}” · `) && all.one.rows[id].offer.endsWith("over your limit"))
+        && all.one.rows.thriftwell.status === "Declined" && all.one.reads.thriftwell.includes("Declined: its assistant read the city's order, and this site does not do this kind of work.")],
+      [`under the visit the line that the city's words were read as, and these words on the sheet beside it (${all.city.slice(0, 80)}): ${all.compared.join(" | ")}`, all.compared.length === 2 && all.city.toLowerCase().includes(order.toLowerCase()) && all.compared[0] === `Tamarack Repairs' assistant read this as its “${read("tamarack")}”: ${note}.`],
       [`after step 1 the line is there, folded (${all.one.systems.title})`, !all.start.systems.shown && all.one.systems.shown && all.one.systems.title === SYSTEMS && !all.one.systems.open && all.one.systems.under],
       [`inside it: ${all.opened.systems.inside.join(" | ")}`, all.opened.systems.open && all.opened.systems.inside.join("|") === inside.join("|")],
       ["it stays after step 2", all.two.systems.shown && all.two.state === "picked"],
@@ -594,8 +609,8 @@ export function choiceCases(h) {
     const row = one.rows.thriftwell;
     return [
       [`its row: ${row.status} · ${row.offer}`, row.status === "Asked a question" && row.offer === `Its assistant asked instead of offering: “${QUESTION}”. This board takes offers only.` && row.note === ""],
-      [`the other offers: ${one.answers}`, new RegExp(`^${contractors.length - 1} answered: ${contractors.length - 1} usable, \\$\\d+–\\$\\d+\\.$`).test(one.answers)],
-      [`under the contractors, of the two that have read the order: ${one.oneOrder} ${one.systems.title}`, one.oneOrder === "One city order, read by two assistants into two price lists. Each through its site's own action: get_offer, price_job." && one.systems.title === "The order and the two calls" && !two.systems.shown],
+      [`the other offers, in the scene: ${one.title}`, new RegExp(`^${contractors.length - 1} answered: ${contractors.length - 1} usable, \\$\\d+–\\$\\d+\\.$`).test(one.title)],
+      [`under the contractors, of the two that have read the order: ${one.oneOrder} ${one.systems.title}`, one.oneOrder === "One city order, read by two assistants into two price lists. Each through its site's own action: get_offer, price_job." && one.systems.title === "The order and the two calls" && one.fold === "How the two sites read it" && two.fold === one.fold],
       ["the path goes on", two.state === "picked"],
     ];
   });
@@ -603,7 +618,9 @@ export function choiceCases(h) {
   // The model fails once, at the second contractor, when the provider has already answered: press the step again, and no word of another provider.
   const WHO = `(?:${contractors.map((id) => NAMES[id]).join("|")})`;
   const GOT = `^${WHO}(?: and ${WHO})? answered; (?:${WHO}(?: and ${WHO})? did not)?(?:; )?(?:${WHO}(?: and ${WHO})? (?:was|were) not asked)?\\. `;
-  const AGAIN = `Press step 1 for ${WHO}(?: and ${WHO})? again`;
+  const AGAIN = `Press “Ask (?:${WHO}”|two contractors” for ${WHO} and ${WHO}) again`;
+  // Once everybody has answered: in the scene, or in the board's own line.
+  const answers = (s) => s.answers || s.title;
   const once = (kind, line) => made(async (open) => {
     await router.control({ scenario: `one-off-${kind}`, tag: "step 1", fail: { "step 1": { 3: kind } } });
     const { page } = await open(target);
@@ -613,8 +630,8 @@ export function choiceCases(h) {
     const missing = Object.entries(one.rows).filter(([, r]) => !/^\$/.test(r.offer));
     return [
       [`the line: ${one.message}`, new RegExp(`${GOT}${line}`).test(one.message) && !/Switch|switch|Check the key/.test(one.message)],
-      [`the rows with no answer: ${missing.map(([id, r]) => `${id}: ${r.note}`).join("; ")}`, missing.length > 0 && missing.every(([, r]) => /^(Did not answer|Not asked)\. Press step 1 again to ask it\.$/.test(r.note))],
-      [`pressed again, everybody has answered: ${after.answers}`, after.answers.startsWith(`${contractors.length} answered: `) && after.message === ""],
+      [`the rows with no answer: ${missing.map(([id, r]) => `${id}: ${r.note}`).join("; ")}`, missing.length > 0 && missing.every(([, r]) => /^(Did not answer|Not asked)\. Ask the contractors again\.$/.test(r.note))],
+      [`pressed again, everybody has answered: ${answers(after)}`, answers(after).startsWith(`${contractors.length} answered: `) && after.message === ""],
     ];
     // WebKit itself reports an answer with no CORS header, which this failure is, as an error of the page.
   }, { allowed: (text) => kind === "lost" && /\/chat\/completions due to access control checks\.$/.test(text) });
@@ -630,8 +647,8 @@ export function choiceCases(h) {
     const rest = contractors.slice(1);
     const names = rest.map((id) => NAMES[id]).join(" and ");
     return [
-      [`the line: ${message}`, message.startsWith(`${NAMES[contractors[0]]} answered; ${names} were not asked. Your AI provider had an error this time. It said: “`) && message.endsWith(`” Press step 1 for ${names} again, or see the example run.`)],
-      [`the rows: ${rest.map((id) => rows[id].note).join(" | ")}`, rest.every((id) => rows[id].note === "Not asked. Press step 1 again to ask it.")],
+      [`the line: ${message}`, message.startsWith(`${NAMES[contractors[0]]} answered; ${names} were not asked. Your AI provider had an error this time. It said: “`) && message.endsWith(`” Press “Ask two contractors” for ${names} again, or see the example run.`)],
+      [`the rows: ${rest.map((id) => rows[id].note).join(" | ")}`, rest.every((id) => rows[id].note === "Not asked. Ask the contractors again.")],
     ];
   });
 
@@ -646,9 +663,9 @@ export function choiceCases(h) {
     await fail("third", null);
     const three = await press(page, 1);
     return [
-      [`the first time: ${one.message}`, /^Your AI provider had an error this time\. It said: “.+” Press step 1 again, or see the example run\.$/.test(one.message)],
-      [`the second time in a row: ${two.message}`, /^Your AI provider had an error\. It said: “.+” Try step 1 again, switch the connection in AI model settings, or see the example run\.$/.test(two.message)],
-      [`the third time, the answers: ${three.answers}`, three.answers.startsWith(`${contractors.length} answered`) && three.message === ""],
+      [`the first time: ${one.message}`, /^Your AI provider had an error this time\. It said: “.+” Press “Ask three contractors” again, or see the example run\.$/.test(one.message)],
+      [`the second time in a row: ${two.message}`, /^Your AI provider had an error\. It said: “.+” Try “Ask three contractors” again, switch the connection in AI model settings, or see the example run\.$/.test(two.message)],
+      [`the third time, the answers: ${answers(three)}`, answers(three).startsWith(`${contractors.length} answered`) && three.message === ""],
     ];
   });
 
@@ -665,23 +682,20 @@ export function choiceCases(h) {
     const ready = await status();
     await page.click("#about-run > summary");
     const line = plain(await page.locator("#board-calls").innerText());
-    await page.locator("#see-calls").scrollIntoViewIfNeeded();
-    const stands = () => page.evaluate(() => [scrollY, document.querySelector("#board").getBoundingClientRect().top].join());
-    const before = await stands();
     await page.click("#see-calls");
     await page.waitForTimeout(300);
     const table = await page.evaluate(() => {
       const { top, bottom, right } = document.querySelector("#calls-table").getBoundingClientRect();
-      return { rows: [...document.querySelectorAll("#calls-table tr")].map((tr) => [...tr.children].map((c) => c.textContent).join("|")), top, bottom, wide: right - document.querySelector("#ns-log").getBoundingClientRect().right };
+      return { rows: [...document.querySelectorAll("#calls-table tr")].map((tr) => [...tr.children].map((c) => c.textContent).join("|")), top, bottom, bar: document.querySelector("#run-bar").getBoundingClientRect().bottom, wide: right - document.querySelector("#ns-log").getBoundingClientRect().right };
     });
     const { host } = new URL(router.url);
     return [
       [`the assistant's status: ${saved} → ${ready}`, saved === `Key saved for ${host}. It is checked when you press a step.` && ready.startsWith("Assistant ready: ") && ready.endsWith(`, on your ${host} key.`)],
       [`among the folded lines: ${line}`, /, \$0\.000\d on /.test(line) || /, \$0\.00\d\d, on /.test(line)],
-      [`the table: ${table.rows.join(" / ")}`, table.rows[0] === "Whose assistant|What for|Tokens|Price" && table.rows[1] === "Mendby|step 1: send the requests|1,020|$0.0002"
-        && contractors.every((id) => table.rows.includes(`${NAMES[id]}|step 1: read the request|1,020|$0.0002`))],
-      [`in sight (${Math.round(table.top)}–${Math.round(table.bottom)}), the board has not moved (${before} → ${await stands()}), nothing sticks out (${table.wide})`, table.top >= 0 && table.bottom <= 900 && before === await stands() && table.wide <= 0],
-      [`the offers are on the board (${one.answers})`, one.answers.startsWith(`${contractors.length} answered`)],
+      [`the table: ${table.rows.join(" / ")}`, table.rows[0] === "Whose assistant|What for|Tokens|Price" && table.rows[1] === "Mendby|offers: send the requests|1,020|$0.0002"
+        && contractors.every((id) => table.rows.includes(`${NAMES[id]}|offers: read the request|1,020|$0.0002`))],
+      [`under the desk, in sight below its bar (${Math.round(table.top)}–${Math.round(table.bottom)}, the bar to ${table.bar}), nothing sticks out (${table.wide})`, table.top >= table.bar && table.bottom <= 900 && table.wide <= 0],
+      [`the offers are on the board (${answers(one)})`, answers(one).startsWith(`${contractors.length} answered`)],
     ];
   });
   return cases;
