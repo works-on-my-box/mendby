@@ -4,13 +4,15 @@
 // nowhere else. Once it is confirmed it lies in this browser alone, for the rest of the day.
 //
 // How long a visit may take the model does not read: whoever wrote the note says it with a button, and there is no going
-// on before that. Only with the page's own example note, which is nobody's word, a length is chosen already.
+// on before that. Only with the page's own example note, which is nobody's word, a length is chosen already. In the window that a repair site
+// opens the example note is written for the times that it is about to ask about (example-for.js).
+import { examplesFor } from "./example-for.js";
 import { day, hoursLong } from "./when.js";
 
 const API = new URL("../api/", import.meta.url);
 const MAX_NOTE = {{maxNote}};
 const LONGEST_VISIT = {{longestVisit}}; // hours: this page says yes to no longer visit
-const EXAMPLES = {{notesJson}}; // [{ name, lang, note }], the first is the one the page opens with
+const EXAMPLES = {{notesJson}}; // [{ name, lang, note }], the first is the one the page opens with; how the model read it once is on the server
 const KEPT = "door-note";
 const NOTHING = "This note does not say when the door is open.";
 const NO_MORE_TODAY = ["off", "used-up", "visitor-day"]; // states of lib/read-note.js
@@ -22,8 +24,8 @@ const node = (tag, props = {}, ...children) => {
 };
 const newYorkDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 
-// The note that was confirmed in this browser today, { day, note, rows, reading, longest }, or null. A browser that keeps nothing for a
-// page has none, and the note is good for the window it was written in all the same.
+// The note that was confirmed in this browser today, { day, note, rows, reading, longest, example }, or null; example: it was one of the page's
+// examples, and nobody's word. A browser that keeps nothing for a page has none, and the note is good for the window it was written in all the same.
 const kept = {
   read() {
     try {
@@ -57,19 +59,32 @@ export class DoorNote {
   // root: where it is shown. onRight(read): the visitor said that the rows are right; read is { day, note, rows, reading, longest },
   // longest the hours of the longest visit they have chosen, not there when no row opens the door.
   // onSample(): the note could not be read, and the visitor takes the page's sample hours; without it that is not offered.
-  constructor(root, { onRight, onSample = null }) {
-    Object.assign(this, { root, onRight, onSample });
-    const read = kept.read();
-    this.note = read?.note ?? EXAMPLES[0].note;
+  // asked: the part of the window's address after the #, by which the examples are written for the times to come (example-for.js).
+  constructor(root, { onRight, onSample = null, asked = "" }) {
+    Object.assign(this, { root, onRight, onSample, examples: examplesFor(asked, EXAMPLES) });
+    let read = kept.read();
+    // An example that was confirmed for other times is nobody's word, and would not show what a note changes here.
+    if (read && this.forTheseTimes() && (read.example || EXAMPLES.some(({ note }) => note === read.note)) && !this.forTheseTimes(read.note)) read = null;
+    this.note = read?.note ?? this.examples[0].note;
     if (read) this.showRead(read);
     else this.showForm();
+  }
+
+  // Whether the examples are written for the times that this window is asked about; with a note, whether it is one of those.
+  forTheseTimes(note = this.examples[0].note) {
+    return this.examples !== EXAMPLES && this.examples.some((example) => example.note === note);
+  }
+
+  // The example that a note is, one of those here or of the page's own; undefined for any other.
+  exampleOf(note) {
+    return [...this.examples, ...EXAMPLES].find((example) => example.note === note);
   }
 
   // problem: why the note was not read, { state, reason } as the server gives it.
   showForm(problem = null) {
     const field = node("textarea", { id: "door-note", rows: 3, maxLength: MAX_NOTE, value: this.note, spellcheck: false });
     const tag = node("span", { className: "tag", textContent: "example note" });
-    const samples = EXAMPLES.map(({ name, lang, note }) => {
+    const samples = this.examples.map(({ name, lang, note }) => {
       const button = this.button(name, () => {
         field.value = note;
         look();
@@ -77,10 +92,10 @@ export class DoorNote {
       return Object.assign(button, { className: "sample", lang });
     });
     const look = () => {
-      const example = EXAMPLES.findIndex(({ note }) => note === field.value.trim());
-      tag.hidden = example < 0;
-      field.lang = EXAMPLES[example]?.lang ?? "";
-      samples.forEach((button, i) => button.setAttribute("aria-pressed", String(i === example)));
+      const example = this.exampleOf(field.value.trim());
+      tag.hidden = !example;
+      field.lang = example?.lang ?? "";
+      samples.forEach((button, i) => button.setAttribute("aria-pressed", String(this.examples[i] === example)));
     };
     field.addEventListener("input", look);
     look();
@@ -107,9 +122,16 @@ export class DoorNote {
       if (!this.note) return field.focus();
       for (const el of form.querySelectorAll("button, textarea")) el.disabled = true;
       send.textContent = "Reading your note…";
-      const { ok, state, reason, ...read } = await readNote(this.note);
+      let answer = await readNote(this.note);
+      // No use can be made of the example that is written for these times: the page's own first one is read in its place, once. The server
+      // knows how the model has read that before, for when it does not answer.
+      if (this.forTheseTimes(this.note) && !(answer.ok && answer.rows.some((row) => row.open))) {
+        const own = await readNote(EXAMPLES[0].note);
+        if (own.ok) [this.note, answer] = [EXAMPLES[0].note, own];
+      }
+      const { ok, state, reason, ...read } = answer;
       if (!ok) return this.showForm({ state, reason });
-      this.showRead({ note: this.note, ...read, ...(EXAMPLES.some(({ note }) => note === this.note) ? { longest: LONGEST_VISIT } : {}) });
+      this.showRead({ note: this.note, ...read, ...(this.exampleOf(this.note) ? { longest: LONGEST_VISIT, example: true } : {}) });
       this.root.querySelector("h2").focus();
     });
     this.root.replaceChildren(form);

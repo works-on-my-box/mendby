@@ -43,7 +43,7 @@ export function foldedCases(h) {
       return { order: shown.toSorted((a, b) => place(a) - place(b)).map(([k]) => k).join(), dom: read.toSorted(([, a], [, b]) => (a.compareDocumentPosition(b) & 4 ? -1 : 1)).map(([k]) => k).join(),
         folded: board.hasAttribute("data-folded"), next: board.dataset.next, booked: board.dataset.booked ?? "", result: window.boardSays(), owner: document.querySelector("#owner-status").textContent,
         message: document.querySelector("#board-message").innerText, activity: document.querySelector("#board-activity").innerText, pressed: [...board.querySelectorAll('[data-step][aria-pressed="true"]')].map((b) => b.dataset.step).join(),
-        gap: Math.round(at.result.getBoundingClientRect().top - (beside ? own.top : own.bottom)), words: ["#dock", "#journal", "#notice"].reduce((n, beside) => n - count(board.querySelector(beside)), count(board)), sideways: document.documentElement.scrollWidth - innerWidth, step2: board.querySelector('[data-step="2"]').checkVisibility(),
+        gap: Math.round(at.result.getBoundingClientRect().top - (beside ? own.top : own.bottom)), words: ["#dock", "#journal", "#notice", "#book-gets"].reduce((n, beside) => n - count(board.querySelector(beside)), count(board)), sideways: document.documentElement.scrollWidth - innerWidth, step2: board.querySelector('[data-step="2"]').checkVisibility(),
         rows: Object.fromEntries([...board.querySelectorAll(".party")].map((el) => {
           const button = el.querySelector(".party-line");
           const body = button && document.getElementById(button.getAttribute("aria-controls"));
@@ -108,6 +108,7 @@ export function foldedCases(h) {
     await step(page, 2);
     await page.focus('[data-step="3"]');
     const tab = async () => { await page.keyboard.press(BROWSER === "webkit" ? "Alt+Tab" : "Tab"); return look(page); };
+    const exact = await tab(); // Exact message, under the button
     const first = await tab();
     await page.keyboard.press("Enter");
     const enter = await look(page);
@@ -116,7 +117,7 @@ export function foldedCases(h) {
     await page.keyboard.press("Space");
     const space = await look(page);
     return [
-      [`from step 3 to the first line: ${JSON.stringify(first.focus)}`, first.focus.party === "larkspur" && first.focus.what === "party-line" && first.focus.ring === "3px"],
+      [`from step 3 to the exact message under it, and to the first line: ${JSON.stringify([exact.focus, first.focus])}`, exact.focus.what === "SUMMARY" && exact.focus.ring === "3px" && first.focus.party === "larkspur" && first.focus.what === "party-line" && first.focus.ring === "3px"],
       [`Enter opens it, and the focus stays: ${opened(enter)}`, opened(enter) === "larkspur" && enter.rows.larkspur.expanded === "true" && enter.focus.what === "party-line"],
       [`then what is in it, then the next line: ${inside.focus.party} ${inside.focus.what}, ${second.focus.party} ${second.focus.what}`, inside.focus.party === "larkspur" && inside.focus.what !== "party-line" && second.focus.party === "tamarack" && second.focus.what === "party-line"],
       [`Space opens that one too, and the first stays open: ${opened(space)}`, opened(space) === "larkspur,tamarack"],
@@ -134,7 +135,14 @@ export function foldedCases(h) {
     await page.evaluate(async () => { const { Board } = await import("/js/board.js"); for (let i = 0; i < 3; i++) Board.render(); });
     const drawn = await look(page);
     const during = [];
-    const booked = await press(page, 3, { onCard: async () => during.push(opened(await look(page))) });
+    await router.control({ slow: { "Repairs website": 900 } });
+    await page.click('[data-step="3"]');
+    await page.waitForTimeout(400);
+    during.push(opened(await look(page)));
+    await page.waitForFunction(() => document.querySelector("#board").dataset.booked, null, { timeout: 30_000 });
+    await idle(page);
+    await page.waitForTimeout(350);
+    const booked = await look(page);
     return [
       [`after another limit: ${opened(drawn)}`, drawn.folded && opened(drawn) === "thriftwell,tenant-door"],
       [`while step 3 asks, the picked one opens as well: ${during.join(" | ")}`, during.length > 0 && during.every((s) => s === "larkspur,thriftwell,tenant-door")],
@@ -143,8 +151,8 @@ export function foldedCases(h) {
     ];
   });
 
-  // The card of step 3: its row opens by itself, also when the visitor has closed it; a press of its line does not hide the card; a Decline leaves the
-  // row open with what came of it, until the visitor closes it.
+  // The card of step 3, which comes when the assistant has changed the request: its row opens by itself, also when the visitor has closed it; a press of its
+  // line does not hide the card; a Decline leaves the row open with what came of it, until the visitor closes it.
   cases["fold-card"] = made(async (open) => {
     const { page } = await open(target, phone);
     await step(page, 1);
@@ -153,6 +161,7 @@ export function foldedCases(h) {
     await line(page, "larkspur").tap();
     const before = await look(page);
     const cards = [];
+    await router.control({ scenario: "changed-word", tag: null });
     const declined = await press(page, 3, { answer: "decline", onCard: async (seen) => {
       const at = await look(page);
       await line(page, "larkspur").tap();
@@ -307,14 +316,14 @@ export function foldedCases(h) {
     return [
       [`folded, the row of the contractor that declined, too (${opened(two)}): ${told(two)}; ${two.order}`, two.folded && two.order === ORDER.replace(",about", "") && opened(two) === ""],
       [`words: ${one.words}, ${two.words}`, one.words <= 184 && two.words <= 200],
-      [`another limit, $50: ${low.result.slice(0, 50)}, ${low.gap} px under the owner's row; and back`, low.folded && low.result.startsWith("No visit fits your limit of $50. ") && low.gap <= 40 && back.result === two.result],
+      [`another limit, $50: ${low.result.slice(0, 50)}, ${low.gap} px under the owner's row; and back`, low.folded && /^No (?:visit fits your limit of|offer fits) \$50\. /.test(low.result) && low.gap <= 40 && back.result === two.result],
       [`booked: the window of the recorded run has gone under “About this booking” (${recordedWindow}), and no row opens (${opened(booked)})`, Boolean(booked.booked) && opened(booked) === "" && recordedWindow === "folded"],
       ["the way out leaves no board", left],
     ];
   });
 
   // The contractor's window is closed with its cross, and step 3 is pressed at once, while the contractor's assistant and the site's still speak:
-  // the press is kept, the row says that nothing was booked, and the next card comes by itself.
+  // the press is kept, the row says that nothing was booked, and the step goes out by itself.
   for (const [w, size] of [[1366, { width: 1366, height: 768 }], [390, phone]]) {
     cases[`window-closed-${w}`] = made(async (open) => {
       // The visitor of by-hand.mjs books in every window that opens: not with a field that takes nothing.
@@ -328,30 +337,31 @@ export function foldedCases(h) {
       const hit = () => third[w === 390 ? "tap" : "click"]();
       const windows = [];
       context.on("page", (popup) => windows.push(popup));
+      // The window with the visit in it: on a computer the press opens it, on a phone the card that the step brings.
+      const visitCame = async (nth) => {
+        if (w === 390) await page.locator("[data-open-window]").click({ timeout: 20_000 });
+        for (let i = 0; i < 100 && windows.length < nth; i++) await page.waitForTimeout(100);
+        return windows[nth - 1]?.waitForSelector("form", { timeout: 20_000 }).then(() => windows[nth - 1], () => null);
+      };
       await hit();
-      await page.locator(`${CARD} [data-d="allow"]`).click({ timeout: 20_000 });
-      const popup = context.waitForEvent("page", { timeout: 20_000 });
-      await page.locator("[data-open-window]").click({ timeout: 20_000 });
-      const win = await popup;
-      await win.waitForSelector("form", { timeout: 20_000 }).catch(() => {});
+      const win = await visitCame(1);
       await win.close();
-      // As soon as the page has noticed (the runtime looks every half a second).
-      await page.waitForTimeout(700);
+      // As soon as the page has noticed: the runtime looks every half a second, and still listens for a second and a half.
+      await page.waitForFunction(() => /Not booked/.test(document.querySelector('[data-party="larkspur"] .party-note').textContent), null, { timeout: 5000 });
       const before = await look(page);
       const ran = await page.evaluate(() => document.querySelector(".ns-inputbar").dataset.turnActive === "true");
       await hit();
       await page.waitForTimeout(150);
       const kept = await look(page);
-      const came = await page.locator(CARD).first().waitFor({ timeout: 15_000 }).then(() => true, () => false);
-      const card = await look(page);
-      if (came) await page.locator(`${CARD} [data-d="decline"]`).click();
+      const next = await visitCame(2);
+      await next?.click("button.cancel");
       await idle(page);
       const end = await look(page);
       return [
         [`the window closed, a message still runs (${ran}): the row: ${before.rows.larkspur.note}`, ran && /^Not booked: /.test(before.rows.larkspur.note)],
         [`the press is kept: "${kept.activity}" (${kept.pressed})`, kept.activity.includes(STARTS) && kept.pressed === "3"],
-        [`and the next card comes by itself (${came})`, came && card.rows.larkspur.card],
-        [`nothing is booked (${end.booked}), and step 3 is next (${end.next})`, !end.booked && end.next === "3" && windows.length === 1],
+        [`and the step goes out by itself, with the visit in a window of its own (${windows.length})`, Boolean(next) && next !== win && windows.length === 2],
+        [`nothing is booked (${end.booked}), and step 3 is next (${end.next})`, !end.booked && end.next === "3" && context.pages().length === 1],
       ];
     });
   }

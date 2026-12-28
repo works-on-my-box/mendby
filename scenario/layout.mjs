@@ -21,7 +21,7 @@ const where = async (page) => {
     const text = (selector) => document.querySelector(selector)?.textContent ?? "";
     const boxes = { main: ".col-main", board: "#board", bar: "#plan-bar", limit: "#owner-limit", step1: '[data-step="1"]', contractors: '[data-row="contractors"]', tenant: '[data-row="tenant"]', step2: '[data-step="2"]',
       about: "#about-run", assistant: "#assistant", license: ".licence-check", result: "#board-result", answers: "#board-answers", log: "#ns-log", heading: "#board-heading",
-      notice: "#notice", now: "#now", raise: '#now [data-choice="limit"]', step3: '[data-step="3"]', journal: "#journal", bars: "#run-bar", steps: ".steps", leave: "#leave-example" };
+      notice: "#notice", now: "#now", raise: '#now [data-choice="limit"]', step3: '[data-step="3"]', gets: "#book-gets", journal: "#journal", bars: "#run-bar", steps: ".steps", leave: "#leave-example" };
     return { plan: document.body.dataset.plan ?? null, height: innerHeight, width: innerWidth, page: document.documentElement.scrollWidth, scrollY: Math.round(scrollY),
       boxes: Object.fromEntries(Object.entries(boxes).map(([k, selector]) => [k, box(document.querySelector(selector))])),
       rows: [...document.querySelectorAll("#answer [data-violation]")].filter((el) => el.checkVisibility()).map((el) => ({ id: el.dataset.violation, box: box(el) })),
@@ -108,7 +108,7 @@ export function layoutCases(h) {
       return [
         [`Enter in the limit's field starts step 1: ${one.cards.length} cards`, one.cards.length === contractors.length],
         [`each card is in sight with its buttons: ${cards.map((c) => `${c.party} ${span(c.card)}`).join(", ")}`, cardsInSight(cards)],
-        [`the focus is on each card as it comes (${cards.filter((c) => c.focused).length} of ${cards.length})`, cards.length >= contractors.length + 2 && cards.every((c) => c.focused)],
+        [`the focus is on each card as it comes (${cards.filter((c) => c.focused).length} of ${cards.length})`, cards.length >= contractors.length + (w < 700 ? 2 : 1) && cards.every((c) => c.focused)], // the tenant's, and on a phone the one that opens the contractor's window
         [`after Allow the focus is on the running step's line or on the next card: ${cards.filter((c) => c.kind === "card").map((c) => `${c.party} ${c.after.focus}`).join(", ")}`, cards.filter((c) => c.kind === "card").every((c) => c.after.focus !== "BODY" && !c.after.chat)],
         [`and never in the chat's field (${JSON.stringify(steps.map((s) => s.inChat))})`, steps.every((s) => !s.inChat.includes("ns-input"))],
         [`read out after step 1, as the name of the place that the focus has come to (step ${first.focusStep}): ${first.title}`, LINE.test(first.title) && first.focusStep === "2"],
@@ -116,8 +116,10 @@ export function layoutCases(h) {
         [`the head of the visit (${span(head(second))}) and of the booking (${span(head(third))}) is in sight, where it fits over the button of the next step (${span(second.boxes.step3)})`,
           [second, third].every((g) => {
             const bar = g.boxes.bars?.bottom ?? 0;
-            const high = !g.boxes.now && g.boxes.step3 ? g.boxes.step3.bottom - head(g).top > height - bar : false;
-            return (high ? inSight(g.boxes.step3, height) : head(g)?.top >= bar - 1) && head(g).top <= height / 2;
+            // The button has under it what its press lets out, and that is to be read before the press.
+            const { step3, gets } = g.boxes;
+            const high = !g.boxes.now && step3 ? gets.bottom - head(g).top > height - bar : false;
+            return (high ? step3.top >= bar && inSight(step3, height) && inSight(gets, height) : head(g)?.top >= bar - 1) && head(g).top <= height / 2;
           }) && second.state === "picked" && third.state === "booked"],
         [`See every call: the log is in sight (${calls.boxes.log?.top}, under the bar: ${calls.boxes.bars?.bottom ?? 0})`, calls.boxes.log?.top >= (calls.boxes.bars?.bottom ?? 0) - 1 && calls.boxes.log.top <= height / 2],
         [`no sideways scroll at any step (${[...ends, calls].map((g) => g.page).join(", ")} of ${w})`, [...ends, calls].every((g) => g.page <= w)],
@@ -250,9 +252,8 @@ export function layoutCases(h) {
     const [offers, picked, booked] = ends;
     return [
       [`its label (${span(label)}) is in sight from the start`, inSight(label, 664)],
-      // The last card is as high as the window under the bar: its buttons are kept off the finger that has pressed Book this visit (moveOff in
-      // board.js), and so its title goes over the edge.
-      [`each card is in sight with its buttons, of the last its buttons: ${cards.map((c) => `${c.party} ${span(c.card)}`).join(", ")}`, cardsInSight(cards.slice(0, -1)) && cards.length === 5 && [...cards.at(-1).buttons, { ...cards.at(-1).card, top: 0 }].every((b) => inSight(b, 664))],
+      // None after Book this visit: its press is the yes.
+      [`each card is in sight with its buttons: ${cards.map((c) => `${c.party} ${span(c.card)}`).join(", ")}`, cardsInSight(cards) && cards.length === 4],
       [`in sight: the limit that helps (${span(offers.boxes.raise)}), step 3 (${span(picked.boxes.step3)}), the head of the booking (${span(booked.boxes.now)})`,
         inSight(offers.boxes.raise, 664) && offers.state === "no" && inSight(picked.boxes.step3, 664) && picked.state === "picked" && booked.boxes.now?.top >= 0 && booked.boxes.now.top < 332 && booked.state === "booked"],
     ];

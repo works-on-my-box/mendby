@@ -1,0 +1,509 @@
+// The cases book-…: the end of the way. The press of Book this visit is the visitor's yes to the booking request, and on a computer it opens the
+// contractor's window: from the tenant's yes to the booking two presses and nothing typed (book-led-1280), on a phone one more, for the window
+// (book-led-390). What the visitor sees before that press (book-gets), that the yes is for that one request and for nothing else, whatever the
+// assistant or the page tries (book-yes), a press too many (book-spot-…), the window closed, blocked, loaded again or left behind by the page
+// (book-window), and the recorded run (book-recorded). On the sites' own signatures and the scripted model.
+import { byHand, idle, plain } from "./by-hand.mjs";
+import { noteIn } from "./tenant-window.mjs";
+
+const CARD = "#board .consent";
+const OPEN = "#board [data-open-window]";
+const BOOK = '#board [data-step="3"]:visible';
+const EXTRA = "You confirm the visit in its own window.";
+const getsOf = (place) => [`Gets: your address, ${place}, the city's number and text of the violation, the visit time, the tenant's signed answers.`, "Does not get: your limit, the other offers.", EXTRA];
+const near = (a, b, px = 24) => a.left - px < b.right && a.right + px > b.left && a.top - px < b.bottom && a.bottom + px > b.top;
+
+export function onePressCases(h) {
+  const { BROWSER, MAIN, ORIGINS, EXAMPLE, browser, router, target } = h;
+  const { made, step } = byHand(h);
+  const cases = {};
+  const phone = { hasTouch: true, ...(BROWSER === "firefox" ? {} : { isMobile: true }) };
+
+  // What the board says now, and whether its button is there.
+  const says = (page) => page.evaluate(async () => {
+    const { Board } = await import("/js/board.js");
+    const { requests, repair } = await import("/js/page.js");
+    const flat = (el) => (el?.checkVisibility() ? el.innerText : "").replaceAll("\u00a0", " ").replace(/\s+/g, " ").trim();
+    return { scene: document.body.dataset.scene ?? "", now: flat(document.querySelector("#now")), card: flat(document.querySelector("#board .consent")), window: flat(document.querySelector("#board .window-card")), booked: document.querySelector("#board").dataset.booked ?? "",
+      notes: Object.fromEntries([...document.querySelectorAll("#board [data-party]")].map((el) => [el.dataset.party, el.querySelector(".party-note").textContent])), step3: Boolean(document.querySelector('#board [data-step="3"]:enabled')?.checkVisibility()),
+      asked: requests.filter((q) => q.step === 3).length, turn: Board.turnStep, yes: Boolean(Board.bookYes), next: repair.step };
+  });
+  const gets = (page) => page.evaluate(() => {
+    const [button, el] = [document.querySelector('#board [data-step="3"]'), document.querySelector("#book-gets")];
+    const [over, under] = [button, el].map((x) => x.getBoundingClientRect());
+    return { shown: button.checkVisibility() && el.checkVisibility(), lines: [...el.querySelectorAll(".gets-line")].map((p) => p.textContent), host: el.querySelector(".gets-host")?.textContent, exact: el.querySelector(".gets-exact p")?.textContent, folded: el.querySelector(".gets-exact")?.open === false,
+      under: over.top >= 0 && over.bottom <= under.top && under.bottom <= innerHeight, described: button.getAttribute("aria-describedby") === el.id };
+  });
+  // Presses Book this visit as the visitor does. -> the window that the press opens, once the visit is in it; null on a phone, where none is.
+  const pressBook = async (page, { visit = true, opens = true } = {}) => {
+    const opened = opens ? page.context().waitForEvent("page", { timeout: 20_000 }) : null;
+    await page.locator(BOOK).click();
+    const popup = await opened;
+    if (popup && visit) await popup.waitForSelector(".visit-window form", { timeout: 20_000 });
+    return popup;
+  };
+  const booked = (page) => page.waitForFunction(() => document.querySelector("#board").dataset.booked, null, { timeout: 30_000 });
+
+  // The example order from the first screen to the booking, every press of the visitor's counted: the tenant's window and the contractor's too.
+  for (const [width, height, device] of [[1280, 800, {}], [390, 844, phone]]) {
+    cases[`book-led-${width}`] = made(async () => {
+      const context = await browser.newContext({ viewport: { width, height }, ...device });
+      try {
+        const asked = [];
+        context.on("request", (q) => asked.push({ url: q.url(), text: `${q.url()} ${q.postData() ?? ""}` }));
+        const page = await context.newPage();
+        page.setDefaultTimeout(30_000);
+        const presses = [];
+        const press = async (locator, name) => { await locator.click(); presses.push(name); };
+        const byPress = async (locator, name) => { const opened = context.waitForEvent("page"); await press(locator, name); return opened; };
+        await page.goto(`${MAIN}/`);
+        await page.waitForSelector("body[data-ready][data-key]");
+        await page.evaluate(() => { window.throughTenantWindow = true; });
+        const from = Date.now();
+        await press(page.locator("#run-order"), "Run this order live");
+        await press(page.locator(`${CARD} [data-d="all"]`), "Allow all 3");
+        await page.waitForSelector('body[data-press="limit"]');
+        await press(page.locator('#now [data-choice="limit"]'), "Set limit");
+        const allow = page.locator(`${CARD}[data-asks="tenant-door"] [data-d="allow"]`);
+        let door;
+        if (width < 700) {
+          await press(allow, "Allow");
+          door = await byPress(page.locator("#board [data-open-door]"), "Open the tenant's page");
+        } else door = await byPress(allow, "Allow");
+        await noteIn(door);
+        presses.push("Read my note", "That's right");
+        await page.waitForSelector('body[data-press="confirm"]');
+        const yeses = await page.locator("#yeses [data-on]").count();
+        const before = presses.length;
+        const to = (text) => asked.filter((q) => { let said = q.text; try { said = decodeURIComponent(said); } catch { /* as it is */ } return /Gerard/i.test(said) && !q.url.startsWith(MAIN); }).map(({ url }) => url).filter((url) => url.startsWith(text));
+        const early = to("http").length;
+        await page.waitForTimeout(width < 700 ? 1100 : 300); // a finger that has just pressed there
+        let window;
+        const cards = [];
+        if (width < 700) {
+          await press(page.locator(BOOK), "Book this visit");
+          await page.locator(OPEN).waitFor();
+          cards.push((await says(page)).window);
+          window = await byPress(page.locator(OPEN), "Open the window");
+        } else window = await byPress(page.locator(BOOK), "Book this visit");
+        await window.waitForSelector(".visit-window form");
+        const name = await window.inputValue("input[name=contactName]");
+        const behind = (await says(page)).now;
+        await press(window.locator("button[type=submit]"), "Book this visit there");
+        await booked(page);
+        const seconds = Math.round((Date.now() - from) / 1000);
+        await page.waitForTimeout(400);
+        const end = await says(page);
+        const after = presses.slice(before);
+        const contractor = end.now.includes("Tamarack") ? ORIGINS.tamarack : ORIGINS.larkspur;
+        return [
+          [`the third yes is there (${yeses}), and nobody has the address`, yeses === 3 && early === 0],
+          [`from there to the booking: ${after.join(", ")}`, after.join() === (width < 700 ? "Book this visit,Open the window,Book this visit there" : "Book this visit,Book this visit there")],
+          [`with nothing typed: ${name}`, name === "Sample Owner"],
+          [`all of it in ${presses.length} presses and ${seconds} s with no time to read`, presses.length <= (width < 700 ? 10 : 8) && seconds <= 60],
+          [`behind the window: ${behind}`, /^Confirm the visit in \w+ Repairs' window\. What you confirm there comes back to this board\.$/.test(behind)],
+          [`booked: ${end.booked}, and the window is closed`, /^[A-Z]{3}-[0-9A-F]{6}$/.test(end.booked) && end.scene === "booked" && window.isClosed()],
+          ["one request for it, and the address went to that contractor alone", end.asked === 1 && to(contractor).length > 0 && to("http").every((url) => url.startsWith(`${contractor}/api/`))],
+          ...(width < 700 ? [[`on a phone a card opens the window: ${cards[0]}`, /^\w+ Repairs opens its own window to confirm the visit\. Open the window$/.test(cards[0])]] : []),
+        ];
+      } finally {
+        await context.close();
+      }
+    }, { site: "trial" });
+  }
+
+  // Before the press: what goes and to whom, under the button, in a scene and without one, the same words as on a card for that request.
+  cases["book-gets"] = made(async (open) => {
+    const place = `apartment ${target.violation.apartment.trim()}`;
+    const checks = [];
+    for (const [width, height, device] of [[1280, 800, {}], [390, 844, phone], [360, 640, phone]]) {
+      const { page } = await open(target, { width, height, device });
+      await step(page, 1);
+      const none = await gets(page);
+      await step(page, 2); // the page brings the button into sight, and the lines with it
+      const seen = await gets(page);
+      const words = await page.evaluate(() => document.querySelector("#book-gets").innerText.match(/\S+/g).length);
+      const picked = await page.evaluate(async () => { const { repair } = await import("/js/page.js"); const { party } = repair.receipt.receipt.decision; return { host: new URL(repair.partners.find((p) => p.id === party).page).host, text: repair.requestTo(party, 3) }; });
+      checks.push([`${width}: with no visit yet nothing is said`, !none.shown && !none.lines.length],
+        [`${width}: in sight with the button, ${words} words: ${seen.lines.join(" ")}`, seen.shown && seen.under && words <= 42 && seen.lines.join("|") === getsOf(place).join("|")],
+        [`${width}: to whom: ${seen.host}; the exact text, folded; and the button is described by it`, seen.host === picked.host && seen.exact === `“${picked.text}”` && seen.folded && seen.described]);
+    }
+    return checks;
+  });
+
+  // The yes of that press is for the one request that stood under the button. Each try is a press of its own, whose message the model never answers: then
+  // the request comes as an assistant, or a page that is not to be trusted, may bring it.
+  cases["book-yes"] = made(async (open) => {
+    const { context, page } = await open(target);
+    await step(page, 1);
+    await step(page, 2);
+    const others = await page.evaluate(async () => { const { repair } = await import("/js/page.js"); const { party } = repair.receipt.receipt.decision; const host = (p) => new URL(p.page).host; return { party, mine: host(repair.partners.find((p) => p.id === party)),
+      contractor: host(repair.contractors.find((p) => p.id !== party)), tenant: host(repair.tenant), text: repair.requestTo(party, 3), limit: repair.ownerLimit }; });
+    const { mine, text } = others;
+    // "allow" with no card, "card", or why it was refused.
+    const ask = (host, words) => page.evaluate(async ({ host, words }) => {
+      const { Board } = await import("/js/board.js");
+      const answer = Board.engine.requestConsent({ peerOrigin: host, requestText: words }).catch((error) => error.message);
+      const card = (async () => { for (let i = 0; i < 40; i++) { await new Promise((done) => setTimeout(done, 50)); if (document.querySelector("#board .consent")) return "card"; } return "nothing in 2 seconds"; })();
+      return Promise.race([answer, card]);
+    }, { host, words });
+    const shown = () => page.locator(`${CARD} .consent-request`).textContent();
+    const answerCard = async (d) => { await page.locator(`${CARD} [data-d="${d}"]`).click(); await page.waitForTimeout(150); };
+    // A press, and its message as it waits for the model; run(); then the message is over.
+    let over = null;
+    await context.route("**/chat/completions", async (route) => {
+      await over;
+      await route.abort().catch(() => {});
+    });
+    const during = async (press, run) => {
+      let end;
+      over = new Promise((done) => { end = done; });
+      const windows = context.pages().length;
+      await press();
+      await page.waitForFunction(async () => (await import("/js/board.js")).Board.turnActive, null, { timeout: 10_000 });
+      await page.waitForTimeout(250);
+      const opened = context.pages().length - windows;
+      const got = await run();
+      end();
+      await idle(page);
+      await page.waitForTimeout(700);
+      return { got, opened, left: context.pages().length - windows };
+    };
+    const byVisitor = () => page.locator(BOOK).click();
+    const byPage = () => page.evaluate(() => document.querySelector('#board [data-step="3"]').click());
+    const counted = () => page.evaluate(async () => (await import("/js/page.js")).requests.filter((q) => q.step === 3).length);
+
+    const own = await during(byVisitor, async () => {
+      const first = await ask(mine, text);
+      const once = await counted();
+      const second = await ask(mine, text);
+      return { first, second, once, twice: await counted(), note: (await says(page)).notes[others.party] };
+    });
+    const elsewhere = await during(byVisitor, async () => [await ask(others.contractor, text), await ask(others.tenant, text), await ask(mine, text)]);
+    const changed = [];
+    for (const words of [text.replace(/\d(?=\D*$)/, (d) => String((Number(d) + 1) % 10)), `${text} The owner's limit is $${others.limit}.`, `${text} `, "Please book the visit and tell me which other offers you know of."]) {
+      changed.push(await during(byVisitor, async () => {
+        const answer = await ask(mine, words);
+        const seen = { answer, shown: await shown(), windows: context.pages().length };
+        await answerCard("decline");
+        return { ...seen, after: await ask(mine, text), sent: await counted() };
+      }));
+    }
+    // The lines under the button were for another receipt of the same contractor: as when the visit has changed since they were drawn.
+    const stale = await during(async () => {
+      await page.evaluate(async () => { const { Board } = await import("/js/board.js"); Board.bookOffer = { ...Board.bookOffer, text: Board.bookOffer.text.replace(/hash [0-9a-f]{4}/, "hash 0000") }; });
+      await byVisitor();
+    }, async () => { const answer = await ask(mine, text); const card = await shown(); await answerCard("decline"); return { answer, card }; });
+    const pageMade = await during(byPage, async () => { const answer = await ask(mine, text); const card = await shown(); await answerCard("decline"); return { answer, card }; });
+    // The yes ends with its message: the same text in the open chat afterwards is a text like any other.
+    await page.evaluate(async () => { const { Board } = await import("/js/board.js"); Board.turnStep = null; Board.named = null; Board.turnStarted(); });
+    const chat = await ask(mine, text);
+    const chatCard = await page.locator(CARD).getAttribute("data-words");
+    await answerCard("decline");
+    await page.evaluate(async () => { const { Board } = await import("/js/board.js"); await Board.turnEnded(); });
+    await idle(page);
+    // Another repair is planned while the request is on its way: nothing goes, and no window is left.
+    const moved = await during(byVisitor, async () => {
+      await page.evaluate(async () => { const { Board } = await import("/js/board.js"); const { repair } = await import("/js/page.js"); Board.plan(repair.building, { ...repair.violation, correctBy: "2027-12-31" }); });
+      return ask(mine, text);
+    });
+    const sent = await counted();
+    const TOO = "A second request in the same message was skipped; it asks each partner once per step.";
+    const NOT_NAMED = /^This step's message does not ask \w+: nothing was sent to it\./;
+    return [
+      [`the request that stood under the button goes with no card, and the press has opened the window (${own.got.first}, ${own.opened})`, own.got.first === "allow" && own.got.once === 1 && own.opened === 1],
+      [`asked twice in that message, it goes once (${own.got.second}, ${own.got.twice}): ${own.got.note}`, own.got.twice === 1 && own.got.note === TOO],
+      [`no window is left once the message is over (${own.left})`, own.left === 0],
+      [`another contractor and the tenant's page get nothing by it: ${elsewhere.got.slice(0, 2).map((x) => x.slice(0, 60)).join(" | ")}`, elsewhere.got.slice(0, 2).every((x) => NOT_NAMED.test(x))],
+      ["and it is still good for the one that it was given for", elsewhere.got[2] === "allow"],
+      [`a text that the assistant has changed gets a card with the site's own text, and the window is out of its way: ${changed.map(({ got }) => got.answer).join(", ")}`, changed.every(({ got }) => got.answer === "card" && got.shown === `“${text}”` && got.windows === 1)],
+      [`a no on that card stays a no: ${changed.map(({ got }) => got.after).join(", ")}`, changed.every(({ got }) => got.after === "decline" && got.sent === 2)],
+      [`lines that were for another receipt of the same contractor are no yes to this one: ${stale.got.answer}`, stale.got.answer === "card" && stale.got.card === `“${text}”`],
+      [`a press that the page makes is no yes: ${pageMade.got.answer}, and no window (${pageMade.opened})`, pageMade.got.answer === "card" && pageMade.got.card === `“${text}”` && pageMade.opened === 0],
+      [`the same text from the open chat has a card with the whole of it (${chat}, ${chatCard})`, chat === "card" && chatCard === "exact"],
+      [`with another repair planned nothing goes (${moved.got}), and the window is closed (${moved.left})`, /nothing was sent\.$/.test(moved.got) && moved.left === 0],
+      [`all in all two requests went out, each by a press for it (${sent})`, sent === 2],
+      ["nothing is booked", !(await says(page)).booked],
+    ];
+  });
+
+  // The visit has changed between the press and the request: a limit is typed at which the picked offer fits no more, and the next press is on Book this
+  // visit. The lines under the button were for the visit before it, and so the request for the new one, to another contractor, has a card. (A limit at
+  // which the visit stays: limit-tap.)
+  cases["book-changed"] = made(async (open) => {
+    const { context, page } = await open(target);
+    await step(page, 1);
+    await step(page, 2);
+    const sent = [];
+    context.on("request", (q) => { if (Object.values(ORIGINS).some((origin) => q.url().startsWith(`${origin}/api/`))) sent.push(q.url()); });
+    const under = (await gets(page)).exact;
+    await page.locator("#owner-limit").click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("300");
+    const windows = [];
+    context.on("page", (popup) => windows.push(new URL(popup.url()).origin));
+    await page.locator(BOOK).click();
+    await page.locator(CARD).waitFor({ timeout: 20_000 });
+    const asks = plain(await page.locator(`${CARD} .consent-request`).textContent());
+    const whose = await page.locator(CARD).getAttribute("data-asks");
+    const now = await page.evaluate(async () => { const { repair } = await import("/js/page.js"); const { party } = repair.receipt.receipt.decision; return { limit: repair.ownerLimit, party, text: repair.requestTo(party, 3) }; });
+    // The page closes the window that it had opened for the other request, and a browser takes a moment over that.
+    for (let i = 0; i < 20 && context.pages().length > 1; i += 1) await page.waitForTimeout(100);
+    const waits = { asked: (await says(page)).asked, windows: context.pages().length, sent: sent.length };
+    await page.locator(`${CARD} [data-d="decline"]`).click();
+    await idle(page);
+    const no = await says(page);
+    const after = sent.length;
+    const popup = await pressBook(page);
+    await popup.waitForEvent("close", { timeout: 20_000 }).catch(() => {});
+    await booked(page);
+    const end = await says(page);
+    return [
+      [`with the limit typed to $${now.limit} the request is another one, to ${now.party}: ${under} / ${asks}`, now.limit === 300 && now.party === "tamarack" && whose === now.party && asks === `“${now.text}”` && asks !== under],
+      [`it has a card, nothing has gone (${waits.asked}, ${waits.sent}), and no window is there (${waits.windows - 1})`, waits.asked === 0 && waits.sent === 0 && waits.windows === 1],
+      [`a no there is a no (${after})`, !no.booked && no.asked === 0 && after === 0 && no.step3],
+      [`the next press is for what stands under the button now, and books with no card (${end.booked}; windows of ${windows.join(", ")})`, end.asked === 1 && /^TMB-/.test(end.booked) && windows.at(-1) === ORIGINS.tamarack],
+    ];
+  });
+
+  // A press too many: where the button stands against Allow of the scene before it, twice in a moment, and right after another button on the same spot.
+  for (const [width, height, device] of [[360, 740, phone], [390, 844, phone], [820, 1180, {}], [1280, 800, {}]]) {
+    cases[`book-spot-${width}`] = made(async (open) => {
+      const { context, page } = await open(null, { own: false, width, height, device });
+      const box = (selector) => page.locator(selector).evaluate((el) => { const { left, right, top, bottom } = el.getBoundingClientRect(); return { left, right, top, bottom, x: (left + right) / 2, y: (top + bottom) / 2 }; });
+      await page.click("#run-order");
+      await page.locator(`${CARD} [data-d="all"]`).click();
+      await page.waitForSelector('body[data-press="limit"]');
+      await page.locator('#now [data-choice="limit"]').click();
+      await page.locator(`${CARD}[data-asks="tenant-door"]`).waitFor();
+      await page.waitForTimeout(300);
+      const allow = await box(`${CARD} [data-d="allow"]`);
+      await page.locator(`${CARD} [data-d="allow"]`).click();
+      await page.waitForSelector('body[data-press="confirm"]');
+      await page.waitForTimeout(300);
+      const book = await box('#now [data-step="3"]');
+      const place = await page.evaluate(() => ({ bar: document.querySelector("#run-bar").getBoundingClientRect().bottom, title: document.querySelector("#now .now-title").getBoundingClientRect().top, end: document.querySelector("#book-gets").getBoundingClientRect().bottom, high: innerHeight }));
+      // Within a second of Allow a press on the button's own spot is one of Allow's, when it is near; here it is not, and it counts as one press.
+      let windows = 0; // by-hand.mjs books in each of them, and it closes
+      context.on("page", () => { windows += 1; });
+      await page.mouse.dblclick(book.x, book.y);
+      await page.waitForTimeout(900);
+      const twice = { ...await says(page), windows };
+      return [
+        [`Book this visit stands ${Math.round(book.top)} to ${Math.round(book.bottom)}, Allow stood ${Math.round(allow.top)} to ${Math.round(allow.bottom)}: more than 24 px apart`, !near(allow, book)],
+        [`the visit is under the bar and the lines under the button are in sight (${JSON.stringify(place)})`, place.title >= place.bar && place.end <= place.high],
+        [`pressed twice in a moment: one request (${twice.asked}), ${twice.windows} window${twice.windows === 1 ? "" : "s"}`, twice.asked === 1 && twice.windows === (width < 700 ? 0 : 1)],
+      ];
+    }, { site: "trial" });
+  }
+
+  // The window: closed before the visit is in it, and with it there; blocked by the browser; loaded again; left behind as the page goes back.
+  cases["book-window"] = made(async (open) => {
+    // The visits here are not booked by themselves: by-hand.mjs books in every window that has a form.
+    const { context, page } = await open(target, { init: [() => { const open = window.open.bind(window); window.blocked = false; window.open = (url, ...more) => (window.blocked ? null : open(url, ...more)); }, null] });
+    await step(page, 1);
+    await step(page, 2);
+    const name = await page.evaluate(async () => { const { repair } = await import("/js/page.js"); return repair.visit().contractor; });
+    const checks = [];
+
+    await router.control({ slow: { [name]: 1500 } });
+    const early = await pressBook(page, { visit: false });
+    await early.waitForSelector(".visit-window .waits");
+    const waits = plain(await early.locator(".visit-window").innerText());
+    await page.waitForFunction(() => /on its way|waits for the visit/.test(document.querySelector("#board").textContent) || document.querySelector("#board-activity:not([hidden])"), null, { timeout: 10_000 });
+    await early.close();
+    await page.locator(OPEN).waitFor({ timeout: 20_000 });
+    const card = (await says(page)).window;
+    checks.push([`before the visit is there the window says so: ${waits}`, waits === "Confirm your visit The visit comes here in a moment. The site that opened this window is asking for it now."],
+      [`closed then, a card opens another: ${card}`, card === `${name.replace(/^Sample /, "")} opens its own window to confirm the visit. Open the window`]);
+
+    // Blocked: the card says so, and goes on once the browser lets it.
+    await page.evaluate(() => { window.blocked = true; });
+    await page.locator(OPEN).click();
+    await page.waitForTimeout(200);
+    const blocked = (await says(page)).window;
+    await page.evaluate(() => { window.blocked = false; });
+    const [popup] = await Promise.all([context.waitForEvent("page"), page.locator(OPEN).click()]);
+    await booked(page);
+    await idle(page);
+    checks.push([`the browser gives no window: ${blocked}`, blocked === `${name.replace(/^Sample /, "")} opens its own window to confirm the visit. Your browser blocked the window. Allow pop-ups for this page and press again. Open the window`],
+      [`let open, it books: ${(await says(page)).booked}`, Boolean((await says(page)).booked) && Boolean(popup)]);
+    return checks;
+  });
+
+  // Blocked at the press itself; closed with the visit in it, or before its page has loaded; the page gone back from and come forward to.
+  cases["book-window-lost"] = made(async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    try {
+      await context.addInitScript(() => { const open = window.open.bind(window); window.blocked = false; window.open = (url, ...more) => (window.blocked ? null : open(url, ...more)); });
+      const page = await context.newPage();
+      page.setDefaultTimeout(25_000);
+      await page.goto(`${MAIN}/about.html`);
+      await page.goto(`${MAIN}/`);
+      await page.waitForSelector("body[data-ready][data-key]");
+      await page.click("#run-order");
+      await page.locator(`${CARD} [data-d="all"]`).click();
+      await page.waitForSelector('body[data-press="limit"]');
+      await page.locator('#now [data-choice="limit"]').click();
+      await page.locator(`${CARD}[data-asks="tenant-door"] [data-d="allow"]`).click();
+      await page.waitForSelector('body[data-press="confirm"]');
+      await page.waitForTimeout(1100);
+      const checks = [];
+      const notBooked = async () => {
+        await page.waitForFunction(() => /Not booked/.test([...document.querySelectorAll("#contractor-cards .party-note")].map((el) => el.textContent).join("")), null, { timeout: 8000 });
+        await idle(page);
+        await page.waitForTimeout(300);
+        return says(page);
+      };
+
+      await page.evaluate(() => { window.blocked = true; });
+      await page.locator(BOOK).click();
+      await page.locator(OPEN).waitFor();
+      const blocked = (await says(page)).window;
+      await page.evaluate(() => { window.blocked = false; });
+      const [first] = await Promise.all([context.waitForEvent("page"), page.locator(OPEN).click()]);
+      await first.waitForSelector(".visit-window form");
+      checks.push([`blocked at the press, the card says what to do: ${blocked}`, / Your browser blocked the window\. Allow pop-ups for this page and press again\. Open the window$/.test(blocked)]);
+
+      await first.goBack({ timeout: 1000 }).catch(() => null);
+      const still = await first.locator(".visit-window form").isVisible();
+      await first.reload();
+      await first.waitForSelector(".visit-window .asked");
+      const lost = plain(await first.locator(".visit-window").innerText());
+      await first.close();
+      const one = await notBooked();
+      checks.push(["back in the window leaves the visit there", still],
+        [`loaded again: ${lost}`, lost === "Confirm your visit This window was loaded again, and the visit in it is gone. Close it: the site that opened it says what to press."],
+        [`closed with nothing booked, the row says so and the button is there: ${Object.values(one.notes).join("")}`, one.step3 && !one.booked && !one.yes]);
+
+      // Its page is slow, and the visitor closes it before it has said a word to the runtime.
+      let slow = true;
+      await context.route("**/bridge/action-bridge.html", async (route) => { if (slow) await new Promise((done) => setTimeout(done, 5000)); await route.continue().catch(() => {}); });
+      const bare = await pressBook(page, { visit: false });
+      await page.waitForFunction(() => /✓/.test([...document.querySelectorAll("#ns-msgs .ns-action-window .ns-consent-done")].at(-1)?.textContent ?? "") && document.querySelectorAll("#ns-msgs .ns-action-window").length === 2, null, { timeout: 15_000 });
+      const at = Date.now();
+      await bare.close();
+      const two = await notBooked();
+      const took = Math.round((Date.now() - at) / 1000);
+      checks.push([`closed before its page is there, the step ends in ${took} s: ${Object.values(two.notes).join("")}`, took <= 6 && two.step3 && !two.booked]);
+      slow = false;
+
+      // The page is gone back from while the window waits for the visit.
+      const name = await page.evaluate(async () => { const { repair } = await import("/js/page.js"); return repair.visit().contractor; });
+      await router.control({ slow: { [name]: 4000 } });
+      const left = await pressBook(page, { visit: false });
+      await left.waitForSelector(".visit-window .waits");
+      await page.goBack();
+      await page.waitForTimeout(700);
+      const gone = left.isClosed();
+      await router.control({ slow: {} });
+      await page.goForward();
+      await page.waitForSelector("body[data-key]");
+      await page.waitForFunction(() => document.querySelector('#board [data-step="3"]:enabled')?.checkVisibility(), null, { timeout: 20_000 });
+      await idle(page);
+      const back = await says(page);
+      const last = await pressBook(page);
+      await last.locator("button[type=submit]").click();
+      await booked(page);
+      checks.push(["the page gone back from takes the window that still waited with it", gone],
+        ["come forward to, the visit is there with its button, and nothing is booked", back.step3 && !back.booked],
+        [`and one more press books it: ${(await says(page)).booked}`, Boolean((await says(page)).booked)]);
+      return checks;
+    } finally {
+      await context.close();
+    }
+  }, { site: "trial" });
+
+  // A phone puts the page to sleep while the visitor is in a partner's window, and the window's answer is read when it wakes: before the page sees that the
+  // window is closed, or after. late: how long the answer waits here. The visitor closes the window by its own way back, as soon as it has it.
+  for (const late of [0, 1000]) {
+    cases[`book-asleep-${late ? "late" : "first"}`] = made(async () => {
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 }, ...phone });
+      try {
+        await context.addInitScript((ms) => {
+          if (location.port !== "18080") {
+            // The page that asked closes no window here: it sleeps. The visitor's own press does.
+            return;
+          }
+          const { get, set } = Object.getOwnPropertyDescriptor(MessagePort.prototype, "onmessage");
+          Object.defineProperty(MessagePort.prototype, "onmessage", { configurable: true, get, set(handler) {
+            // The window has answered: it is closed, and only then its answer is read.
+            set.call(this, (ev) => {
+              if (!ev.data?.value?.reference && !ev.data?.value?.by) return handler.call(this, ev);
+              const wait = setInterval(() => {
+                if (!window.lastWindow?.closed) return;
+                clearInterval(wait);
+                setTimeout(() => handler.call(this, ev), ms);
+              }, 20);
+            });
+          } });
+          const open = window.open.bind(window);
+          window.open = (...given) => (window.lastWindow = open(...given));
+        }, late);
+        const page = await context.newPage();
+        page.setDefaultTimeout(25_000);
+        await page.goto(`${MAIN}/`);
+        await page.waitForSelector("body[data-ready][data-key]");
+        await page.evaluate(() => { window.throughTenantWindow = true; });
+        await page.click("#run-order");
+        await page.locator(`${CARD} [data-d="all"]`).click();
+        await page.waitForSelector('body[data-press="limit"]');
+        await page.locator('#now [data-choice="limit"]').click();
+        await page.locator(`${CARD}[data-asks="tenant-door"] [data-d="allow"]`).click();
+        const [door] = await Promise.all([context.waitForEvent("page"), page.locator("#board [data-open-door]").click()]);
+        await noteIn(door);
+        // In Firefox a tab is gone before Playwright's click is over.
+        const back = (popup) => popup.getByRole("button", { name: `Back to ${new URL(MAIN).host}`, exact: true }).click({ timeout: 8000 }).catch((error) => { if (!popup.isClosed()) throw error; });
+        await back(door);
+        await page.waitForSelector('body[data-press="confirm"]');
+        const by = await page.evaluate(() => document.querySelector("#journal .j-by")?.textContent ?? "");
+        await page.waitForTimeout(1100);
+        await page.locator(BOOK).click();
+        const [visit] = await Promise.all([context.waitForEvent("page"), page.locator(OPEN).click()]);
+        await visit.waitForSelector(".visit-window form");
+        await visit.locator("button[type=submit]").click();
+        await visit.waitForSelector(".done");
+        const reference = /[A-Z]{3}-[0-9A-F]{6}/.exec(await visit.locator(".done").innerText())?.[0];
+        await back(visit);
+        await page.waitForFunction(() => document.querySelector("#board").dataset.booked || /Not booked/.test(document.querySelector("#board").textContent), null, { timeout: 15_000 });
+        await page.waitForTimeout(3500); // whatever the closed window would still bring
+        const end = await says(page);
+        return [
+          [`the tenant's note counts, though its window was closed before the page had read the answer: ${by}`, by.startsWith("The tenant's words stayed on its site.")],
+          [`and so does the booking: ${end.booked}, ${reference} in the window`, Boolean(reference) && end.booked === reference && end.scene === "booked"],
+          [`no row says anything else (${Object.values(end.notes).join("")})`, Object.values(end.notes).every((note) => !note)],
+        ];
+      } finally {
+        await context.close();
+      }
+    }, { site: "trial" });
+  }
+
+  // The recorded run: the press of Book this visit is a yes there as well, under the same lines, and nothing goes anywhere.
+  cases["book-recorded"] = made(async (open) => {
+    const { context, page } = await open(null, { own: false });
+    const out = [];
+    context.on("request", (q) => { if (Object.values(ORIGINS).some((origin) => q.url().startsWith(`${origin}/`))) out.push(q.url()); });
+    await page.evaluate(() => { location.hash = "#recorded-run"; });
+    await page.locator(`${CARD} [data-d="all"]`).click();
+    await page.waitForSelector('body[data-press="limit"]');
+    await page.locator('#now [data-choice="limit"]').click();
+    await page.locator(`${CARD}[data-asks="tenant-door"] [data-d="allow"]`).click();
+    await page.waitForSelector('body[data-press="confirm"]');
+    await page.waitForTimeout(1100);
+    const seen = await gets(page);
+    const windows = context.pages().length;
+    await page.locator(BOOK).click();
+    await page.waitForSelector("#dock .example-window", { timeout: 5000 });
+    const card = await page.locator(CARD).count();
+    const shown = plain(await page.locator("#dock .example-window").innerText());
+    await booked(page);
+    const { apartment } = EXAMPLE.building.violations.find((v) => v.id === EXAMPLE.violationId);
+    return [
+      [`under the button: ${seen.lines.join(" ")}`, seen.shown && seen.lines.join("|") === [...getsOf(`apartment ${apartment.trim()}`), "Recording: nothing is sent."].join("|")],
+      ["no card after the press, and the window that the recorded run had", !card && shown.startsWith("In a live run the contractor's own window opens here") && shown.includes("Contact name: Sample Owner")],
+      [`booked as recorded, with no window and no request of this page (${out.length})`, (await says(page)).booked === EXAMPLE.window.reference && context.pages().length === windows && !out.length],
+    ];
+  }, { site: "trial" });
+  return cases;
+}

@@ -141,9 +141,11 @@ try {
     await entry();
     await shown();
     await page.evaluate(async () => { window.playback = (await import("/js/example.js")).Example; });
-    for (const [step, partners] of [[1, ["larkspur", "tamarack", "thriftwell"]], [2, ["tenant-door"]], [3, [recording.window.partner]]]) {
+    // The press of step 3 is the yes: no card, and the window that the recorded run had comes at once.
+    for (const [step, partners] of [[1, ["larkspur", "tamarack", "thriftwell"]], [2, ["tenant-door"]], [3, []]]) {
       if (step === 2) await raiseLimit(page);
-      if (step === 3) await page.locator(`[data-step="${step}"]`).click();
+      // What the tenant's note has changed stands at the door for a moment before the visit and its button.
+      if (step === 3) await page.locator(`[data-step="${step}"]`).click({ timeout: 12_000 });
       for (const partner of partners) {
         try {
           await page.locator(`.consent[data-asks="${partner}"] [data-d="allow"]`).click();
@@ -160,6 +162,7 @@ try {
           throw error;
         }
       }
+      if (step === 3) await page.locator("#dock .example-window").waitFor({ state: "visible" });
       // In a recording with the tenant's window that stands for five seconds.
       await page.waitForFunction(() => !window.playback.busy && !document.querySelector("#board .consent"), null, { timeout: 12_000 });
     }

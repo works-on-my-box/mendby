@@ -41,7 +41,7 @@ test("every site has one line: the text it was sent, word for word, what was not
   assert.equal(line(lines, "Thriftwell"), `Thriftwell Repairs' site got this text and nothing else: “${OFFER}”. Not sent to it: your address, your apartment, your limit, your name. It declined in these words: “${NO}” It gave no other reason. Its price list says “no cabinets”.`);
   assert.equal(line(lines, "Tamarack"), `For the offer Tamarack Repairs' site got this text: “${OFFER}”. Not sent with it: your address, your apartment, your limit, your name. It answered with a signed offer of $185. `
     + `For the booking it got this text: “Book window 2027-01-02T09:00 of offer TM-4ZHB, receipt hash ${SHA}.”, and once you opened its window: your address, apartment 21F, the city's number and text, the visit time, the tenant's signed answers. `
-    + "Not sent to it: your limit, the other offers. Your contact details you typed in that window yourself. It booked the visit: TMB-B28E02.");
+    + "Not sent to it: your limit, the other offers. Your contact details you confirmed in that window yourself. It booked the visit: TMB-B28E02.");
   assert.equal(line(lines, "The tenant's page"), "The tenant's page got this text: “Is the apartment door open at 2027-01-02T09:00,2027-01-04T15:00?”, and the contractors' signed lists of these times. "
     + "Not sent to it: the address, the apartment, the prices, your limit. It answered yes to Sat, Jan 2, 9 AM, no to Mon, Jan 4, 3 PM.");
   // No line has what a model made up when it was left to tell this itself: the page's own word for the kind of work.

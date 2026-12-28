@@ -110,6 +110,9 @@ body:has(> .note-window) { background: var(--party); }
 .note-window .asked:empty { margin: 0 0 10px; }
 .note-window .door-note { max-width: none; }
 .note-window .done { margin: 0; padding: 18px 6px 12px; font-size: 26px; font-weight: 800; line-height: 1.25; text-align: center; text-wrap: balance; }
+/* The way back, once the answer has gone and the window is still there (js/way-back.js). */
+.note-window .way-back { display: block; width: 100%; max-width: 420px; margin: 14px auto 12px; font-size: 19px; font-weight: 800; text-align: center; }
+.note-window button.way-back { min-height: 56px; }
 
 /* ---- what the page is asked, answers and keeps ---- */
 .in-visit { padding: 36px var(--sides) 0; }

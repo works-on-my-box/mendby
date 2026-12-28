@@ -118,9 +118,8 @@ export function sceneCases(h) {
         const picked = await waitsFor(page, "confirm");
         at("the visit", picked, "picked", "Book this visit");
         await page.click('#now [data-step="3"]');
-        at("the contractor's card", await waitsFor(page, "card"), "card booking", "Allow");
-        await answer(page);
-        if (live) {
+        // No card after that press: on a computer the contractor's window is open, and by-hand.mjs books in it; on a phone a card opens it.
+        if (live && narrow) {
           await page.locator("#board [data-open-window]").waitFor({ timeout: 20_000 });
           await page.waitForTimeout(250);
           at("the window's card", await look(page), "window booking", "Open the window");
@@ -172,9 +171,7 @@ export function sceneCases(h) {
       const picked = await look(page);
       at("the visit", picked, "picked", "Book this visit");
       await page.click('#now [data-step="3"]');
-      await page.locator("#board .consent").waitFor({ timeout: 20_000 });
-      await answer(page);
-      await page.click("#board [data-open-window]", { timeout: 20_000 });
+      if (narrow) await page.click("#board [data-open-window]", { timeout: 20_000 });
       const end = await booked(page);
       at("the booking", end, "booked", "Type another address");
       return [...out, [`the limit's change is told of: ${fits.trace.join()}`, fits.trace.length === 1 && /^You raised it from \$200 to \$\d+ at /.test(fits.trace[0]) && end.trace[0] === fits.trace[0]]];

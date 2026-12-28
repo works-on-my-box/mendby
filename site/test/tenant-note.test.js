@@ -72,6 +72,29 @@ describe("the scenes after it", () => {
   });
 });
 
+describe("what the note has changed", () => {
+  const [larkspur, picked] = [{ contractor: "Sample Larkspur Repairs", window: "2026-12-29T13:00", usd: 265 }, { contractor: "Sample Tamarack Repairs", window: "2027-01-02T09:00", usd: 198 }];
+  const lines = (more = {}, longest = 4) => words.movedWords({ was: larkspur, picked, no: true, first: true, ...more }, longest).map((line) => line.replaceAll("\u00a0", " "));
+
+  test("in three lines: that it has, the visit it said no to and the one that is picked", () => {
+    assert.deepEqual(lines(), ["The tenant's note changed the visit.", "Earliest offered: Tue Dec 29, 1 PM, Larkspur Repairs, $265. The note said no.", "Picked: Sat Jan 2, 9 AM, Tamarack Repairs, $198."]);
+    assert.equal(words.NOTE_MOVED, lines()[0]);
+  });
+
+  test("says neither earliest of a time that is not, nor no of a yes for shorter visits", () => {
+    assert.equal(lines({ first: false })[1], "Without the note: Tue Dec 29, 1 PM, Larkspur Repairs, $265. The note said no.");
+    assert.equal(lines({ no: false }, 1)[1], "Earliest offered: Tue Dec 29, 1 PM, Larkspur Repairs, $265. The note said yes only to visits of up to 1 hour.");
+  });
+
+  test("stands at the door, then with the picked visit, and in no other scene", () => {
+    const moved = lines();
+    assert.deepEqual(words.sceneOf(state({ ...answered, told: "note", moved })).moved, moved);
+    assert.deepEqual(words.sceneOf(state({ ...answered, moved })).moved, moved);
+    assert.equal(words.sceneOf(state({ ...answered, moved: null })).moved, null);
+    for (const s of [{ opened: true }, {}, { ...answered, asking: null, running: false, step: "done", booked: { party: "tamarack", code: "TMB-1", signed: true } }]) assert.equal(words.sceneOf(state({ ...s, moved })).moved, undefined);
+  });
+});
+
 describe("what is told of it afterwards", () => {
   test("in the list of what has left the page, under the tenant's line, by who has answered", () => {
     assert.deepEqual(["note", "sample", "closed", ""].map(words.doorBy), ["The tenant's words stayed on its site.", "Answered by the page's sample hours.", "Nobody answered in its window: it went by its sample hours.", ""]);
@@ -82,6 +105,9 @@ describe("what is told of it afterwards", () => {
     Journal.sent({ id: "r2", party: "tenant-door", host: "sample-tenant-door.pages.dev", step: 2, says: "", live: true }, { plan: 7 });
     Journal.back({ id: "r2", kind: "answers", answers: ["no"], signed: true });
     assert.equal(Journal.entries[1].by, "", "an answer from before there was a window");
+    // And that the note has changed the visit, with the answer that did it.
+    Journal.back({ id: "r2", kind: "answers", answers: ["no"], signed: true, by: "note", moved: true });
+    assert.deepEqual(Journal.entries.map((entry) => entry.moved), [false, true]);
   });
 
   test("on the tag of the tenant's line: the visitor's note, or the sample answers of the page", () => {

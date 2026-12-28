@@ -89,7 +89,7 @@ body[data-plan="list"] [data-row="owner"] { padding-top: 0; }
 body[data-plan="list"] [data-row="owner"] > h3 { margin-top: 14px; }
 /* What is brought into sight stands under the bar and not behind it. */
 body { --under-bar: 70px; }
-body[data-plan="on"] :is(#board, #board-heading, #now, #board-result, #board-message), body[data-plan="on"] :is(.party, .consent, .window-card, .step, .steps, #journal) { scroll-margin: calc(var(--under-bar) + 10px) 0 12px; }
+body[data-plan="on"] :is(#board, #board-heading, #now, #board-result, #board-message), body[data-plan="on"] :is(.party, .consent, .window-card, .step, .steps, #book-gets, #journal) { scroll-margin: calc(var(--under-bar) + 10px) 0 12px; }
 /* The recording has a frame all around, of dashes as its label in the bar. */
 body:is([data-run="recording"], [data-example]) .col-main { outline: 2px dashed #8a6d00; outline-offset: 8px; }
 
@@ -151,7 +151,12 @@ body[data-plan="on"] #owner-status { position: absolute; width: 1px; height: 1px
 #board #now:not([hidden]) { display: flex; flex-direction: column; }
 .now-title { margin: 0; font-size: 30px; font-weight: 800; line-height: 1.14; letter-spacing: -0.015em; text-wrap: balance; }
 .now-line { margin: 9px 0 0; font-size: 17px; line-height: 1.42; color: var(--muted); text-wrap: pretty; }
-:is(.now-line, .now-note, .now-act):empty { display: none; }
+:is(.now-line, .now-moved, .now-note, .now-act):empty { display: none; }
+/* What the tenant's note has changed: that it has, the visit it said no to and the one that is picked. With the colour of the tenant's page. */
+.now-moved, #board-result .note-moved { margin-top: 14px; padding: 2px 0 0 14px; border-left: 5px solid #5a3d6b; font-size: 16px; line-height: 1.42; overflow-wrap: anywhere; }
+:is(.now-moved, .note-moved) p { margin: 0; }
+:is(.now-moved, .note-moved) p:first-child { font-weight: 800; }
+:is(.now-moved, .note-moved) p + p { margin-top: 3px; }
 .now-note { margin-top: 14px; padding: 2px 0 0 16px; border-left: 3px solid var(--line); font-size: 15px; line-height: 1.42; overflow-wrap: anywhere; }
 .now-note p { margin: 0; }
 .now-note p + p { margin-top: 7px; }
@@ -184,11 +189,29 @@ body[data-plan="on"][data-scene="window"] #board #now::after, body[data-plan="on
 body:is([data-scene="start"], [data-scene="read"], [data-scene="fits"], [data-scene="door"], [data-scene="booked"]) #board #now > * { animation: scene-a 0.2s ease-out; }
 body:is([data-scene="prep"], [data-scene="nofit"], [data-scene="picked"]) #board #now > *, body[data-plan="on"] #dock :is(.consent, .window-card, .example-window) > * { animation: scene-b 0.2s ease-out; }
 
-/* The day, the hours and the price in one line. The button stands lower than those of the card that its press brings: that card then has
-   no need to get out of the way of the pointer (moveOff in board.js), nor does the button stand where Allow was before it (press.js).
-   So the sheet has a height, and its words the middle of what the button leaves. */
+/* Under Book this visit, in a scene or without one: what its press lets out, and to whom (Board.drawBookGets). A little lighter than what is over the
+   button, and not in its way: none of it is to be pressed but the fold with the exact message, last. */
+#book-gets:not([hidden]) { --get: 15px; display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 5px 14px; margin-top: 4px; font-size: var(--get); font-weight: 400; line-height: 1.4; color: var(--ink); overflow-wrap: anywhere; }
+#book-gets .gets-line { flex: 1 1 100%; }
+#book-gets .gets-host { flex: none; font-size: 14px; color: var(--muted); }
+#book-gets .gets-exact { flex: 1 1 auto; font-size: 14px; }
+#book-gets .gets-exact[open] { flex-basis: 100%; }
+#book-gets .gets-exact summary { width: fit-content; cursor: pointer; font-weight: 600; color: var(--accent); }
+#book-gets .gets-exact p { margin: 4px 0 0; }
+body[data-plan="on"] #board > .steps #book-gets { margin: 14px 2px 0; }
+
+/* The day, the hours and the price in one line. The button stands lower than Allow did on the card before it (press.js), and than the buttons of the
+   card that its press brings when the assistant has changed the request (moveOff in board.js). So the sheet has a height, its words have the
+   middle of what the button leaves, and the lines under the button a height of their own: longer or shorter, they do not move it. */
 body[data-scene="picked"] .now-title { font-size: 29px; letter-spacing: -0.02em; }
-body[data-scene="picked"] #board #now { min-height: 350px; padding-top: 30px; }
+body[data-scene="picked"] { --book-low: 487px; --book-lines: 123px; }
+body[data-scene="picked"]:is([data-run="recording"], [data-example]) { --book-low: 536px; --book-lines: 149px; } /* a card of the recording has a line more */
+@media (min-width: 700px) and (max-width: 1023px) {
+  body[data-scene="picked"] { --book-low: 522px; }
+  body[data-scene="picked"]:is([data-run="recording"], [data-example]) { --book-low: 596px; }
+}
+body[data-scene="picked"] #board #now { min-height: var(--book-low); padding-top: 30px; }
+body[data-scene="picked"] #book-gets { min-height: var(--book-lines); align-content: flex-start; }
 body[data-scene="picked"] .now-say { margin-top: auto; }
 body[data-scene="picked"] .now-note { margin-top: 20px; }
 body[data-scene="picked"] .now-note p + p { margin-top: 11px; }
@@ -505,7 +528,10 @@ body[data-run] #assistant { grid-column: 1 / -1; }
   body[data-plan="on"]:is([data-scene="prep"], [data-scene="read"], [data-scene="door"], [data-scene="window"]) #board #now:not([hidden]) { min-height: calc(var(--card-high) + var(--more)); padding-right: 18px; }
   body[data-plan="on"]:is([data-scene="nofit"], [data-scene="fits"]) #board #now:not([hidden]) { justify-content: center; min-height: calc(var(--card-high) + var(--more) - 100px); }
   body[data-plan="on"][data-run][data-scene="start"] #board #now:not([hidden]) { justify-content: center; min-height: calc(var(--card-high) + var(--more)); }
-  body[data-scene="picked"] #board #now { min-height: 441px; }
+  body[data-scene="picked"] { --book-low: 630px; --book-lines: 168px; }
+  body[data-scene="picked"]:is([data-run="recording"], [data-example]) { --book-low: 700px; --book-lines: 194px; }
+  /* In a low window the sheet is only as high as its words: all of it is in sight then, and the button over the place of Allow (Board.clearBook). */
+  @media (max-height: 820px) { body[data-scene="picked"], body[data-scene="picked"]:is([data-run="recording"], [data-example]) { --book-low: 0px; --book-lines: 0px; } }
   body[data-plan="on"] #dock .window-card { min-height: 380px; padding-right: 18px; align-content: flex-start; }
   body[data-plan="on"]:is([data-scene="prep"], [data-scene="read"], [data-scene="door"], [data-scene="window"]) #board #now::after, body[data-plan="on"] #dock .window-card::after { top: auto; right: 50%; bottom: 34px; width: 220px; height: 170px; margin: 0 -110px 0 0; }
   body .now-title { font-size: 25px; }
@@ -587,6 +613,9 @@ body[data-plan="on"] #dock .example-window[data-door] { border-color: #5a3d6b; }
   body[data-plan="on"] #dock .window-card[data-door] > button:not([data-main]) { flex: 1 1 100%; margin-top: 12px; }
   body[data-plan="on"][data-scene="door"] #board #now[data-tenant] { padding-right: 18px; }
   body[data-plan="on"][data-scene="door"] #board #now[data-tenant]::after { top: auto; right: 50%; bottom: 30px; width: 132px; height: 114px; margin: 0 -66px 0 0; }
+  /* What the note has changed takes the place of the picture. */
+  body[data-plan="on"][data-scene="door"] #board #now[data-moved]:not([hidden]) { justify-content: center; }
+  body[data-plan="on"][data-scene="door"] #board #now[data-moved]::after { content: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

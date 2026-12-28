@@ -111,7 +111,10 @@ test("a run that began with a lower limit begins with it on the board, too: no v
   await step(r, 1);
   assert.deepEqual([r.step, r.receipt], [1, null]);
   assert.match(outcomeWords(r.outcome, r), /^No visit fits yet\. /);
-  assert.ok(helpfulLimits(r.outcome, r).includes(record.ownerLimitUsd));
+  // The lowest price, or the limit that the board of the example has its button for where two offers fit it (Board.limitForTwo).
+  const [low, next] = [...r.offers.values()].map((o) => o.usd).sort((a, b) => a - b);
+  assert.ok(helpfulLimits(r.outcome, r).includes(low));
+  assert.ok([low, Math.ceil(next / 10) * 10].includes(record.ownerLimitUsd), `$${record.ownerLimitUsd}`);
   await r.setOwnerLimit(record.ownerLimitUsd);
   await step(r, 2);
   assert.equal(r.receipt?.sha256, record.window.receiptSha256);

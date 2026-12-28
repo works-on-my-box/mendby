@@ -99,7 +99,7 @@ export function consentWords(repair, step, partnerId, requestText) {
   const place = floor ? `the ${floor}` : `apartment ${apartment}`;
   const goes = (record) => ["your address", ...(whole ? [] : [place]), record, "the visit time", ...(whole ? [] : ["the tenant's signed answers"])].join(", ");
   return { title: `Ask ${name} to book the visit?`,
-    gets: [`Gets: ${goes(CITY_RECORD)}.`, "Does not get: your limit, the other offers.", "You confirm and type your contact details in its own window."],
+    gets: [`Gets: ${goes(CITY_RECORD)}.`, "Does not get: your limit, the other offers.", "You confirm the visit in its own window."],
     leaves: goes(CITY_TEXT) };
 }
 
@@ -148,7 +148,7 @@ export function gotLines(repair, requests, lists = new Map()) {
       const opened = bookings.some((q) => q.back && q.opened !== false); // at one of the presses at least
       said.push(`${offer ? "For the booking it" : name} got ${texts(bookings)}`
         + (!opened && booking.back ? ". Its window was not opened, so your address did not go to it." : `, and ${opened ? "once you opened its window" : "once you open its window it gets"}: ${booking.leaves}. Not sent to it: your limit, the other offers.`),
-      booking.back === "booked" ? `Your contact details you typed in that window yourself. It booked the visit: ${booking.code}.` : booking.back ? "It booked nothing." : "It has not answered yet.");
+      booking.back === "booked" ? `Your contact details you confirmed in that window yourself. It booked the visit: ${booking.code}.` : booking.back ? "It booked nothing." : "It has not answered yet.");
     }
     for (const q of mine.filter((one) => one.party === p.id && !one.step)) said.push(fromChat(said.length ? "From this chat it" : name, q));
     if (said.length) return said.join(" ");
@@ -527,6 +527,8 @@ export const ASK_AGAIN = "Ask the tenant's page again: it has not answered for t
 // one it did; limit: the limit it had, when another one has picked this visit, else null.
 export const notRecordedWords = (contractor, booked, limit) => `No booking with ${shownName(contractor)} was recorded: this example run booked ${shownName(booked)}.${
   limit === null ? "" : ` Set the limit back to $${limit} to go on with that one.`}`;
+// In it, with the visit that it booked, at a limit that leaves out one of the offers on the receipt of that booking.
+export const otherLimitWords = (limit) => `No booking at this limit was recorded. Set the limit back to $${limit} to go on.`;
 // In it, too, with a limit that lets in times the recorded run did not ask the tenant's page about: with that run's limit it goes on.
 export const notAskedWords = (limit) => `In the recorded run the tenant's page was not asked about these times. Set the limit back to $${limit} to go on.`;
 
@@ -587,13 +589,20 @@ export const TENANT_CARD = {
 // confirmed in the tenant's window; "sample", the page's sample hours, as the visitor chose; "closed", the same after a window in which
 // nobody answered; "" when there was no window.
 export const doorBy = (by) => ({ note: "The tenant's words stayed on its site.", sample: "Answered by the page's sample hours.", closed: "Nobody answered in its window: it went by its sample hours." }[by] ?? "");
+// What the tenant's note has changed (Repair.movedBy), in three lines: that it has, the visit that a yes to every time would have been, and the
+// one that is picked. The first is also said in the list of what has left the page. longest: the hours of the longest visit that the note's yes is for.
+export const NOTE_MOVED = "The tenant's note changed the visit.";
+export function movedWords({ was, picked, no, first }, longest) {
+  const visit = ({ window, contractor, usd }) => `${time(window, { today: window })}, ${shownName(contractor)}, $${usd}`;
+  return [NOTE_MOVED, `${first ? "Earliest offered" : "Without the note"}: ${visit(was)}. The note said ${no ? "no" : `yes only to visits of up to ${hoursLong(longest)}`}.`, `Picked: ${visit(picked)}.`];
+}
 // The tag of the tenant's line on the folded board: whose the answers are, by the same by.
 export const doorTag = (by) => (by === "note" ? "your note" : "sample answers");
 // The answers for a moment on the door, before the visit that comes of them (told in Board.state).
-function toldScene({ answers, told }) {
+function toldScene({ answers, told, moved }) {
   const [n, yes] = [answers.length, answers.filter((a) => a === "yes").length];
   const note = told === "note";
-  return { scene: "door", title: `The tenant${note ? "" : "'s page"} said ${yes ? `yes to ${yes} of ${plural(n, "visit time")}` : `no to ${n === 1 ? "the one visit time" : `all ${n} visit times`}`}.`,
+  return { scene: "door", moved, title: `The tenant${note ? "" : "'s page"} said ${yes ? `yes to ${yes} of ${plural(n, "visit time")}` : `no to ${n === 1 ? "the one visit time" : `all ${n} visit times`}`}.`,
     line: note ? "The tenant's words stayed on its site. This page got yes or no, and how long a visit may take, signed." : "Nobody answered in its window, so it went by its sample hours." };
 }
 
@@ -647,17 +656,18 @@ export function yesesOn(repair, visit, scene) {
 }
 
 // The scene of the board (Board.drawNow), out of what the board says of itself (Board.state) and nothing else: { scene, title, line, note, act,
-// timed, booked, card }. card: the step whose card waits. title and line: what goes on, or what the visitor decides; note: paragraphs under them; act: the one button, "limit", a
+// timed, booked, card, moved }. card: the step whose card waits. moved: the lines on what the tenant's note has changed (movedWords), under the line. title and line: what goes on, or what the visitor decides; note: paragraphs under them; act: the one button, "limit", a
 // step's number, "again" (another address) or "sample" (the tenant's page goes by its sample hours, which is no main button), null for none; also: a step whose button stays in its own place on the board; timed: the seconds
 // since the step began stand after the title; booked: what a booking has in the place of the note. A card that waits for the visitor says it all itself: { scene } alone. null: no scene, and
 // the board says where it stands in its own lines. So it does whenever something else than the plain way is to be told: a visit after
 // the deadline, a second one, another offer that fits, a model that does not answer, and a site that is silent, has refused or was declined,
-// unless an offer fits all the same and the tenant's page is next.
+// unless an offer fits all the same and the tenant's page is next. In the example another offer that fits is no reason: its limit is for two of
+// them, and the row of that contractor tells of it.
 export function sceneOf(s) {
   if (!s.planned || s.unopened) return null;
   const { asking, waitingCard: waits, picked, booked } = s;
   const several = picked && (picked.late || picked.second || picked.tooLate);
-  const plain = picked && !several && !picked.taken && !picked.others && !s.blocked;
+  const plain = picked && !several && !picked.taken && (s.run || !picked.others) && !s.blocked;
   if (booked) {
     return !picked || several ? null : { scene: "booked", title: "Booked.", line: `${picked.when} · ${picked.name} · $${picked.usd}`, act: "again",
       booked: { yeses: Object.values(yesNames(s.door)), reference: [booked.code, booked.signed ? "signed by its site" : "", s.live ? "" : "example"].filter(Boolean).join(" · "),
@@ -671,8 +681,9 @@ export function sceneOf(s) {
     if (!plain) return null;
     if (card) return { scene: "card", card };
     if (waits || s.recordedWindow) return { scene: "window" };
-    if (!asking.sent.length) return asking.left.length ? { scene: "window", title: "Preparing the booking request…", line: `${picked.name} does not have your address yet.`, timed: true } : null;
-    return { scene: "window", title: s.opened ? `Confirm the visit in ${whose(picked.name)} window.` : "The contractor's own window comes next.", line: s.opened ? "What you confirm there comes back to this board." : "You confirm the visit there, on the contractor's own site." };
+    // ahead: Book this visit has opened the window already, and the visit has not come there yet.
+    if (!asking.sent.length) return asking.left.length ? { scene: "window", title: "Preparing the booking request…", line: `${picked.name} does not have your address yet.${s.ahead ? " Its window waits for the visit." : ""}`, timed: true } : null;
+    return { scene: "window", title: s.opened ? `Confirm the visit in ${whose(picked.name)} window.` : s.ahead ? `The visit is on its way to ${whose(picked.name)} window.` : "The contractor's own window comes next.", line: s.opened ? "What you confirm there comes back to this board." : "You confirm the visit there, on the contractor's own site." };
   }
   if (waits) return card ? { scene: "card", card } : null;
   // The first request of all: said of the sites, and not of the page, for the step's message has gone to the AI model by then.
@@ -717,8 +728,10 @@ export function sceneOf(s) {
     note: [s.next].filter(Boolean), act: s.led ? null : 2, ...(s.quiet ? {} : { also: 1 }) } : null;
   const stuck = s.live && (s.trouble || s.model.state === "needed"); // then the board's own line says what the model has said
   if (!s.quiet) return s.led || stuck ? null : fits;
-  if (picked) return plain ? { scene: "picked", title: `Visit picked: ${picked.when} · $${picked.usd}`, line: `${picked.name} · ${beforeDeadline(picked)}`, note: [s.next, picked.read].filter(Boolean), act: 3 } : null;
+  if (picked) return plain ? { scene: "picked", title: `Visit picked: ${picked.when} · $${picked.usd}`, line: `${picked.name} · ${beforeDeadline(picked)}`, moved: s.moved, note: [s.next, picked.read].filter(Boolean), act: 3 } : null;
   if (s.fresh) {
+    // A browser with no Ed25519 (Board.canCheck): no answer could be taken in it. The one button is the way to the recording.
+    if (s.unsigned) return { scene: "stopped", title: "This browser cannot check the partner sites' signatures, so the three steps cannot run in it.", line: "Update the browser, or see the example run.", act: "recording" };
     if (!s.led) return { scene: "start", title: `${s.door ? "Three" : "Two"} yeses needed.`, line: s.limit === null ? "Type your limit, then ask the contractors." : `Your limit is $${s.limit}. Next, ask the contractors.`, act: 1, ...kept };
     return stuck ? null : s.live && !s.ready ? { scene: "prep", title: "Connecting the assistant…", line: `Requests to the contractors' sites come next.${nothing}` } : { ...preparing(Object.values(s.names)), timed: false };
   }
@@ -727,6 +740,7 @@ export function sceneOf(s) {
   // sheet: the lowest price may be its.
   const [raise, ...more] = s.limits;
   if (raise && !more.length && s.offers.length && !s.offers.some((o) => o.fits)) {
+    if (s.two) return { scene: "nofit", title: `No offer fits $${s.limit}.`, line: `At $${s.two.limit} ${inWord(s.two.fit)} offers fit. The offers are open to you; your limit is closed to them.`, act: "limit", limit: s.two.limit };
     return { scene: "nofit", title: `No visit fits your limit of $${s.limit}.`, line: s.offers.length === 1 ? `The one offer is $${raise}. It is open to you; your limit is closed to its site.`
       : `The lowest offer ${s.offers.some((o) => o.usd < raise) ? "that can be used " : ""}is $${raise}. The offers are open to you; your limit is closed to them.`, act: "limit", limit: raise };
   }

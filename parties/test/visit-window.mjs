@@ -118,6 +118,7 @@ const look = (popup) => popup.evaluate(() => {
     scale: Number(visualViewport.scale.toFixed(2)), top: Math.round(scrollY), smallest: sizes.sort((a, b) => a[0] - b[0])[0],
     rows: Object.fromEntries([...document.querySelectorAll(".visit-window dt")].map((dt) => [dt.textContent, dt.nextElementSibling.textContent])),
     notes: [...document.querySelectorAll(".visit-window form .note")].map((p) => p.textContent),
+    name: document.querySelector("input[name=contactName]").value, overFields: document.querySelector(".visit-window .filled").getBoundingClientRect().bottom <= document.querySelector(".visit-window label").getBoundingClientRect().top,
     under: document.querySelector(".visit-window dl:last-of-type + .note")?.textContent,
     // Its rows, fields and buttons from top to bottom, as a finger, a keyboard and a screen reader meet them.
     down: [...document.querySelectorAll(".visit-window :is(dt, input, button)")].map((el) => [el.name || el.textContent, el.getBoundingClientRect().top]),
@@ -164,7 +165,7 @@ try {
     const booked = await ask("book_visit", { ...visit, place, ...given }, { inWindow: async (popup) => {
       [seen, away] = [await look(popup), await outOfSight(popup)];
       if (SHOTS) await popup.screenshot({ path: path.join(SHOTS, `window-${kind.replaceAll(" ", "-")}-${BROWSER}.png`), fullPage: true });
-      await popup.fill("input[name=contactName]", "Sample Owner");
+      // Nothing is typed: the sample name is there already.
       await popup.locator("button[type=submit]").tap({ timeout: 10_000 });
     } });
     check(`${kind}: the window is laid out for the phone's own width, nothing in it is wider, no text is smaller than 16px`, readable(seen), seen);
@@ -176,7 +177,8 @@ try {
     const order = "Contractor, When, Price, Where, Work, contactName, phone, Book this visit, Do not book, What to fix, Tenant's door, License, Receipt";
     check(`${kind}: the fields and the buttons stand above the city's text`, seen.down.map(([name]) => name).join(", ") === order && seen.down.every(([, top], i) => !i || top >= seen.down[i - 1][1]), seen.down);
     check(`${kind}: the visit, its price, the place and both fields are in sight with no scroll`, !away.some((part) => !/^(Book this visit|Do not book):/.test(part)), away);
-    check(`${kind}: it says that nothing typed here and no address is stored`, seen.notes.join() === "Sample site: no real contractor gets this booking, and your details and the address are not stored.", seen.notes);
+    check(`${kind}: over the fields that sample details are filled in, and under them that nothing typed here and no address is stored`, seen.notes.join("|") === "Sample details are filled in. Type your own if you like.|Sample site: no real contractor gets this booking, and your details and the address are not stored."
+      && seen.name === "Sample Owner" && seen.overFields, seen);
     check(`${kind}: it says that the same hour can be booked twice here`, seen.under === "A sample contractor keeps no calendar of bookings, so the same hour can be booked twice. A real contractor's site answers from its own calendar.", seen.under);
     check(`${kind}: a tap on Book this visit books it`, /^LKB-[0-9A-F]{6}$/.test(booked.result?.reference ?? ""), booked);
     const signed = booked.private?.signed;
@@ -259,6 +261,75 @@ try {
     if (kind === "the styles come late") check(`${kind}: the visit is not shown bare first, both fields and the button are in sight from the start`, first?.dressed && first.away.length === 0, first);
     else check(`${kind}: the visit is shown all the same, in ${Math.round(first?.after / 1000)} s`, first?.after < 9000, first);
     check(`${kind}: a click on Book this visit books it`, /^LKB-[0-9A-F]{6}$/.test(done.result?.reference ?? ""), done);
+  }
+
+  // The window that a site opens in its visitor's press, before its assistant has asked for the visit: it says so, has nothing to press, and the visit comes
+  // into it. Loaded again with the visit in it, it says that the visit is gone. The page of the hidden frame shows nothing.
+  {
+    const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+    const page = await context.newPage();
+    await page.goto(`${ASKS}/404.html`);
+    const opened = context.waitForEvent("page");
+    await page.evaluate(({ url, popup }) => { window.there = window.open(url, "_blank", popup); }, { url: `${larkspur.origin}/bridge/action-bridge.html`, popup: POPUP });
+    const popup = await opened;
+    await popup.setViewportSize({ width: Number(POPUP_WIDTH), height: Number(POPUP_HEIGHT) });
+    const words = () => popup.locator(".visit-window").innerText().then((text) => text.replace(/\s+/g, " ").trim());
+    await popup.waitForSelector(".visit-window .asked");
+    if (SHOTS) await popup.screenshot({ path: path.join(SHOTS, `window-waits-${BROWSER}.png`) });
+    check("before the visit is there the window says so, and has nothing to press", (await words()) === "Confirm your visit The visit comes here in a moment. The site that opened this window is asking for it now."
+      && !await popup.locator("button, input").count() && await popup.locator(".sample-band").count() === 1 && await popup.evaluate(() => document.activeElement.tagName) === "H1", await words());
+    // The runtime is given the window that is there.
+    const answer = page.evaluate(async ({ url, args }) => {
+      const { ActionBridgeClient, setActionWindowPrompt } = await import("/runtime/action-transport.js");
+      setActionWindowPrompt(async () => window.there);
+      const client = new ActionBridgeClient(url, "Contractor");
+      await client.connect(true);
+      return client.request("execute", { name: "book_visit", args, requestId: "one", slyData: {} }).catch((error) => error.message);
+    }, { url: `${larkspur.origin}/bridge/action-bridge.html`, args: { ...visit, place: apartment, door } });
+    answer.catch(() => {});
+    await popup.waitForSelector(".visit-window form");
+    check("the visit comes into the same window, once, under one band", await popup.locator("main").count() === 1 && await popup.locator(".sample-band").count() === 1 && await popup.locator("h1").count() === 1 && context.pages().length === 2, null);
+    await popup.reload();
+    await popup.waitForSelector(".visit-window .asked");
+    check("loaded again, it says that the visit is gone and where to go on", (await words()) === "Confirm your visit This window was loaded again, and the visit in it is gone. Close it: the site that opened it says what to press.", await words());
+    // The site that asked does not close the window, as a page that a phone has put to sleep: after the answer it has the way back on it, with the
+    // address of that site; where no script may close it, it says what to do. The same after Do not book.
+    for (const [how, press, said] of [["booked", "button[type=submit]", /^Booked\. Your reference is LKB-[0-9A-F]{6}\. Back to 127\.0\.0\.1:18080 Receipt /], ["not booked", "button.cancel", /^Nothing was booked Back to 127\.0\.0\.1:18080$/]]) {
+      const [left] = await Promise.all([context.waitForEvent("page"), page.evaluate(async ({ url, args, popup }) => {
+        const { ActionBridgeClient, setActionWindowPrompt } = await import("/runtime/action-transport.js");
+        setActionWindowPrompt(async () => window.open(url, "_blank", popup));
+        const client = new ActionBridgeClient(url, "Contractor");
+        client.connect(true).then(() => client.request("execute", { name: "book_visit", args, requestId: "two", slyData: {} })).catch(() => {});
+      }, { url: `${larkspur.origin}/bridge/action-bridge.html`, args: { ...visit, place: apartment, door }, popup: POPUP })]);
+      await left.setViewportSize({ width: 390, height: 664 });
+      await left.locator(press).click();
+      const back = left.locator("button.way-back");
+      await back.waitFor({ timeout: 6000 });
+      const now = (await left.locator(".visit-window").innerText()).replace(/\s+/g, " ").trim();
+      const main = await back.evaluate((el) => { const { top, bottom, height, width } = el.getBoundingClientRect(); return { inSight: top >= 0 && bottom <= innerHeight, height, width, only: document.querySelectorAll("button").length === 1, focus: document.activeElement === el, colour: getComputedStyle(el).backgroundColor !== "rgb(255, 255, 255)" }; });
+      if (SHOTS) await left.screenshot({ path: path.join(SHOTS, `window-back-${how.replace(" ", "-")}-${BROWSER}.png`) });
+      check(`${how}, and still open: the way back is on it, the one button there is: ${now}`, said.test(now) && main.inSight && main.height >= 48 && main.only && main.focus && main.colour, { now, main });
+      if (how === "booked") {
+        await left.evaluate(() => { window.own = window.close; window.close = () => {}; });
+        await back.click();
+        await left.waitForSelector("p.way-back");
+        check("a tab that no script may close says so", (await left.locator("p.way-back").innerText()) === "You can close this tab.", null);
+        await left.close();
+      } else {
+        const gone = left.waitForEvent("close", { timeout: 5000 }).then(() => true, () => false);
+        await back.click();
+        check("its press closes the window", await gone, null);
+      }
+    }
+    const frame = await page.evaluate(async (url) => {
+      const el = Object.assign(document.createElement("iframe"), { src: url, sandbox: "allow-scripts allow-same-origin" });
+      const ready = new Promise((done) => addEventListener("message", (ev) => { if (ev.source === el.contentWindow) done(); }));
+      document.body.append(el);
+      await ready;
+      return true;
+    }, `${larkspur.origin}/bridge/action-bridge.html`);
+    check("in the hidden frame the page is empty, as before", frame && (await page.frames().find((f) => f.url().endsWith("action-bridge.html")).evaluate(() => document.body.innerHTML.trim())) === "", null);
+    await context.close();
   }
 
   // A visit that cannot be booked: the reason comes back at once, and the visitor is asked nothing.

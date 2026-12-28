@@ -13,8 +13,8 @@
 // Nothing that is kept is believed. The page works the board out again on a repair of its own (workedOutAgain),
 // through the same ways in as live, setOwnerLimit, takeLate, take, backToEarliest and takeAnswer: the signatures,
 // the day, the licenses, the receipt and the booking are checked again, with the keys that the partners' sites
-// publish now. The board gets the whole of it or nothing, but for the calls, which nobody signs: they stand on it as the
-// tab keeps them, and change nothing else. No model is asked, and of the partners' sites only their key files.
+// publish now. The board gets the whole of it or nothing, but for the calls and that a tenant's note was answered by, which nobody
+// signs: they stand on it as the tab keeps them, and change nothing else. No model is asked, and of the partners' sites only their key files.
 import { Repair } from "./repair.js";
 
 const ITEM = "mendby.board/2";
@@ -76,7 +76,8 @@ export const KeptBoard = {
   // returned in the message. Of it the value that counted is kept, the one with the signature the board has. A contractor's
   // no to the kind of work counts as well: it has no signature, and changes nothing but its own row. ran: the calls that the
   // contractors' assistants ran in step 1, as the board has them (Board.ran): { name, args } by the line of the offer it
-  // brought, or by the contractor's id for a no. The answer's own is kept next to it, as call. Nobody signs it either.
+  // brought, or by the contractor's id for a no. The answer's own is kept next to it, as call. Nobody signs it either. Nor that it
+  // was a note by which the tenant's page has answered (by), which is kept in the same way.
   answer(repair, partner, booking, returned, ran = new Map()) {
     const called = (by) => (ran.has(by) ? { call: ran.get(by) } : {});
     if (!booking && repair.refusals.get(partner.id)?.kind === "declined") {
@@ -89,7 +90,8 @@ export const KeptBoard = {
     if (!value) return;
     const { ok, reference, window, receiptSha256, usd, line, times } = value;
     const step = booking ? 3 : partner.id === repair.tenant.id ? 2 : 1;
-    this.add(repair, { from: partner.id, step, gave: booking ? { ok, reference, window, receiptSha256, usd, sly_data: { signed } } : { line, signed, times }, ...(step === 1 ? called(line) : {}) });
+    this.add(repair, { from: partner.id, step, gave: booking ? { ok, reference, window, receiptSha256, usd, sly_data: { signed } } : { line, signed, times }, ...(step === 1 ? called(line) : {}),
+      ...(step === 2 && value.by === "note" ? { by: "note" } : {}) });
     if (!booking || !this.now) return;
     try {
       sessionStorage.setItem(BOOKED, JSON.stringify([...bookedBoards().filter((kept) => kept.violation.id !== repair.violation.id), this.now]));
@@ -146,9 +148,9 @@ export const KeptBoard = {
     return !kept.log || kept.log.some((entry) => entry?.from);
   },
 
-  // The kept board worked out again: { repair, booked, ran }, a repair as the one that was on the board, the last booking on it
-  // and the calls of the contractors' assistants, as in answer; or null when anything of it does not count now as it did
-  // then. repair: the page's, for its partners, its licenses, keys and day. copy: { building, violation, sources } as the
+  // The kept board worked out again: { repair, booked, ran, doorBy, noteTimes }, a repair as the one that was on the board, the last booking
+  // on it, the calls of the contractors' assistants, as in answer, and whether the tenant's answers are a note's and to which times, as the
+  // board has it; or null when anything of it does not count now as it did then. repair: the page's, for its partners, its licenses, keys and day. copy: { building, violation, sources } as the
   // page has them now: while the copy of the city's data is the same, the building and the violation are taken from there;
   // the kept ones only after a newer one came online.
   // The answers of another day do not count any more, but a booked visit stands: it is worked out as on its day. The
@@ -165,7 +167,7 @@ export const KeptBoard = {
   },
 };
 
-// { repair, booked, ran } as in workedOutAgain, on this building and violation; null when it does not come out as it was.
+// The kept board as in workedOutAgain, on this building and violation; null when it does not come out as it was.
 async function workOut(kept, page, { building, violation }) {
   if (!violation) return null;
   let { day } = kept;
@@ -173,7 +175,9 @@ async function workOut(kept, page, { building, violation }) {
   repair.canCheck = page.canCheck;
   repair.start(building, violation);
   let booked = null;
-  for (const { limit, late, take, from, step, gave } of kept.log) {
+  let doorBy = "";
+  const noteTimes = new Set();
+  for (const { limit, late, take, from, step, gave, by } of kept.log) {
     let taken;
     if (from) {
       // With no apartment door to ask about, a visit may be booked on a later day than its receipt's.
@@ -187,8 +191,11 @@ async function workOut(kept, page, { building, violation }) {
       if (booked && repair.receipt?.sha256 === booked.receiptSha256) repair.booking = booked;
     }
     if (!taken.ok && !taken.declined) return null;
+    if (step !== 2) continue;
+    doorBy = by === "note" ? by : "";
+    for (const window of Object.keys(repair.answers ?? {})) noteTimes[doorBy ? "add" : "delete"](window);
   }
   if ((repair.receipt?.sha256 ?? null) !== kept.receipt) return null;
   repair.today = page.today;
-  return { repair, booked, ran: callsIn(kept.log) };
+  return { repair, booked, ran: callsIn(kept.log), doorBy, noteTimes };
 }

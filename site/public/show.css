@@ -106,3 +106,13 @@
   .caption { padding: 14px 16px 12px; }
   .cap-step { font-size: 17px; }
 }
+/* A browser that knows no containers, such as Chrome 97 on an old phone, goes by the window's width: the same order, one under the other. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 647px) {
+    .set { grid-template-columns: minmax(0, 1fr); grid-template-areas: "nov" "sheets" "door"; padding: 18px 12px 16px; }
+    .film :is(.n-id, .s-host, .s-count) { display: none; }
+    .film .sheets { grid-auto-flow: row; gap: 12px; }
+    .film .sheet { min-height: 0; }
+    .door { justify-self: center; }
+  }
+}

@@ -154,7 +154,7 @@ export function liveCases(h) {
       words: [...board.querySelectorAll("#read-sites li")].find((li) => li.textContent.startsWith(el.querySelector(".party-name").firstChild.data.trim()))?.querySelector(".by-words")?.textContent ?? "" }])),
       // A repair of one's own has the bar with them on a wide screen only.
       yeses: [...document.querySelectorAll("#yeses [data-yes]")].filter((el) => innerWidth < 700 || el.checkVisibility()).map((el) => `${el.firstChild.data} ${el.hasAttribute("data-on") ? "yes" : "-"}`).join(", "),
-      order: board.querySelector("#about-run:not([open]) > #wm-order:not([hidden])")?.textContent ?? "", often: board.querySelector("#read-count")?.textContent ?? "", href: board.querySelector("#read-count a")?.getAttribute("href") ?? "", words: ["#dock", "#journal", "#notice"].reduce((n, beside) => n - count(board.querySelector(beside)), count(board)), sideways: document.documentElement.scrollWidth - innerWidth };
+      order: board.querySelector("#about-run:not([open]) > #wm-order:not([hidden])")?.textContent ?? "", often: board.querySelector("#read-count")?.textContent ?? "", href: board.querySelector("#read-count a")?.getAttribute("href") ?? "", words: ["#dock", "#journal", "#notice", "#book-gets"].reduce((n, beside) => n - count(board.querySelector(beside)), count(board)), sideways: document.documentElement.scrollWidth - innerWidth };
   });
   for (const [width, height, device] of [[1280, 800, {}], [390, 844, phone]]) {
     cases[`price-sheets-${width}`] = made(async (open) => {

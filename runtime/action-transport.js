@@ -1,4 +1,7 @@
 // Changed by agentic-web. See README.md in this folder for what changed.
+// Changed again in this repository, on top of the file of its commit 287d599: an action's window that
+// is closed right after it has answered does not lose the answer (ActionBridgeClient, LAST_WORD_MS).
+// Not proposed there yet.
 import { ActionRegistry, cloneData, pickSlyData, plain, validateData } from "./actions.js";
 import { registerFormActions, watchHostForms } from "./form-actions.js";
 import { loadDiscoveredActions } from "./discovered-actions.js";
@@ -80,6 +83,10 @@ function openActionWindow(url, signal, brand) {
   });
 }
 
+// How often the page looks whether an action's window is closed, and how long after that the action may still answer.
+const CLOSE_WATCH_MS = 500;
+const LAST_WORD_MS = 1500;
+
 export class ActionBridgeClient {
   constructor(url, brand) { this.url = url; this.brand = brand; this.pending = new Map(); this.seq = 0; }
   async connect(popup = false, signal) {
@@ -118,7 +125,12 @@ export class ActionBridgeClient {
         this.frame.src = this.url; document.body.append(this.frame); peer = this.frame.contentWindow;
       }
       await ready;
-      if (this.popup) this.closeWatch = setInterval(() => { if (this.popup.closed) this.dispose(); }, 500);
+      // A window that is seen closed may have answered already, and the answer not be read yet: a phone puts this page
+      // to sleep while the visitor is in the window, and when it wakes this clock can come before the message.
+      let closedMs = 0;
+      if (this.popup) this.closeWatch = setInterval(() => {
+        if (this.popup.closed && (closedMs += CLOSE_WATCH_MS) > LAST_WORD_MS) this.dispose();
+      }, CLOSE_WATCH_MS);
     } catch (error) { this.dispose(); throw error; }
   }
   request(type, payload = {}) {

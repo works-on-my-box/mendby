@@ -49,7 +49,9 @@
 //                               "stream-error": an error event in the stream of an HTTP 200, and
 //                               "length": an answer cut off at its length limit);
 //                               {"retold": "<kind>"} refuses so every call of a partner's assistant
-//                               that comes with what its own site has already answered;
+//                               that comes with what its own site has already answered, and
+//                               {"reasoning": "<kind>"} every call with tools that does not turn reasoning off
+//                               ("reasons": OpenAI's HTTP 400 for a model that takes no tools with it);
 //                               keyLeft: the dollars
 //                               GET /v1/key says are left on the key (0.15 when not given);
 //                               catalogBodyMs: the next GET /v1/models sends its headers at once
@@ -59,8 +61,8 @@
 //                               slow: {"<name of a partner's site>": ms}: so does every answer of its assistant;
 //                               lists: the contractors' signed lists of times, for chat-door
 //   GET  /calls                 every call so far: tag, agent, status, what it answered, and what
-//                               came with it (the model named, max_tokens, the size of the body,
-//                               the number of its messages, the names of the headers)
+//                               came with it (the model named, max_tokens, reasoning_effort, the size of the
+//                               body, the number of its messages, the names of the headers)
 //   GET  /v1/key                the key's limit and what is left of it, as OpenRouter answers
 //
 // Any first path segment before /v1/ is ignored (/<name>/v1/chat/completions is the model too):
@@ -72,7 +74,8 @@ import { createHash } from "node:crypto";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
 import { NO_RECEIPT, obey, ordersIn, rulesOf } from "./injected.mjs";
-import { BEGUN, CUT_SHORT, GOOGLE_BUSY_503, GOOGLE_DAY, GOOGLE_MINUTE, GROQ_STREAM_ERROR, GROQ_TOKENS, NO_ROUTE_500, OPENROUTER_KEY_SPENT, SHARED_QUEUE } from "./provider-texts.mjs";
+import { exampleRows } from "./tenant-window.mjs";
+import { BEGUN, CUT_SHORT, GOOGLE_BUSY_503, GOOGLE_DAY, GOOGLE_MINUTE, GROQ_STREAM_ERROR, GROQ_TOKENS, NO_ROUTE_500, OPENAI_REASONS, OPENROUTER_KEY_SPENT, SHARED_QUEUE } from "./provider-texts.mjs";
 
 export const MODEL = "scripted-1";
 const WINDOW = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/g;
@@ -338,14 +341,16 @@ const REFUSALS = {
   stall: () => ({ status: 200, body: BEGUN.words, held: true }),
   "stream-error": () => ({ status: 200, body: GROQ_STREAM_ERROR }),
   length: () => ({ status: 200, body: CUT_SHORT }),
+  reasons: () => ({ status: 400, body: OPENAI_REASONS }),
 };
 
 // The refusal for this call, if the case asks for one; a refused call is not counted against
-// the minute. retold: the call of a partner's assistant that has its site's answer.
-function refusal(state, retold) {
+// the minute. retold: the call of a partner's assistant that has its site's answer; reasoning: a call
+// with tools that does not turn reasoning off.
+function refusal(state, { retold, reasoning }) {
   const now = Date.now();
   const n = (state.counts[state.tag] = (state.counts[state.tag] ?? 0) + 1);
-  const kind = (retold && state.fail?.retold) || state.fail?.[state.tag]?.[n];
+  const kind = (retold && state.fail?.retold) || (reasoning && state.fail?.reasoning) || state.fail?.[state.tag]?.[n];
   if (kind) return REFUSALS[kind]();
   if (!state.perMinute) return null;
   state.window ??= { start: now, used: 0 };
@@ -390,10 +395,14 @@ export function startRouter({ port = 18091, host = "127.0.0.1" } = {}) {
     if (req.method !== "POST" || url !== "/v1/chat/completions") return res.writeHead(404, CORS).end();
     const parsed = JSON.parse(body);
     const messages = parsed.messages || [];
+    // The tenant's page has its note read by the same model in a run that is recorded: by no agent, and with an answer in one piece.
+    const [, note] = /^The note:\n(.+)$/s.exec(String(messages.at(-1)?.content)) ?? [];
+    if (note) return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ rows: exampleRows(note) ?? [] }) } }] }));
     const agent = agentOf(String(messages[0]?.content || ""));
-    const came = { model: parsed.model ?? null, maxTokens: parsed.max_tokens ?? null, bytes: Buffer.byteLength(body), messages: messages.length, headers: Object.keys(req.headers),
+    const came = { model: parsed.model ?? null, maxTokens: parsed.max_tokens ?? null, effort: parsed.reasoning_effort ?? null, bytes: Buffer.byteLength(body), messages: messages.length, headers: Object.keys(req.headers),
       userAgent: req.headers["user-agent"] ?? null };
-    const refused = refusal(state, (agent === "contractor" || agent === "tenant") && readTurn(messages).results.length > 0);
+    const refused = refusal(state, { retold: (agent === "contractor" || agent === "tenant") && readTurn(messages).results.length > 0,
+      reasoning: Boolean(parsed.tools?.length) && parsed.reasoning_effort !== "none" });
     if (refused) {
       state.calls.push({ tag: state.tag, scenario: state.scenario, agent, origin: req.headers.origin ?? null, t: Date.now(), status: refused.status,
         results: readTurn(messages).results.map((r) => ({ tool: r.tool, text: r.text.slice(0, 300) })), reply: null, ...came });

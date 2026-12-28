@@ -334,6 +334,8 @@ test("the example run has a booking of one contractor: with another one's visit 
   const { notRecordedWords } = words;
   assert.equal(notRecordedWords("Sample Tamarack Repairs", "Larkspur Repairs", null), "No booking with Tamarack Repairs was recorded: this example run booked Larkspur Repairs.");
   assert.equal(notRecordedWords("Sample Tamarack Repairs", "Larkspur Repairs", 400), "No booking with Tamarack Repairs was recorded: this example run booked Larkspur Repairs. Set the limit back to $400 to go on with that one.");
+  // The same visit, at a limit that leaves one of the offers off the receipt.
+  assert.equal(words.otherLimitWords(210), "No booking at this limit was recorded. Set the limit back to $210 to go on.");
   // With times that the recorded run did not ask the tenant's page about.
   assert.equal(words.notAskedWords(198), "In the recorded run the tenant's page was not asked about these times. Set the limit back to $198 to go on.");
 });

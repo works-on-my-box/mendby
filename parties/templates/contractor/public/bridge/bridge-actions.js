@@ -18,4 +18,6 @@ export function registerActions(actions) {
     execute: requestOffer,
   });
   actions.register(VisitWindow.definition(CALLERS));
+  // globalThis: checks of this module read it outside a browser, too.
+  if (globalThis.opener && globalThis.top === globalThis) VisitWindow.open();
 }

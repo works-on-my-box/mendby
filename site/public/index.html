@@ -116,7 +116,7 @@
     <!-- Where the visit stands now, in one line and one button (body[data-scene], Board.drawNow). While a card waits for the visitor
          (body[data-card]) #dock has this place. No scene: hidden, and the board says it all by itself in #board-result. -->
     <div id="now" role="group" tabindex="-1" aria-labelledby="now-title" hidden>
-      <div class="now-say" role="status"><h3 id="now-title" class="now-title"></h3><p class="now-line"></p></div>
+      <div class="now-say" role="status"><h3 id="now-title" class="now-title"></h3><p class="now-line"></p><div class="now-moved"></div></div>
       <div class="now-note"></div>
       <p class="now-act"></p>
     </div>
@@ -167,7 +167,7 @@
     <p class="assistant-start">Ask about an address, for example “Which violations are open at 19 E 109th St?”</p>
     <div id="assistant-consents"></div>
     <p id="assistant-status" role="status">Connecting the assistant…</p>
-    <p class="assistant-note"><span id="assistant-note-text">Nothing goes to a partner site until you press Allow on its card. The assistant runs on the AI provider you connect; your messages and this page's data go to that provider.</span> <a href="about.html">How it works</a></p>
+    <p class="assistant-note"><span id="assistant-note-text">Nothing goes to a partner site until you press Allow on its card, or Book this visit for a booking. The assistant runs on the AI provider you connect; your messages and this page's data go to that provider.</span> <a href="about.html">How it works</a></p>
     <p id="provider-line" role="alert" hidden></p>
     <div id="agent-app">
       <details id="settings-panel" class="drawer">

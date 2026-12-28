@@ -17,6 +17,7 @@ import { buildParties } from "../build.mjs";
 import { answerStatement, readAnswerLine } from "../lib/answer-line.js";
 import { addDays, dayName, todayIn } from "../lib/dates.js";
 import { signStatement } from "../lib/sign.js";
+import { exampleRows } from "../../scenario/tenant-window.mjs";
 import { startSite } from "../serve.mjs";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -49,6 +50,13 @@ const ASKS = `http://127.0.0.1:${port}`;
 await buildParties({ out, callers: [ASKS], runtime: path.join(ROOT, "runtime") });
 const asks = await startSite(path.join(out, "thriftwell"), { host: "127.0.0.1", port });
 const door = await startSite(path.join(out, "tenant-door"), { host: "127.0.0.1", env: { SITE_MODEL_KEY: "test", SITE_MODEL_UPSTREAM: `http://127.0.0.1:${upstream.address().port}` } });
+// What the two sites are asked for: the address and the page it came from, as their servers have them.
+const got = [];
+const { emit } = http.Server.prototype;
+http.Server.prototype.emit = function heard(type, req, ...more) {
+  if (type === "request") got.push(`${req.url} ${req.headers.referer ?? ""}`);
+  return emit.call(this, type, req, ...more);
+};
 const read = async (id, file) => JSON.parse(await readFile(path.join(out, id, file), "utf8"));
 if (SHOTS) await mkdir(SHOTS, { recursive: true });
 
@@ -89,16 +97,17 @@ async function visitor(on = "computer") {
 
 // The page that asks opens the tenant's window as the contract says (a click is not needed here: the browser is told to allow it) and
 // waits for its answer. inWindow(popup): what the visitor does there. early: how long the window is open before the site's code
-// speaks to it, as when it is opened by the press that allows the request; later: how long after that the times come.
-async function ask({ context, page, on }, inWindow, { early = 0, later = 0 } = {}) {
+// speaks to it, as when it is opened by the press that allows the request; later: how long after that the times come; asleep: how long after the
+// answer that code closes the window, for what it said last is read before that; hash: what the window's address ends in.
+async function ask({ context, page, on }, inWindow, { early = 0, later = 0, asleep = 1000, hash = "" } = {}) {
   const opened = context.waitForEvent("page");
-  const answer = page.evaluate(async ({ base, args, popup, early: before, later: after }) => {
+  const answer = page.evaluate(async ({ base, args, popup, early: before, later: after, asleep: last, hash: end }) => {
     const { ActionBridgeClient, setActionWindowPrompt } = await import("/runtime/action-transport.js");
     const wait = (ms) => new Promise((done) => setTimeout(done, ms));
     const address = `${base}/bridge/action-bridge.html`;
-    const there = before ? window.open(address, "_blank", popup) : null;
+    const there = before ? window.open(address + end, "_blank", popup) : null;
     await wait(before);
-    setActionWindowPrompt(async ({ url }) => there ?? window.open(url, "_blank", popup));
+    setActionWindowPrompt(async ({ url }) => there ?? window.open(url + end, "_blank", popup));
     const client = new ActionBridgeClient(address, "Tenant's page");
     try {
       await client.connect(true);
@@ -107,10 +116,10 @@ async function ask({ context, page, on }, inWindow, { early = 0, later = 0 } = {
     } catch (error) {
       return { failed: error.message };
     } finally {
-      await wait(1000); // the window goes with the client: what it said last is read before that
+      await wait(last);
       client.dispose();
     }
-  }, { base: door.origin, args: { windows: WINDOWS, offered }, popup: on === "computer" ? POPUP : "", early, later });
+  }, { base: door.origin, args: { windows: WINDOWS, offered }, popup: on === "computer" ? POPUP : "", early, later, asleep, hash });
   const popup = await opened;
   if (on === "computer") await popup.setViewportSize({ width: Number(POPUP_WIDTH), height: Number(POPUP_HEIGHT) });
   await popup.waitForSelector(".note-window .door-note :is(textarea, h2)", { timeout: 20_000 });
@@ -417,6 +426,121 @@ try {
     const direct = await (await fetch(`${door.origin}/api/answer`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ windows: WINDOWS, offered }) })).json();
     const { by, ...answer } = reply;
     check("any other note leaves the sample hours, and their answer is the one there is without a window", seen.problem === "This page's trial model has read its share of notes for today." && seen.buttons === "Answer by the sample hours|Read my note" && by === "sample hours" && JSON.stringify(answer) === JSON.stringify(direct), { seen, reply });
+    await one.context.close();
+  }
+
+  // Opened with the times to come in its address: the example note is for them, in each language, and is an example like the page's own, a length
+  // chosen with it. The runtime takes that address as it takes the other, and no server is told what it ends in.
+  {
+    const HASH = `#asked=${WINDOWS.slice(0, 2).join()};${WINDOWS.slice(2).join()}`; // Wednesday; Friday and Saturday
+    const FOR_THEM = { English: ["Not on Wednesday, nobody is home. Any other day is fine.", "en"], Español: ["El miércoles no, no hay nadie en casa. Cualquier otro día está bien.", "es"], 中文: ["星期三不行，家里没人。其他日子都可以。", "zh"] };
+    const OWN = "Any day after 5";
+    const readings = (note) => ({ rows: exampleRows(note) ?? [row(OWN, ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], "after 17:00")] });
+    for (const [on, language] of [["computer", "English"], ["phone", "Español"], ["computer", "中文"]]) {
+      const one = await visitor(on);
+      const from = got.length;
+      provider.says = readings;
+      const [note, lang] = FOR_THEM[language];
+      let seen = {};
+      const reply = await ask(one, async (popup) => {
+        seen.first = await popup.inputValue("textarea");
+        if (language !== "English") await button(popup, language).click();
+        seen.form = [await popup.inputValue("textarea"), await popup.getAttribute("textarea", "lang"), await popup.isVisible(".tag"), await popup.$$eval(".samples button[aria-pressed=true]", (list) => list.map((b) => b.textContent).join())];
+        seen.asked = await popup.waitForFunction(() => document.querySelector(".asked").textContent).then((text) => text.jsonValue());
+        seen.look = await look(popup);
+        await button(popup, "Read my note").click();
+        await popup.waitForSelector("li");
+        seen.lengths = await lengths(popup);
+        seen.rows = await rowsOf(popup);
+        await shot(popup, `${on}-8-for-these-times-${lang}`);
+        await button(popup, "That's right").click();
+        seen.done = await answered(popup);
+      }, { early: on === "computer" ? 400 : 0, hash: HASH });
+      check(`${on}, ${language}: ${seen.form[0]}`, seen.first === FOR_THEM.English[0] && JSON.stringify(seen.form) === JSON.stringify([note, lang, true, language]), seen);
+      check(`${on}, ${language}: a visit of up to four hours is chosen, and all of it is marked (${seen.rows.join(" | ")})`, chosen(seen.lengths, 4) && !seen.lengths.rest && seen.rows.length === 2 && seen.look.over <= 0 && seen.look.smallest >= 14 && seen.look.low >= 44 && seen.look.inSight, seen);
+      check(`${on}, ${language}: ${seen.done}`, seen.done === "Answered: no, no, yes, yes. Visits of up to 4 hours." && reply.by === "note" && reply.maxHours === 4, reply);
+      const told = [...one.requests.map(({ url, body }) => (url.startsWith(`${door.origin}/bridge/action-bridge.html#`) ? "" : url + body)), ...got.slice(from)].filter((text) => /asked=/.test(text));
+      check(`${on}, ${language}: what the address ends in is in no request`, !told.length && got.length > from, told);
+      check(`${on}, ${language}: no error in any page`, one.errors.length === 0, one.errors);
+      if (language === "English") {
+        // The same times again today: the note is there as it was read. Other times: another example, for this one is nobody's word.
+        const again = [];
+        for (const hash of [HASH, `#asked=${WINDOWS[3]};${WINDOWS[0]}`, ""]) await ask(one, async (popup) => { again.push(await popup.textContent(".door-note .sheet") + (await popup.locator("textarea").count() ? await popup.inputValue("textarea") : " (read)")); await popup.close(); }, { hash });
+        check("the next time today: read already for the same times, written anew for others, and as it was kept with none in the address", again.join("|") === `${note} (read)|example noteNot on Saturday, nobody is home. Any other day is fine.|${note} (read)`, again);
+        // A note of one's own stands, whatever the times are.
+        await ask(one, async (popup) => {
+          await button(popup, "Change my note").click();
+          await popup.fill("textarea", OWN);
+          await button(popup, "Read my note").click();
+          await popup.waitForSelector("li");
+          seen.before = await lengths(popup);
+          await button(popup, "Up to 2 hours").click();
+          await button(popup, "That's right").click();
+          await answered(popup);
+        }, { hash: HASH });
+        await ask(one, async (popup) => {
+          seen.own = [await popup.textContent(".door-note .sheet"), await lengths(popup)];
+          await popup.close();
+        }, { hash: `#asked=${WINDOWS[3]};${WINDOWS[0]}` });
+        check("a note of one's own waits for its length, and stands there for any times, with that", chosen(seen.before, null) && seen.own[0] === OWN && chosen(seen.own[1], 2), seen);
+      }
+      await one.context.close();
+    }
+    // It cannot be read: by a model that is out, and by one that makes no row of it. The page's own first note is read in its place, once.
+    for (const [how, says, notes] of [["the model is out", () => ({ status: 402 }), /^The trial model is not reading now\. This example note was read on Dec 27/], ["the model makes nothing of it", (note) => ({ rows: exampleRows(note) ? [] : READ }), null]]) {
+      const one = await visitor();
+      provider.says = says;
+      provider.heard.length = 0;
+      let seen = {};
+      const reply = await ask(one, async (popup) => {
+        await button(popup, "Read my note").click();
+        await popup.waitForSelector("li");
+        seen = { sheet: await popup.textContent(".door-note .sheet"), notes: await popup.$$eval(".door-note .note", (list) => list.map((p) => p.textContent)), rows: await rowsOf(popup), lengths: await lengths(popup) };
+        await button(popup, "Change my note").click();
+        seen.back = [await popup.inputValue("textarea"), await popup.isVisible(".tag")];
+        await button(popup, "Read my note").click();
+        await popup.waitForSelector("li");
+        await button(popup, "That's right").click();
+      }, { hash: HASH });
+      check(`${how}: the page's own example, read once in its place (${seen.rows.join(" | ")})`, seen.sheet === EXAMPLE && seen.rows.length === 3 && (notes ? notes.test(seen.notes[0]) : !seen.notes.length) && chosen(seen.lengths, 4) && seen.back.join() === `${EXAMPLE},true` && provider.heard.length === 3, { seen, heard: provider.heard.length });
+      check(`${how}: and the answers are by that`, reply.by === "note" && reply.answers.map((a) => a.answer).join() === "no,yes,no,yes", reply);
+      await one.context.close();
+    }
+    // With nothing to fall back on, such as a server that does not answer, the page says so, and the note is still there.
+    const one = await visitor();
+    await one.context.route("**/api/note", (route) => route.abort());
+    let seen = {};
+    await ask(one, async (popup) => {
+      await button(popup, "Read my note").click();
+      await popup.waitForSelector(".problem");
+      seen = [await popup.textContent(".problem"), await popup.inputValue("textarea"), await popup.isVisible(".tag")];
+      await popup.close();
+    }, { hash: HASH });
+    check("no answer from the page's server: it says so, and keeps the note", seen.join("|") === `This page's server did not answer. Try again.|${FOR_THEM.English[0]}|true`, seen);
+    await one.context.close();
+  }
+
+  // The site that asked does not close the window, as a page that a phone has put to sleep: the way back is on it, with the address of that site.
+  for (const on of ["computer", "phone"]) {
+    const one = await visitor(on);
+    provider.says = { rows: READ };
+    let seen = {};
+    const reply = await ask(one, async (popup) => {
+      await button(popup, "Read my note").click();
+      await button(popup, "That's right").click();
+      await answered(popup);
+      seen.atOnce = await popup.locator(".way-back").count();
+      const back = button(popup, `Back to 127.0.0.1:${port}`);
+      await back.waitFor({ timeout: 6000 });
+      seen.back = await back.evaluate((el) => { const { top, bottom, height } = el.getBoundingClientRect(); return { inSight: top >= 0 && bottom <= innerHeight, height, only: document.querySelectorAll("button").length === 1, focus: document.activeElement === el }; });
+      seen.done = await popup.textContent(".done");
+      await shot(popup, `${on}-3-back`);
+      const gone = popup.waitForEvent("close", { timeout: 5000 }).then(() => true, () => false);
+      await back.click().catch((error) => { if (!popup.isClosed()) throw error; }); // in Firefox a tab is gone before Playwright's click is over
+      seen.gone = await gone;
+    }, { asleep: 6000 });
+    check(`${on}: answered, and still open a moment later: the way back is on it, the one button there is`, seen.atOnce === 0 && seen.back.inSight && seen.back.height >= 48 && seen.back.only && seen.back.focus && seen.done.startsWith("Answered: "), seen);
+    check(`${on}: its press closes the window, and the answer is there`, seen.gone && reply.by === "note" && reply.ok, { gone: seen.gone, reply });
     await one.context.close();
   }
 

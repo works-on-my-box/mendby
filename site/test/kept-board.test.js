@@ -613,6 +613,30 @@ test("the calls that the contractors' assistants ran come back with the board, o
   assert.deepEqual(ran, new Map([[early.line, NO], [lark.line, CALL]]));
 });
 
+test("that a note has answered for the tenant comes back with the board, and for which times; of the sample hours, and of a tab of the version before, nothing", async () => {
+  for (const [by, said] of [["note", "note"], ["sample hours", ""], [undefined, ""], ["<b>", ""]]) {
+    stored = new Map();
+    const b = open();
+    await b.limit(400);
+    await b.answer("thriftwell", await offer("thriftwell", 235, [5, 6, 7, 8]), { step: 1 });
+    await b.answer("larkspur", await offer("larkspur", 310, [1, 2, 3, 4]), { step: 1 });
+    // The first six times shut by the page's sample hours, and the later ones answered by what is tried here.
+    await b.answer("tenant-door", { ...await door(b.page, () => false), by: "sample hours" }, { step: 2 });
+    const first = Object.keys(b.page.answers);
+    let back = await again(b.page, b.copy);
+    assert.deepEqual([back.doorBy, [...back.noteTimes]], ["", []], "the sample hours");
+    await b.answer("tenant-door", { ...await door(b.page, () => true), by }, { step: 2 });
+    const later = Object.keys(b.page.answers);
+    assert.deepEqual([first.length, later.length], [6, 2]);
+    assert.equal(kept().log.at(-1).by, said || undefined, String(by));
+    await b.answer(b.page.receipt.receipt.decision.party, await booking(b.page), { step: 3 });
+    back = await again(b.page, b.copy);
+    assert.deepEqual([state(back.repair), back.doorBy, [...back.noteTimes]], [state(b.page), said, said ? later : []], String(by));
+    // Nobody signs it: something else in its place is as none.
+    if (said) for (const other of [null, 5, "sample", {}]) assert.equal((await KeptBoard.workedOutAgain(put(stored.get(ITEM), ["log", 4, "by"], other), b.page, b.copy)).doorBy, "");
+  }
+});
+
 test("a board kept with no calls, as the version before did it, or with something else in their place, opens as it was, without them", async () => {
   const b = open();
   await b.limit(400);

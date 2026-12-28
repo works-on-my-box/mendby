@@ -184,6 +184,62 @@ test("three sample contractors in one run: the cheapest is refused for its licen
   }
 });
 
+// The tenant's page's signed answers with these days shut, and for visits of up to so many hours.
+const answerBut = async (r, shut, longest = 4) => {
+  const windows = r.doorWindows;
+  const hours = {};
+  for (const window of windows) (hours[dayName(window.slice(0, 10))] ??= []).push(window.slice(11));
+  const answer = await answerWithLine({ windows, offered: r.offeredTimes(windows) }, party["tenant-door"], { hours, away: shut, longestVisitHours: longest }, published, today, key["tenant-door"]);
+  await r.takeAnswer("tenant-door", answer.line, { returned: [answer] });
+  return windows;
+};
+
+test("what a tenant's note has changed: the visit of a yes to every time next to the picked one, and nothing when they are the same", async () => {
+  const daysOf = (r, id) => r.offers.get(id).windows.map((window) => window.slice(0, 10));
+  const pair = (moved) => moved && [moved.was.party, moved.was.window, moved.picked.party, moved.picked.window, moved.no, moved.first];
+  const open = await board("11E");
+  assert.equal(open.movedBy(open.doorWindows), null, "nothing before a visit is picked");
+  const windows = await answerBut(open, []);
+  assert.equal(open.movedBy(windows), null, "a yes to every time");
+  const { decision } = open.receipt.receipt;
+  assert.equal(decision.party, "larkspur");
+
+  const moved = await board("11E");
+  assert.deepEqual(await answerBut(moved, daysOf(moved, "larkspur")), windows);
+  const { decision: now } = moved.receipt.receipt;
+  assert.equal(now.party, "tamarack");
+  assert.deepEqual(pair(moved.movedBy(windows)), ["larkspur", decision.window, "tamarack", now.window, true, false], "Thriftwell, whose license has expired, offers an earlier time");
+  assert.deepEqual([moved.movedBy(windows).was, moved.movedBy(windows).picked].map(({ contractor, usd }) => [contractor, usd]), [["Sample Larkspur Repairs", moved.offers.get("larkspur").usd], ["Sample Tamarack Repairs", now.usd]]);
+  moved.offers.delete("thriftwell");
+  assert.equal(moved.movedBy(windows).first, true, "with no such offer it is the earliest of all");
+  // The answers to these times were the page's sample hours, and a note has answered others.
+  assert.equal(moved.movedBy([]), null);
+  assert.equal(moved.movedBy(windows.filter((window) => window !== decision.window && !daysOf(moved, "larkspur").includes(window.slice(0, 10)))), null);
+  // The picture is the same with the receipt of this board on another day.
+  moved.today = () => addDays(today, 1);
+  assert.equal(moved.movedBy(windows).was.window, decision.window);
+
+  const short = await board("11E");
+  await answerBut(short, [], 1);
+  assert.equal(short.receipt.receipt.decision.party, "tamarack", "Larkspur's visit takes two hours");
+  assert.deepEqual(pair(short.movedBy(windows)).slice(0, 5), ["larkspur", decision.window, "tamarack", short.receipt.receipt.decision.window, false], "yes to that time, but not for that long");
+
+  const own = await board("11E");
+  const [first] = own.offers.get("larkspur").windows;
+  await answerBut(own, [first.slice(0, 10)]);
+  assert.deepEqual([own.receipt.receipt.decision.party, own.movedBy(windows).was.window], ["larkspur", first], "another time of the same contractor");
+  await own.take(own.alsoFits()[0].offer);
+  assert.equal(own.movedBy(windows), null, "the owner's choice, and not the note's");
+  await own.backToEarliest();
+  assert.equal(own.movedBy(windows).was.window, first);
+  await own.setOwnerLimit(own.offers.get("tamarack").usd);
+  assert.deepEqual([own.receipt.receipt.decision.party, own.movedBy(windows)], ["tamarack", null], "by the new limit it would have been this one in any case");
+
+  const never = await board("11E");
+  await answerBut(never, windows.map((window) => window.slice(0, 10)));
+  assert.equal(never.movedBy(windows), null, "no visit is picked");
+});
+
 test("the other offers are those of the receipt's own day, also when the board stays open past it", async () => {
   const r = await board("");
   const [other] = r.alsoFits();

@@ -8,7 +8,7 @@
 // and the code works the visit out again. Exit puts the page back as it was; Run it live opens
 // the same violation from today's copy, on whatever the assistant runs on now (runLive in main.js).
 import { Board } from "./board.js";
-import { againWords, notAskedWords, notRecordedWords, shortAddress, shortHash } from "./board-words.js";
+import { againWords, notAskedWords, notRecordedWords, otherLimitWords, shortAddress, shortHash } from "./board-words.js";
 import { shortDate, sourceLine } from "./nyc-copy.js";
 import { ready, repair } from "./page.js";
 import { Press } from "./press.js";
@@ -65,7 +65,7 @@ export const Example = {
     if (location.hash !== HASH || Board.liveBusy) return;
     const violation = record.building.violations.find((v) => v.id === record.violationId);
     this.record = record;
-    this.saved = { repair: { ...repair }, unopened: Board.unopened, notes: new Map(Board.notes), questions: new Map(Board.questions), silent: Board.silent, rows: Board.rows, ran: Board.ran, took: Board.took, doorBy: Board.doorBy, limitTrace: Board.limitTrace, ownLimit: Board.ownLimit, trouble: Board.trouble,
+    this.saved = { repair: { ...repair }, unopened: Board.unopened, notes: new Map(Board.notes), questions: new Map(Board.questions), silent: Board.silent, rows: Board.rows, ran: Board.ran, took: Board.took, doorBy: Board.doorBy, noteTimes: Board.noteTimes, limitTrace: Board.limitTrace, ownLimit: Board.ownLimit, trouble: Board.trouble,
       turn: Board.turn, holdUntil: Board.holdUntil, message: Board.message, source: $("#source").textContent, stale: $("#stale").hidden };
     this.on = true;
     this.run += 1;
@@ -203,6 +203,7 @@ export const Example = {
     Board.ran = saved.ran;
     Board.took = saved.took;
     Board.doorBy = saved.doorBy;
+    Board.noteTimes = saved.noteTimes;
     Board.limitTrace = saved.limitTrace;
     Board.ownLimit = saved.ownLimit;
     Board.trouble = saved.trouble;
@@ -249,7 +250,8 @@ export const Example = {
       for (const q of written.requests) {
         const partner = repair.partnerByTool(q.tool);
         let decision = "allow";
-        if (n === 1 && this.allowed.includes(partner.id)) {
+        // The press of Book this visit is the visitor's yes to step 3, as in a live run (Board.allowBooking).
+        if (n === 3 || (n === 1 && this.allowed.includes(partner.id))) {
           repair.noteAsked(partner.id, "allowed");
           Board.notes.delete(partner.id);
           Board.noteSent(partner, n, q.request, { live: false });
@@ -300,12 +302,15 @@ export const Example = {
   },
 
   // The recorded run booked one contractor, and step 3 has its window and booking only: with a visit of another one
-  // picked, what the board says in their place; else "".
+  // picked, what the board says in their place; else "". And with the same visit on another receipt, by a limit that
+  // leaves out an offer the recorded one has: its contractor has confirmed that receipt and no other.
   notRecorded() {
-    const { partner, contractor } = this.record.window;
+    const { partner, contractor, receiptSha256 } = this.record.window;
     const visit = repair.visit();
-    if (!visit || repair.receipt.receipt.decision.party === partner) return "";
-    return notRecordedWords(visit.contractor, contractor, visit.taken ? null : this.record.ownerLimitUsd);
+    const { ownerLimitUsd: limit } = this.record;
+    if (!visit) return "";
+    if (repair.receipt.receipt.decision.party !== partner) return notRecordedWords(visit.contractor, contractor, visit.taken ? null : limit);
+    return repair.ownerLimit === limit || repair.receipt.sha256 === receiptSha256 ? "" : otherLimitWords(limit);
   },
 
   // The recorded run asked the tenant's page about the times within its own limit: with others to ask about at the limit there
@@ -339,7 +344,7 @@ export const Example = {
           <p class="ew-host">${esc(new URL(partner.url).host)}</p>
           <p class="ew-heading">Confirm your visit</p>
           <dl>${rows}<dt>Receipt</dt><dd><code>${esc(shortHash(w.receiptSha256))}</code></dd></dl>
-          <p class="ew-fields"><span>Contact name</span><span>Phone</span></p>
+          <p class="ew-fields"><span>Contact name: Sample Owner</span><span>Phone</span></p>
           <p class="ew-done">Booked. Your reference is <b>${esc(w.reference)}</b> <span class="example-tag">example</span></p>
         </div>
       </div>`);

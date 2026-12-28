@@ -19,8 +19,8 @@ const WAYS_ON = " Add your AI provider's key in AI model settings below, or ";
 // Whose key it is: with one of several saved setups deleted, the page runs on the next.
 const savedFor = (provider) => `Key saved for ${provider}. It is checked when you press a step.`;
 const NOTE = {
-  own: "Nothing goes to a partner site until you press Allow on its card. The assistant runs on the AI provider you connect; your messages and this page's data go to that provider.",
-  trial: `Nothing goes to a partner site until you press Allow on its card. The assistant is running on ${SITE_NAME}'s trial model: your messages and this page's data go through ${SITE_NAME}'s server to that model. Connect your own AI provider and they go only to it.`,
+  own: "Nothing goes to a partner site until you press Allow on its card, or Book this visit for a booking. The assistant runs on the AI provider you connect; your messages and this page's data go to that provider.",
+  trial: `Nothing goes to a partner site until you press Allow on its card, or Book this visit for a booking. The assistant is running on ${SITE_NAME}'s trial model: your messages and this page's data go through ${SITE_NAME}'s server to that model. Connect your own AI provider and they go only to it.`,
 };
 
 // The panel's words for a state and reason.

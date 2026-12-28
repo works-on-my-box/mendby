@@ -78,7 +78,7 @@ test("Real, sample and recorded: how many contractors and sites there are, and t
   assert.ok(said.includes("Real: the city's orders, dates and classes, copied from NYC Open Data every day; the city's license register; five sites, each at its own address; "
     + "every model call of a live run; every signature, checked in your browser."), said);
   assert.ok(said.includes("Sample: the three contractors with their price lists, prices and calendars; the tenant's page with its example notes, its sample hours and its answers; a booking. "
-    + "The licenses are in a sample register, and no real company or household receives anything you do here. "
+    + "The example note is written to rule out the earliest offered days, so that you can see the visit move. The licenses are in a sample register, and no real company or household receives anything you do here. "
     + "A sample contractor keeps no calendar of bookings, so the same hour can be booked twice. A real contractor's site answers from its own calendar."), said);
   assert.ok(said.includes(`Recorded: a run of the example order on the same sites and model, answers of ${shortDate(run.asOf)}. It plays, marked Recording, when you press its link or when no AI model can answer: `
     + "none is connected, or the day's allowance is used up. No model is asked, nothing is sent."), said);
@@ -177,7 +177,7 @@ test("the tenant's note: who writes it and where, who reads it, what the owner g
       "A site that opens the page's window gets the answer by the note that is written there; one that asks without the window, by the sample hours."]) assert.ok(said.includes(line), line);
   }
   const readme = await readmeAndDocs();
-  for (const line of ["On a computer Allow opens the tenant's own window; on a phone a card does.",
+  for (const line of ["On a computer Allow opens the tenant's own window, and **Book this visit** the contractor's; on a phone a card does.",
     "The tenant's page has a model write the tenant's note down as a timetable; the tenant says whether that is right, and code answers each time by it.",
     "The tenant's words go to the tenant's page and its model alone: the owner gets a signed yes or no and how long a visit may take.",
     "the tenant's page always reads notes on one of its own.",
@@ -334,10 +334,12 @@ test("who gets what: every step by itself, the address only the contractor you b
       "The tenant's page: the visit times, with the contractors' signed lists of the times they offered. Not the address, the apartment, a price or how long each contractor needs.",
       "The contractor you book and no other: the visit time, its own offer number and the receipt code; and, from this site's code and not through the AI model, the address, the apartment, "
         + "the city's number and text of the violation, and all the tenant's signed answers, with the longest visit its yes covers.",
-      "Allow all 3 on a contractor's card answers for all three contractors. The tenant's page and the booking always have a card of their own.",
+      "Allow all 3 on a contractor's card answers for all three contractors. The tenant's page always has a card of its own. A booking goes only when you press Book this visit.",
+      "A partner site gets only the requests you allow. Its card shows what will be sent, and for a booking the lines under Book this visit do:",
       "No step sends your limit to a partner, or one contractor's price to another. If the assistant rewords a step's request, the site sends its own text instead.",
       "The sample contractors store neither them nor the address.",
-      "You confirm in the contractor's own window and type your contact details there, and its site signs the booking. Only that contractor gets the address and the apartment.",
+      "Book this visit is your yes to the request, and under it stands what the contractor gets. On a computer it opens the contractor's own window; on a phone, or when the browser blocks it, a card does. "
+        + "Sample contact details are filled in there. You confirm, and its site signs the booking. Only that contractor gets the address and the apartment.",
       "Mendby counts an answer only when that site's own page returned it to your browser in the same message and the signature fits, an offer's for the very order that was sent.",
       "A receipt holds the address, the violation, the offers within your limit, or no dearer than the one you took, the tenant's yes and no, and the picked visit",
       "The contractor you book gets its hash, and of what is on it only what a booking sends.",

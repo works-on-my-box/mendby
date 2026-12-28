@@ -228,7 +228,7 @@ try {
     "a card of step 1 has Allow all 3, which says that it covers that step's request only": async () => {
       assert.equal((await ask(true)).got, "card");
       assert.deepEqual(await buttons(), ["Allow all 3", "Allow", "Decline"]);
-      assert.equal(await card.locator('[data-d="all"]').getAttribute("title"), "This step's request goes to all 3 contractors. The tenant's page and the booking always have a card of their own.");
+      assert.equal(await card.locator('[data-d="all"]').getAttribute("title"), "This step's request goes to all 3 contractors. The tenant's page always has a card of its own. A booking goes only when you press Book this visit.");
       assert.equal(await press("decline"), "decline");
     },
     "after Allow all 3, a request of step 1 the assistant changed goes as the site wrote it, with no card, and the row says so until the next one": async () => {

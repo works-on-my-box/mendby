@@ -22,6 +22,18 @@ export async function raiseLimit(page) {
   await page.locator("#board .choice", { hasText: "Set limit to $" }).first().click();
   await page.waitForFunction(() => !document.querySelector('#board [data-step="2"]').disabled, null, { timeout: 15_000 });
 }
+// The same in the run that is recorded for the example, which is planned by hand: the limit that the board of the example has its button for,
+// where two offers fit (Board.limitForTwo), and with one the lowest price.
+export async function raiseForTwo(page) {
+  const limit = await page.evaluate(async () => {
+    const { repair } = await import("/js/page.js");
+    const [low, next] = [...repair.offers.values()].filter((o) => repair.timesOf(o, { limit: Infinity }).length).map((o) => o.usd).sort((a, b) => a - b);
+    return next ? Math.ceil(next / 10) * 10 : low;
+  });
+  await page.fill("#owner-limit", String(limit));
+  await page.dispatchEvent("#owner-limit", "change");
+  await page.waitForFunction(() => !document.querySelector('#board [data-step="2"]').disabled, null, { timeout: 15_000 });
+}
 // What stands folded under the visit: about the booking, after the visit, the receipt.
 export const unfold = (page) => page.evaluate(() => { for (const el of document.querySelectorAll("#folds > details, #how-read, #how-read details")) el.open = true; });
 export const noError = (errors) => [`no page error (${errors.join("; ")})`, !errors.length];
@@ -91,6 +103,7 @@ export function byHand({ MAIN, MODEL, router, browser, watchPolicy }) {
       await page.keyboard.press("Enter");
     } else if (!led) await page.click(`[data-step="${n}"]`);
     const cards = [];
+    let began = false;
     const from = Date.now();
     while (Date.now() < from + 45_000) {
       const card = page.locator(CARD).first();
@@ -110,7 +123,8 @@ export function byHand({ MAIN, MODEL, router, browser, watchPolicy }) {
         const { Board } = await import("/js/board.js");
         return !Board.liveBusy && !Board.example?.busy && !Board.told;
       });
-      if (idle && (cards.length || Date.now() > from + 6000)) break; // nothing began in six seconds
+      began ||= !idle; // step 3 has no card on a computer: its press opens the window
+      if (idle && (cards.length || began || Date.now() > from + 6000)) break; // nothing began in six seconds
       await page.waitForTimeout(80);
     }
     await page.waitForTimeout(350);

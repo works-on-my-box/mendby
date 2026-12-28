@@ -22,7 +22,7 @@ const look = async (page) => {
     // The owner's yes is there for a screen reader only: the innerText of WebKit has no words of it.
     return { owner: document.querySelector("#owner-status").textContent, result: window.boardSays(), message: text("#board-message"), way: document.querySelector(".on-the-way")?.textContent, report: document.querySelector(".report")?.textContent, reportLink: document.querySelector(".report a")?.href ?? "",
       buttons: [...document.querySelectorAll("#board .choice")].map((x) => x.textContent), limit: limit.value, locked: limit.readOnly, why: text("#owner-limit-why"), next: board.dataset.next, booked: board.dataset.booked ?? "", receipt: board.dataset.receipt ?? "",
-      steps: [...board.querySelectorAll("[data-step]")].map((x) => !x.disabled), focus: document.activeElement.dataset?.step ?? document.activeElement.id, words: ["#dock", "#journal", "#notice"].reduce((n, beside) => n - count(board.querySelector(beside)), count(board)),
+      steps: [...board.querySelectorAll("[data-step]")].map((x) => !x.disabled), focus: document.activeElement.dataset?.step ?? document.activeElement.id, words: ["#dock", "#journal", "#notice", "#book-gets"].reduce((n, beside) => n - count(board.querySelector(beside)), count(board)),
       rows: Object.fromEntries([...board.querySelectorAll("[data-party]")].map((el) => [el.dataset.party, el.innerText])), certifyBy: repair.violation?.certifyBy ?? null, answers: Object.values(repair.answers ?? {}), sideways: document.documentElement.scrollWidth - innerWidth };
   });
   for (const key of ["owner", "result", "message", "way", "report", "why"]) seen[key] = plain(seen[key]);
@@ -53,8 +53,9 @@ export function limitCases(h) {
   };
   const cases = {};
 
-  // Allow all 3 answers for the three contractors, for step 1 and for this plan: steps 2 and 3 have their cards, nothing with the address
-  // goes to a site while the card of step 3 stands or after a Decline on it, and the next plan asks again.
+  // Allow all 3 answers for the three contractors, for step 1 and for this plan: step 2 has its card, and step 3 too when the assistant has
+  // changed the request that its button is the yes to. Nothing with the address goes to a site while that card stands or after a Decline on
+  // it, and the next plan asks again.
   cases["allow-all-3"] = made(async (open) => {
     const { context, page } = await open(target);
     const sent = sentTo(context);
@@ -64,7 +65,9 @@ export function limitCases(h) {
     await press(page, 2, { onCard: note(2) });
     const before = sent.length;
     const windows = context.pages().length;
+    await h.router.control({ scenario: "changed-word", tag: null });
     const declined = await press(page, 3, { answer: "decline", onCard: note(3) });
+    await h.router.control({ scenario: "allow-all-3", tag: null });
     const opened = context.pages().length - windows;
     const street = target.building.label.split(",")[0];
     const told = sent.filter((q) => q.includes(street) || q.includes(target.violation.id));
@@ -84,14 +87,16 @@ export function limitCases(h) {
     const statuses = await page.locator("#contractor-cards .party-status").allTextContents();
     await press(page, 1, { onCard: note(5) });
     const [first, second, third] = [cards[1][0], cards[2][0], cards[3][0]];
+    // Of the requests until the card of step 3, those that ask a site for something: the press has opened the contractor's window, an empty page of that site.
+    const asks = (until) => sent.slice(before, until).filter((q) => /\/api\//.test(q)).length;
     return [
       [`one card for all three (${cards[1].map((c) => c.party)}): ${first.buttons.join(", ")}`, cards[1].length === 1 && first.buttons.join() === "Allow all 3,Allow,Decline" && contractors.every((id) => /\$\d+/.test(one.rows[id]))],
       [`what it says: ${first.gets.join(" | ")}`, first.gets.length === 2 && /^Gets: the city's order without your address or apartment, the borough \(.+\), the deadline \(.+\)\.$/.test(first.gets[0]) && first.gets[1] === "Does not get: your address, your limit, your name."],
       [`step 2 asks all the same: ${second?.gets.join(" | ")}`, cards[2].length === 1 && second.buttons.join() === "Allow,Decline" && /^Gets: \d+ visit times? and the contractors' signed lists of (them|it)\.$/.test(second.gets[0]) && second.gets[1] === "Does not get: the address, the apartment, the prices."],
-      [`and so does step 3, with the address named: ${third?.gets.join(" | ")}`, cards[3].length === 1 && third.buttons.join() === "Allow,Decline"
-        && third.gets.join("|") === `Gets: your address, apartment ${target.violation.apartment.trim()}, the city's number and text of the violation, the visit time, the tenant's signed answers.|Does not get: your limit, the other offers.|You confirm and type your contact details in its own window.`],
-      [`while that card stands and after Decline nothing has gone to a site (${third?.sent - before}, ${sent.length > before}), no request has the address in it (${told.length}), no window opened (${opened})`, third?.sent === before && !told.length && !opened && !declined.booked],
-      [`then Allow, and it is booked (${booked.booked})`, /^LKB-/.test(booked.booked)],
+      [`and so does step 3 when its request was changed, with the address named: ${third?.gets.join(" | ")}`, cards[3].length === 1 && third.buttons.join() === "Allow,Decline"
+        && third.gets.join("|") === `Gets: your address, apartment ${target.violation.apartment.trim()}, the city's number and text of the violation, the visit time, the tenant's signed answers.|Does not get: your limit, the other offers.|You confirm the visit in its own window.`],
+      [`while that card stands and after Decline no site was asked for anything (${asks(third?.sent)}), no request has the address in it (${told.length}), no window is left (${opened})`, asks(third?.sent) === 0 && !told.length && !opened && !declined.booked],
+      [`pressed again, with the request as it stood under the button, it is booked with no card (${booked.booked})`, /^LKB-/.test(booked.booked)],
       [`the next repair has cards again (${cards[4].map((c) => `${c.party}: ${c.buttons.join(", ")}`).join("; ")}): after a no to the first contractor the second one's is for both that are left`, cards[4].map((c) => c.party).join() === contractors.slice(0, 2).join()
         && cards[4].map((c) => c.buttons.join()).join("|") === "Allow all 3,Allow,Decline|Allow both,Allow,Decline"],
       [`whose no it was: ${statuses.join(", ")}; ${other.rows[contractors[1]]}`, statuses[0] === "You declined" && statuses[1] === "Picked"],
@@ -158,15 +163,17 @@ export function limitCases(h) {
   cases["limit-overdue"] = { ...overdue, custom: () => withSitesBack(overdue.custom) };
 
   // A finger that goes from the limit's field straight to step 3: the step waits for the new limit and asks, and does not say that no visit is picked.
+  // The visit is the same with each of these limits, and so is the request that stood under the button: the press is the yes to it, and no card comes. On
+  // the page the contractor's window is next; in the example, where nothing is sent, the booking. (A limit that changes the visit: book-changed.)
   const tap = (inExample) => made(async (open) => {
-    const { page } = await open(inExample ? null : target, { ...phone, limit: 300 });
-    if (inExample) await example(page);
-    await step(page, 1);
-    if (inExample) await raiseLimit(page);
-    await step(page, 2);
     const out = [];
     // Between the two prices no other offer fits, so the tenant's answers hold for each of these.
     for (const usd of inExample ? [3, 1, 2].map((more) => EXAMPLE.ownerLimitUsd + more) : [305, 302, 309]) {
+      const { page } = await open(inExample ? null : target, { ...phone, limit: 300 });
+      if (inExample) await example(page);
+      await step(page, 1);
+      if (inExample) await raiseLimit(page);
+      await step(page, 2);
       const field = page.locator("#owner-limit");
       await field.scrollIntoViewIfNeeded();
       await field.tap();
@@ -182,13 +189,15 @@ export function limitCases(h) {
         if (at.y > 0 && at.y + at.height < phone.height) break;
       }
       await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
-      const card = page.locator(CARD).first();
-      const asked = await card.waitFor({ timeout: 5000 }).then(() => cardWords(page), () => null);
-      const now = await look(page);
-      out.push([`$${usd}, then step 3 at once: ${asked?.title ?? "no card"} ${now.message}`, /to book the visit\?$/.test(asked?.title) && now.limit === String(usd) && now.message === ""]);
-      if (!asked) continue;
-      await card.locator('button[data-d="decline"]').tap();
-      await idle(page);
+      if (inExample) {
+        await page.waitForFunction(() => document.querySelector("#board").dataset.booked, null, { timeout: 15_000 }).catch(() => {});
+        const end = await look(page);
+        out.push([`$${usd}, then step 3 at once: booked (${end.booked}) at $${end.limit} ${end.message}`, end.booked === EXAMPLE.window.reference && end.limit === String(usd) && end.message === ""]);
+        continue;
+      }
+      const came = await page.locator("#board .window-card").waitFor({ timeout: 10_000 }).then(() => true, () => false);
+      const [now, cards] = [await look(page), await page.locator(CARD).count()];
+      out.push([`$${usd}, then step 3 at once: ${came ? "the card of the contractor's window" : "nothing"}, ${cards} to answer, at $${now.limit} ${now.message}`, came && !cards && now.limit === String(usd) && now.message === ""]);
     }
     return out;
   });

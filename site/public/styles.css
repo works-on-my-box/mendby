@@ -240,6 +240,8 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 .verdict { color: var(--no); font-size: 13px; }
 /* What the price list of a site that declined says itself about the order. */
 .party-offer .list-says { flex-basis: 100%; font-size: 13px; color: var(--ink); text-wrap: balance; }
+.party-offer .also-fits { flex-basis: 100%; margin: 4px 0 0; }
+#board .party-offer .also-fits .choice { display: block; margin-top: 5px; }
 /* An offer that cannot be used: its price and the line it was read as, and under them why. */
 .party[data-state="no"] .read-as { flex-basis: auto; }
 /* The city's words, over the rows and under a picked visit, where the line they were read as stands next to them. */

@@ -4,7 +4,7 @@
 // owner's limit while offers are in has a line too (board-limit), which says that it went to no site. The last three lines are in
 // sight, the earlier ones folded over them. A recorded run sends nothing and has a list of its own, without the time. The same module
 // runs in Node for the tests.
-import { doorBy, limitLineWords } from "./board-words.js";
+import { doorBy, limitLineWords, NOTE_MOVED } from "./board-words.js";
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // "10:14:07", by the visitor's clock.
@@ -30,7 +30,7 @@ export function footWords(entries, { whole = false } = {}) {
 }
 
 export const Journal = {
-  entries: [],            // { id, party, host, step, says, live, at, plan, back, kind, opened, by }, as they went out
+  entries: [],            // { id, party, host, step, says, live, at, plan, back, kind, opened, by, moved }, as they went out; moved: the tenant's note changed the visit
   recorded: [],           // the same of the recorded run that plays
   limits: [],             // the changes of the limit: { from, to, at, live, plan, after }, after: how many requests had gone by then
 
@@ -41,7 +41,7 @@ export const Journal = {
   // says: what did go, when it was less than the card said: the contractor's window was never opened.
   back(detail) {
     const entry = [...this.entries, ...this.recorded].findLast((one) => one.id === detail.id);
-    if (entry) Object.assign(entry, { back: backWords(detail), kind: detail.kind, opened: detail.opened ?? null, by: detail.by ?? "", says: detail.says || entry.says });
+    if (entry) Object.assign(entry, { back: backWords(detail), kind: detail.kind, opened: detail.opened ?? null, by: detail.by ?? "", moved: Boolean(detail.moved), says: detail.says || entry.says });
   },
 
   // Changes with no request between them, as a slider makes them, are one: from the first to the last, and none when that is where it was.
@@ -96,7 +96,7 @@ if (typeof document !== "undefined") {
     }
     if (doorBy(entry.by)) {
       li.append(" ");
-      put("span", doorBy(entry.by)).className = "j-by";
+      put("span", `${doorBy(entry.by)}${entry.moved ? ` ${NOTE_MOVED}` : ""}`).className = "j-by";
     }
     return li;
   };

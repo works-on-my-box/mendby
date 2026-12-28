@@ -110,6 +110,9 @@ describe("the words of every scene", () => {
     assert.deepEqual(said(state({ ...visit, ...asking(3, ["tamarack"]) })), ["window", "Preparing the booking request…", "Tamarack Repairs does not have your address yet."]);
     assert.deepEqual(said(state({ ...visit, ...asking(3, ["tamarack"], ["tamarack"]) })), ["window", "The contractor's own window comes next.", "You confirm the visit there, on the contractor's own site."]);
     assert.deepEqual(said(state({ ...visit, ...asking(3, ["tamarack"], ["tamarack"]), opened: true })), ["window", "Confirm the visit in Tamarack Repairs' window.", "What you confirm there comes back to this board."]);
+    // Book this visit has opened the window already: it is there, and the visit is not.
+    assert.deepEqual(said(state({ ...visit, ...asking(3, ["tamarack"]), ahead: true })), ["window", "Preparing the booking request…", "Tamarack Repairs does not have your address yet. Its window waits for the visit."]);
+    assert.deepEqual(said(state({ ...visit, ...asking(3, ["tamarack"], ["tamarack"]), ahead: true })), ["window", "The visit is on its way to Tamarack Repairs' window.", "You confirm the visit there, on the contractor's own site."]);
   });
 
   test("by what the board has, in every number and in every kind of visit", () => {
@@ -195,6 +198,22 @@ describe("no scene, and the board says it all in its own lines", () => {
     ]) assert.equal(words.sceneOf(state(s)), null, what);
   });
 
+  test("in the example, where two offers would fit a higher limit, the button is for that limit", () => {
+    const scene = (more) => words.sceneOf(state({ ...nofit, run: true, two: { limit: 210, fit: 2 }, ...more }));
+    assert.deepEqual([scene().title, scene().line, scene().act, scene().limit], ["No offer fits $150.", "At $210 two offers fit. The offers are open to you; your limit is closed to them.", "limit", 210]);
+    assert.match(scene({ two: { limit: 270, fit: 3 } }).line, /^At \$270 three offers fit\. /);
+    assert.deepEqual([scene({ two: null }).title, scene({ two: null }).limit], ["No visit fits your limit of $150.", 185]);
+    assert.equal(scene({ limits: [185, 204] }), null, "with more than the limit in the way the board speaks for itself, as before");
+  });
+
+  test("and there another offer that fits leaves the picked visit its scene, but not once the owner has taken it, nor on a repair of one's own", () => {
+    const others = { ...visit, picked: { ...tamarack, others: 1 } };
+    assert.deepEqual(said(state({ ...others, run: true })), said(state(visit)));
+    for (const s of [others, { ...others, run: true, picked: { ...others.picked, taken: true } }, { ...others, run: true, picked: { ...others.picked, late: true } }]) assert.equal(words.sceneOf(state(s)), null);
+    assert.deepEqual(words.sceneOf(state({ ...others, run: true, ...asking(3, ["tamarack"]), ...card(3) })), { scene: "card", card: 3 });
+    assert.match(board, /FITS : OVER\) : null, licence, alsoFits\.get\(p\.id\)\)/, "the row of that contractor has the line and the button");
+  });
+
   test("“No visit fits” stands only where no offer does, and does not call the button's price the lowest when a cheaper offer cannot be used", () => {
     for (const s of [fits, visit, booking, { declined: SITES, fresh: false }]) assert.doesNotMatch(JSON.stringify(words.sceneOf(state(s))), /No visit fits/);
     for (const expired of [{ usd: 170, over: true }, { usd: 120, over: false }]) {
@@ -212,6 +231,17 @@ describe("where each warning is", () => {
     assert.match(board, /words\.gets\.map\(\(line\) => `<p class="consent-gets">/);
     assert.match(board, /for \(const p of repair\.contractors\) if \(isSample\(p\.name\)\) \$\(`#board \[data-party="\$\{p\.id\}"\] \.party-name`\)\.append\(sampleTag\(p\.role\)\)/);
     assert.match(words.sceneOf(state(booking)).booked.sample, /nobody is coming, and nobody at this address was asked/);
+  });
+
+  test("agreement to a booking: under Book this visit all that a card for it says, and to whom; only a press of the visitor's own is a yes, to the text that stood there and to no other", () => {
+    const draws = /drawBookGets\(open\) \{[^]*?\n  \},/.exec(board)[0];
+    assert.match(draws, /const words = text && consentWords\(repair, 3, party, text\);/);
+    for (const part of [/words\.gets\.map/, /"gets-host", new URL\(.+\.page\)\.host/, /"Exact message"/]) assert.match(draws, part);
+    assert.match(draws, /this\.bookOffer = words \? \{ plan: repair\.plans, party, text \} : null;/);
+    assert.match(board, /if \(step\.dataset\.step === "3" && ev\.isTrusted\) Board\.allowBooking\(\);/);
+    assert.equal(board.match(/allowBooking\(\)/g).length, 2, "from there alone");
+    assert.match(board, /yes\.plan !== repair\.plans \|\| yes\.party !== partner\.id \|\| yes\.text !== text \|\| asked !== text\) return false;/);
+    assert.match(board, /The tenant's page always has a card of its own\. A booking goes only when you press Book this visit\./);
   });
 
   test("a wrong reading: the line that the order was read as over the button that books, and that it may be wrong in the visit's details, folded, with a scene and without one, until it is booked", () => {
@@ -236,7 +266,7 @@ describe("where each warning is", () => {
       [["about-booking", "About this booking"], ["after-visit", "After the visit"], ["receipt-details", "Receipt and details"]]);
     assert.match(board, /"about-booking": \[\.\.\.tails,/);
     assert.match(board, /"after-visit": v\.booking \? after : \[\]/);
-    assert.match(board, /"receipt-details": \[whole\(\), \.\.\.bookingFile, node\("p", "why", because\), \.\.\.check, \.\.\.around,/);
+    assert.match(board, /"receipt-details": \[whole\(\), \.\.\.bookingFile, node\("p", "why", because\), \.\.\.\(v\.booking \? moved : \[\]\), \.\.\.check, \.\.\.around,/);
   });
 });
 

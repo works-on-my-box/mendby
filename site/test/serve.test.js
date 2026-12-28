@@ -2,7 +2,9 @@
 // _headers and 404.html): a missing path is a 404 with the site's page, and the headers are
 // the ones serve_site.mjs of the agentic-web repository sends.
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { readFile } from "node:fs/promises";
+import { connect } from "node:net";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { startSite } from "../../parties/serve.mjs";
@@ -29,6 +31,15 @@ test("a missing path answers 404 with the site's own page, never the first scree
     assert.match(text, /<h1>Not found<\/h1>/, pathname);
     assert.ok(text.includes(`>${built.name}</a>`) && !text.includes("%NAME%"), pathname);
   }
+});
+
+test("the local server closes with a connection on it that a browser has opened ahead and sent nothing on", async () => {
+  const one = await startSite(out, { port: 0 });
+  const ahead = connect(Number(new URL(one.origin).port), "127.0.0.1").on("error", () => {});
+  await once(ahead, "connect");
+  assert.equal((await fetch(one.origin)).status, 200);
+  const late = AbortSignal.timeout(5000);
+  assert.equal(await Promise.race([one.close().then(() => "closed"), once(late, "abort").then(() => "still open")]), "closed");
 });
 
 test("headers: nothing is cached, the public agent files are open to other sites, the sandbox worker is locked down", async () => {

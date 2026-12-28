@@ -173,12 +173,24 @@ body:has(> .visit-window) { background: var(--sheet); }
 /* On a phone what to know stands under what to press: both are in sight, and a refusal takes no place from the buttons. */
 .visit-window form .error { order: 0; }
 .visit-window form .note { padding-top: 8px; }
+.visit-window form .filled { order: -1; padding: 0 0 6px; }
+.visit-window form:has(.error:not([hidden])) .filled { display: none; } /* a refusal has its place: the button stays in sight */
 .visit-window > .note:last-child { margin-top: 14px; }
+
+/* Before the visit is there: a light that runs along a line, as on the board while its assistant is at work. */
+.visit-window .waits::after { content: ""; display: block; height: 4px; margin-top: 14px; border-radius: 4px; background: linear-gradient(90deg, transparent, var(--party) 45%, var(--party) 55%, transparent) 0 0 / 40% 100% no-repeat var(--rule); animation: at-work 1.6s ease-in-out infinite alternate; }
+@keyframes at-work { from { background-position: 0 0; } to { background-position: 100% 0; } }
+@media (prefers-reduced-motion: reduce) { .visit-window .waits::after { animation: none; } }
 
 /* Booked. */
 .visit-window .done { position: relative; margin: 14px 0 16px; padding: 104px 20px 18px; border: 3px solid var(--yes); border-radius: 8px; background: var(--yes-bg); color: var(--ink); font-size: 30px; font-weight: 800; line-height: 1.15; text-align: center; text-wrap: balance; }
 .visit-window .done::before { content: ""; position: absolute; left: calc(50% - 32px); top: 20px; width: 64px; height: 64px; border-radius: 50%; background: var(--yes); }
 .visit-window .done::after { content: ""; position: absolute; left: calc(50% - 11px); top: 28px; width: 19px; height: 34px; border: solid #fff; border-width: 0 7px 7px 0; transform: rotate(42deg); }
+
+/* The way back, once the answer has gone and the window is still there (js/way-back.js). */
+.visit-window .way-back { display: block; width: 100%; margin: 16px 0; font-size: 19px; font-weight: 800; text-align: center; }
+.visit-window button.way-back { min-height: 56px; background: var(--party); color: #fff; }
+.visit-window button.way-back:hover { box-shadow: inset 0 0 0 99px rgb(0 0 0 / 0.18); }
 
 @media (max-width: 340px) {
   .visit-window dl, .visit-window form { grid-template-columns: minmax(0, 1fr); }
@@ -190,6 +202,7 @@ body:has(> .visit-window) { background: var(--sheet); }
    city's text is. */
 @media (min-width: 640px) {
   .visit-window:has(form) { display: grid; grid-template-columns: minmax(0, 1fr) 276px; grid-template-rows: auto auto auto 1fr; gap: 0 20px; align-items: start; max-width: 860px; padding: 24px 20px; line-height: 1.35; }
+  .visit-window:has(> .asked:last-child) { max-width: 860px; padding: 24px 20px; line-height: 1.35; } /* the heading is where the visit has it */
   .visit-window:has(.done) { padding-top: 32px; }
   .visit-window .done { font-size: 36px; }
   .visit-window h1 { padding: 9px 0 5px 54px; background-size: 44px 44px; font-size: 30px; }
@@ -201,6 +214,7 @@ body:has(> .visit-window) { background: var(--sheet); }
   .visit-window form { display: block; grid-column: 2; grid-row: 1 / 5; margin: 0; padding: 14px 16px 16px; }
   .visit-window label + label { margin-top: 12px; }
   .visit-window form .note { padding-top: 12px; }
+  .visit-window form .filled { padding: 0 0 10px; }
   .visit-window button { display: block; width: 100%; margin-top: 12px; }
   .visit-window button[type="submit"] { min-height: 54px; font-size: 19px; }
   .visit-window button.cancel { margin-top: 10px; }

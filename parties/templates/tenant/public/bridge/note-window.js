@@ -4,9 +4,12 @@
 // signature, and by: "note" or "sample hours". The note, its rows and their signed reading stay in this window and in this site's
 // own storage: nothing here hands them on.
 //
-// The window is there as soon as it opens, before the times are: the site's assistant may still be asking for them.
+// The window is there as soon as it opens, before the times are: the site's assistant may still be asking for them. The site may name them
+// ahead in the window's address after the #, where no server sees them: by that the example note is written (js/example-for.js), and nothing
+// is answered.
 import { ANSWER_SCHEMA, answerWindows } from "../js/door-times.js";
 import { DoorNote } from "../js/door-note.js";
+import { wayBack } from "../js/way-back.js";
 import { hoursLong, time } from "../js/when.js";
 
 const STYLES_MS = 4000;
@@ -44,7 +47,7 @@ export class NoteWindow {
     NoteWindow.root = Object.assign(document.createElement("div"), { className: "door-note" });
     main.append(heading, you, NoteWindow.line, NoteWindow.root);
     document.body.append(band, main);
-    new DoorNote(NoteWindow.root, { onRight: ({ reading, longest }) => NoteWindow.send("note", { reading, longest }), onSample: () => NoteWindow.send("sample hours") });
+    new DoorNote(NoteWindow.root, { onRight: ({ reading, longest }) => NoteWindow.send("note", { reading, longest }), onSample: () => NoteWindow.send("sample hours"), asked: location.hash });
     heading.focus();
     const { asked: { windows }, from } = await NoteWindow.asked;
     NoteWindow.line.textContent = `${from ? new URL(from).host : "A repair site"} asks if someone can open the door: ${windows.map((window) => time(window, { today: window })).join("; ")}.`;
@@ -58,19 +61,21 @@ export class NoteWindow {
   // note: { reading, longest }, the note as this page's server has read and signed it and the hours of the longest visit, for the server alone.
   static async send(by, note = {}) {
     NoteWindow.say("Waiting for the repair site's times…");
-    const { asked } = await NoteWindow.asked;
+    const { asked, from } = await NoteWindow.asked;
     try {
       const reply = await answerWindows({ ...asked, ...note });
-      NoteWindow.say(reply.ok ? answeredWords(reply) : reply.reason);
+      wayBack(NoteWindow.say(reply.ok ? answeredWords(reply) : reply.reason), from);
       NoteWindow.done.resolve({ ...reply, by });
     } catch (error) {
-      NoteWindow.say(error.message);
+      wayBack(NoteWindow.say(error.message), from);
       NoteWindow.done.reject(error);
     }
   }
 
   static say(text) {
-    NoteWindow.root.replaceChildren(Object.assign(document.createElement("p"), { className: "done", role: "status", textContent: text }));
+    const line = Object.assign(document.createElement("p"), { className: "done", role: "status", textContent: text });
+    NoteWindow.root.replaceChildren(line);
+    return line;
   }
 
   // The bridge page has neither a viewport nor this site's styles: as in the contractor's window, it is shown once they are in.

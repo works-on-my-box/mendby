@@ -108,11 +108,9 @@ export function promiseCases(h) {
     await at("the visit");
     // On a phone the button stands where Allow was: within a second of that press one more on its spot is not taken (press.js).
     await page.waitForTimeout(1000);
+    // That press is the yes to the booking request, and has no card after it. On a computer it opens the contractor's window, in which by-hand.mjs books.
     await page.click('#board [data-step="3"]');
-    await waitsFor(page, "card");
-    await at("the contractor's card");
-    await answer(page, "allow");
-    if (live) {
+    if (live && page.viewportSize().width < 700) {
       await waitsFor(page, "window");
       await at("the window's card");
       await page.click("#board [data-open-window]");
@@ -138,7 +136,7 @@ export function promiseCases(h) {
           early = net.sites().map(({ url }) => url);
           out.push([`before the first Allow no request to any other site: ${early.join(", ") || "none"}, with ${net.models()} of the model`, !early.length && net.models() > 0]);
         }
-        if (["the first card", "the answers", "the tenant's card", "the visit", "the contractor's card", "the booking"].includes(what)) out.push(await agree(page, net, what));
+        if (["the first card", "the answers", "the tenant's card", "the visit", "the booking"].includes(what)) out.push(await agree(page, net, what));
       });
       const asked = net.asked();
       return [...out,
@@ -184,7 +182,7 @@ export function promiseCases(h) {
         const at = [Math.round(x + width / 2), Math.round(y + height / 2)];
         pressed = what;
         for (const wait of [0, 60, 700]) { await page.waitForTimeout(wait); await page.touchscreen.tap(...at); }
-        await waitsFor(page, then);
+        await (then === "booked" ? booked(page) : waitsFor(page, then));
         // Later on it is a press of whatever stands there by then, and of a link too; of a decision never.
         pressed = "";
         if (later) await page.touchscreen.tap(...at);
@@ -194,7 +192,7 @@ export function promiseCases(h) {
           const s = Board.state();
           return { press: document.body.dataset.press, waits: s.waitingCard && `${s.waitingCard.kind} of step ${s.waitingCard.step}`, picked: Boolean(s.picked), booked: Boolean(s.booked), limit: s.limit, lines: document.querySelectorAll("#journal li[data-to]").length };
         });
-        out.push([what, seen, seen.press === then]);
+        out.push([what, seen, then === "booked" ? seen.booked : seen.press === then]);
         return seen;
       };
       await waitsFor(page, "card");
@@ -203,13 +201,14 @@ export function promiseCases(h) {
       const three = await thrice("the tenant's Allow", '#board .consent [data-d="allow"]', "confirm", live); // the recording shows the tenant's window for seconds first: a press after that is meant for Book this visit
       // The button stands where Allow was, and a press within a second of the last one there is not taken (press.js).
       await page.waitForTimeout(1000);
-      const four = await thrice("step 3", '#board [data-step="3"]', "card");
+      // Its press is the yes: the card that opens the contractor's window is not under the finger. The recording has that window's picture, and then the booking.
+      const four = await thrice("step 3", '#board [data-step="3"]', live ? "window" : "booked", live);
       return [
         ...out.map(([what, seen, ok]) => [`${what} pressed on one spot again and again: ${JSON.stringify(seen)}`, ok]),
         ["the limit is not raised by it", one.limit === EXAMPLE.startLimitUsd && one.lines === 3],
         ["the tenant's page is not asked by it", two.waits === "allow of step 2" && two.lines === 3],
         ["the contractor is not asked by it", three.waits === null && three.lines === 4 && three.picked],
-        ["and no address goes out by it", four.waits === "allow of step 3" && four.lines === 4 && !four.booked],
+        [`one request to book, and it waits for its window (${four.lines}, ${four.waits})`, four.lines === 5 && (live ? four.waits === "window of step 3" && !four.booked : four.booked)],
         [`no other page is opened by it (${windows.join(", ") || "none"})`, !windows.length],
       ];
     }, { site: "trial" });
@@ -240,9 +239,8 @@ export function promiseCases(h) {
     await answer(page, "allow");
     await idle(page);
     out.push(await agree(page, net, "the tenant's answer"));
-    await step(3);
-    await answer(page, "allow");
-    await page.locator("#board [data-open-window]").click({ timeout: 20_000 });
+    // No card after this press, and the window is open: by-hand.mjs books in it.
+    await page.click('#board [data-step="3"]');
     await booked(page);
     out.push(await agree(page, net, "the booking"));
     const told = net.all.filter(({ to, body, url }) => to in ORIGINS && new RegExp(`\\b${LIMIT}\\b`).test(`${url} ${body}`));
@@ -404,10 +402,11 @@ export function promiseCases(h) {
       for (const n of [1, 2, 3]) {
         if (n === 2 && on === wholeBuilding) continue;
         await mine.page.click(`#board [data-step="${n}"]`);
-        await mine.page.waitForSelector("#board .consent", { timeout: 20_000 });
+        // Step 3 has the card that opens the window alone.
+        await mine.page.waitForSelector(n === 3 ? "#board [data-open-window]" : "#board .consent", { timeout: 20_000 });
         await look(`card of step ${n}`);
-        await answer(mine.page, n === 1 ? "all" : "allow");
-        if (n === 3) await mine.page.locator("#board [data-open-window]").click({ timeout: 20_000 });
+        if (n === 3) await mine.page.locator("#board [data-open-window]").click();
+        else await answer(mine.page, n === 1 ? "all" : "allow");
         await idle(mine.page);
         await look(`after step ${n}`);
       }

@@ -84,7 +84,12 @@ export async function startSite(folder, { host = "127.0.0.1", port = 0, env = {}
   await new Promise((resolve) => server.listen(port, host, resolve));
   const shownHost = host.includes(":") ? `[${host}]` : host;
   const origin = `http://${shownHost}:${server.address().port}`;
-  return { origin, close: () => new Promise((resolve) => server.close(resolve)) };
+  // A browser opens connections ahead, and server.close() waits for one with no request on it for ever: what is still open after a second goes.
+  const close = () => new Promise((resolve) => {
+    const last = setTimeout(() => server.closeAllConnections(), 1000);
+    server.close(() => { clearTimeout(last); resolve(); });
+  });
+  return { origin, close };
 }
 
 async function answer(res, response) {

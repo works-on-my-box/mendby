@@ -237,8 +237,11 @@ async function step(page, n, { answer = "allow", onCard = null, onWindow = null,
 // One step of the example run, the visitor allowing every card; onCard runs once, at the first card.
 // The page leads through it and presses steps 1 and 2 itself (js/guide.js).
 async function exampleStep(page, n, onCard = null) {
-  if (n === 3) await page.click(`[data-step="${n}"]`);
-  await page.waitForSelector("#board .consent", { timeout: 15_000 });
+  if (n === 3) {
+    // The press of step 3 is the yes: no card.
+    await page.click(`[data-step="${n}"]`);
+    await page.waitForSelector("#board[data-booked]:not([data-booked=''])", { timeout: 20_000 });
+  } else await page.waitForSelector("#board .consent", { timeout: 15_000 });
   const until = Date.now() + 30_000;
   while (Date.now() < until) {
     for (const card of await page.locator("#board .consent").all()) {
@@ -303,7 +306,9 @@ const FLOWS = {
     await shot(page, "offers", width, { focus: '[data-row="contractors"]', board: true });
     await step(page, 2, { onCard: card("consent-tenant") });
     await shot(page, "tenant", width, { focus: '[data-row="tenant"]', board: true });
-    await step(page, 3, { onCard: card("consent-book"), onWindow: () => shot(page, "window-card", width, { focus: ".window-card", block: "center", board: true }) });
+    // What the press of step 3 lets out stands under its button. The contractor's window opens in that press; on a phone a card opens it.
+    await shot(page, "book", width, { focus: "#book-gets", block: "center", board: true });
+    await step(page, 3, { onWindow: () => shot(page, "window-card", width, { focus: ".window-card", block: "center", board: true }) });
     await page.waitForSelector("#board[data-booked]:not([data-booked=''])", { timeout: 20_000 });
     await shot(page, "booked", width, { focus: VISIT, block: "center", board: true });
     // The receipt with its Details open: the whole hash and the download.
@@ -506,8 +511,7 @@ const FLOWS = {
       const end = Date.now() + ms;
       while (Date.now() < end) {
         const at = await page.evaluate(() => ({ id: document.activeElement.id, step: document.activeElement.dataset?.step ?? null,
-          d: document.activeElement.dataset?.d ?? null, title: document.activeElement.classList.contains("consent-title"),
-          openWindow: document.activeElement.matches("[data-open-window]") }));
+          d: document.activeElement.dataset?.d ?? null, title: document.activeElement.classList.contains("consent-title") }));
         if (test(at)) return where(page, "focus moved by the page");
         if (process.env.SHOTS_DEBUG) console.log(`  focus: ${await page.evaluate(() => `${document.activeElement.tagName}#${document.activeElement.id} activity hidden=${document.querySelector("#board-activity").hidden} turn=${document.querySelector(".ns-inputbar").dataset.turnActive}`)}`);
         await page.waitForTimeout(150);
@@ -536,8 +540,11 @@ const FLOWS = {
     await tabTo(page, (at) => at.name === "#owner-limit", 10);
     await page.keyboard.press("Control+A");
     await page.keyboard.type("400");
-    for (const [n, cards] of [[1, await contractorCards(page)], [2, 1], [3, 1]]) {
+    for (const [n, cards] of [[1, await contractorCards(page)], [2, 1], [3, 0]]) {
       await tabTo(page, (at) => at.name === `step ${n}`, 15);
+      // The press of step 3 is the yes: no card, and the contractor's window opens in it. Not within a second of the key before it (press.js).
+      if (n === 3) await page.waitForTimeout(1000);
+      const popupCame = n === 3 ? context.waitForEvent("page") : null;
       await page.keyboard.press("Enter");
       for (let c = 0; c < cards; c++) {
         await until((at) => at.title);
@@ -545,16 +552,10 @@ const FLOWS = {
         await page.keyboard.press("Enter");
       }
       if (n === 3) {
-        // The contractor's window is asked on the board: the focus lands on the card's button.
-        await until((at) => at.openWindow);
-        const popupCame = context.waitForEvent("page");
-        await page.keyboard.press("Enter");
+        // Its fields are filled in: nothing has to be typed there.
         const popup = await popupCame;
         await popup.waitForSelector("form input[name=contactName]");
         await where(popup, "the contractor's window opens");
-        await popup.keyboard.type("Sample Owner");
-        await tabTo(popup, (at) => at.text === "" && at.name === "input", 3);
-        await popup.keyboard.type("555-0100");
         await tabTo(popup, (at) => /Book this visit/.test(at.text), 4);
         await popup.keyboard.press("Enter");
         await page.waitForSelector("#board[data-booked]:not([data-booked=''])", { timeout: 20_000 });
@@ -597,7 +598,7 @@ const FLOWS = {
       await tabTo((at) => at.text === "See an example run");
       await page.keyboard.press("Enter");
       await page.waitForSelector("#recorded-run:not([hidden])");
-      for (const [n, cards] of [[1, await contractorCards(page)], [2, 1], [3, 1]]) {
+      for (const [n, cards] of [[1, await contractorCards(page)], [2, 1], [3, 0]]) {
         // The page leads through the recording and presses steps 1 and 2 itself (js/guide.js). Every price is over the limit that the
         // run began with: the button of the one that helps comes before step 2.
         if (n === 2) {
@@ -661,13 +662,13 @@ const FLOWS = {
       await allow("allow");
       await press("confirm");
       await taken("desk-visit");
+      await page.waitForTimeout(1000); // on a phone the button may stand where Allow was: a press there is taken after a second (press.js)
       await page.click('[data-step="3"]');
-      await press("card");
-      await taken("desk-contractor");
-      await allow("allow");
-      await press("window");
-      await taken("desk-window");
-      await page.click("#board [data-open-window]");
+      if (width < 700) {
+        await press("window");
+        await taken("desk-window");
+        await page.click("#board [data-open-window]");
+      }
       await page.waitForSelector("#board[data-booked]:not([data-booked=''])", { timeout: 20_000 });
       await page.waitForTimeout(400);
       await taken("desk-booked");
@@ -733,10 +734,10 @@ const FLOWS = {
   },
 };
 
-const names = { first: ["first"], steps: ["building", "building-next-step", "board", "consent", "offers", "consent-tenant", "tenant", "consent-book", "window-card", "window", "booked", "receipt", "chat-steps"],
+const names = { first: ["first"], steps: ["building", "building-next-step", "board", "consent", "offers", "consent-tenant", "tenant", "book", "window-card", "window", "booked", "receipt", "chat-steps"],
   "not-found": ["not-found-outside", "not-found-none", "not-found-unparsed"], running: ["running", "provider-silent"],
   parties: ["party-larkspur", "party-tamarack", "party-thriftwell", "party-tenant-door"], keyboard: ["keyboard"], trial: ["trial", "trial-step"],
-  desk: ["first-live", "desk-start", "desk-card", "desk-reading", "desk-answers", "desk-tenant", "desk-visit", "desk-contractor", "desk-window", "desk-booked", "desk-recording"], "price-list": ["price-list", "price-list-line", "price-list-read"],
+  desk: ["first-live", "desk-start", "desk-card", "desk-reading", "desk-answers", "desk-tenant", "desk-visit", "desk-window", "desk-booked", "desk-recording"], "price-list": ["price-list", "price-list-line", "price-list-read"],
   example: ["example", "example-consent", "example-offers", "example-window", "example-booked", "verify", "verify-details", "example-no-agreement"], "keyboard-example": ["keyboard-example"] };
 for (const [flow, run] of Object.entries(FLOWS)) {
   if (!(names[flow] ?? [flow]).some(want)) continue;

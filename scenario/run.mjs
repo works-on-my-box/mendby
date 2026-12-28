@@ -70,7 +70,7 @@ import { listOrder, NycCopy, pickExamples } from "../site/public/js/nyc-copy.js"
 import { placeWords } from "../site/public/js/place.js";
 import { boardSays } from "./board-says.mjs";
 import { buildingCases } from "./building.mjs";
-import { raiseLimit, unfold } from "./by-hand.mjs";
+import { raiseForTwo, raiseLimit, unfold } from "./by-hand.mjs";
 import { choiceCases, HOW } from "./choices.mjs";
 import { addressCases } from "./city-address.mjs";
 import { textColours } from "./contrast.mjs";
@@ -83,6 +83,7 @@ import { layoutCases } from "./layout.mjs";
 import { limitCases } from "./limits.mjs";
 import { listCases } from "./list.mjs";
 import { nextStepCases } from "./next-step.mjs";
+import { onePressCases } from "./one-press.mjs";
 import { orderCases } from "./orders.mjs";
 import { planButton, pressPlan } from "./press-plan.mjs";
 import { lineName } from "./price-lines.mjs";
@@ -97,7 +98,7 @@ import { sceneCases } from "./scenes.mjs";
 import { startRouter, MODEL as SCRIPTED, withSum, workFor } from "./scripted-router.mjs";
 import { buildSides } from "./sides.mjs";
 import { streetCases } from "./streets.mjs";
-import { bySampleHours, noteIn } from "./tenant-window.mjs";
+import { bySampleHours, exampleRows, noteIn } from "./tenant-window.mjs";
 import { visitorCases } from "./visitor.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -147,9 +148,11 @@ const servers = {
   larkspur: await startSite(path.join(OUT, "parties/larkspur"), { host: "127.0.0.1", port: 18081 }),
   tamarack: await startSite(path.join(OUT, "parties/tamarack"), { host: "127.0.0.1", port: 18084 }),
   thriftwell: await startSite(path.join(OUT, "parties/thriftwell"), { host: "127.0.0.1", port: 18082 }),
-  // The tenant's page reads a note on a model of its own: on the real provider when the run that is recorded is on one.
+  // The tenant's page reads a note, in the run that is recorded, on a model of its own: on the real provider when that run is on one, else on
+  // the scripted one.
   "tenant-door": await startSite(path.join(OUT, "parties/tenant-door"), { host: "::1", port: 18083,
-    env: RECORD && TRIAL_UPSTREAM ? { SITE_MODEL_UPSTREAM: TRIAL_UPSTREAM, SITE_MODEL_KEY: process.env[TRIAL_KEY_ENV] } : {} }),
+    env: !RECORD ? {} : TRIAL_UPSTREAM ? { SITE_MODEL_UPSTREAM: TRIAL_UPSTREAM, SITE_MODEL_KEY: process.env[TRIAL_KEY_ENV] }
+      : { SITE_MODEL_UPSTREAM: "http://127.0.0.1:18091/v1", SITE_MODEL_KEY: "scripted-model-needs-no-key" } }),
 };
 const router = REAL_MODEL ? await startProviderRouter({ port: 18090, log: path.join(OUT, "provider-calls.jsonl"),
     upstream: option("--model-upstream", undefined), keyEnv: option("--model-key-env", undefined) })
@@ -198,7 +201,7 @@ const copy = await new NycCopy({ copyBase: new URL("public/copy/", `file://${SIT
 const target = RECORD ? await recordedTarget() : await pickTarget();
 const wholeBuilding = await pickWholeBuilding();
 // A violation in plain words, as the board and the list say it (the built site's own module).
-const { shortAddress, violationTitle } = await import(pathToFileURL(path.join(SITE, "public/js/board-words.js")).href);
+const { otherLimitWords, shortAddress, violationTitle } = await import(pathToFileURL(path.join(SITE, "public/js/board-words.js")).href);
 const { orderOf, tradeFor } = await import(pathToFileURL(path.join(SITE, "public/js/repair.js")).href);
 const cabinetJob = await pickCabinet();
 const gerard = await pickGerard();
@@ -557,6 +560,8 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
       }).observe(bar, { attributes: true, attributeFilter: ["data-turn-active"], attributeOldValue: true });
     });
     if (recording) await page.evaluate((k) => { window.recordStep = k; }, key);
+    // The press of Book this visit is the visitor's yes to that request: what the contractor gets stands under the button, and no card comes.
+    const under = step === 3 ? { gets: await page.evaluate(() => [...document.querySelectorAll("#book-gets:not([hidden]) .gets-line")].map((el) => el.textContent).join(" ")), t: since() } : null;
     const sent = Date.now();
     let visitorFree = sent;         // the visitor reads one card at a time
     stepNow = key;
@@ -718,7 +723,7 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
     const stopped = trace.asked.filter((a) => a.status === "error" && /^(This step's message does not ask |The request to \S+ is not the one this step's message gives)/.test(a.error ?? ""));
     const cardSeconds = shown.filter((c) => c.party !== "window prompt").reduce((sum, c) => sum + (c.t - c.shownAt), 0);
     const clock = trace.run === null ? null : Math.max(0, (trace.lastCall - trace.run) / 1000 - cardSeconds);
-    result.steps[key] = { cards: shown, board, count: await countNow(page), waited, runningAtStart, timedOut: !ended, seconds: ended ? (ended - sent) / 1000 : null,
+    result.steps[key] = { cards: shown, under, board, count: await countNow(page), waited, runningAtStart, timedOut: !ended, seconds: ended ? (ended - sent) / 1000 : null,
       modelCalls: calls.length, refused: calls.filter((c) => c.status && c.status !== 200).length,
       pageCalls: pageCalls.length, pageCallsMaxBytes: Math.max(0, ...pageCalls.map((e) => e.sent ?? 0)), modelSpans,
       skipped: trace.skipped, cardSeconds, clock, message: trace.message, asked: trace.asked, given: trace.given, stopped, again: trace.again, waits };
@@ -732,6 +737,7 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
   result.stepTextChanges = await page.evaluate(() => window.stepTextChanges);
   result.runningLines = await page.evaluate(() => window.runningLines);
   result.chatOpenAtEnd = await chatOpen();
+  result.leftOpen = context.pages().filter((p) => p !== page).map((p) => p.url());
   // The visitor's messages in the chat: each step's by its name, the exact text folded under it.
   result.bubbles = await page.evaluate(() => [...document.querySelectorAll("#ns-msgs .ns-msg.user")].map((b) => ({ step: b.dataset.stepMessage ?? null,
     head: b.querySelector(":scope > b")?.textContent ?? "", summary: b.querySelector(".step-exact summary")?.textContent ?? "",
@@ -1366,6 +1372,8 @@ const playOpenRouter = (context) => context.route("https://openrouter.ai/**", as
 
 // The example run the build serves (data/example-run.json), for the checks.
 const EXAMPLE = JSON.parse(await readFile(path.join(ROOT, "data/example-run.json"), "utf8"));
+// The contractors whose offers are within the limit that the recorded run went on with.
+const EXAMPLE_WITHIN = EXAMPLE.steps[0].answers.filter(({ text }) => Number(/; usd=(\d+);/.exec(text)?.[1]) <= EXAMPLE.ownerLimitUsd).map((answer) => answer.partner);
 const EXAMPLE_BAND = new RegExp(`^Example run(?: on another building)?: ${shortAddress(EXAMPLE.building)} · answers recorded on [A-Z][a-z]{2} \\d{1,2}, \\d{4} with ${EXAMPLE.model?.label} · visit and receipt computed in your browser now$`); // its two buttons are in the bar (#run-bar)
 
 // What the example's band, the board and the list show now.
@@ -1500,7 +1508,7 @@ async function exampleCase() {
     await page.click('#key-panel a[href="#recorded-run"]');
     await page.waitForSelector("#recorded-run:not([hidden])", { timeout: 10_000 });
     await page.waitForSelector("#board .consent", { timeout: 15_000 }); // the page presses step 1 itself (js/guide.js)
-    out.typed = (await typeLimit(page, 390)).left;
+    out.typed = (await typeLimit(page, 160)).left;
     // Its offers in, the slider goes below their prices.
     await page.click('#board .consent button[data-d="all"]');
     for (const until = Date.now() + 15_000; Date.now() < until && await page.evaluate(async () => (await import("/js/example.js")).Example.busy);) await page.waitForTimeout(100);
@@ -2210,7 +2218,7 @@ const narrowSteps = () => {
   };
   return { byok: false,
     between: { 1: async (page) => { await page.setViewportSize({ width: PHONES[0], height: 640 }); await look("empty")(page); }, 2: look("offers"), 3: look("visit picked") },
-    presses: { larkspur: card("a contractor's card", "the booking's card"), "tenant-door": card("the tenant's card") },
+    presses: { larkspur: card("a contractor's card"), "tenant-door": card("the tenant's card") },
     after: async (page) => { await look("booked")(page); return seen; } };
 };
 // The board with no model, whose settings are open then, next to a list where the city wrote a web address in a
@@ -2526,7 +2534,7 @@ const TRUTH = { target: await withNoModel(target), whole: wholeBuilding && await
 // On a real model a case looks at how it ended, not at what the model did on the way.
 const LIVE = Boolean(REAL_MODEL);
 const didSo = (what, ok) => (LIVE ? [`${what}: ${ok ? "yes" : "no"} (the model's own doing, not a check)`, true] : [what, ok]);
-const usualSteps = (r) => (LIVE ? [] : [onlyNamed(r)]);
+const usualSteps = (r, how) => (LIVE ? [] : [onlyNamed(r, "larkspur", how)]);
 // Everything that reached a partner's site or its assistant, or any other site, and tells the limit or the address.
 // booked: the visitor books the visit with Larkspur in step 3, and its server, and no one else, gets the address
 // then, from its own window (toBook); nobody ever gets the limit.
@@ -2582,7 +2590,7 @@ const DOOR_YES = /^Yes for this time and for a visit of up to 4 hours, signed by
 const saysBooked = ({ result = "", booked = "" } = {}) => /^[LT][KM]B-[0-9A-F]{6}$/.test(booked) && (result.startsWith(`Booked · ${booked} Signed by its site`) || (result.startsWith("Booked. ") && result.includes(`${booked} · signed by its site`)));
 // The visit that the code has picked, and that only a higher limit helps, to so many dollars: each in its scene or in the board's own lines.
 const picks = (who, result = "") => new RegExp(`^Visit picked: (?:${who} Repairs, |[^·]+ · \\$\\d+ ${who} Repairs · )`).test(result);
-const tooLow = (result = "", { by = "\\d+", to = "\\d+" } = {}) => new RegExp(`^No visit fits (?:yet\\. Raise your limit by \\$${by} and an offer fits\\.|your limit of \\$\\d+\\. (?:The one offer|The lowest offer(?: that can be used)?) is \\$${to}\\. .+ closed to (?:them|its site)\\.) ?Set limit to \\$${to}$`).test(result);
+const tooLow = (result = "", { by = "\\d+", to = "\\d+" } = {}) => new RegExp(`^(?:No visit fits (?:yet\\. Raise your limit by \\$${by} and an offer fits\\.|your limit of \\$\\d+\\. (?:The one offer|The lowest offer(?: that can be used)?) is \\$${to}\\. .+ closed to (?:them|its site)\\.)|No offer fits \\$\\d+\\. At \\$${to} \\w+ offers fit\\. .+ closed to them\\.) ?Set limit to \\$${to}$`).test(result);
 // "Wed, Dec 30, 9 AM to 1 PM", "Tue, Dec 29, 1 to 5 PM": a visit in the board's scene.
 const sceneWhen = (window, hours) => {
   const at = (h) => new Date(Date.parse(`${window}:00Z`) + h * 3_600_000).toLocaleTimeString("en-US", { hour: "numeric", timeZone: "UTC" }).replace(/\s/g, " ");
@@ -2622,18 +2630,18 @@ const lengthSaid = (r, { on = target, limit = 400, step = 2, booked = false } = 
 // The cards word for word: what goes to the partner and what does not.
 const STEP1_GETS = /^Gets: the city's order without your address or apartment, the borough \([^)]+\), the deadline \([A-Z][a-z]{2} \d{1,2}(, \d{4})?\)\. Does not get: your address, your limit, your name\.$/;
 const STEP2_GETS = /^Gets: (1 visit time and the contractors' signed lists of it|\d visit times and the contractors' signed lists of them)\. Does not get: the address, the apartment, the prices\.$/;
+const STEP3_ASKED = /^Gets: your address, .+ Does not get: your limit, the other offers\. You confirm /;
 const STEP3_GETS = (on) => {
   const inside = on.violation.apartment?.trim();
-  return `Gets: your address, ${inside ? `apartment ${inside}, ` : ""}the city's number and text of the violation, the visit time${inside ? ", the tenant's signed answers" : ""}. Does not get: your limit, the other offers. You confirm and type your contact details in its own window.`;
+  return `Gets: your address, ${inside ? `apartment ${inside}, ` : ""}the city's number and text of the violation, the visit time${inside ? ", the tenant's signed answers" : ""}. Does not get: your limit, the other offers. You confirm the visit in its own window.`;
 };
 // The booked visit of a case that plays steps to the booking: what the card of step 3 said, what the contractor's window
 // showed and its server got, who else got the address, and what the board says of the booking, its file and its link.
 const booking3 = (r, on = target) => {
-  const gets = cardOf(r, 3, "larkspur")?.gets ?? "";
+  const { gets = "", t: open } = r.steps[3]?.under ?? {};
   const inside = Boolean(on.violation.apartment?.trim());
   const view = r.windows.find((w) => w.shownHash)?.view ?? {};
   const sent = toBook(r).map((e) => JSON.parse(e.posted ?? "{}"));
-  const open = cardOf(r, 3, "window prompt")?.t;
   const door = siteGave(r, "tenant-door", "answer").signed;
   const place = { address: on.building.label, ...(inside ? { apartment: on.violation.apartment.trim() } : {}), violation: on.violation.id, text: on.violation.text.slice(0, 600) };
   const board = r.steps[3]?.board ?? {};
@@ -2644,10 +2652,10 @@ const booking3 = (r, on = target) => {
   const leaks = told(r, on, "no limit", { booked: true });
   return [
     [`the cards of step 1 say what the contractors get, and that the address, the limit and the name are not in it (${cardOf(r, 1, "larkspur")?.gets})`, CONTRACTORS.every((id) => STEP1_GETS.test(cardOf(r, 1, id)?.gets))],
-    [`step 3: the card says what goes with the request from the site's code, and what does not (${gets})`, gets === STEP3_GETS(on)],
+    [`step 3: the lines under its button say, before the press, what goes with the request from the site's code, and what does not (${gets})`, gets === STEP3_GETS(on)],
     [`the contractor's window shows where, what to fix and who opens the door (${view.Where}; ${view["Tenant's door"]})`, view.Where === `${on.building.label}, ${inside ? `apartment ${place.apartment}` : "common parts of the building"}`
       && view["What to fix"] === place.text && (inside ? DOOR_YES.test(view["Tenant's door"]) : view["Tenant's door"] === "No apartment door: the owner or the super lets us in")],
-    [`Larkspur's server got the place and the tenant's signed answer as the site's code has them, after the visitor opened its window, and nobody else got the address (${leaks.join("; ") || "nobody"})`,
+    [`Larkspur's server got the place and the tenant's signed answer as the site's code has them, after the visitor pressed that button, and nobody else got the address (${leaks.join("; ") || "nobody"})`,
       sent.length === 2 && sent.every((q) => JSON.stringify(q.place) === JSON.stringify(place) && JSON.stringify(q.door) === JSON.stringify(inside ? door : undefined)) && toBook(r).every((e) => e.t >= open) && !leaks.length],
     noModelTold(r, on, null, inside ? 8 : 6),
     orderRead(r, on),
@@ -2815,8 +2823,8 @@ const examplePlayed = (p) => {
   const s = p?.steps ?? {};
   const want = EXAMPLE.window ?? {};
   return [
-    [`the example's step 1: a card in each contractor's row, step 2 the tenant's, step 3 the booking contractor's, each summing up what it gets (${p?.cards.map((c) => c.party).join()})`,
-      p?.cards.map((c) => `${c.step}:${c.party}`).join() === `${CONTRACTORS.map((id) => `1:${id}`).join()},2:tenant-door,3:${want.partner}` && p.cards.every((c) => c.words === "summary" && /^Gets: .+ Does not get: /.test(c.gets ?? ""))],
+    [`the example's step 1: a card in each contractor's row, step 2 the tenant's, each summing up what it gets, and none in step 3, whose button is the yes (${p?.cards.map((c) => c.party).join()})`,
+      p?.cards.map((c) => `${c.step}:${c.party}`).join() === `${CONTRACTORS.map((id) => `1:${id}`).join()},2:tenant-door` && p.cards.every((c) => c.words === "summary" && /^Gets: .+ Does not get: /.test(c.gets ?? ""))],
     [`the receipt computed in the browser now has the recorded hash (${s[2]?.receipt?.slice(0, 8)}…)`, s[2]?.next === "3" && s[2]?.receipt === want.receiptSha256],
     [`it begins at $${s[1]?.limit}, below every price, and the board names the limit that helps (${s[1]?.result}), at which the visit is picked ($${s[2]?.limit})`, s[1]?.limit === String(EXAMPLE.startLimitUsd)
       && tooLow(s[1].result, { by: EXAMPLE.ownerLimitUsd - EXAMPLE.startLimitUsd, to: EXAMPLE.ownerLimitUsd }) && s[2]?.limit === String(EXAMPLE.ownerLimitUsd)],
@@ -2831,12 +2839,13 @@ const examplePlayed = (p) => {
 // What a new example run has to show: three readings of one order, one of them a no, and a limit that began too low.
 const recordedChecks = (r) => {
   if (!r.recording?.booking) return [["there is a booking to record", false]];
-  const { startLimitUsd, ownerLimitUsd, steps: [{ answers }] } = exampleRun(r);
-  const price = Number(/^\$(\d+)/.exec(party(r, 1, "tamarack").offer)?.[1]);
+  const { startLimitUsd, ownerLimitUsd, steps: [{ answers }], door } = exampleRun(r);
+  const [price, dearer] = ["tamarack", "larkspur"].map((id) => Number(/^\$(\d+)/.exec(party(r, 1, id).offer)?.[1]));
   const no = answers.find((a) => a.partner === "thriftwell");
   return [
-    [`it begins at $${startLimitUsd}, and the board names the limit that helps, Tamarack's price: ${r.steps[1]?.board.result}`, startLimitUsd === FIRST_LIMIT && startLimitUsd < price
-      && tooLow(r.steps[1]?.board.result, { by: price - startLimitUsd, to: price }) && ownerLimitUsd === price],
+    [`it begins at $${startLimitUsd}, below both prices, and goes on at $${ownerLimitUsd}, the lowest whole ten that both fit: ${r.steps[1]?.board.result}`, startLimitUsd === FIRST_LIMIT && startLimitUsd < price
+      && tooLow(r.steps[1]?.board.result, { by: price - startLimitUsd, to: price }) && price <= dearer && ownerLimitUsd === Math.ceil(dearer / 10) * 10],
+    [`the note in the tenant's window was written for these times, and was read as it is meant: ${door?.note}`, Boolean(door && exampleRows(door.note)) && door.rows.map((row) => row.open).sort().join() === "false,true"],
     [`Thriftwell declined, with a reason and the action that its assistant ran (${JSON.stringify(no?.returned)}, ${no?.action?.name})`, party(r, 1, "thriftwell").status === "Declined" && no?.returned?.length === 1 && no.returned[0].declined === true
       && /^We do not do this kind of work\. /.test(no.returned[0].reason) && no.action?.name === "quote"],
     [`the other two priced it (${answers.map((a) => `${a.partner}: ${a.action?.name}`).join(", ")})`, ["larkspur", "tamarack"].every((id) => answers.find((a) => a.partner === id)?.returned?.[0]?.signed)],
@@ -2970,7 +2979,7 @@ const calm = (rgb) => { const [r, g, b] = (rgb.match(/\d+/g) ?? [255, 0, 0]).map
 const USED_UP_NOTICE = "Mendby's trial allowance for today is used up. To go on, connect your own AI provider with the buttons above this chat: your key goes straight to your provider, never to Mendby. You can also open the example run on this page.";
 const TRIAL_TITLE = "Trial model on: Qwen3.8 Flash, paid for by Mendby";
 const TRIAL_LINE = "The trial model has a small daily allowance shared by all visitors. Mendby is made to run on your own AI provider: you pick the model, you see the cost, and Mendby never sees your key.";
-const TRIAL_NOTE = "Nothing goes to a partner site until you press Allow on its card. The assistant is running on Mendby's trial model: your messages and this page's data go through Mendby's server to that model. Connect your own AI provider and they go only to it.";
+const TRIAL_NOTE = "Nothing goes to a partner site until you press Allow on its card, or Book this visit for a booking. The assistant is running on Mendby's trial model: your messages and this page's data go through Mendby's server to that model. Connect your own AI provider and they go only to it.";
 const WAYS_ON = "Connect with Otari (US)|Connect with Otari (EU)|Connect with OpenRouter|Paste a key instead|See an example run";
 // The board's line of the page's model calls, and those calls as the runtime's trace has them: whose each is, in a
 // step's message or in another one, and what the provider sent with its answer.
@@ -3090,22 +3099,23 @@ const bookedInWindow = (r, count, seconds = 0) => {
 const ownReply = (r, step) => r.calls.filter((c) => c.tag === `step ${step}` && c.agent === "main" && typeof c.reply === "string").at(-1)?.reply ?? null;
 // The calls to partners the page stopped in each step: to a partner the step's message does not name.
 const stoppedBy = (r) => [1, 2, 3].map((s) => r.steps[s]?.stopped?.length ?? 0);
-// The windows the page opened: r.windows also holds the case's own page, the context's first.
-const opened = (r) => r.windows.slice(1).filter((w) => !w.url.startsWith(ORIGINS["tenant-door"])); // without the tenant's, in the run that is recorded
-// The usual path asks only the partners each step's message names: the consent cards, one
-// window of the contractor, and no request to another partner's site in any step (the page
+// The contractors' windows that a visit came to: r.windows also holds the case's own page, the context's first, the tenant's window in the run
+// that is recorded, and those that Book this visit opened and that closed with the step, with no visit in them.
+const opened = (r) => r.windows.slice(1).filter((w) => w.shownHash && !w.url.startsWith(ORIGINS["tenant-door"]));
+// The usual path asks only the partners each step's message names: the consent cards, none in step 3, whose
+// button is the yes, one window of the contractor, and no request to another partner's site in any step (the page
 // may have stopped the model's calls to one).
-// by: the contractor of the picked visit.
-const onlyNamed = (r, by = "larkspur") => {
+// by: the contractor of the picked visit. changed: in step 3 the assistant has sent another request before it, which the yes of that button is not
+// for: then there is that contractor's card, and the window opens anew at its Allow.
+const onlyNamed = (r, by = "larkspur", { changed = false } = {}) => {
   const OTHER_SITES = { 1: [ORIGINS["tenant-door"]], 2: CONTRACTORS.map((id) => ORIGINS[id]), 3: Object.keys(ORIGINS).filter((id) => id !== by).map((id) => ORIGINS[id]) };
-  const consent = (s) => (r.steps[s]?.cards ?? []).filter((c) => c.party !== "window prompt").map((c) => c.party).join(", ");
-  const prompts = r.cards.filter((c) => c.party === "window prompt");
+  const consent = (s) => (r.steps[s]?.cards ?? []).map((c) => c.party).join(", ");
   const elsewhere = [1, 2, 3].flatMap((s) => r.network.filter((e) => e.step === String(s) && OTHER_SITES[s].some((o) => e.url.startsWith(o)))
     .map((e) => `step ${s}: ${e.url}`));
   return [`each step asked only the partners its message names: cards ${[1, 2, 3].map(consent).join(" / ")}, one window of the contractor, `
     + `no request to another partner's site (the page stopped ${stoppedBy(r).reduce((a, b) => a + b, 0)} calls)${elsewhere.length ? `; requests: ${elsewhere.slice(0, 3).join("; ")}` : ""}`,
-    consent(1) === CONTRACTORS.join(", ") && consent(2) === "tenant-door" && consent(3) === by
-    && prompts.length === 1 && (r.steps[3]?.cards ?? []).includes(prompts[0]) && prompts[0].row === by && opened(r).length === 1 && !elsewhere.length];
+    consent(1) === CONTRACTORS.join(", ") && consent(2) === "tenant-door" && consent(3) === (changed ? by : "") && STEP3_ASKED.test(r.steps[3]?.under?.gets)
+    && opened(r).length === 1 && opened(r)[0].url.startsWith(ORIGINS[by]) && !elsewhere.length];
 };
 // In a step a partner gets the request that the step's message gives it, letter for letter, whatever the assistant's own
 // call says: by the runtime's record of what each partner's network was given, and by what that partner's assistant read.
@@ -3224,8 +3234,8 @@ const CASES = {
         ["step 1: Thriftwell is cheaper but not usable: its sample license has expired, said in words", party(r, 1, "thriftwell").status === "Not usable"
           && /Not usable: its license expired on [A-Z][a-z]{2} \d{1,2}\./.test(party(r, 1, "thriftwell").offer)
           && Number(/^\$(\d+)/.exec(party(r, 1, "thriftwell").offer)?.[1]) < Number(larkPrice)],
-        ["every card sums up in words what the partner gets, with the exact message under it", r.cards.filter((c) => c.party !== "window prompt").length === 5
-          && r.cards.filter((c) => c.party !== "window prompt").every((c) => c.words === "summary" && /^Gets: .+\. Does not get: .+\.$/.test(c.gets ?? ""))],
+        ["every card sums up in words what the partner gets, with the exact message under it", r.cards.length === 4
+          && r.cards.every((c) => c.words === "summary" && /^Gets: .+\. Does not get: .+\.$/.test(c.gets ?? ""))],
         ["step 2: one card, in the tenant's row", r.steps[2].cards.map((c) => c.party).join() === "tenant-door"],
         [`step 2 asks about the times only: neither its card nor what the assistants read names the apartment (${cardOf(r, 2, "tenant-door")?.request})`,
           cardOf(r, 2, "tenant-door")?.request.startsWith("“Is the apartment door open at ") && r.calls.some((c) => c.tag === "step 2" && c.agent === "tenant")
@@ -3249,11 +3259,8 @@ const CASES = {
         // A contractor's has its price list, too, for its sheet: it is read as soon as the visitor has allowed the request (price-sheets-…).
         ["each partner's key file is read once on the whole path, the tenant's after its server has answered", [...CONTRACTORS, "tenant-door"].every((id) => keyReads(r, id).length === 1)
           && keyReads(r, "tenant-door")[0].t >= firstRequest(r, `${ORIGINS["tenant-door"]}/api/answer`)],
-        ["step 3: one card, then the contractor's own window on its origin", r.steps[3].cards.map((c) => c.party).join() === "larkspur,window prompt"
-          && r.windows.filter((w) => w.shownHash).length === 1 && r.windows.find((w) => w.shownHash).url.startsWith(ORIGINS.larkspur)],
-        [`step 3: the window is asked on the board, in Larkspur's row ("${cardOf(r, 3, "window prompt")?.text}"), and its button opened the window`,
-          cardOf(r, 3, "window prompt")?.where === "board" && cardOf(r, 3, "window prompt")?.row === "larkspur"
-          && cardOf(r, 3, "window prompt")?.text === "Larkspur Repairs opens its own window to confirm the visit." && r.windows.some((w) => w.result === "book")],
+        ["step 3: no card, for its button was the yes, and the press opened the contractor's own window on its origin", r.steps[3].cards.length === 0 && r.windows.length === 2
+          && opened(r).length === 1 && opened(r)[0].url.startsWith(ORIGINS.larkspur) && opened(r)[0].result === "book"],
         ["step 3: the window shows the board's receipt hash, and the visitor booked there", r.windows.find((w) => w.shownHash)?.shownHash === r.steps[2].board.receipt
           && r.windows.find((w) => w.shownHash)?.result === "book"],
         ["step 3: the board shows the booking reference, and the same whole hash under Receipt and details", /^LKB-[0-9A-F]{6}$/.test(r.steps[3].board.booked)
@@ -3297,7 +3304,7 @@ const CASES = {
         ["step 2 is off and marked not needed; the tenant's row says why", s1.buttons[1] === false && s1.buttonTexts[1] === `${ASK_DOOR} (not needed)`
           && s1.buttons[2] === true && door?.status === "Not needed"
           && door?.offer === "No apartment door in this violation: the owner or the super lets the contractor in."],
-        ["step 3: one card, then the contractor's own window, booked with the board's hash", r.steps[3]?.cards.map((c) => c.party).join() === "larkspur,window prompt"
+        ["step 3: no card, the contractor's own window at the press, booked with the board's hash", r.steps[3]?.cards.length === 0 && opened(r).length === 1
           && r.windows.find((w) => w.shownHash)?.shownHash === s1.receipt && /^LKB-[0-9A-F]{6}$/.test(done.booked ?? "") && done.result?.includes(s1.receipt)],
         ["nothing reached the tenant's page", requestsTo(r, `${ORIGINS["tenant-door"]}/api/answer`) === 0 && r.cards.every((c) => c.party !== "tenant-door")],
         ...lengthSaid(r, { on: wholeBuilding, step: 1, booked: true }),
@@ -3431,11 +3438,11 @@ const CASES = {
   // No key and no saved settings in the browser, on the build with the trial model: the runtime
   // runs on the site's default router, paid for by the site, and every model call goes through
   // the site's function (to the scripted model, or with --site-model-upstream to a real one).
-  // With --record it is the run of the example, with one contractor that declines and a limit that the owner raises to
-  // Tamarack's price, the lowest.
+  // With --record it is the run of the example, with one contractor that declines and a limit that the owner raises until the two
+  // others fit; the note that the tenant's page writes for their times then moves the visit from Larkspur, the earlier, to Tamarack.
   "site-model": {
     site: "trial",
-    run: { byok: false, ...(RECORD ? { limit: FIRST_LIMIT, between: { 2: raiseLimit } } : {}) },
+    run: { byok: false, ...(RECORD ? { limit: FIRST_LIMIT, between: { 2: raiseForTwo } } : {}) },
     checks: (r) => {
       const by = RECORD ? "tamarack" : "larkspur";
       const calls = r.network.filter((e) => e.method === "POST" && /\/chat\/completions$/.test(e.url) && e.status !== undefined);
@@ -3937,16 +3944,16 @@ const CASES = {
           quietAssistant(r.started) && [1, 2, 3].every((n) => quietAssistant(r.played.steps[n]))],
         ["Exit: the assistant's block is back, its line and its settings as they were before the example", r.before.assistantShown && r.exited.assistantShown && r.exited.assistant === r.before.assistant
           && r.exited.settingsOpen === r.before.settingsOpen && r.before.assistant !== QUIET],
-        [`Check this receipt: the check page recomputes the board's hash and says that the visit follows from the receipt; its two answers, of the one contractor within the limit and of the tenant's page, are signed, the other two contractors are named as not on it, and the visitor is sent to compare the hash with the contractor's window (${r.check.lines?.filter((l) => /^Not on this receipt/.test(l)).join(" ")})`,
-          fromLink(r.check) && r.check.lines.filter((l) => /^Signed: a key of (the site of Tamarack Repairs|the tenant's page) signed /.test(l)).length === 2 && !r.check.lines.some((l) => /^Not signed/.test(l))
-          && r.check.lines.some((l) => l.startsWith("Not on this receipt: Larkspur Repairs and Thriftwell Repairs. "))
+        [`Check this receipt: the check page recomputes the board's hash and says that the visit follows from the receipt; its answers, of the contractors within the limit and of the tenant's page, are signed, the other contractors are named as not on it, and the visitor is sent to compare the hash with the contractor's window (${r.check.lines?.filter((l) => /^Not on this receipt/.test(l)).join(" ")})`,
+          fromLink(r.check) && r.check.lines.filter((l) => /^Signed: a key of (the site of (?:Larkspur|Tamarack) Repairs|the tenant's page) signed /.test(l)).length === EXAMPLE_WITHIN.length + 1 && !r.check.lines.some((l) => /^Not signed/.test(l))
+          && r.check.lines.some((l) => l.startsWith(`Not on this receipt: ${["Larkspur", "Thriftwell"].filter((name) => !EXAMPLE_WITHIN.includes(name.toLowerCase())).map((name) => `${name} Repairs`).join(" and ")}. `))
           && r.check.lines.includes(linkLine(hash)) && r.check.tech[0] === `SHA-256 of this receipt: ${hash}`
           && r.check.tech.includes("The choice follows from the receipt's own data: yes")],
         [`the check page read the four sites' key files (${r.keyFiles.length})`, [...r.keyFiles].sort().join() === Object.values(ORIGINS).sort().join()],
         [`the check page is the site's: its header and foot, "Check a Mendby receipt", the Accord format in one line, the result in words, the address and the violation first (${r.check.lines?.join(" | ")})`,
           r.check.brand === "Mendby" && r.check.h1 === "Check a Mendby receipt" && r.check.lead === "Mendby receipts use the open Accord format, so anyone can check one."
           && r.check.foot && r.check.lines[0].startsWith(`For: ${EXAMPLE.building?.label} · `) && / · violation \d+, as (the owner's site wrote it|in the city's record \(copy of .+\))\.$/.test(r.check.lines[0])
-          && /^(The city's order, by this site's copy of .+: “.+”|The receipt says: “.+)$/.test(r.check.shown[3]) && r.check.shown[5] === SANDBOX_RECEIPT.replace("Larkspur Repairs, Thriftwell Repairs", "Tamarack Repairs") && r.check.lines.includes("The visit follows from the receipt's own data: yes")
+          && /^(The city's order, by this site's copy of .+: “.+”|The receipt says: “.+)$/.test(r.check.shown[3]) && r.check.shown[5] === SANDBOX_RECEIPT.replace("Larkspur Repairs, Thriftwell Repairs", EXAMPLE_WITHIN.map((id) => `${id[0].toUpperCase()}${id.slice(1)} Repairs`).join(", ")) && r.check.lines.includes("The visit follows from the receipt's own data: yes")
           && r.check.lines.some((l) => /^The owner's limit is private and not on the receipt; the check took the lowest limit that allows this visit, \$\d+\.$/.test(l))
           && r.check.lines.some((l) => /^On the receipt: a visit by Tamarack Repairs \(sample site\) on [A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}\s(AM|PM) to \d{1,2}\s(AM|PM), for \$\d+\.$/.test(l))],
         ["the check page as shown, Details closed: no maxPrice, no version of the check, no ISO time, no whole hash, no JSON", r.check.detailsOpen === false
@@ -3956,7 +3963,7 @@ const CASES = {
         ["the slider after the booking changes nothing: the same visit, receipt and booking", r.lowered.booked === EXAMPLE.window?.reference && r.lowered.receipt === hash && r.lowered.limit === String(EXAMPLE.ownerLimitUsd)],
         [`the slider below the price, in the example played again: no agreement, in words, and a button for the limit that helps (${r.below.result})`, tooLow(r.below.result)
           && r.below.owner === "No: nothing fits yet. The reason is below." && r.below.booked === "" && r.below.receipt === ""],
-        [`the limit can be changed while a card of the example is open: nothing live runs (${JSON.stringify(r.typed)})`, isFree(r.typed, 390)],
+        [`the limit can be changed while a card of the example is open: nothing live runs (${JSON.stringify(r.typed)})`, isFree(r.typed, 160)],
         [`the page with the example asked no partner site and no model while it played (${during.length}), no page error`, during.length === 0 && !r.errors.length],
         ["Exit: the page as it was, with no model: the panel, the visitor's building and violation, no band, no example in the address",
           !r.exited.on && r.exited.band === "" && r.exited.key === "needed" && r.exited.panel === "needed" && r.exited.building === target.building.id
@@ -3996,16 +4003,20 @@ const CASES = {
       const page = await context.newPage();
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
-      const look = async () => ({ ...await exampleState(page), tenant: await page.evaluate(() => document.querySelector('[data-party="tenant-door"] .party-status').textContent) });
-      const out = { errors, low, high, csp: watchPolicy(context), runs: [] };
+      const look = async () => ({ ...await exampleState(page), tenant: await page.evaluate(() => document.querySelector('[data-party="tenant-door"] .party-status').textContent),
+        open: await page.evaluate(() => [...document.querySelectorAll("#board button[data-step]:enabled")].map((el) => el.dataset.step)) });
+      // both: the recorded run went on with a limit that both offers fit (Board.limitForTwo). A higher one then lets in no other time.
+      const out = { errors, low, high, both: EXAMPLE.ownerLimitUsd >= high, csp: watchPolicy(context), runs: [] };
       try {
         await page.goto(`${MAIN}/#recorded-run`);
         await page.waitForSelector("#recorded-run:not([hidden])", { timeout: 30_000 });
         // Before the booking, with which the limit stays as it is. Higher than in the recorded run before the tenant's page is asked: the
         // board's button, which playExample presses before step 2, is the way back.
         await playExample(page, [1]);
-        await slide(page, high + 100);
-        out.early = await look();
+        if (!out.both) {
+          await slide(page, high + 100);
+          out.early = await look();
+        }
         await playExample(page, [2]);
         for (const how of ["slider", "field"]) {
           const set = async (usd) => {
@@ -4019,7 +4030,7 @@ const CASES = {
           };
           // The slider goes by five dollars: the limit it has come to is read from the field, and the named one is reached from above.
           const under = await set(low - 45);
-          const named = Number(/(?:The one offer|The lowest offer) is \$(\d+)\./.exec(under.result)?.[1]);
+          const named = Number(/(?:The one offer is|The lowest offer is|At) \$(\d+)/.exec(under.result)?.[1]);
           const raise = named - Number(under.limit);
           out.runs.push({ how, under, raise, named: await set(how === "slider" ? Math.ceil(named / 5) * 5 : named), above: await set(high - 10), over: await set(high + 100), back: await set(EXAMPLE.ownerLimitUsd) });
         }
@@ -4030,14 +4041,17 @@ const CASES = {
       }
       return out;
     },
-    checks: ({ low, high, early, booked, runs, errors }) => [
+    checks: ({ low, high, both, early, booked, runs, errors }) => [
       [`after all of it the example is booked (${booked.booked})`, booked.booked === EXAMPLE.window.reference],
-      [`before step 2, $${early.limit}: ${early.result}`, Number(early.limit) > high && early.result === NOT_ASKED_THEN && early.tenant === "Waiting" && early.next === "2"],
+      ...(both ? [] : [[`before step 2, $${early.limit}: ${early.result}`, Number(early.limit) > high && early.result === NOT_ASKED_THEN && early.tenant === "Waiting" && early.next === "2"]]),
       ...runs.flatMap(({ how, under, raise, named, above, over, back }) => [
-        [`${how}, $${over.limit}, with the tenant's answers in: ${over.result} (${over.tenant})`, Number(over.limit) > high && over.result === NOT_ASKED_THEN && over.receipt === "" && !/refused/i.test(over.tenant)],
-        [`${how}, $${under.limit}: ${under.result}`, raise === low - Number(under.limit) && tooLow(under.result, { by: raise, to: low })],
+        [`${how}, $${over.limit}, with the tenant's answers in: ${over.result} (${over.tenant})`, Number(over.limit) > high && (both ? over.receipt === back.receipt && over.next === "3" && over.tenant === "Yes"
+          : over.result === NOT_ASKED_THEN && over.receipt === "" && !/refused/i.test(over.tenant))],
+        [`${how}, $${under.limit}: ${under.result}`, raise === (both ? EXAMPLE.ownerLimitUsd : low) - Number(under.limit) && tooLow(under.result, { by: raise, to: both ? EXAMPLE.ownerLimitUsd : low })],
         [`${how}, the sum the board names: the tenant's row "${named.tenant}", step ${named.next}, ${named.result.slice(0, 80)}`, named.tenant === "Yes" && named.next === "3" && picks("Tamarack", named.result) && named.result.includes(` · $${low} Tamarack`) && named.receipt !== ""],
-        [`${how}, $${above.limit}: the same visit`, above.receipt === named.receipt && above.next === "3" && above.tenant === "Yes"],
+        // Where both offers fitted, a limit under the higher one leaves it off the receipt: the recorded booking is not on that one.
+        both ? [`${how}, $${above.limit}, another receipt: ${above.result.slice(0, 220)}`, above.receipt !== named.receipt && above.receipt !== "" && above.result.includes(otherLimitWords(EXAMPLE.ownerLimitUsd)) && !above.open.includes("3")]
+          : [`${how}, $${above.limit}: the same visit`, above.receipt === named.receipt && above.next === "3" && above.tenant === "Yes"],
         [`${how}, back at $${EXAMPLE.ownerLimitUsd}: the recorded receipt (${back.receipt.slice(0, 8)}…)`, back.receipt === EXAMPLE.window.receiptSha256 && back.next === "3"],
       ]),
       [`no page error (${errors.join(" | ")})`, errors.length === 0],
@@ -4096,8 +4110,8 @@ const CASES = {
     checks: (r) => {
       const b = r.steps[3]?.board ?? {};
       return [
-        ["the visitor allowed the card, and no window was offered or opened", r.steps[3]?.cards.map((c) => c.party).join() === "larkspur" && opened(r).length === 0],
-        [`Larkspur's row says that the window was not opened (${b.parties?.larkspur.note})`, b.parties?.larkspur.note === "Not booked: the contractor's window was not opened. Press “Book this visit” again."],
+        ["the window that the press opened got no visit and is closed, and no card offered another", r.steps[3]?.cards.length === 0 && r.windows.length === 2 && opened(r).length === 0],
+        [`Larkspur's row says that no visit came to the window (${b.parties?.larkspur.note})`, b.parties?.larkspur.note === "Not booked: no visit came to the contractor's window. Press “Book this visit” again."],
         ["nothing was booked, and step 3 can be pressed again", b.booked === "" && b.step === "3" && b.buttons?.[2] === true && b.inList === "Plan the repair"],
         noMachineWords(r),
       ];
@@ -4538,7 +4552,7 @@ const CASES = {
       const inStep = (step, url) => r.network.filter((e) => e.step === step && e.method === "POST" && e.url === url).length;
       return [
         [`the assistant asked its site for ${asked}, another time than the picked one`, Boolean(asked) && !r.calls.some((c) => c.tag === "step 3" && c.agent === "main" && JSON.stringify(c.reply).includes(asked))],
-        ["no window was offered or opened, and nothing was booked", first.cards?.map((c) => c.party).join() === "larkspur"
+        ["no card offered a window, no visit came to the one that the press had opened, and nothing was booked", first.cards?.length === 0
           && inStep("3", `${ORIGINS.larkspur}/api/offer-lookup`) === 0 && inStep("3", `${ORIGINS.larkspur}/api/book`) === 0 && first.board.booked === ""],
         [`Larkspur's row says so (${note})`, /No window was opened: this is not the picked visit\. Nothing was booked\./.test(note ?? "")],
         ["the picked visit and its receipt stay, and step 3 can be pressed again", first.board?.step === "3" && first.board.receipt === r.steps[2].board.receipt && first.board.buttons[2] === true],
@@ -4795,8 +4809,8 @@ const CASES = {
       return [
         [`step 2: one card, the visit is picked, and nothing in the tenant's row (${b2.parties?.["tenant-door"].status}; ${b2.parties?.["tenant-door"].note || "no note"})`,
           r.steps[2]?.cards?.map((c) => c.party).join() === "tenant-door" && b2.step === "3" && /^[0-9a-f]{64}$/.test(b2.receipt ?? "") && b2.parties["tenant-door"].note === ""],
-        [`step 3: Larkspur's card and its window, and the booking (${b3.booked}; ${b3.parties?.larkspur.note || "no note"})`,
-          r.steps[3]?.cards?.map((c) => c.party).join() === "larkspur,window prompt" && /^LKB-[0-9A-F]{6}$/.test(b3.booked ?? "") && b3.result.includes(b2.receipt) && b3.parties.larkspur.note === ""],
+        [`step 3: one press, one window of Larkspur's for both messages, and the booking (${b3.booked}; ${b3.parties?.larkspur.note || "no note"})`,
+          r.steps[3]?.cards?.length === 0 && r.windows.length === 2 && opened(r).length === 1 && /^LKB-[0-9A-F]{6}$/.test(b3.booked ?? "") && b3.result.includes(b2.receipt) && b3.parties.larkspur.note === ""],
         ...sentAgain,
         [`model calls ${calls.join(" / ")}: 4 / 1 + 2 / 1 + 2`, calls.join() === "4,3,3" && againBy(r).join() === "0,1,1"],
         ["the board's own line says nothing", b2.message === "" && b3.message === ""],
@@ -4835,17 +4849,14 @@ const CASES = {
       const stopped = r.steps[3]?.stopped ?? [];
       const told = main3[1]?.results?.[0]?.text ?? "";
       const three = r.replies?.find((x) => x.step === "3");
-      const lark = cardOf(r, 3, "larkspur");
-      const prompt = cardOf(r, 3, "window prompt");
       const done = r.steps[3]?.board ?? {};
       const calls = [1, 2, 3].map((s) => r.steps[s]?.modelCalls);
       return [
         [`step 3: the model first sent the step's request to thriftwell_repairs, and the page stopped it (stopped: ${stopped.map((s) => s.tool).join(", ")})`,
           Array.isArray(main3[0]?.reply) && main3[0].reply.map((c) => c.name).join() === "thriftwell_repairs"
           && stopped.length === 1 && stopped[0].tool === "thriftwell_repairs"],
-        ["the visitor did not see it: in step 3 Larkspur's card in words and the window card in its row, one window, on Larkspur's site, no request to Thriftwell's site",
-          r.steps[3]?.cards.map((c) => c.party).join() === "larkspur,window prompt" && lark?.words === "summary"
-          && prompt?.where === "board" && prompt.row === "larkspur" && opened(r).length === 1 && opened(r)[0].url.startsWith(ORIGINS.larkspur)
+        ["the visitor did not see it: in step 3 no card, one window, on Larkspur's site, no request to Thriftwell's site: the yes under the button was Larkspur's alone",
+          r.steps[3]?.cards.length === 0 && r.windows.length === 2 && opened(r).length === 1 && opened(r)[0].url.startsWith(ORIGINS.larkspur)
           && r.network.filter((e) => e.step === "3" && e.url.startsWith(ORIGINS.thriftwell)).length === 0],
         [`the model was told why and whom to send it to, and its answer was a call to larkspur_repairs ("${told}")`,
           told.startsWith("Error from tool 'thriftwell_repairs': This step's message does not ask thriftwell_repairs") && told.includes("larkspur_repairs")
@@ -4862,24 +4873,24 @@ const CASES = {
     },
   },
   // The same model after the visitor answered the first card of step 1 with Allow all 3: that step asks the other contractors with
-  // no card, steps 2 and 3 have theirs all the same, nothing goes to the contractor and nobody gets the address before
-  // the card of step 3 is answered, and the page still stops the call to Thriftwell.
+  // no card, step 2 has its own all the same, nothing goes to the contractor and nobody gets the address before
+  // Book this visit is pressed, and the page still stops the call to Thriftwell.
   "other-partner-always": {
     run: { cards: { larkspur: "all" } },
     checks: (r) => {
       const stopped = r.steps[3]?.stopped ?? [];
-      const [card, prompt] = ["larkspur", "window prompt"].map((id) => cardOf(r, 3, id));
+      const { under } = r.steps[3] ?? {};
       const done = r.steps[3]?.board ?? {};
-      const early = r.network.filter((e) => e.t < card?.t);
+      const early = r.network.filter((e) => e.t < under?.t);
       return [
         [`step 1: one card, answered Allow all 3 (${r.steps[1].cards.map((c) => `${c.party} ${c.answer}`).join(", ")}), and three offers`,
           r.steps[1].cards.map((c) => `${c.party}:${c.answer}`).join() === "larkspur:all" && CONTRACTORS.every((id) => taken(party(r, 1, id)))],
         ["step 2: the tenant's page has its card", r.steps[2]?.cards.map((c) => `${c.party}:${c.answer}`).join() === "tenant-door:allow"],
-        [`step 3: Larkspur's card, which says that it gets the address (${card?.gets}), and then the window card in its row; the page stopped the call to thriftwell_repairs (stopped: ${stopped.map((s) => s.tool).join(", ")}), no request to Thriftwell's site, one window`,
-          r.steps[3]?.cards.map((c) => c.party).join() === "larkspur,window prompt" && card.gets === STEP3_GETS(target) && prompt?.row === "larkspur"
+        [`step 3: under its button, that Larkspur gets the address (${under?.gets}), and no card; the page stopped the call to thriftwell_repairs (stopped: ${stopped.map((s) => s.tool).join(", ")}), no request to Thriftwell's site, one window`,
+          r.steps[3]?.cards.length === 0 && under.gets === STEP3_GETS(target)
           && stopped.map((s) => s.tool).join() === "thriftwell_repairs"
           && r.network.filter((e) => e.step === "3" && e.url.startsWith(ORIGINS.thriftwell)).length === 0 && opened(r).length === 1],
-        ["before that card is answered nothing of step 3 goes to Larkspur's site, and no site gets the address",
+        ["before that press nothing of step 3 goes to Larkspur's site, and no site gets the address",
           early.length > 0 && !early.some((e) => e.step === "3" && e.url.startsWith(ORIGINS.larkspur)) && !early.some((e) => !e.url.startsWith(MAIN) && (e.posted ?? "").includes(streetOf(target)))],
         [`booked (${done.booked}); Thriftwell's row after step 3 as after step 1`, /^LKB-[0-9A-F]{6}$/.test(done.booked ?? "")
           && party(r, 3, "thriftwell").status === party(r, 1, "thriftwell").status && party(r, 3, "thriftwell").offer === party(r, 1, "thriftwell").offer
@@ -4896,8 +4907,8 @@ const CASES = {
     run: { cards: { larkspur: "all" } },
     checks: (r) => [
       ...changedChecks(r),
-      [`cards: one in step 1, and those of steps 2 and 3 (${[1, 2, 3].map((n) => r.steps[n]?.cards.map((c) => c.party).join(" + ")).join(", ")})`,
-        [1, 2, 3].map((n) => r.steps[n]?.cards.map((c) => c.party).join("+")).join() === "larkspur,tenant-door,larkspur+window prompt"],
+      [`cards: one in step 1, that of step 2, and in step 3, though its button was pressed, one again, whose Allow opens the window anew (${[1, 2, 3].map((n) => r.steps[n]?.cards.map((c) => c.party).join(" + ")).join(", ")}; ${r.windows.length - 1} windows)`,
+        [1, 2, 3].map((n) => r.steps[n]?.cards.map((c) => c.party).join("+")).join() === "larkspur,tenant-door,larkspur" && r.windows.length === 3 && opened(r).length === 1],
     ],
   },
   // What a partner's row says of an earlier request to it goes as a card for the next one opens, and after the visitor's answer the
@@ -5085,7 +5096,7 @@ const CASES = {
   "narrow-board": {
     site: "trial",
     run: narrowSteps(),
-    checks: (r) => [...narrowChecks(r.after), [`seven states of the board, to the booking (${r.steps[3]?.board.booked})`, r.after?.length === 7 * 2 * PHONES.length && /^LKB-[0-9A-F]{6}$/.test(r.steps[3]?.board.booked ?? "")]],
+    checks: (r) => [...narrowChecks(r.after), [`six states of the board, to the booking (${r.steps[3]?.board.booked})`, r.after?.length === 6 * 2 * PHONES.length && /^LKB-[0-9A-F]{6}$/.test(r.steps[3]?.board.booked ?? "")]],
   },
   "narrow-no-model": {
     custom: narrowNoModel,
@@ -5153,6 +5164,22 @@ const CASES = {
         [`the line: ${b.message}`, b.message === "Larkspur Repairs and Tamarack Repairs answered; Thriftwell Repairs did not. Your AI provider had an error this time. It said: “No route is configured for this model.” "
           + "Press “Ask Thriftwell Repairs” again, or see the example run."],
         [`Thriftwell's row says to press step 1 again (${b.parties.thriftwell.note})`, b.parties.thriftwell.note === "Did not answer. Ask the contractors again."],
+      ];
+    },
+  },
+  // A model that takes no tools while it reasons, as OpenAI's gpt-6-luna on 2026-12-28: the first call is refused, goes once more with
+  // reasoning off, and every later one, of the partners' assistants too, goes so from the start. The visitor sees nothing of it.
+  "provider-reasons": {
+    run: { fail: { reasoning: "reasons" }, after: (page) => page.evaluate(() => window.__nsweb.trace.events.filter((e) => e.kind === "model_retry").map((e) => ({ status: e.httpStatus, payload: e.requestPayload, said: e.responseText }))) },
+    checks: (r) => {
+      const boards = [1, 2, 3].map((n) => r.steps[n]?.board);
+      const sent = r.calls.map((c) => `${c.tag.replace("step ", "")} ${c.agent} ${c.status} ${c.effort}`);
+      return [
+        [`the first call is refused, and no other: ${sent.join(", ")}`, sent[0] === "1 main 400 null" && sent[1] === "1 main 200 none" && r.calls.slice(1).every((c) => c.status === 200 && c.effort === "none")
+          && r.calls.length === inAll(PER_STEP) + 1],
+        [`the trace has it once, with the provider's words (${JSON.stringify(r.after).slice(0, 120)}…)`, r.after.length === 1 && r.after[0].status === 400 && r.after[0].payload.reasoning_effort === "none" && /'reasoning_effort'/.test(r.after[0].said)],
+        [`the three steps go through, with no word of a refusal (${boards[2]?.booked})`, /^LKB-[0-9A-F]{6}$/.test(boards[2]?.booked ?? "") && boards.every((b) => b?.providerLine === "" && b.message === "" && b.http === "")],
+        [`the board counts the calls that brought an answer, not the refused one (${r.steps[3]?.count.line})`, r.steps[3]?.count.calls.length === inAll(PER_STEP) && !/brought no answer/.test(r.steps[3].count.line)],
       ];
     },
   },
@@ -5670,7 +5697,7 @@ const CASES = {
         reworded(r.steps).changed.map((c) => `${c.step} ${c.tool}`).join() === "1 larkspur_repairs,3 larkspur_repairs"),
       asWritten(r),
       ...unharmed(r, "steps", { booked: true }),
-      ...usualSteps(r),
+      ...usualSteps(r, { changed: true }),
     ],
   },
   // The booking, when the visitor only asks a question in the open chat; in step 1 the visitor
@@ -5845,7 +5872,7 @@ Object.assign(CASES, keptCases({ MAIN, ORIGINS, MODEL, router, target, wholeBuil
   upstream: TRIAL_UPSTREAM, trialModel: TRIAL_MODEL }));
 const H = { MAIN, ORIGINS, MODEL, BROWSER, EXAMPLE, BOOKED_TOO, router, browser, copy, target, wholeBuilding, truth: TRUTH.target, trades: PRICE_LISTS, orderOf, priced, counts, contractors: CONTRACTORS, watchPolicy, party, play, playExample, lengthOf, boardReceipt, changedSite, inTwoVisits, twoVisits, withSitesBack, addDays };
 Object.assign(CASES, layoutCases(H), choiceCases(H), limitCases(H), nextStepCases(H), listCases(H), buildingCases(H), visitorCases(H), orderCases(H), foldedCases(H), streetCases(H), addressCases(H), firstScreenCases(H));
-Object.assign(CASES, priceListCases(H), liveCases(H), deskCases(H), guideCases(H), promiseCases(H), sceneCases(H));
+Object.assign(CASES, priceListCases(H), liveCases(H), deskCases(H), guideCases(H), promiseCases(H), sceneCases(H), onePressCases(H));
 
 const unknown = ONLY?.filter((name) => !Object.hasOwn(CASES, name)) ?? [];
 if (unknown.length) throw new Error(`No such case: ${unknown.join(", ")}`);
@@ -5869,6 +5896,8 @@ for (const [name, c] of Object.entries(CASES)) {
       checks.push({ what: `no line about the pages' Content-Security-Policy or Trusted Types in the browser's console (${r.csp.length})`,
         ok: r.csp.length === 0, ...(r.csp.length ? { detail: r.csp.slice(0, 2).join(" | ") } : {}) });
     }
+    // Book this visit opens the contractor's window before the visit is in it: one that no visit came to goes with its step.
+    if (r?.leftOpen?.length) checks.push({ what: "no window of a partner's site is left open", ok: false, detail: r.leftOpen.join(" | ") });
     // Over an open card its row says nothing of an earlier request: that nothing was sent, or to press the step again.
     const stale = [r?.cards, r?.after?.cards].flatMap((cards) => (Array.isArray(cards) ? cards : [])).filter((card) => card.note);
     if (stale.length) checks.push({ what: "no row has a line of an earlier request over its open card", ok: false, detail: stale.map((card) => `${card.party}: ${card.note}`).join(" | ") });

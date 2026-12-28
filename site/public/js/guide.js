@@ -34,7 +34,7 @@ export function waitsFor(s, { open = [1, 2, 3] } = {}) {
 // now and then forgets one: the step is pressed for them once more, and needs no new card.
 export function pressOf(s, { mode, auto = false, pressed = new Set(), ready = true, owed = [] }) {
   if (!s.planned || s.running || s.waitingCard || s.asking || s.booked || s.limit === null) return null;
-  if (mode === "live" && (!ready || s.trouble || s.model.state === "needed")) return null;
+  if (mode === "live" && (!ready || s.trouble || s.unsigned || s.model.state === "needed")) return null;
   // Nobody has been asked for this repair: no answer is on the board, and none is missing there.
   const untouched = s.step === 1 && ![s.offers, s.declined, s.refused, s.silent].some((list) => list.length);
   if (untouched && !pressed.has(1)) return 1;

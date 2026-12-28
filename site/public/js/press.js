@@ -15,11 +15,13 @@ const LONGEST_MS = 10_000;
 // A press again, and not one of something else: so soon after the first, and so near to it.
 const AGAIN_MS = 1000;
 const AGAIN_PX = 24;
+const BOOK = '#board [data-step="3"]';
 
 export const Press = {
   pointer: null,          // the id of the pointer that is down on the board; null: no press
   lifted: false,          // it is up again, and its click has not come yet
   waiting: new Map(),     // what to draw after the press, by the part of the board: the last one of each
+  spot: null,             // where the button stood that the pointer has pressed last (Board.clearBook); null for a key
 
   // Whether this has to wait: during a press, draw is kept for its end.
   holds(part, draw) {
@@ -72,21 +74,26 @@ export const Press = {
     // The browser's own click, once every listener of the page has had it.
     page.addEventListener("click", (ev) => { if (ev.isTrusted) this.end(); });
     for (const over of ["pointercancel", "dragstart", "contextmenu", "blur"]) page.addEventListener(over, () => this.end());
-    // A button that has done its work may be gone, and in its place stands a link to another site, or the button of the next scene, such as
-    // Book this visit where Allow was: a press too many on that spot opens nothing and decides nothing.
-    let last = null; // { at, x, y, button, card }; card: it was a button of a card
+    // A button that has done its work may be gone, and in its place stands a link to another site, or Book this visit, whose press is a yes by
+    // itself (Board.allowBooking): a press too many on that spot opens nothing and decides nothing. Nor does one of a key, which has no spot but the
+    // focus, that has gone on to that button: also of a key that is held down.
+    let last = null; // { at, x, y, button, key }
     page.addEventListener("click", (ev) => {
-      if (!ev.isTrusted || !ev.detail) return; // a key has no spot
+      if (!ev.isTrusted) return;
+      const key = !ev.detail;
       const button = ev.target.closest?.("button");
-      const other = button !== last?.button && ev.target.closest?.(last?.card ? 'a[target=_blank], .now-act [data-step="3"]' : "a[target=_blank]");
-      if (last && (ev.timeStamp - last.at >= AGAIN_MS || Math.hypot(ev.clientX - last.x, ev.clientY - last.y) >= AGAIN_PX)) last = null; // a press of something else
+      const other = button !== last?.button && ev.target.closest?.(key ? BOOK : `a[target=_blank], ${BOOK}`);
+      if (last && (ev.timeStamp - last.at >= AGAIN_MS || key !== last.key || Math.hypot(ev.clientX - last.x, ev.clientY - last.y) >= AGAIN_PX)) last = null; // a press of something else
       if (last && other) {
         ev.preventDefault();
         if (!button) return;
         ev.stopImmediatePropagation();
         last.at = ev.timeStamp;
         this.end();
-      } else if (button && onBoard(ev.target)) last = { at: ev.timeStamp, x: ev.clientX, y: ev.clientY, button, card: Boolean(button.closest(".consent, .window-card")) };
+      } else if (button && onBoard(ev.target)) {
+        last = { at: ev.timeStamp, x: ev.clientX, y: ev.clientY, button, key };
+        this.spot = key ? null : button.getBoundingClientRect();
+      }
     }, true);
   },
 };

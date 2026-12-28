@@ -9,10 +9,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildSite } from "../build.mjs";
 
 const OUT = fileURLToPath(new URL("../../dist/test-site-guide/", import.meta.url));
-let leadsOn, pressOf, waitsFor, backWords, countWords, footWords, Journal;
+let leadsOn, pressOf, waitsFor, backWords, countWords, footWords, Journal, sceneOf;
 before(async () => {
   await buildSite({ out: OUT });
   const load = (file) => import(pathToFileURL(path.join(OUT, "public/js", file)).href);
+  ({ sceneOf } = await load("board-words.js"));
   ({ leadsOn, pressOf, waitsFor } = await load("guide.js"));
   ({ backWords, countWords, footWords, Journal } = await load("journal.js"));
 });
@@ -71,6 +72,19 @@ describe("what it presses", () => {
     assert.equal(pressOf(state({ ...nofit, trouble: "used-up" }), { ...live, pressed: new Set([1]), owed: ["thriftwell"] }), null);
     // The recording runs on no model.
     assert.equal(pressOf(state({ live: false, model: { state: "needed" } }), { mode: "recording", ready: false }), 1);
+  });
+
+  test("nothing in a browser that cannot check the signatures: the scene says so from the start, with the recording to press", () => {
+    const stopped = { scene: "stopped", title: "This browser cannot check the partner sites' signatures, so the three steps cannot run in it.", line: "Update the browser, or see the example run.", act: "recording" };
+    // Led through the example, on a repair of the visitor's own, before the assistant is there, with no limit typed, and with no model.
+    for (const more of [{}, { led: false }, { ready: false }, { limit: null, led: false }, { model: { state: "needed" } }]) {
+      const s = state({ unsigned: true, ...more });
+      assert.deepEqual(sceneOf(s), stopped, JSON.stringify(more));
+      for (const pressed of [new Set(), new Set([1])]) assert.equal(pressOf(s, { mode: "live", pressed }), null);
+      assert.equal(waitsFor(s), "");
+    }
+    // The recording plays in such a browser too: its answers are of the day it was made.
+    assert.equal(sceneOf(state({ live: false, unsigned: false })).scene, "prep");
   });
 
   test("in a live run nothing else, in any state of the board; nor in a recording that the visitor goes through", () => {

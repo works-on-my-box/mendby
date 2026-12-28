@@ -2,7 +2,8 @@
 // Changed by agentic-web. See README.md in this folder for what changed.
 // Changed again in this repository, on top of the file of its commit 287d599: an error the provider
 // sends inside the stream of an HTTP 200 is its refusal, and an answer cut off at its length limit
-// is no answer; and a call to Otari names its conversation, when the page gives it a name.
+// is no answer; a call to Otari names its conversation, when the page gives it a name; and a call
+// that the provider refuses for the model's own reasoning is sent once more with reasoning off.
 
 import { assertModelForRouter, normalizeModelName } from "./model.js";
 import { ProviderError } from "./provider-error.js";
@@ -16,6 +17,25 @@ function hostOf(url) {
 // visitor's traces, and a call with no name as a session of its own. Other providers do not get the header: a
 // browser asks a provider first whether a page may send it, and one that does not know it refuses the call.
 const OTARI_HOSTS = new Set(["api.otari.ai", "eu.api.otari.ai"]);
+
+// Some models reason before they answer unless the call says not to, and take no tools with that: OpenAI refuses such
+// a call with HTTP 400 and names the parameter. The models, each with its provider's address, that have refused one so:
+// their calls say not to reason. Learned from the refusal, and kept until the browser tab is closed.
+const NO_REASONING_ITEM = "nsweb-no-reasoning";
+const noReasoning = new Set();
+try {
+  for (const one of JSON.parse(sessionStorage.getItem(NO_REASONING_ITEM)) || []) noReasoning.add(one);
+} catch { /* no storage here: it is known until the page is loaded again */ }
+
+function learnNoReasoning(one) {
+  noReasoning.add(one);
+  try { sessionStorage.setItem(NO_REASONING_ITEM, JSON.stringify([...noReasoning])); } catch {}
+}
+
+function refusesReasoning(status, text) {
+  if (status !== 400) return false;
+  try { return JSON.parse(text).error.param === "reasoning_effort"; } catch { return false; }
+}
 
 export function isMockResponse(configuredMock, routeKind, model) {
   return !!configuredMock || routeKind === "mock" || /neuro-san-mock/.test(model || "");
@@ -107,6 +127,8 @@ export class LlmClient {
       body.tools = tools;
       body.tool_choice = "auto";
     }
+    const modelThere = `${this.baseUrl} ${model}`;
+    if (noReasoning.has(modelThere)) body.reasoning_effort = "none";
 
     try {
       if (this.baseUrl === "browser://mock") {
@@ -136,14 +158,31 @@ export class LlmClient {
       if (hostOf(this.baseUrl) === "api.anthropic.com") {
         headers["anthropic-dangerous-direct-browser-access"] = "true";
       }
-      const resp = await fetch(`${this.baseUrl}/chat/completions`, {
+      const send = () => fetch(`${this.baseUrl}/chat/completions`, {
         method: "POST",
         headers,
         body: JSON.stringify(body),
         signal,
       });
+      const refusalOf = (reply) => (reply.ok ? "" : reply.text().catch(() => ""));
+      let resp = await send();
+      let txt = await refusalOf(resp);
+      // Once: a refusal of the call with reasoning off is the visitor's to read.
+      if (!body.reasoning_effort && refusesReasoning(resp.status, txt)) {
+        learnNoReasoning(modelThere);
+        body.reasoning_effort = "none";
+        this.trace?.note("model_retry", {
+          parent: span,
+          origin,
+          model,
+          httpStatus: resp.status,
+          responseText: ProviderHttpError.fromReply(resp.status, txt, this.baseUrl, this.apiKey).body,
+          requestPayload: { reasoning_effort: body.reasoning_effort },
+        });
+        resp = await send();
+        txt = await refusalOf(resp);
+      }
       if (!resp.ok) {
-        const txt = await resp.text().catch(() => "");
         // A publisher-funded router's plain-text refusal (its free allowance is used
         // up, say) is written for the visitor, so show it as it is. The trace keeps the
         // status, and an empty body falls back to the usual message.

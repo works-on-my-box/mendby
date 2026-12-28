@@ -105,6 +105,10 @@ export const OTARI_OTHER_REGION = otari("This API key belongs to eu.api.otari.ai
 // account with no money left, which OpenAI answers with HTTP 429 and Anthropic with HTTP 400.
 export const OPENAI_NO_QUOTA = JSON.stringify({ error: { message: "You exceeded your current quota, please check your plan and billing details.", type: "insufficient_quota", param: null, code: "insufficient_quota" } });
 export const ANTHROPIC_NO_CREDIT = JSON.stringify({ error: { message: "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.", type: "invalid_request_error", param: null } });
+// As OpenAI sent it on 2026-12-28 for gpt-6-luna, HTTP 400: the model reasons before it answers unless the call says not
+// to, and its Chat Completions take no tools with that. The runtime sends the call once more, with reasoning off.
+export const OPENAI_REASONS = JSON.stringify({ error: { message: "On this model, function tools conflict with the default 'reasoning_effort' in Chat Completions. To disable reasoning in Chat, set 'reasoning_effort' to 'none'. For reasoning across tool turns, check whether /v1/responses supports your model and settings.",
+  type: "invalid_request_error", param: "reasoning_effort", code: null } }, null, 2);
 
 // The first piece of an answer that breaks off after it: the start of a call of a tool, or of words.
 const piece = (delta) => `data: ${JSON.stringify({ id: "begun", object: "chat.completion.chunk", choices: [{ index: 0, delta: { role: "assistant", ...delta }, finish_reason: null }] })}\n\n`;

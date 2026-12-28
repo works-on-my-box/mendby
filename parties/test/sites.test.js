@@ -285,7 +285,7 @@ test("a contractor's window has every module it loads, and names a place in a bu
   for (const site of Object.values(sites).filter((s) => s.role === "contractor")) {
     const { text } = await fetchText(site, "/bridge/visit-window.js");
     const modules = [...text.matchAll(/ from "\.\.(\/js\/[\w-]+\.js)"/g)].map((m) => m[1]);
-    assert.deepEqual(modules.sort(), ["/js/offers.js", "/js/place.js", "/js/when.js"]);
+    assert.deepEqual(modules.sort(), ["/js/offers.js", "/js/place.js", "/js/way-back.js", "/js/when.js"]);
     for (const file of modules) assert.equal((await fetchText(site, file)).response.status, 200, `${site.id} ${file}`);
     assert.equal((await fetchText(site, "/js/place.js")).text, await readFile(new URL("../../site/public/js/place.js", import.meta.url), "utf8"));
   }

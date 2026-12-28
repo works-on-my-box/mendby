@@ -1886,7 +1886,7 @@ test("the consent card says what a partner gets only for the exact request the c
   // What it says goes with the request is what the code sends (bookingArgs): the address, the place in the building,
   // the text, and the tenant's signature, which stands under all its answers at once.
   const goes = (place, answers) => [`Gets: your address, ${place}the city's number and text of the violation, the visit time${answers}.`,
-    "Does not get: your limit, the other offers.", "You confirm and type your contact details in its own window."];
+    "Does not get: your limit, the other offers.", "You confirm the visit in its own window."];
   assert.deepEqual(w3.gets, goes("apartment 11E, ", ", the tenant's signed answers"));
   assert.equal(w3.leaves, "your address, apartment 11E, the city's number and text, the visit time, the tenant's signed answers");
   const card = async (apartment, times = 99) => {

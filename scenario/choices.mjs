@@ -40,9 +40,10 @@ const look = async (page) => {
     const text = (selector) => document.querySelector(selector)?.innerText ?? "";
     const box = (selector) => document.querySelector(selector)?.getBoundingClientRect();
     // The words in sight; of the board without the folded lines on the systems, which a case opens, and without what stands beside it on the
-    // working screen, the city's order, the card that waits and the list of what has left the page.
+    // working screen, the city's order, the card that waits and the list of what has left the page, and without a card's words under Book this
+    // visit (book-gets in one-press.mjs).
     const all = (el) => (el?.checkVisibility() ? el.innerText.match(/\S+/g) ?? [] : []).length;
-    const count = (el) => ["#dock", "#journal", "#notice"].reduce((n, beside) => n - all(el.querySelector(beside)), all(el));
+    const count = (el) => ["#dock", "#journal", "#notice", "#book-gets"].reduce((n, beside) => n - all(el.querySelector(beside)), all(el));
     const board = document.querySelector("#board");
     const result = box("#board-result");
     // How the contractors' assistants read the order is in the fold under the sheets: a line for each of them, and the calls.

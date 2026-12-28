@@ -1085,6 +1085,20 @@ export class Repair {
     return this.offered(solve({ ...this.deal(this.answers, { limit: this.ownerLimit }), asOf: this.receipt.receipt.asOf }).decision);
   }
 
+  // What a tenant's note has changed. windows: the times that were answered by it. The visit that the code would have picked had the
+  // answer to each of them been yes, for a visit of any length, next to the one that is picked: { was, picked, no, first }, both as
+  // offered() gives them; no: the note says no to that time, else its yes was for shorter visits only; first: no offer on the board has an
+  // earlier time. Null when the two are the same, with no visit picked, and once the owner has taken another offer.
+  movedBy(windows) {
+    if (!this.receipt || this.taken) return null;
+    const { asOf, decision } = this.receipt.receipt;
+    const said = { ...this.said?.answers, ...this.answers };
+    const { decision: open } = solve({ ...this.deal({ ...said, ...Object.fromEntries(windows.map((window) => [window, "yes"])) }, { maxHours: null }), asOf });
+    if (!windows.includes(open?.window) || (open.offer === decision.offer && open.window === decision.window)) return null;
+    const first = ![...this.offers.values()].some((o) => o.windows.some((window) => window >= asOf && window < open.window));
+    return { was: this.offered(open), picked: this.offered(decision), no: said[open.window] === "no", first };
+  }
+
   // A visit the solver names, with what the board says of its offer.
   offered({ party, offer, window, usd }) {
     const { hours, finishDays } = this.offers.get(party);

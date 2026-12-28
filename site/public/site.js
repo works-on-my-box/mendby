@@ -63,7 +63,8 @@ async function start() {
         if (Board.chatStarting) {
           const sent = added.some(node => node.matches(".ns-msg.user"));
           const refused = added.some(node => node.matches(".ns-msg.bot") && node.textContent.startsWith("⚠"));
-          if (sent || refused || warned) Board.chatStartFinished(sent);
+          // Of the catalog's refusal nothing but that warning says a word, in a folded panel: the board says it too.
+          if (sent || refused || warned) Board.chatStartFinished(sent, warned && /is not published/.test(modelHint.textContent) ? { kind: "model", step: Board.turnStep } : null);
         }
         if (Board.applyingProvider && warned) {
           Board.applyingProvider = false;

@@ -384,9 +384,7 @@ export function keptCases(h) {
     });
     out.after = await loaded(page);
     out.follows = await page.evaluate(() => ({ selected: document.querySelector("[data-violation][data-selected]")?.dataset.violation ?? null, cost: document.querySelector("#board-cost:not([hidden])")?.textContent ?? "" }));
-    await press(page, 3);
-    await answer(page, "larkspur");
-    await page.click("[data-open-window]", { timeout: 20_000 });
+    await press(page, 3); // it opens the contractor's window, and the visitor books there
     await page.waitForFunction(() => document.querySelector("#board").dataset.booked, null, { timeout: 30_000 }).catch(() => {});
     await ended(page);
     out.booked = await look(page);
@@ -432,7 +430,7 @@ export function keptCases(h) {
           [`Delete setup, and the page is on the trial model again: the same booking, signed, and the same receipt (${three.after.booked})`, three.after.key === "trial" && same(three.before, three.after)
             && three.after.message === BACK && /\bsigned by its site\b/i.test(three.after.result) && three.after.check.includes("&booking=") && onlyKeys(three.after, ALL)],
           [`the list has the booked visit in the button's place (${three.after.inList})`, three.after.inList === `Visit booked (sample) · ${three.after.booked} · Open`],
-          [`each step was sent once, and no step was run again (${r.cards.map((c) => c.party).join(", ")})`, r.cards.map((c) => c.party).sort().join() === [...ALL, "larkspur", "window prompt"].sort().join()],
+          [`each step was sent once, and no step was run again (${r.cards.map((c) => c.party).join(", ")})`, r.cards.map((c) => c.party).sort().join() === [...ALL].sort().join()],
         ];
       },
     },
@@ -470,11 +468,7 @@ export function keptCases(h) {
     "kept-window-open": {
       custom: () => {
         const seen = {};
-        const toWindow = async (page) => {
-          await press(page, 3);
-          await answer(page, "larkspur");
-          await page.click("[data-open-window]", { timeout: 20_000 });
-        };
+        const toWindow = (page) => press(page, 3);
         return h.play("kept-window-open", { steps: [1, 2], inWindow: async (page) => {
           if (seen.after) return;
           seen.before = await look(page);
@@ -591,10 +585,11 @@ export function keptCases(h) {
               const inSight = (el) => { const { top, bottom } = el.getBoundingClientRect(); return top >= -1 && bottom <= innerHeight + 1; };
               const next = [...document.querySelectorAll("#board [data-step]")].find((b) => !b.disabled && b.dataset.step === document.querySelector("#board").dataset.next);
               // Where the line, the visit and its button, with the 12 px that are kept under it (scroll-margin), are higher than the window, as in
-              // Firefox by a few pixels, the button is what is in sight.
+              // Firefox by a few pixels, the button is what is in sight. Under Book this visit stands what its press lets out: that is with the button.
               const line = document.querySelector("#board-message");
-              const [top, bottom] = [line.getBoundingClientRect().top, next.getBoundingClientRect().bottom].map(Math.round);
-              return { line: inSight(line) || bottom + 12 - top > innerHeight, step: inSight(next), next: next.dataset.step, at: `${top}–${bottom} of ${innerHeight}` };
+              const last = next.dataset.step === "3" ? document.querySelector("#book-gets") : next;
+              const [top, bottom] = [line.getBoundingClientRect().top, last.getBoundingClientRect().bottom].map(Math.round);
+              return { line: inSight(line) || bottom + 12 - top > innerHeight, step: inSight(next) && inSight(last), next: next.dataset.step, at: `${top}–${bottom} of ${innerHeight}` };
             }) };
           }
         }

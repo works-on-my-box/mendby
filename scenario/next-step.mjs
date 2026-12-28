@@ -34,19 +34,24 @@ const ended = async (page) => {
 };
 // Presses a step in the moment it can be pressed, as somebody does whose finger is on it already. Resolves to whether a message ran then;
 // a step that can never be pressed ends the case, and not only this line of it.
-const atOnce = (page, n) => page.evaluate((step) => new Promise((done, fail) => {
-  setTimeout(() => fail(new Error(`step ${step} could not be pressed in 40 seconds`)), 40_000);
-  const button = document.querySelector(`#board [data-step="${step}"]`);
-  const press = () => {
-    if (button.disabled) return false;
-    done(document.querySelector(".ns-inputbar").dataset.turnActive === "true");
-    button.click();
-    return true;
-  };
-  if (press()) return;
-  const watch = new MutationObserver(() => { if (press()) watch.disconnect(); });
-  watch.observe(button, { attributes: true, attributeFilter: ["disabled"] });
-}), n);
+// It is kept in the page's own window: a promise that evaluate() waits for is dropped, with what would keep it, when the machine is busy.
+const atOnce = async (page, n) => {
+  await page.evaluate((step) => {
+    window.atOnce = { ...window.atOnce, [step]: null };
+    const press = () => {
+      const button = document.querySelector(`#board [data-step="${step}"]`);
+      if (!button || button.disabled) return false;
+      window.atOnce[step] = { running: document.querySelector(".ns-inputbar").dataset.turnActive === "true" };
+      button.click();
+      return true;
+    };
+    if (press()) return;
+    const watch = new MutationObserver(() => { if (!window.atOnce[step] && press()) watch.disconnect(); });
+    watch.observe(document.querySelector("#board"), { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled"] });
+  }, n);
+  await page.waitForFunction((step) => window.atOnce[step], n, { timeout: 40_000 });
+  return page.evaluate((step) => window.atOnce[step].running, n);
+};
 
 export function nextStepCases(h) {
   const { ORIGINS, BROWSER, EXAMPLE, router, target, wholeBuilding, contractors } = h;
@@ -160,13 +165,15 @@ export function nextStepCases(h) {
       await again(2, "the tenant's page");
       await answer(page, "allow", how);
       const picked = await ended(page);
+      // The press of step 3 is a yes to the site's own request: a card to decline comes when the assistant has changed it.
+      await router.control({ scenario: "changed-word", tailMs: TAIL_MS });
       await press(3);
       const party = await answer(page, "decline", how);
       await again(3, party);
       const second = await answer(page, "decline", how);
       await again(3, `${second} once more`);
       const third = await answer(page, "allow", how);
-      await openWindow(page);
+      if (how.touch) await openWindow(page); // on a computer that Allow opens it
       const end = await ended(page);
       return [...out,
         [`booked at the end (${end.booked}) with the contractor asked each time (${[party, second, third]}), on the receipt of step 2`, BOOKED.test(end.booked) && end.receipt === picked.receipt && party === second && second === third],
@@ -175,23 +182,25 @@ export function nextStepCases(h) {
     });
   }
 
-  // Two presses of a step for one, before its card and on it, with no Decline: one message, one card, one booking.
+  // Two presses of a step for one, before its card and on it, with no Decline: one message, one card, one booking; of step 3, whose press is the
+  // yes, no card and one window.
   cases["next-twice"] = made(async (open) => {
     const { context, page } = await open(target);
     const sent = asked(context);
+    let windows = 0;
+    context.on("page", () => { windows += 1; });
     await router.control({ tailMs: TAIL_MS, slow: { "Repairs website": 500, "yes or no": 500 } });
     const lines = [];
     const cards = [];
     for (const n of [1, 2, 3]) {
       await button(page, n).dblclick();
-      await page.locator(CARD).first().waitFor({ timeout: 12_000 });
+      if (n < 3) await page.locator(CARD).first().waitFor({ timeout: 12_000 });
       // The button of a step that runs is not in sight: a press on it by a script or an extension of the browser.
       const press = () => button(page, n).evaluate((b) => b.click());
       await press();
       await page.waitForTimeout(100);
       lines.push(await look(page));
-      cards.push(await answer(page, n === 1 ? "all" : "allow"));
-      if (n === 3) await openWindow(page);
+      if (n < 3) cards.push(await answer(page, n === 1 ? "all" : "allow"));
       // Once more while its answers are waited for; step 1 can always be pressed.
       if (n === 1) await press();
       lines.push(await look(page));
@@ -200,7 +209,7 @@ export function nextStepCases(h) {
     const end = await look(page);
     return [
       [`no line and no pressed button for a second press (${lines.map((s) => s.pressed.length)})`, lines.every(waitsNot)],
-      [`one message for each step (${end.sent}), a card for each (${cards})`, end.sent.join() === "1,2,3" && cards[0] === contractors[0] && cards[1] === "tenant-door" && contractors.includes(cards[2]) && !end.cards.length],
+      [`one message for each step (${end.sent}), a card for the first two (${cards}), a window for the last (${windows})`, end.sent.join() === "1,2,3" && cards.join() === `${contractors[0]},tenant-door` && windows === 1 && !end.cards.length],
       [`each site asked once: ${JSON.stringify(sent)}; one booking (${end.booked})`, Object.keys(sent).filter((k) => / (offer|answer|book)$/.test(k)).length === contractors.length + 2 && Object.values(sent).every((n) => n === 1) && BOOKED.test(end.booked)],
     ];
   });
@@ -209,7 +218,9 @@ export function nextStepCases(h) {
   // nobody is answered for the visitor (a no to the tenant's page least of all), and the card is whole in the window.
   for (const [name, device, live] of [["1366", { width: 1366, height: 768 }, true], ["390", phone, true], ["example", phone, false]]) {
     cases[`next-same-spot-${name}`] = made(async (open) => {
-      const { page } = await open(live ? target : null, { ...device, ...(live ? {} : { routes: alone }) });
+      const { context, page } = await open(live ? target : null, { ...device, ...(live ? {} : { routes: alone }) });
+      let windows = 0;
+      context.on("page", () => { windows += 1; });
       if (!live) {
         await page.evaluate(() => { location.hash = "#recorded-run"; });
         await page.waitForSelector("#recorded-run:not([hidden])");
@@ -228,6 +239,16 @@ export function nextStepCases(h) {
         const box = await button(page, n).boundingBox();
         const at = { x: Math.round(box.x + Math.min(box.width / 2, 90)), y: Math.round(box.y + box.height / 2) };
         await press(at);
+        if (n === 3) {
+          // Its press is the yes, and there is no card: on a computer one window, on a phone the card that opens it, which nothing of the three presses opens.
+          for (const ms of [60, 700]) { await page.waitForTimeout(ms); await press(at); }
+          await page.waitForTimeout(200);
+          const cards = (await state()).cards;
+          out.push([`step 3 pressed three times on one spot: no card to answer (${cards || "none"}), and ${windows} window${windows === 1 ? "" : "s"}`, !cards && windows === (live && !device.device ? 1 : 0)]);
+          if (live && device.device) await openWindow(page);
+          await idle(page);
+          break;
+        }
         await page.locator(CARD).first().waitFor({ timeout: 12_000 });
         const card = await state();
         const under = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("button, a, summary")?.textContent.trim().slice(0, 30) ?? "", at);
@@ -239,7 +260,6 @@ export function nextStepCases(h) {
         out.push([`step ${n} pressed three times on one spot, where nothing of the card is ("${under}"): the card of ${after.cards} waits for its answer`, card.cards !== "" && after.cards === card.cards && after.asked === card.asked && (under === "" || under.startsWith(`${n} · `))],
           [`step ${n}: the card is whole in the window`, after.whole]);
         await answer(page, n === 1 ? "all" : "allow");
-        if (n === 3 && live) await openWindow(page);
         await idle(page);
       }
       const { booked } = await look(page);
@@ -307,7 +327,8 @@ export function nextStepCases(h) {
       await idle(page);
     }
     const before = await look(page);
-    await router.control({ tailMs: TAIL_MS });
+    // The assistant changes the request: only then step 3 has a card, on which the visitor can say no.
+    await router.control({ scenario: "changed-word", tailMs: TAIL_MS });
     await button(page, 3).click();
     const first = await answer(page, "decline");
     await button(page, 3).click();

@@ -86,3 +86,44 @@ test("a press outside the board, on a form field, with another button or another
     assert.equal(drawn, 1);
   }
 });
+
+// A press too many: Book this visit is a yes by itself (board.js), and it may come to where another button has just been pressed.
+test("Book this visit is not pressed by the press before it: not on its spot, nor by a key, for a second; a link to another site neither", () => {
+  // Clicks as the browser sends them, which no script can: a page of listeners that takes them as they are.
+  const listeners = [];
+  const press = Object.assign(Object.create(Press), { pointer: null, lifted: false, waiting: new Map() });
+  press.watch({ addEventListener: (type, listener, capture = false) => { if (type === "click" && capture) listeners.push(listener); } });
+  const button = (step = "") => {
+    const self = { getBoundingClientRect: () => ({ top: 70, bottom: 126 }), closest:(what) => (what === "button" || what.startsWith("#board, ") || (step === "3" && what.endsWith('#board [data-step="3"]')) ? self : null) };
+    return self;
+  };
+  const link = { closest: (what) => (what.startsWith("a[target=_blank]") ? link : null) };
+  let at = 0;
+  // Resolves to whether the click went on to the page. spot: of the pointer; null for a key.
+  const click = (target, after, spot = [100, 100]) => {
+    let stopped = false;
+    at += after;
+    for (const listener of listeners) listener({ isTrusted: true, detail: spot ? 1 : 0, clientX: spot?.[0] ?? 0, clientY: spot?.[1] ?? 0, timeStamp: at, target, preventDefault() { stopped = true; }, stopImmediatePropagation() { stopped = true; } });
+    return !stopped;
+  };
+  const [limit, allow, book] = [button(), button(), button("3")];
+  for (const before of [limit, allow]) {
+    assert.ok(click(before, 5000));
+    assert.equal(click(book, 300), false, "the second press of a double click");
+    assert.equal(click(book, 900), false, "one more, less than a second after the last");
+    assert.ok(click(book, 1000), "a press of its own");
+    assert.ok(click(before, 5000));
+    assert.ok(click(book, 300, [100, 130]), "at another place it is meant");
+  }
+  assert.ok(click(limit, 5000, null));
+  assert.equal(click(book, 550, null), false, "a key held down, once the focus has come to that button");
+  assert.equal(click(book, 30, null), false);
+  assert.ok(click(book, 1000, null));
+  assert.ok(click(limit, 5000, null));
+  assert.ok(click(book, 300), "a pointer after a key");
+  assert.ok(click(book, 5000));
+  assert.ok(click(book, 200), "pressed twice: the board takes it for one");
+  assert.ok(click(limit, 5000));
+  assert.equal(click(link, 300), false);
+  assert.ok(click(link, 2000));
+});

@@ -31,17 +31,18 @@ export function deskCases(h) {
   const cases = {};
 
   // What is told on the way of the three steps, live or not: every request has its answer under the same id, and says what its card says.
-  const way = (list, { live, booker }) => {
+  // times: how many the tenant's page is asked about.
+  const way = (list, { live, booker, times = 3 }) => {
     const sent = list.filter((e) => e.name === "board-sent");
     const back = list.filter((e) => e.name === "board-back");
     const apartment = recorded.apartment;
-    const says = [...Array(3).fill("the order, Bronx, the deadline"), "3 visit times, the contractors' signed lists", `your address, apartment ${apartment}, the city's number and text, the visit time, the tenant's signed answers`];
+    const says = [...Array(3).fill("the order, Bronx, the deadline"), `${times} visit times, the contractors' signed lists`, `your address, apartment ${apartment}, the city's number and text, the visit time, the tenant's signed answers`];
     return [
       [`a request to each site, in the words of its card: ${short(sent)}`, sent.map((e) => e.party).join() === [...PARTNERS, booker].join() && sent.every((e, i) => e.says === says[i] && !e.tells.length) && sent.map((e) => e.step).join() === "1,1,1,2,3"],
       [`live: ${live} on every one`, list.every((e) => e.live === live) && new Set(sent.map((e) => e.id)).size === sent.length],
       [`and its answer, each once: ${short(back)}`, back.length === 5 && sent.every((e) => back.filter((b) => b.id === e.id && b.party === e.party && b.step === e.step).length === 1)
         && back.slice(0, 3).every((b) => (b.party === "thriftwell" ? b.kind === "declined" && b.usd === null && !b.signed : b.kind === "offer" && b.usd > 0 && b.signed))
-        && back[3].kind === "answers" && back[3].answers.length === 3 && back[3].answers.every((a) => a === "yes" || a === "no") && back[3].signed && back[4].kind === "booked" && /^[A-Z]{3}-[0-9A-F]{6}$/.test(back[4].code)],
+        && back[3].kind === "answers" && back[3].answers.length === times && back[3].answers.every((a) => a === "yes" || a === "no") && back[3].signed && back[4].kind === "booked" && /^[A-Z]{3}-[0-9A-F]{6}$/.test(back[4].code)],
       [`seconds: ${back.map((b) => b.seconds)}`, back.every((b) => (live ? b.seconds >= 0 && b.seconds < 60 : b.seconds === null))],
     ];
   };
@@ -97,7 +98,7 @@ export function deskCases(h) {
     const list = await told(page);
     const booked = await state(page);
     return [
-      ...way(list, { live: false, booker: EXAMPLE.window.partner }),
+      ...way(list, { live: false, booker: EXAMPLE.window.partner, times: EXAMPLE.steps[1].answers[0].text.match(/=(?:yes|no)\b/g).length }),
       [`the state says that it is no live run: ${JSON.stringify([fresh.live, fresh.step, fresh.limit, booked.live, booked.booked])}`, fresh.live === false && fresh.step === 1 && fresh.limit === usd && booked.live === false && booked.booked.code === EXAMPLE.window.reference],
     ];
   });
@@ -120,7 +121,7 @@ export function deskCases(h) {
     await idle(page);
     const chat = (await told(page)).slice(-2);
     return [
-      [`no window: ${JSON.stringify(three)}`, three[0].name === "board-sent" && three[0].step === 3 && three[1].id === three[0].id && three[1].kind === "failed" && three[1].opened === false && three[1].says === "the visit time, the offer's number, the receipt's hash" && three[1].why === "Not booked: the contractor's window was not opened. Press “Book this visit” again." && note.includes(three[1].why)],
+      [`no window: ${JSON.stringify(three)}`, three[0].name === "board-sent" && three[0].step === 3 && three[1].id === three[0].id && three[1].kind === "failed" && three[1].opened === false && three[1].says === "the visit time, the offer's number, the receipt's hash" && three[1].why === "Not booked: no visit came to the contractor's window. Press “Book this visit” again." && note.includes(three[1].why)],
       [`the chat: ${JSON.stringify(chat)}`, chat[0].step === null && chat[0].says.startsWith("“") && chat[0].says.includes("$400") && chat[0].tells.join() === "This message tells them your limit ($400)." && chat[1].id === chat[0].id && chat[1].kind === "chat" && !chat[1].signed],
     ];
   });
@@ -182,7 +183,7 @@ export function deskCases(h) {
         [`not one request to a partner's site before the first Allow (${early.length}), and none to the one declined (${declined.length})`, !early.length && !declined.length],
         [`Decline from there, and the next card: ${second.party}, ${JSON.stringify(one.took)}`, second.party === "tamarack" && second.dock && one.took.larkspur === "" && /^answered in \d+\.\d s · signed$/.test(one.took.tamarack) && /^answered in \d+\.\d s$/.test(one.took.thriftwell)],
         [`nothing is left there once it is answered: ${one.dock}`, one.dock === 0],
-        [`the tenant's card, the contractor's and its window: ${cards.map((c) => `${c.party} ${c.kind} ${c.dock}`).join(", ")}`, cards.map((c) => `${c.party} ${c.kind}`).join() === "tenant-door card,tamarack card,tamarack window" && cards.every((c) => c.dock && c.focused)],
+        [`the tenant's card, and on a phone the one that opens the contractor's window: ${cards.map((c) => `${c.party} ${c.kind} ${c.dock}`).join(", ")}`, cards.map((c) => `${c.party} ${c.kind}`).join() === (width < 700 ? "tenant-door card,tamarack window" : "tenant-door card") && cards.every((c) => c.dock && c.focused)],
         [`not booked before the window: the board with a visit picked says ${/visit picked/i.exec(picked.words)?.[0]}`, /Visit picked/.test(picked.words) && !/\bbooked\b/i.test(picked.words.replace(/not booked/gi, "")) && /\bTMB-[0-9A-F]{6}\b/.test(booked.words) && /^Booked\b/m.test(booked.words)],
         [`told: ${short(list)}`, list.filter((e) => e.name === "board-sent").map((e) => e.party).join() === "tamarack,thriftwell,tenant-door,tamarack"],
         [`no sideways scroll (${[one, picked, booked].map((s) => s.sideways)})`, [one, picked, booked].every((s) => s.sideways <= 0)],
@@ -215,7 +216,7 @@ export function deskCases(h) {
       return [
         [`the card in the place of the decision, with the line on the recording: ${JSON.stringify(first)}`, first.dock && first.focus && first.inSight && first.text.includes(" Exact message Recording: pressing Allow sends nothing. Allow all 3 ")],
         [`under each answer, the day of the recording: ${JSON.stringify(one.took)}`, one.took.larkspur === `recorded ${THAT_DAY} · signed` && one.took.tamarack === `recorded ${THAT_DAY} · signed` && one.took.thriftwell === `recorded ${THAT_DAY}`],
-        [`the later cards there too: ${[...two.cards, ...three.cards].map((c) => `${c.party} ${c.kind} ${c.dock}`).join(", ")}`, [...two.cards, ...three.cards].length === 2 && [...two.cards, ...three.cards].every((c) => c.dock)],
+        [`the tenant's card there too, and none after Book this visit: ${[...two.cards, ...three.cards].map((c) => `${c.party} ${c.kind} ${c.dock}`).join(", ")}`, two.cards.length === 1 && two.cards[0].dock && !three.cards.length],
         [`and the contractor's window of the recorded run: ${booked.window.slice(0, 90)}`, /own window opens here/.test(booked.window) && booked.window.includes(EXAMPLE.window.reference) && booked.words.includes(`${EXAMPLE.window.reference} · example`)],
         [`no request to a partner's site or to a model (${hosts.length}, ${models.length})`, !hosts.length && !models.length],
         [`no sideways scroll (${[one, booked].map((s) => s.sideways)})`, [one, booked].every((s) => s.sideways <= 0)],
@@ -240,7 +241,7 @@ export function deskCases(h) {
     await recordingOpen(page);
     await page.waitForTimeout(300);
     const waits = [];
-    for (const n of [1, 2, 3]) {
+    for (const n of [1, 2]) {
       if (n === 2) { await raiseLimit(page); await idle(page); }
       const at = Date.now();
       await page.click(`[data-step="${n}"]`);
@@ -251,14 +252,19 @@ export function deskCases(h) {
       waits.push({ n, pressed, ms: Date.now() - at });
       await idle(page);
     }
+    // Step 3 has no card there either: its press is the yes, and the window that the recorded run had comes at once.
+    await page.click('[data-step="3"]');
+    await page.waitForSelector("#dock .example-window", { timeout: 2000 });
+    const card = await page.locator("#board .consent").count();
+    await idle(page);
     const booked = await state(page);
     await page.evaluate(async () => (await import("/js/example.js")).Example.exit());
     await idle(page);
     const left = await page.evaluate(async () => (await import("/js/example.js")).Example.auto);
     return [
       [`a live card waits for the visitor: ${JSON.stringify(live)}`, live.card && live.pressed === 0 && !toldLive.length],
-      [`the recording's cards are pressed by themselves: ${JSON.stringify(waits)}`, waits.map((w) => w.pressed).join() === "all,allow,allow" && waits.every((w) => w.ms >= 2400 && w.ms < 4500)],
-      [`to the booking: ${JSON.stringify(booked.booked)}`, booked.booked?.code === EXAMPLE.window.reference],
+      [`the recording's cards are pressed by themselves: ${JSON.stringify(waits)}`, waits.map((w) => w.pressed).join() === "all,allow" && waits.every((w) => w.ms >= 2400 && w.ms < 4500)],
+      [`to the booking, with no card of step 3 (${card}): ${JSON.stringify(booked.booked)}`, !card && booked.booked?.code === EXAMPLE.window.reference],
       ["and Exit ends that", left === false],
     ];
   });
@@ -297,6 +303,69 @@ export function deskCases(h) {
       [`on a repair of the visitor's own the line alone: ${JSON.stringify(mine)}`, mine.buttons === 0 && mine.text !== ""],
     ];
   }, { site: "trial" });
+  // A browser with no Ed25519, such as Chrome 97 on an old phone: no answer could be taken in it, so nothing is prepared and nothing goes out. The
+  // main button of the first screen brings the reason in the place where the run would begin, in sight without a scroll, and the recording at one
+  // press; so does a repair of the visitor's own.
+  cases["no-signatures"] = made(async (open) => {
+    const init = [() => {
+      if (!crypto.subtle) return; // about:blank
+      const real = crypto.subtle.importKey.bind(crypto.subtle);
+      crypto.subtle.importKey = (format, key, algorithm, ...rest) => ((algorithm?.name ?? algorithm) === "Ed25519" ? Promise.reject(new DOMException("Unrecognized name.", "NotSupportedError")) : real(format, key, algorithm, ...rest));
+    }, null];
+    const SAYS = "This browser cannot check the partner sites' signatures, so the three steps cannot run in it. Update the browser, or see the example run.";
+    const now = (page) => page.evaluate(() => {
+      const el = document.querySelector("#now");
+      const { top, bottom } = el.getBoundingClientRect();
+      const shown = (selector) => [...document.querySelectorAll(selector)].filter((x) => x.checkVisibility());
+      return { said: `${el.querySelector(".now-title").textContent} ${el.querySelector(".now-line").textContent}`, buttons: shown("#board button").map((x) => x.textContent), inSight: el.checkVisibility() && top >= 0 && bottom <= innerHeight, message: document.querySelector("#board-message").textContent,
+        moves: getComputedStyle(el, "::before").animationName, run: document.body.dataset.run ?? "", way: shown("#board-sub a").length, wide: document.documentElement.scrollWidth - innerWidth };
+    });
+    const out = [];
+    const routes = (context) => context.on("request", (q) => { if (/^https?:/.test(q.url()) && (!q.url().startsWith(`${h.MAIN}/`) || q.url().includes("/chat/completions"))) out.push(q.url()); });
+    const checks = [];
+    for (const [width, height] of [[1280, 800], [360, 568]]) {
+      const { page } = await open(null, { own: false, width, height, init, routes });
+      await page.click("#run-order");
+      await page.waitForSelector("#now:not([hidden])");
+      const first = await now(page);
+      await page.waitForTimeout(1500);
+      const later = await now(page);
+      await shot(page, `no-signatures-${width}`);
+      await page.click("#now button");
+      await page.waitForFunction(() => document.body.dataset.example === "on", null, { timeout: 15_000 });
+      await page.waitForSelector("#board .consent", { timeout: 15_000 });
+      const recording = await state(page);
+      const mine = await open(on, { own: false, width, height, init, routes });
+      await mine.page.waitForSelector("#now:not([hidden])");
+      const own = await now(mine.page);
+      await shot(mine.page, `no-signatures-own-${width}`);
+      await mine.page.click("#now button");
+      await mine.page.waitForFunction(() => document.body.dataset.example === "on", null, { timeout: 15_000 });
+      const plays = await state(mine.page);
+      checks.push([`${width}: the reason at once, whole in sight, where the run would begin: ${JSON.stringify(first)}`, first.said === SAYS && first.inSight && first.moves === "none" && first.run === "live" && first.wide <= 0],
+        ["one button, and nothing else on the board says it again, then or later", [first, later].every((s) => s.buttons.join() === "Switch to the recording" && s.message === "" && s.said === SAYS)],
+        [`it brings the recording, from its beginning (step ${recording.step}, limit $${recording.limit})`, !recording.live && recording.step === 1 && recording.limit === usd && !recording.offers.length],
+        [`a repair of one's own: ${JSON.stringify(own)}`, own.said === SAYS && own.buttons.includes("See an example run") && !own.buttons.includes("Ask three contractors") && own.way === 0 && own.wide <= 0 && !plays.live && plays.step === 1]);
+    }
+    // Such a browser knows no container queries either: the picture on the first screen then goes by the window's width (show.css).
+    const noContainers = async (context) => {
+      await routes(context);
+      await context.route("**/show.css", async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, body: (await response.text()).replaceAll("container-type", "unknown-type").replace("@container ", "@unknown ") });
+      });
+    };
+    const { page: sheet } = await open(null, { own: false, width: 360, height: 568, routes: noContainers });
+    const paper = await sheet.evaluate(() => {
+      const box = (selector) => { const { left, right, width } = document.querySelector(selector).getBoundingClientRect(); return { left, right, width: Math.round(width) }; };
+      const [stage, notice, word] = ["#stage", ".nov", ".n-head"].map(box);
+      return { stage: stage.width, notice: notice.width, over: [...document.querySelectorAll("#stage *")].filter((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== "inline").map((el) => el.className), inside: word.left > notice.left && word.right < notice.right };
+    });
+    await shot(sheet, "no-containers-360");
+    return [...checks, [`the city's notice has the width of the picture, and no word runs over it: ${JSON.stringify(paper)}`, paper.notice > paper.stage * 0.85 && paper.inside && !paper.over.length],
+      [`nothing went out: no request to a partner's site and no call of the model (${out})`, !out.length]];
+  }, { site: "trial" });
+
   // The whole way from the main button of the first screen, on the site's trial model: three presses of the visitor to a visit, and on to the
   // booking. How long each part took, how many model calls it was and what they cost; on a real model with --site-model-upstream.
   cases["live-times"] = made(async (open) => {
@@ -334,10 +403,7 @@ export function deskCases(h) {
     await mark("picked");
     const calls = () => page.evaluate(async () => (await import("/js/board.js")).Board.calls.map(({ step, whose, tokens, usd, answered }) => ({ step, whose, tokens, usd, answered })));
     const toVisit = await calls();
-    await page.click('[data-step="3"]');
-    await page.waitForSelector("#dock .consent", { timeout: 60_000 });
-    await page.click('#dock .consent [data-d="allow"]');
-    await page.click("#dock [data-open-window]", { timeout: 90_000 });
+    await page.click('[data-step="3"]'); // its window opens in the press, and by-hand.mjs books in it
     await page.waitForFunction(() => document.querySelector("#board").dataset.booked, null, { timeout: 90_000 });
     await idle(page, { timeout: 90_000 });
     await mark("booked");
