@@ -148,6 +148,10 @@ test("the source line names both dates; a copy older than three days gets a warn
   assert.equal(one.warning, null);
   assert.match(one.text, /updated the dataset on Nov 29, 2026/);
   assert.match(one.text, /copy was made on Nov 30, 2026, 9:41 AM New York time/);
+  // How much the copy has is in the line under the heading: the page says it once, and an assistant gets it with the rest.
+  assert.equal(one.line, "NYC Open Data, HPD housing maintenance code violations. The city updated the dataset on Nov 29, 2026; this copy was made on Nov 30, 2026, 9:41 AM New York time. "
+    + "Open violations with a correct-by date from Oct 31, 2026 on.");
+  assert.equal(one.text, `${one.line.slice(0, -1)}: 159,273 in 18,094 buildings.`);
   const three = sourceLine(meta, day("2026-12-03"));
   assert.equal(three.age, 3);
   assert.equal(three.stale, false);

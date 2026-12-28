@@ -10,9 +10,11 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { byPlainWords, drawTimes, joinNotes, keyOf, LANGS, readRow, rightAnswer, writingFile } from "../../scenario/door-notes.mjs";
+import { byPlainWords, count, drawTimes, joinNotes, keyOf, LANGS, readRow, rightAnswer, writingFile } from "../../scenario/door-notes.mjs";
 import { addDays, dayName } from "../lib/dates.js";
-import { MAX_NOTE, openAt } from "../lib/note.js";
+import { MAX_NOTE, openAt, readingStatement, rowWords } from "../lib/note.js";
+import { publicKey, signStatement } from "../lib/sign.js";
+import { answerWithLine } from "../lib/tenant.js";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const DATA = path.join(ROOT, "data/door-notes");
@@ -164,6 +166,41 @@ test("schedules, notes, key, run: each step waits for the one before, and a chan
   await writeFile(path.join(data, "notes.json"), (await readFile(path.join(data, "notes.json"), "utf8")).replace("Note s01 in en", "Note s01 in English"));
   assert.match((await run(at, env)).out, /have changed since the key was written/);
   assert.equal(calls, 122);
+});
+
+test("the second set: from the rows that the model once read, the page's code gives today the answers that were counted then, 595 of 600 right and 4 false yes", async () => {
+  const data = path.join(ROOT, "data/door-notes-2");
+  const read = async (file) => JSON.parse(await readFile(file, "utf8"));
+  const [set, { notes }, { right }] = await Promise.all(["schedules.json", "notes.json", "key.json"].map((name) => read(path.join(data, name))));
+  const own = (id, file) => read(path.join(ROOT, "parties/sites", id, file));
+  const [party, door, key, contractor] = await Promise.all([own("tenant-door", "party.json"), own("tenant-door", "private/door.json"), own("tenant-door", "private/key.json"), own("larkspur", "private/key.json")]);
+  const known = { larkspur: [publicKey(contractor)] };
+  // The recorded rows are in the words of the page: every one of these words is a list of days or an hour of one of these.
+  const week = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const dates = Array.from({ length: 15 }, (_, i) => addDays(set.day, i));
+  const days = new Map([...Array.from({ length: 127 }, (_, i) => week.filter((_day, at) => (i + 1) & (1 << at))), ...dates.flatMap((_, from) => dates.slice(from).map((_date, n) => dates.slice(from, from + n + 1)))]
+    .map((list) => [rowWords({ days: list, when: "any", open: true }, set.day).days, list]));
+  const hours = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`);
+  const when = new Map([true, false].flatMap((open) => ["any", "morning", "afternoon", "evening", ...hours.flatMap((from, i) => [`after ${from}`, `before ${from}`, `at ${from}`, ...hours.slice(i + 1).map((to) => `${from}-${to}`)])]
+    .map((text) => [rowWords({ days: ["Mon"], when: text, open }, set.day).when, { when: text, open }])));
+  const recorded = new Map((await readFile(path.join(data, "answers.jsonl"), "utf8")).trim().split("\n").map((line) => JSON.parse(line)).map((one) => [one.id, one]));
+  const answers = new Map();
+  for (const { id, schedule } of notes) {
+    const rows = recorded.get(id).rows.map((row) => ({ days: days.get(row.days), ...when.get(row.when) }));
+    assert.ok(rows.every((row) => row.days && row.when), `${id}: ${JSON.stringify(recorded.get(id).rows)}`);
+    const { times } = set.schedules.find((one) => one.id === schedule);
+    const offered = [await signStatement({ format: "offered-times/1", party: "larkspur", day: set.day, validUntil: addDays(set.day, 2), windows: times }, contractor)];
+    const reading = await signStatement(readingStatement(party, rows, set.day), key);
+    for (const longest of [4, undefined, 1, 2, 3]) {
+      const reply = await answerWithLine({ windows: times, offered, reading, longest }, party, door, known, set.day, key);
+      const said = Object.fromEntries(reply.answers.map((a) => [a.window, a.answer]));
+      assert.deepEqual(said, recorded.get(id).answers, `${id}, up to ${longest} hours`);
+      if (longest === 4) answers.set(id, said);
+    }
+  }
+  const seen = count(notes, right, ({ id }) => answers.get(id));
+  assert.deepEqual([seen.of, seen.right, seen.falseYes], [600, 595, 4]);
+  assert.match((await run(["--data", data])).out, /The page, as recorded: 595 of 600 answers right, 4 false yes;/);
 });
 
 test("the repository has the schedules, the rules and the files for writing, and no key before there are notes", () => {

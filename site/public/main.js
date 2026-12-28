@@ -495,7 +495,7 @@ try {
 }
 const source = copy.source();
 if ($("copy-lead")) $("copy-lead").textContent = copyLead(copy.meta, copy.today());
-$("source").textContent = source.text;
+$("source").textContent = source.line;
 if (source.stale) { $("stale").hidden = false; $("stale").textContent = source.warning; }
 examplesOfDay.then((found) => {
   examples = found;

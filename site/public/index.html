@@ -17,7 +17,7 @@
 <!-- The bar of the working screen (desk.css), in the place of the site's bar while a repair is planned: whether the answers come
      now or out of the recording, and the three yeses. body[data-run] is "live" or "recording" while the example runs (js/guide.js).
      .mode-more: read out, and seen where the bar has room for it. -->
-<header id="run-bar" class="run-bar">
+<header id="run-bar" class="run-bar" tabindex="-1">
   <div class="wrap run-bar-in">
     %BRAND%
     <p class="mode" data-mode="live"><b>Live</b> <span class="mode-words"><span data-for="trial">%MODEL_LABEL% <span class="mode-more">answers now, on each site. No API key needed.</span></span><span data-for="set">Your AI provider <span class="mode-more">answers now, on each site.</span></span></span></p>
@@ -127,7 +127,6 @@
     <div id="board-now"><p id="board-answers" role="status"></p>
       <div id="board-activity" role="status" tabindex="-1" hidden></div></div>
     <div class="row" data-row="contractors"><h3>Contractors</h3><p id="city-order" hidden></p><div id="contractor-cards"></div>
-      <p id="wm-order" hidden></p>
       <details id="how-read" hidden><summary></summary><p id="one-order"></p><ul id="read-sites"></ul><p id="read-count"></p><details id="systems" hidden></details><p id="own-list" hidden><a target="_blank" rel="noopener" aria-label="Read this order into a price list of your own (opens in a new tab)">Read this order into a price list of your own<span class="new-tab" aria-hidden="true">↗</span></a></p></details></div>
     <div class="row" data-row="tenant"><h3>Tenant's door</h3><div id="tenant-card"></div></div>
     <!-- With a visit picked or booked, folded: what a scene does not say itself. -->
@@ -157,6 +156,7 @@
       <p><b>Partner sandbox:</b> until real contractors connect their sites, %SAMPLE_CONTRACTORS% and a sample tenant page stand in, so you can run the whole path. The violations, the deadlines and the city's license register are real. <a href="about.html#for-contractors">How a contractor connects</a></p>
       <p class="board-how">You decide. Code writes each question and checks every answer.</p>
       <p class="steps-note">A step's request goes to the AI model first; a partner site gets it only after your Allow.</p>
+      <p id="wm-order" hidden></p>
       <div id="key-panel" class="key-panel" tabindex="-1" hidden></div>
       <p id="board-calls" hidden></p>
     </details>

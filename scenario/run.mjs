@@ -1385,13 +1385,14 @@ const exampleState = (page) => page.evaluate(() => {
     lark: document.querySelector('[data-party="larkspur"] .party-status')?.textContent ?? "",
     countLine: [document.querySelector("#board-calls")].find((el) => el && !el.hidden)?.textContent ?? "", about: document.querySelector("#about-run > summary")?.textContent ?? "", alsoFits: document.querySelector("#board-result .also-fits")?.innerText ?? "",
     stepsNote: [document.querySelector(".steps-note")].find((el) => el?.checkVisibility())?.textContent ?? "", boardTop: Math.round(b?.getBoundingClientRect().top ?? NaN), windowHeight: innerHeight,
-    // The assistant's block: its status line, whether the model settings are open, and what it shows.
+    // The assistant's block: its status line, whether the model settings are open, and whether it is on the page.
     assistant: document.querySelector("#assistant-status")?.textContent ?? "", settingsOpen: document.querySelector("#settings-panel")?.open ?? null,
-    assistantText: document.querySelector("#assistant")?.innerText ?? "" };
+    assistantShown: document.querySelector("#assistant").checkVisibility() };
 });
 const QUIET = "Example run: no AI model is used and nothing is sent to any site.";
-// While the example plays: the calm line, the settings folded, no call for a key and no word of what a model or a site gets in sight.
-const quietAssistant = (s) => s?.assistant === QUIET && s.settingsOpen === false && !/needs your AI provider key|connect an AI provider|trial model|until you press Allow/i.test(s.assistantText) && s.stepsNote === "";
+// While the example plays: the assistant's block off the page, with the calm line and the settings folded in it, and no word of what a
+// model or a site gets in sight.
+const quietAssistant = (s) => s?.assistant === QUIET && s.settingsOpen === false && !s.assistantShown && s.stepsNote === "";
 
 // The three steps of the example, or the first of them, the visitor allowing every card as it comes and giving the limit
 // that the board names once the offers are in.
@@ -3931,10 +3932,10 @@ const CASES = {
           && [r.before, r.exited, r.live].every((s) => s.limit === "" && /^The most you would pay /.test(s.limitWhy) && /^Waiting for your limit · /.test(s.owner))],
         ["a click on an empty place of the page leaves the example on", r.clicked.on && r.clicked.selected === EXAMPLE.violationId],
         ...examplePlayed(r.played),
-        [`no model runs in the example: the assistant's line is "${QUIET}", its settings stay folded, no call for a key, from the start to the booking`
+        [`no model runs in the example: the assistant's block is off the page, its line is "${QUIET}", its settings stay folded, from the start to the booking`
           + ` (before: "${r.before.assistant}", settings ${r.before.settingsOpen ? "open" : "folded"})`,
           quietAssistant(r.started) && [1, 2, 3].every((n) => quietAssistant(r.played.steps[n]))],
-        ["Exit: the assistant's line and its settings as they were before the example", r.exited.assistant === r.before.assistant
+        ["Exit: the assistant's block is back, its line and its settings as they were before the example", r.before.assistantShown && r.exited.assistantShown && r.exited.assistant === r.before.assistant
           && r.exited.settingsOpen === r.before.settingsOpen && r.before.assistant !== QUIET],
         [`Check this receipt: the check page recomputes the board's hash and says that the visit follows from the receipt; its two answers, of the one contractor within the limit and of the tenant's page, are signed, the other two contractors are named as not on it, and the visitor is sent to compare the hash with the contractor's window (${r.check.lines?.filter((l) => /^Not on this receipt/.test(l)).join(" ")})`,
           fromLink(r.check) && r.check.lines.filter((l) => /^Signed: a key of (the site of Tamarack Repairs|the tenant's page) signed /.test(l)).length === 2 && !r.check.lines.some((l) => /^Not signed/.test(l))

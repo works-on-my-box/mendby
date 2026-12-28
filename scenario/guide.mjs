@@ -69,7 +69,7 @@ export function guideCases(h) {
       const lines = [...document.querySelectorAll(".j-earlier li:not(.j-before), .j-lines li")].map(row);
       return { run, press, guide, plan, scene, card, opening: text("#opening"), title: text("#now .now-title"), line: text("#now .now-line"), note: now.checkVisibility() ? [...now.querySelectorAll(".now-note > *")].map((el) => el.textContent) : [],
         acts: [...now.querySelectorAll(".now-act > button")].filter((el) => el.checkVisibility()).map((el) => el.textContent), asks: text("#board .consent .consent-title"), main: [...document.querySelectorAll("#board [data-main]")].filter((el) => el.checkVisibility()).map((el) => el.textContent),
-        ownLines: text("#board-result"), message: text("#board-message"), yeses: [...document.querySelectorAll("#yeses [data-on]")].map((el) => el.dataset.yes).join(), trace: text("#limit-trace"), count: text(".j-count"), foot: text(".j-foot"),
+        folded: document.querySelector("#receipt-details:not([hidden], [open])")?.textContent ?? "", ownLines: text("#board-result"), message: text("#board-message"), yeses: [...document.querySelectorAll("#yeses [data-on]")].map((el) => el.dataset.yes).join(), trace: text("#limit-trace"), count: text(".j-count"), foot: text(".j-foot"),
         journal: lines.filter((l) => l.to), limits: lines.filter((l) => l.kind === "limit"), hero: Boolean(document.querySelector(".hero")?.checkVisibility()), stage: Boolean(document.querySelector("#stage")?.checkVisibility()),
         screen: [...document.querySelectorAll("#run-bar .mode")].filter((el) => el.checkVisibility()).map((el) => el.textContent).join(), state: Board.state(), hash: location.hash, search: location.search, top: scrollY, sideways: document.documentElement.scrollWidth - innerWidth, pressed: window.pressed };
     });
@@ -89,6 +89,8 @@ export function guideCases(h) {
   const answer = (page, d) => page.locator(`${CARD} [data-d="${d}"]`).first().click();
   const raise = (page) => page.locator('#now [data-choice="limit"]').click();
   const confirm = async (page) => {
+    // On a phone the button stands where Allow was: within a second of that press one more on its spot is not taken (press.js).
+    await page.waitForTimeout(1000);
     await page.click('#now [data-step="3"]');
     const card = await waitsFor(page, "card");
     await answer(page, "allow");
@@ -159,7 +161,7 @@ export function guideCases(h) {
         [`the tenant's door, asked about by the page's own press: ${door.said} ${door.main}`, door.card === "tenant" && /^Ask the tenant's page/.test(door.said) && door.main.join() === "Allow" && !atDoor],
         [`the visit: ${picked.said} [${picked.acts}] ${picked.yeses}`, picked.scene === "picked" && PICKED.test(picked.said) && picked.acts.join() === "Book this visit" && picked.yeses === "limit,contractor,door" && picked.count === "4 requests" && !picked.guide
           && picked.journal.at(-1).back === `${picked.state.answers.join(", ")}, signed` && picked.state.answers.includes("yes")], // which of the times are a yes changes with the day
-        [`and what an assistant may have got wrong stands over the button (${picked.note.length} lines)`, picked.note.length === 2 && /^Tamarack Repairs' assistant read this as its “.+$/.test(picked.note[0]) && /^An assistant can read an order wrong or only in part\./.test(picked.note[1])],
+        [`the line that the order was read as stands over the button (${picked.note.length} line), and that it may be wrong in “Receipt and details”, folded`, picked.note.length === 1 && /^Tamarack Repairs' assistant read this as its “.+$/.test(picked.note[0]) && /An assistant can read an order wrong or only in part\./.test(picked.folded)],
         [`in between: ${went.map((s) => s.slice(0, 40)).join(" | ")}`, went.some((s) => /^(?:Three|Two) sites are (?:still )?reading the order\. Each site's own AI assistant picks a line of its price list\. Its server sets and signs the price\.$/.test(s)) && went.some((s) => s === "The tenant's page is answering. It got three visit times. No address, no price.")],
         [`“No visit fits” over offers that do not fit only: ${said.filter((s) => /^No visit fits/.test(s.said)).length}`, said.filter((s) => /^No visit fits/.test(s.said)).length === 1 && said.every((s) => s.scene || !s.said || /^Opening /.test(s.said))],
         onlySteps(picked.pressed),

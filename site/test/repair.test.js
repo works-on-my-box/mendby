@@ -1964,6 +1964,7 @@ test("the tenant's row: a sample page is called one, and its answers say that no
   const sample = { name: "Sample tenant" };
   for (const [apartment, where] of [["19C", "in apartment 19C"], ["BASEME", "in the basement"], ["2NDFLO", "on the 2nd floor"], ["PVT", "in the private house"]]) {
     assert.deepEqual(tenantWords(sample, apartment), { name: "Sample tenant page", said: `Sample answers: nobody ${where} was asked.` });
+    assert.deepEqual(tenantWords(sample, apartment, "note"), { name: "Sample tenant page", said: `Your note answered: nobody ${where} was asked.` });
   }
   assert.deepEqual(tenantWords(sample, "BLDG"), { name: "Sample tenant page", said: "" }, "no door is asked about");
   assert.deepEqual(tenantWords({ name: "The Garcias" }, "19C"), { name: "Tenant of apartment 19C", said: "" });

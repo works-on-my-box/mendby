@@ -26,7 +26,7 @@ export function filmOf(record, partners) {
   });
   return { order: booked.about.order, violation: violation.id, class: violation.class, classWord: capital(violation.classWord), issued: violation.issued, correctBy: violation.correctBy,
     address: `${record.building.address.housenumber} ${shortStreet(record.building.address.streetname)}, ${BORO_NAMES[record.building.address.boroid]}`,
-    lists, door: answers(2).length > 0, caption: `${capital(COUNTS[lists.length])} sites have not seen this order yet.` };
+    lists, door: answers(2).length > 0, doorSample: partners.some((p) => p.role === "tenant" && p.sample), caption: `${capital(COUNTS[lists.length])} sites have not seen this order yet.` };
 }
 
 const NOT_ASKED = "not asked yet";
@@ -34,10 +34,12 @@ const DOOR = `<svg viewBox="0 0 150 226" aria-hidden="true"><rect x="6" y="6" wi
           <rect x="30" y="32" width="90" height="70" rx="2" fill="none" stroke="#3d5a7a" stroke-width="3"/><rect x="30" y="116" width="90" height="96" rx="2" fill="none" stroke="#3d5a7a" stroke-width="3"/>
           <circle cx="75" cy="52" r="4" fill="#e0b252"/><circle cx="118" cy="128" r="6" fill="#e0b252"/><rect x="112" y="138" width="12" height="4" rx="2" fill="#e0b252"/></svg>`;
 
+const SAMPLE = '<span class="tag">sample</span>'; // on whoever is made up
+
 // What stands in <div id="stage">.
 export function stageHtml(film) {
   const sheet = (l, i) => `<li class="sheet" data-sheet="${esc(l.id)}" data-tint="${TINTS[i % TINTS.length]}">
-          ${l.sample ? '<span class="tag">sample</span>' : ""}
+          ${l.sample ? SAMPLE : ""}
           <p class="s-name">${esc(l.name)}</p>
           <p class="s-host">${esc(l.host)}</p>
           <p class="s-count">${l.lines} line${l.lines === 1 ? "" : "s"} on its price list</p>
@@ -53,6 +55,7 @@ export function stageHtml(film) {
         <p class="n-foot">Issued ${day(film.issued, { today: film.issued })} · <b>correct by ${day(film.correctBy, { year: true })}</b><span class="n-dot"> · </span><span class="n-address">${esc(film.address)}</span></p>
       </article>
       <div class="door">
+        ${film.doorSample ? SAMPLE : ""}
         ${DOOR}
         <p class="d-label">The tenant's door</p>
         <p class="s-wait">${film.door ? NOT_ASKED : "not needed"}</p>

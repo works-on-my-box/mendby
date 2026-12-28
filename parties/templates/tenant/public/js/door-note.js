@@ -2,10 +2,14 @@
 // (bridge/note-window.js): it is written here, this site's server has a small model read it, the page shows what each
 // row was read from, and whoever wrote it says whether that is right. The note goes to this site's own server and
 // nowhere else. Once it is confirmed it lies in this browser alone, for the rest of the day.
-import { day } from "./when.js";
+//
+// How long a visit may take the model does not read: whoever wrote the note says it with a button, and there is no going
+// on before that. Only with the page's own example note, which is nobody's word, a length is chosen already.
+import { day, hoursLong } from "./when.js";
 
 const API = new URL("../api/", import.meta.url);
 const MAX_NOTE = {{maxNote}};
+const LONGEST_VISIT = {{longestVisit}}; // hours: this page says yes to no longer visit
 const EXAMPLES = {{notesJson}}; // [{ name, lang, note }], the first is the one the page opens with
 const KEPT = "door-note";
 const NOTHING = "This note does not say when the door is open.";
@@ -18,8 +22,8 @@ const node = (tag, props = {}, ...children) => {
 };
 const newYorkDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 
-// The note that was confirmed in this browser today, { day, note, rows, reading }, or null. A browser that keeps nothing for a page
-// has none, and the note is good for the window it was written in all the same.
+// The note that was confirmed in this browser today, { day, note, rows, reading, longest }, or null. A browser that keeps nothing for a
+// page has none, and the note is good for the window it was written in all the same.
 const kept = {
   read() {
     try {
@@ -50,7 +54,8 @@ async function readNote(note) {
 }
 
 export class DoorNote {
-  // root: where it is shown. onRight(read): the visitor said that the rows are right; read is { day, note, rows, reading }.
+  // root: where it is shown. onRight(read): the visitor said that the rows are right; read is { day, note, rows, reading, longest },
+  // longest the hours of the longest visit they have chosen, not there when no row opens the door.
   // onSample(): the note could not be read, and the visitor takes the page's sample hours; without it that is not offered.
   constructor(root, { onRight, onSample = null }) {
     Object.assign(this, { root, onRight, onSample });
@@ -94,7 +99,7 @@ export class DoorNote {
       node("div", { className: "samples" }, ...samples),
       ...(problem ? [node("p", { className: "problem", role: "alert", textContent: problem.reason })] : []),
       node("div", { className: "acts" }, ...acts),
-      node("p", { className: "note", textContent: "Your note stays on this site. It goes to the AI model this site runs on, and to nobody else. The owner and the contractors get only yes or no for exact times." }),
+      node("p", { className: "note", textContent: "Only this site's AI model reads your note. The owner and the contractors get yes or no for exact times, and how long a visit may take." }),
       node("p", { className: "note", textContent: "This sample page reads notes on its own trial model." }));
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -104,14 +109,14 @@ export class DoorNote {
       send.textContent = "Reading your note…";
       const { ok, state, reason, ...read } = await readNote(this.note);
       if (!ok) return this.showForm({ state, reason });
-      this.showRead({ note: this.note, ...read });
+      this.showRead({ note: this.note, ...read, ...(EXAMPLES.some(({ note }) => note === this.note) ? { longest: LONGEST_VISIT } : {}) });
       this.root.querySelector("h2").focus();
     });
     this.root.replaceChildren(form);
     if (problem) acts[0].focus();
   }
 
-  // read: { day, note, rows: [{ days, when, open, at }], reading, readOn? }; at is where the note says it.
+  // read: { day, note, rows: [{ days, when, open, at }], reading, readOn?, longest? }; at is where the note says it.
   showRead(read) {
     const { note, rows, readOn } = read;
     const open = rows.some((row) => row.open);
@@ -123,15 +128,44 @@ export class DoorNote {
       this.showForm();
       this.root.querySelector("textarea").focus();
     };
+    const sheet = marked(note, rows);
+    const unread = sheet.some((part) => typeof part === "string" && /[\p{L}\p{N}]/u.test(part));
+    const goOn = this.button("That's right", right);
     this.root.replaceChildren(
-      node("p", { className: "sheet" }, ...marked(note, rows)),
+      node("p", { className: "sheet" }, ...sheet),
+      ...(rows.length && unread ? [node("p", { className: "note", textContent: "Only the marked words were read as times. The rest of your note is not part of the answer." })] : []),
       node("h2", { tabIndex: -1, textContent: rows.length ? "Read as:" : NOTHING }),
       ...(rows.length ? [node("ul", {}, ...rows.map(({ days, when, open: yes, at }) => node("li", { className: yes ? "open" : "shut" },
         node("b", { textContent: days }), " · ", node("span", { textContent: when }), " · ", node("i", { textContent: `“${note.slice(...at)}”` }))))] : []),
       ...(rows.length && !open ? [node("p", { className: "problem", textContent: NOTHING })] : []),
       ...(readOn ? [node("p", { className: "note", textContent: `The trial model is not reading now. This example note was read on ${day(readOn, { today: read.day })}.` })] : []),
-      node("div", { className: "acts" }, ...(open ? [this.button("That's right", right), this.second("Change my note", change)]
+      ...(open ? this.lengths(read, goOn) : []),
+      node("div", { className: "acts" }, ...(open ? [goOn, this.second("Change my note", change)]
         : [this.button("Change my note", change), this.second("Answer no to every time", right)])));
+  }
+
+  // How long a visit may take, for a note that opens the door: a button for each length, and what is said while none is chosen, when
+  // the button that goes on (goOn) is off. The choice is kept in read.
+  lengths(read, goOn) {
+    const ask = node("p", { id: "choose-length", className: "choose", textContent: "Choose how long a visit may take." });
+    const buttons = Array.from({ length: LONGEST_VISIT }, (_, i) => {
+      const button = this.button("Up to ", () => {
+        read.longest = i + 1;
+        look();
+      });
+      button.append(node("span", { textContent: hoursLong(i + 1) }));
+      return Object.assign(button, { className: "sample" });
+    });
+    const look = () => {
+      const chosen = buttons[read.longest - 1];
+      for (const button of buttons) button.setAttribute("aria-pressed", String(button === chosen));
+      goOn.disabled = !chosen;
+      ask.hidden = Boolean(chosen);
+      if (chosen) goOn.removeAttribute("aria-describedby");
+      else goOn.setAttribute("aria-describedby", ask.id);
+    };
+    look();
+    return [node("fieldset", {}, node("legend", { textContent: "How long may a visit take?" }), node("div", { className: "samples" }, ...buttons)), ask];
   }
 
   button(text, press) {

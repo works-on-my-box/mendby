@@ -13,7 +13,7 @@
 .sheet[data-read="declined"] { --paper-of: #fff6cf; }
 .sheet[data-tint="pink"][data-read="declined"] { --paper-of: #ffe9e5; }
 .sheet[data-tint="sky"][data-read="declined"] { --paper-of: #e6f0ff; }
-.sheet .tag { position: absolute; right: 8px; top: -9px; padding: 1px 7px 0; border: 1px solid rgb(20 32 27 / 0.6); border-radius: 4px; background: #fff; font-size: 14px; font-weight: 600; line-height: 1.3; transform: rotate(2deg); }
+:is(.sheet, .door) .tag { position: absolute; right: 8px; top: -9px; padding: 1px 7px 0; border: 1px solid rgb(20 32 27 / 0.6); border-radius: 4px; background: #fff; font-size: 14px; font-weight: 600; line-height: 1.3; transform: rotate(2deg); }
 .s-name, .s-host, .s-wait, .s-reading { margin: 0; }
 .s-name { font-size: 15px; font-weight: 800; line-height: 1.2; }
 .s-host { margin-top: 1px; font-size: 13px; line-height: 1.2; color: rgb(20 32 27 / 0.8); overflow-wrap: anywhere; }
@@ -60,7 +60,8 @@
 .n-address { display: block; }
 .n-dot { display: none; }
 
-.door { grid-area: door; align-self: end; text-align: center; }
+.door { grid-area: door; align-self: end; position: relative; text-align: center; }
+.door .tag { color: var(--ink); }
 .door svg { display: block; width: 112px; height: 169px; margin: 0 auto; }
 .d-label { margin-top: 6px; font-size: 15px; font-weight: 700; }
 .door .s-wait { color: var(--on-green-muted); }
@@ -91,8 +92,9 @@
   .n-id { display: none; }
   .film .n-order { margin-top: 8px; font-size: 18px; line-height: 1.25; }
   .film .n-foot { margin-top: 9px; padding-top: 7px; }
-  .door { justify-self: start; display: grid; grid-template-columns: 50px minmax(0, 1fr); align-content: center; gap: 1px 12px; text-align: left; }
+  .door { justify-self: start; display: grid; grid-template-columns: 50px auto auto; align-content: center; gap: 1px 12px; text-align: left; }
   .door svg { grid-row: 1 / span 2; width: 50px; height: 75px; }
+  .door .tag { grid-area: 1 / 3; align-self: end; position: static; padding: 0 4px; transform: none; }
   .d-label { align-self: end; margin-top: 0; line-height: 1.2; }
   .film .sheets { grid-auto-flow: row; grid-auto-columns: auto; gap: 8px; }
   .film .sheet { flex-flow: row wrap; align-items: baseline; gap: 0 8px; min-height: 0; padding: 11px 12px 8px; }

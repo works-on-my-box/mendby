@@ -233,6 +233,61 @@ test("a visit may not go past an end that the note names: the longest visit its 
   assert.deepEqual([silent.answers.map((a) => a.answer), silent.maxHours], [["no", "no", "no", "no", "no"], 4]);
 });
 
+test("whoever wrote the note says how long a visit may take: the yeses are for visits of up to that, on the line and under the signature", async () => {
+  const { reading } = await read(NOTE, READ);
+  const whole = await ask({ reading });
+  for (const longest of [1, 2, 3, 4]) {
+    const reply = await ask({ reading, longest });
+    assert.deepEqual([Object.keys(reply), reply.answers, reply.maxHours], [Object.keys(whole), whole.answers, longest], `up to ${longest}: the same fields and the same answers`);
+    assert.match(reply.line, new RegExp(`^door=tenant-door; answers=.*; upto=${longest}; sum=[0-9a-f]{8}$`));
+    assert.deepEqual(await readSigned(reply.signed, [publicKey(key)]), answerStatement(party, { answers: whole.answers, maxHours: longest }, SUNDAY));
+  }
+  // An end that the note names is nearer than the length, or the length is nearer than it: the shorter one counts.
+  const { reading: until11 } = await read("Saturday 9 to 11", said(row("Saturday 9 to 11", ["Sat"], "09:00-11:00")));
+  for (const [longest, maxHours] of [[1, 1], [2, 2], [3, 2], [4, 2]]) assert.equal((await ask({ reading: until11, longest })).maxHours, maxHours, `until 11, up to ${longest}`);
+  // Nobody opens: there is no yes for the length to be of.
+  const { reading: never } = await read("Never", said(row("Never", EVERY, "any", false)));
+  assert.deepEqual(new Set((await ask({ reading: never, longest: 1 })).answers.map((a) => a.answer)), new Set(["no"]));
+});
+
+test("a length can only make a yes narrower: one that is no whole number from 1 to the page's own longest visit, and one without a note, leave the answer as it is, byte for byte", async () => {
+  // Random notes and times from a fixed seed. The digest of the answers is what the code of release 4.3, which knew no length, gives to
+  // the same requests; the sample keys sign, so a new sample key needs a new digest.
+  const none = [undefined, 0, -1, 5, 9, 99, 1.5, "x", "2", "", null, true, [2], { hours: 2 }];
+  let state = 20261228;
+  const random = (n) => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return Math.floor((state / 2 ** 32) * n); };
+  const pick = (list) => list[random(list.length)];
+  const answers = createHash("sha256");
+  const widest = { hours: door.hours, away: [], longestVisitHours: 4 };
+  let yes = 0;
+  for (let i = 0; i < 60; i += 1) {
+    const rows = Array.from({ length: 1 + random(3) }, () => (random(4) ? open : shut)([pick(EVERY), pick(EVERY)], pick(["any", "morning", "after 13:00", "09:00-12:00", "before 11:00"])));
+    const reading = await signStatement(readingStatement(party, rows, SUNDAY), key);
+    const windows = [...new Set(Array.from({ length: 1 + random(6) }, () => `${addDays(SUNDAY, 1 + random(13))}T${pick(["09:00", "11:00", "13:00"])}`))];
+    const offered = [await signStatement({ format: "offered-times/1", party: "tenant-door", day: SUNDAY, validUntil: addDays(SUNDAY, 2), windows }, key)];
+    const reply = async (more) => JSON.stringify(await answerWithLine({ windows, offered, ...more }, party, widest, { "tenant-door": [publicKey(key)] }, SUNDAY, key));
+    for (const by of [{ reading }, {}]) {
+      const as = await reply(by);
+      yes += as.includes('"yes"');
+      answers.update(`${as}\n`);
+      for (const longest of by.reading ? none : [...none, 1, 2, 3, 4]) assert.equal(await reply({ ...by, longest }), as, `${JSON.stringify(longest)} ${by.reading ? "with a note" : "with no note"}`);
+    }
+  }
+  assert.deepEqual([yes, answers.digest("hex")], [68, "314f596ca7920a1d8e2bb7c80641d47810a053540d93dc119f6f6ccb283b1145"]);
+  // A page whose own longest visit is two hours: three and four do not make it longer.
+  const { reading } = await read(NOTE, READ);
+  const list = [await listed(WINDOWS)];
+  const of = async (longest) => (await answerWithLine({ windows: WINDOWS, offered: list, reading, longest }, party, { ...door, longestVisitHours: 2 }, known, SUNDAY, key)).maxHours;
+  assert.deepEqual([await of(1), await of(2), await of(3), await of(4), await of(undefined)], [1, 2, 2, 2, 2]);
+});
+
+test("the instructions that the model reads a note by are the ones that were measured, letter by letter", () => {
+  // Their count is in data/door-notes-2/result.json, of the day of its schedules: with other instructions it says nothing of this page.
+  const digest = (day) => createHash("sha256").update(instructions(day)).digest("hex");
+  assert.equal(digest("2026-12-29"), "d0f5f88efd7684b34c094082cb9b5eb01932a58f5679130eb9814c1c7d5a956f");
+  assert.equal(digest(SUNDAY), "4724811b3f94f3fc339a1a2d48015dacb1f341db1b88b51dd6fdd1b90fdf6207");
+});
+
 test("only a reading of today that this page signed itself is answered by, and nothing else falls back on the sample hours", async () => {
   const { reading } = await read(NOTE, READ);
   const statement = readingStatement(party, [open(EVERY, "any")], SUNDAY);
@@ -371,6 +426,7 @@ test("the window's page may load and call this site alone; the recorded answers 
   const page = await (await fetch(`${site.origin}/js/door-note.js`)).text();
   for (const { note } of examples.notes) assert.ok(page.includes(note));
   assert.ok(!page.includes("after 13:00"),"what the model once read in them stays on the server");
+  assert.match(page, new RegExp(`const LONGEST_VISIT = ${door.longestVisitHours};`), "the page's own longest visit, up to which there are buttons");
 });
 
 test("a receipt with an answer by a note checks out in the terminal, like one without", async () => {

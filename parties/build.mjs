@@ -137,6 +137,8 @@ async function buildParty({ party, keys, terms, privateFiles }, dir, callers, ru
   const { name: product } = await readJson(path.join(HERE, "..", "site.config.json"));
   const examples = party.role === "tenant" ? await readJson(path.join(HERE, "sites", party.id, "examples.json")) : null;
   const values = fill(party, callers, product, sheet, examples);
+  // Of the private door times this one number is on the page, as it is in every answer: the buttons for the length of a visit go up to it.
+  if (party.role === "tenant") values.longestVisit = String((await readJson(new Map(privateFiles).get("door.json"))).longestVisitHours);
   // What both roles have as it is: the fonts.
   const shared = path.join(HERE, "templates", "shared", "public");
   for (const rel of await listFiles(shared)) await put(path.join("public", rel), await readFile(path.join(shared, rel)));

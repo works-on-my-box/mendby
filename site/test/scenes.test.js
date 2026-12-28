@@ -47,8 +47,7 @@ describe("the words of every scene", () => {
     assert.deepEqual(said(state(nofit)), ["nofit", "No visit fits your limit of $150.", "The lowest offer is $185. The offers are open to you; your limit is closed to them."]);
     assert.deepEqual(words.sceneOf(state({ ...fits, ...asking(2, ["tenant-door"]), ...card(2) })), { scene: "card", card: 2 });
     assert.deepEqual(said(state({ ...fits, ...asking(2, ["tenant-door"], ["tenant-door"]) })), ["door", "The tenant's page is answering.", "It got three visit times. No address, no price."]);
-    assert.deepEqual(said(state(visit)), ["picked", "Visit picked: Sat, Jan 2, 9 to 11 AM · $185", "Tamarack Repairs · 24 days before the deadline", READ,
-      "An assistant can read an order wrong or only in part. If the city's order asks for more than this line, the visit does not finish it: ask the contractor before you confirm."]);
+    assert.deepEqual(said(state(visit)), ["picked", "Visit picked: Sat, Jan 2, 9 to 11 AM · $185", "Tamarack Repairs · 24 days before the deadline", READ]);
     assert.deepEqual(words.sceneOf(state({ ...visit, ...asking(3, ["tamarack"]), ...card(3) })), { scene: "card", card: 3 });
     assert.deepEqual(words.sceneOf(state({ ...visit, ...asking(3, ["tamarack"], ["tamarack"]), ...card(3, "window") })), { scene: "window" });
     assert.deepEqual(said(state(booking)), ["booked", "Booked.", "Sat, Jan 2, 9 to 11 AM · Tamarack Repairs · $185"]);
@@ -215,11 +214,13 @@ describe("where each warning is", () => {
     assert.match(words.sceneOf(state(booking)).booked.sample, /nobody is coming, and nobody at this address was asked/);
   });
 
-  test("a wrong reading: both lines over the button that books, word for word", () => {
-    const [, title, , read, check] = said(state(visit));
+  test("a wrong reading: the line that the order was read as over the button that books, and that it may be wrong in the visit's details, folded, with a scene and without one, until it is booked", () => {
+    const [, title, , ...notes] = said(state(visit));
     assert.match(title, /^Visit picked/);
-    assert.equal(read, READ);
-    assert.equal(check, words.CHECK_THE_LINE);
+    assert.deepEqual(notes, [READ]);
+    assert.match(board, /const check = v\.visit && !v\.booking \? \[node\("p", "", CHECK_THE_LINE\)\] : \[\];/);
+    assert.match(board, /<summary>Why this one<\/summary><p>\$\{esc\(because\)\}<\/p>\$\{\s*\[\.\.\.check, \.\.\.around,/);
+    assert.equal(board.match(/CHECK_THE_LINE/g).length, 2, "taken in, and put in one place");
   });
 
   test("an offer that is refused for more than its price keeps its whole reason on the sheet; over the limit and declined are said in short there, and in whole in the fold", () => {
@@ -235,7 +236,7 @@ describe("where each warning is", () => {
       [["about-booking", "About this booking"], ["after-visit", "After the visit"], ["receipt-details", "Receipt and details"]]);
     assert.match(board, /"about-booking": \[\.\.\.tails,/);
     assert.match(board, /"after-visit": v\.booking \? after : \[\]/);
-    assert.match(board, /"receipt-details": \[whole\(\), \.\.\.bookingFile, node\("p", "why", because\), \.\.\.around,/);
+    assert.match(board, /"receipt-details": \[whole\(\), \.\.\.bookingFile, node\("p", "why", because\), \.\.\.check, \.\.\.around,/);
   });
 });
 

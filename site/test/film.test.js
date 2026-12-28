@@ -50,6 +50,17 @@ test("a sheet has the site's name, its address and how many lines its price list
   assert.doesNotMatch(html, /undefined|NaN|null|\[object/);
 });
 
+test("every side that is made up is called a sample: each of the three sheets, and the tenant's door", () => {
+  const built = stageHtml(film);
+  const door = built.slice(built.indexOf('<div class="door">'), built.indexOf('<ol class="sheets">'));
+  const sheets = built.slice(built.indexOf('<ol class="sheets">'), built.indexOf('<div class="caption">'));
+  assert.equal(door.match(/<span class="tag">sample<\/span>/g)?.length, 1);
+  assert.deepEqual([sheets.match(/class="sheet"/g).length, sheets.match(/class="tag">sample/g).length], [3, 3]);
+  // A tenant's page that is no sample is not called one.
+  const own = stageHtml(filmOf(record, partners.map((p) => (p.role === "tenant" ? { ...p, sample: false } : p))));
+  assert.doesNotMatch(own.slice(own.indexOf('<div class="door">'), own.indexOf('<ol class="sheets">')), /sample/);
+});
+
 test("nothing in it is what the board or its tests look for on the page", () => {
   assert.doesNotMatch(stageHtml(film), / id="|data-(?:party|step|plan|violation|class|next|count|booked|example|turn)\b/);
 });

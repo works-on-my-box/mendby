@@ -59,7 +59,10 @@ export function sceneCases(h) {
     }
     if (own && s.scene === "nofit") say(`an expired license is said on the sheet, in whole: ${s.verdict.join(" | ")}`, s.verdict.some((t) => /^Not usable: its license expired on [A-Z][a-z]{2} \d{1,2}(?:, \d{4})?; \$\d+ is over your limit of \$\d+\.$/.test(t)));
     if (["fits", "door"].includes(s.scene) || s.card === "tenant") say(`the license of the offer that fits: ${s.licence.join(" | ") || "in its line"}`, s.scene !== "fits" || (s.licence.length >= 1 && s.licence.every((t) => /^License active until .+ · signed$/.test(t))));
-    if (s.scene === "picked") say(`over the button how the order was read, and that it may be wrong: ${s.notes.join(" / ").slice(0, 140)}`, s.notes.length === 2 && /assistant read this as its “/.test(s.notes[0]) && s.notes[1] === CHECK);
+    if (s.scene === "picked") {
+      say(`over the button how the order was read: ${s.notes.join(" / ").slice(0, 140)}`, s.notes.length === 1 && /assistant read this as its “/.test(s.notes[0]));
+      say("and folded, in “Receipt and details”, that it may be read wrong and what to do then", s.folds["receipt-details"]?.open === false && s.folds["receipt-details"].text.includes(CHECK));
+    }
     if (["picked", "booked"].includes(s.scene)) {
       const receipt = s.folds["receipt-details"];
       say("folded, “Receipt and details”: the whole hash, and why this visit", receipt?.open === false && receipt.title === "Receipt and details" && /Receipt hash \(SHA-256\): [0-9a-f]{64}/.test(receipt.text) && /Picked by Mendby's code/.test(receipt.text));

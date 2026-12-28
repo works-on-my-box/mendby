@@ -167,7 +167,7 @@ test("the tenant's note: who writes it and where, who reads it, what the owner g
   const shared = (name) => readFile(new URL(`../../parties/${name}`, import.meta.url), "utf8");
   for (const page of [about, plain]) {
     const said = text(page);
-    for (const line of ["Find a time when someone can open the door. Here you are the tenant, too: in the window of the tenant's page you write when your door is open, in your own words and your own language, and say whether the page read them right. "
+    for (const line of ["Find a time when someone can open the door. Here you are the tenant, too: in the window of the tenant's page you write when your door is open, in your own words and your own language, say whether the page read them right and choose how long a visit may take. "
         + "On a computer your Allow opens that window; on a phone, or when the browser blocks it, a card does. The owner gets a signed yes or no for each time and none of your words. With no note the page answers by its sample hours.",
       "How a tenant's note is read. The tenant's page has a small model write the note down as rows of a timetable: one more model call, not in the count above. "
         + "Code takes a row only with the words of the note that it was read from, and the page shows the two together. Once you press That's right, code answers yes or no to each time by these rows. What the note does not say is no.",
@@ -179,7 +179,7 @@ test("the tenant's note: who writes it and where, who reads it, what the owner g
   const readme = await readmeAndDocs();
   for (const line of ["On a computer Allow opens the tenant's own window; on a phone a card does.",
     "The tenant's page has a model write the tenant's note down as a timetable; the tenant says whether that is right, and code answers each time by it.",
-    "The tenant's words go to the tenant's page and its model alone: the owner gets a signed yes or no.",
+    "The tenant's words go to the tenant's page and its model alone: the owner gets a signed yes or no and how long a visit may take.",
     "the tenant's page always reads notes on one of its own.",
     "The page shows each row next to the words it was read from, for the tenant to correct, and what the note does not say is no. The sample page has no sign-in: whoever opens its window is the tenant."]) assert.ok(readme.includes(line), line);
   assert.match(await shared("lib/read-note.js"), /provider: \{ data_collection: "deny" \}/);

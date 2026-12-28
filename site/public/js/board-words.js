@@ -142,7 +142,7 @@ export function gotLines(repair, requests, lists = new Map()) {
     }
     if (door) {
       said.push(`${name} got ${texts(doors)}, and the contractors' signed lists of these times. Not sent to it: the address, the apartment, the prices, your limit.`,
-        door.answers ? `It answered ${Object.entries(door.answers).map(([window, answer]) => `${answer} to ${doorTime(window)}`).join(", ")}.${door.by === "note" ? " The tenant's words stayed on its site: this page got only yes or no." : ""}` : door.back ? "No answer came back that this page could take." : "It has not answered yet.");
+        door.answers ? `It answered ${Object.entries(door.answers).map(([window, answer]) => `${answer} to ${doorTime(window)}`).join(", ")}.${door.by === "note" ? " The tenant's words stayed on its site: this page got yes or no, and how long a visit may take." : ""}` : door.back ? "No answer came back that this page could take." : "It has not answered yet.");
     }
     if (booking) {
       const opened = bookings.some((q) => q.back && q.opened !== false); // at one of the presses at least
@@ -226,11 +226,13 @@ export function compareWords(order, { name, trade }, list) {
   const note = Object.hasOwn(list?.tradeNotes ?? {}, trade) ? `: ${plain(list.tradeNotes[trade])}` : "";
   return [orderedWords(order), `${whose(shownName(name))} assistant read this as its ${tradeWords(trade, list)}${note}.`];
 }
+// With why this visit was picked, folded.
 export const CHECK_THE_LINE = "An assistant can read an order wrong or only in part. If the city's order asks for more than this line, the visit does not finish it: ask the contractor before you confirm.";
 // On a contractor's sheet, when its assistant read the order otherwise than plain word matching does (word-match.js). line: the code of
 // the line that shares the most words with the order; list: as in readAsWords; declined: the assistant found no line for it.
 export const wordMatchWords = (line, list, { declined = false } = {}) => `Plain word matching would have ${declined ? "priced it as" : "picked"} ${tradeWords(line, list)}.`;
-// Under the sheets, on how many of the price lists here, and the way to the count on 300 city orders (data/readings/result.json).
+// On how many of the price lists here, with what the run is made of; and, folded under the sheets, the way to the count on 300 city
+// orders (data/readings/result.json).
 export const disagreeWords = (n, of) => `Plain word matching and the assistants disagree on ${n} of ${of} price lists here.`;
 export const READINGS = "215 against 278 of 300 orders";
 // How long the work of an offer takes, as its site signed it: one visit, or a first one and the days until a second one.
@@ -559,12 +561,12 @@ export function callsTable(calls) {
 const usdWords = (usd) => (!usd ? "$0" : usd < 0.0001 ? "less than $0.0001" : `$${usd.toFixed(usd < 1 ? 4 : 2)}`);
 
 // The tenant's row: whose answers these are. A sample page is called one, and none of its answers is a person's (said,
-// next to the answers).
-export function tenantWords(tenant, apartment) {
+// next to the answers). by: who has answered, as in doorWords' by; a visitor's note is not a sample, and still nobody's in that place.
+export function tenantWords(tenant, apartment, by = "") {
   const place = placeOf(apartment);
   if (!isSample(tenant.name)) return { name: place.tenant, said: "" };
   const where = place.floor ? `${/floor$/.test(place.floor) ? "on" : "in"} the ${place.floor}` : `in apartment ${place.apartment}`;
-  return { name: "Sample tenant page", said: place.whole ? "" : `Sample answers: nobody ${where} was asked.` };
+  return { name: "Sample tenant page", said: place.whole ? "" : `${by === "note" ? "Your note answered" : "Sample answers"}: nobody ${where} was asked.` };
 }
 
 // Under the tenant's answers: how long a visit its yes covers, when there is a yes, and that its page signed them.
@@ -577,7 +579,7 @@ export function doorTerms(answers, maxHours, signed) {
 // speaks to the tenant, whose part the visitor takes in the sandbox: the yes before it was the owner's. sample: the way without a window. blocked: once the browser gave none.
 export const TENANT_CARD = {
   title: "You are the tenant now.",
-  lines: ["The repair needs your door open. Say when, on your own page: an example note is there, or write yours.", "Your words stay there. The owner gets only yes or no."],
+  lines: ["The repair needs your door open. Say when, on your own page: an example note is there, or write yours.", "Your words stay there. The owner gets yes or no, and how long a visit may take."],
   open: "Open the tenant's page", sample: "Answer by the sample hours",
   blocked: "Your browser blocked the window. Allow pop-ups for this page and press again, or answer by the sample hours.",
 };
@@ -585,12 +587,14 @@ export const TENANT_CARD = {
 // confirmed in the tenant's window; "sample", the page's sample hours, as the visitor chose; "closed", the same after a window in which
 // nobody answered; "" when there was no window.
 export const doorBy = (by) => ({ note: "The tenant's words stayed on its site.", sample: "Answered by the page's sample hours.", closed: "Nobody answered in its window: it went by its sample hours." }[by] ?? "");
+// The tag of the tenant's line on the folded board: whose the answers are, by the same by.
+export const doorTag = (by) => (by === "note" ? "your note" : "sample answers");
 // The answers for a moment on the door, before the visit that comes of them (told in Board.state).
 function toldScene({ answers, told }) {
   const [n, yes] = [answers.length, answers.filter((a) => a === "yes").length];
   const note = told === "note";
   return { scene: "door", title: `The tenant${note ? "" : "'s page"} said ${yes ? `yes to ${yes} of ${plural(n, "visit time")}` : `no to ${n === 1 ? "the one visit time" : `all ${n} visit times`}`}.`,
-    line: note ? "The tenant's words stayed on its site. This page got only yes or no, signed." : "Nobody answered in its window, so it went by its sample hours." };
+    line: note ? "The tenant's words stayed on its site. This page got yes or no, and how long a visit may take, signed." : "Nobody answered in its window, so it went by its sample hours." };
 }
 
 // The folded lines at the foot of the board, by what they are about: "About this run: sample partners, trial model,
@@ -713,7 +717,7 @@ export function sceneOf(s) {
     note: [s.next].filter(Boolean), act: s.led ? null : 2, ...(s.quiet ? {} : { also: 1 }) } : null;
   const stuck = s.live && (s.trouble || s.model.state === "needed"); // then the board's own line says what the model has said
   if (!s.quiet) return s.led || stuck ? null : fits;
-  if (picked) return plain ? { scene: "picked", title: `Visit picked: ${picked.when} · $${picked.usd}`, line: `${picked.name} · ${beforeDeadline(picked)}`, note: [s.next, picked.read, CHECK_THE_LINE].filter(Boolean), act: 3 } : null;
+  if (picked) return plain ? { scene: "picked", title: `Visit picked: ${picked.when} · $${picked.usd}`, line: `${picked.name} · ${beforeDeadline(picked)}`, note: [s.next, picked.read].filter(Boolean), act: 3 } : null;
   if (s.fresh) {
     if (!s.led) return { scene: "start", title: `${s.door ? "Three" : "Two"} yeses needed.`, line: s.limit === null ? "Type your limit, then ask the contractors." : `Your limit is $${s.limit}. Next, ask the contractors.`, act: 1, ...kept };
     return stuck ? null : s.live && !s.ready ? { scene: "prep", title: "Connecting the assistant…", line: `Requests to the contractors' sites come next.${nothing}` } : { ...preparing(Object.values(s.names)), timed: false };

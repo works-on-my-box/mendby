@@ -33,7 +33,7 @@ describe("the card of the tenant's window", () => {
   test("speaks to the tenant, says where the words stay, and has the way without a window", () => {
     assert.deepEqual(words.TENANT_CARD, {
       title: "You are the tenant now.",
-      lines: ["The repair needs your door open. Say when, on your own page: an example note is there, or write yours.", "Your words stay there. The owner gets only yes or no."],
+      lines: ["The repair needs your door open. Say when, on your own page: an example note is there, or write yours.", "Your words stay there. The owner gets yes or no, and how long a visit may take."],
       open: "Open the tenant's page", sample: "Answer by the sample hours",
       blocked: "Your browser blocked the window. Allow pop-ups for this page and press again, or answer by the sample hours.",
     });
@@ -57,7 +57,7 @@ describe("the scenes after it", () => {
   });
 
   test("what the tenant said stands for a moment before the visit that comes of it", () => {
-    const NOTE = "The tenant's words stayed on its site. This page got only yes or no, signed.";
+    const NOTE = "The tenant's words stayed on its site. This page got yes or no, and how long a visit may take, signed.";
     assert.deepEqual(said({ ...answered, told: "note" }), ["door", "The tenant said yes to 2 of 3 visit times.", NOTE]);
     assert.deepEqual(said({ ...answered, asking: null, running: false, told: "note" }), ["door", "The tenant said yes to 2 of 3 visit times.", NOTE]);
     assert.deepEqual(said({ ...answered, told: "closed" }), ["door", "The tenant's page said yes to 2 of 3 visit times.", "Nobody answered in its window, so it went by its sample hours."]);
@@ -84,10 +84,14 @@ describe("what is told of it afterwards", () => {
     assert.equal(Journal.entries[1].by, "", "an answer from before there was a window");
   });
 
+  test("on the tag of the tenant's line: the visitor's note, or the sample answers of the page", () => {
+    assert.deepEqual(["note", "sample", "closed", ""].map(words.doorTag), ["your note", "sample answers", "sample answers", "sample answers"]);
+  });
+
   test("and to the assistant of the chat, only of a note", () => {
     const repair = { violation: {}, apartment: "21F", plans: 1, doorNeeded: true, partners: [{ id: "tenant-door", role: "tenant", name: "Sample tenant page" }], asked: new Map(), offers: new Map(), rejected: new Map() };
     const line = (by) => words.gotLines(repair, [{ party: "tenant-door", step: 2, plan: 1, text: "Is it?", back: "answers", answers: { "2027-01-02T09:00": "yes" }, by }])[0].replaceAll("\u00a0", " ");
-    assert.ok(line("note").endsWith("It answered yes to Sat, Jan 2, 9 AM. The tenant's words stayed on its site: this page got only yes or no."));
+    assert.ok(line("note").endsWith("It answered yes to Sat, Jan 2, 9 AM. The tenant's words stayed on its site: this page got yes or no, and how long a visit may take."));
     for (const by of ["sample", "closed", undefined]) assert.ok(line(by).endsWith("It answered yes to Sat, Jan 2, 9 AM."));
   });
 });

@@ -106,6 +106,8 @@ export function promiseCases(h) {
     await answer(page, "allow");
     await waitsFor(page, "confirm");
     await at("the visit");
+    // On a phone the button stands where Allow was: within a second of that press one more on its spot is not taken (press.js).
+    await page.waitForTimeout(1000);
     await page.click('#board [data-step="3"]');
     await waitsFor(page, "card");
     await at("the contractor's card");
@@ -199,6 +201,8 @@ export function promiseCases(h) {
       const one = await thrice("Allow all 3", '#board .consent [data-d="all"]', "limit");
       const two = await thrice("Set limit", '#board [data-choice="limit"]', "card");
       const three = await thrice("the tenant's Allow", '#board .consent [data-d="allow"]', "confirm", live); // the recording shows the tenant's window for seconds first: a press after that is meant for Book this visit
+      // The button stands where Allow was, and a press within a second of the last one there is not taken (press.js).
+      await page.waitForTimeout(1000);
       const four = await thrice("step 3", '#board [data-step="3"]', "card");
       return [
         ...out.map(([what, seen, ok]) => [`${what} pressed on one spot again and again: ${JSON.stringify(seen)}`, ok]),

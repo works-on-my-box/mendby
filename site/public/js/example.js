@@ -65,7 +65,7 @@ export const Example = {
     if (location.hash !== HASH || Board.liveBusy) return;
     const violation = record.building.violations.find((v) => v.id === record.violationId);
     this.record = record;
-    this.saved = { repair: { ...repair }, unopened: Board.unopened, notes: new Map(Board.notes), questions: new Map(Board.questions), silent: Board.silent, rows: Board.rows, ran: Board.ran, took: Board.took, limitTrace: Board.limitTrace, ownLimit: Board.ownLimit, trouble: Board.trouble,
+    this.saved = { repair: { ...repair }, unopened: Board.unopened, notes: new Map(Board.notes), questions: new Map(Board.questions), silent: Board.silent, rows: Board.rows, ran: Board.ran, took: Board.took, doorBy: Board.doorBy, limitTrace: Board.limitTrace, ownLimit: Board.ownLimit, trouble: Board.trouble,
       turn: Board.turn, holdUntil: Board.holdUntil, message: Board.message, source: $("#source").textContent, stale: $("#stale").hidden };
     this.on = true;
     this.run += 1;
@@ -202,6 +202,7 @@ export const Example = {
     Board.rows = saved.rows;
     Board.ran = saved.ran;
     Board.took = saved.took;
+    Board.doorBy = saved.doorBy;
     Board.limitTrace = saved.limitTrace;
     Board.ownLimit = saved.ownLimit;
     Board.trouble = saved.trouble;

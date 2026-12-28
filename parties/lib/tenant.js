@@ -19,6 +19,9 @@
 // Whoever writes a note on this page about their door gets it read into rows that this server signs
 // (read-note.js). A request that brings such a reading of today is answered by its rows and not by the door times.
 // Only the page's own window sends one: the action that other sites call takes the windows and the lists alone.
+//
+// Next to a reading the window sends longest, the hours of the longest visit that whoever wrote the note has chosen. It needs no
+// signature: it can only make the yes one for shorter visits than the page's own longest visit, never for longer ones.
 
 import { answerStatement, formatAnswerLine } from "./answer-line.js";
 import { addDays, dayName, isWindow } from "./dates.js";
@@ -32,18 +35,22 @@ export const HORIZON_DAYS = 14;
 // What the site's function answers: yes or no for each window and maxHours, the hours of the longest
 // visit a yes is for, and the same as one line with a checksum, which the site that asked reads and
 // checks (answer-line.js), and the page's signature.
-// input: { windows: ["YYYY-MM-DDTHH:MM", ...], offered: [{ statement, sig }, ...], reading: { statement, sig } or not there }.
+// input: { windows: ["YYYY-MM-DDTHH:MM", ...], offered: [{ statement, sig }, ...], reading: { statement, sig } or not there,
+//   longest: a whole number of hours; any other, one past the page's own longest visit and one with no reading count as not there }.
 export async function answerWithLine(input, party, door, known, today, key = null) {
   const reason = windowsProblem(input?.windows, today) ?? await offeredProblem(input, known, today);
   if (reason) return { ok: false, reason };
   const rows = input.reading === undefined ? null : await rowsRead(input.reading, party, key, today);
   // A reading that is not this server's own of today is not answered by the door times instead: the visitor said something else.
   if (input.reading !== undefined && !rows) return { ok: false, reason: "This page has not read that note today. Read the note again." };
-  const said = rows ? answersOf(rows, input.windows, door.longestVisitHours)
+  const said = rows ? answersOf(rows, input.windows, lengthOf(input.longest, door.longestVisitHours))
     : { answers: input.windows.map((window) => ({ window, answer: opens(door, window) ? "yes" : "no" })), maxHours: door.longestVisitHours };
   const reply = { ok: true, ...said, line: await formatAnswerLine(party.id, said) };
   return key ? { ...reply, signed: await signStatement(answerStatement(party, said, today), key) } : reply;
 }
+
+// The hours of the longest visit that an answer by a note is for: the ones chosen next to it, up to the page's own.
+const lengthOf = (chosen, most) => (Number.isInteger(chosen) && chosen >= 1 && chosen <= most ? chosen : most);
 
 function windowsProblem(windows, today) {
   if (!Array.isArray(windows) || !windows.length) return `Send a list of 1 to ${MAX_WINDOWS} windows, YYYY-MM-DDTHH:MM.`;

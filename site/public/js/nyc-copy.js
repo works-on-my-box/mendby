@@ -61,12 +61,12 @@ export function sourceLine(meta, today) {
   const copied = meta.copied_at_new_york;
   const [h, min] = copied.slice(11, 16).split(":").map(Number);
   const copiedText = `${shortDate(copied.slice(0, 10))}, ${(h % 12) || 12}:${String(min).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
-  const text = `NYC Open Data, HPD housing maintenance code violations. The city updated the dataset on ${portalDay}; `
-    + `this copy was made on ${copiedText} New York time. Open violations with a correct-by date from `
-    + `${shortDate(meta.scope_cutoff)} on: ${meta.rows.toLocaleString("en-US")} in ${meta.buildings.toLocaleString("en-US")} buildings.`;
+  const line = `NYC Open Data, HPD housing maintenance code violations. The city updated the dataset on ${portalDay}; `
+    + `this copy was made on ${copiedText} New York time. Open violations with a correct-by date from ${shortDate(meta.scope_cutoff)} on`;
   const stale = age > STALE_AFTER_DAYS;
   return {
-    text, age, stale, portalUpdated: portalDay, copiedAt: copiedText,
+    // line: for the page, whose first line has the numbers already (copyLead).
+    line: `${line}.`, text: `${line}: ${meta.rows.toLocaleString("en-US")} in ${meta.buildings.toLocaleString("en-US")} buildings.`, age, stale, portalUpdated: portalDay, copiedAt: copiedText,
     warning: stale ? `This copy is ${plural(age, "day")} old; statuses may have changed. Check the official building page.` : null,
   };
 }

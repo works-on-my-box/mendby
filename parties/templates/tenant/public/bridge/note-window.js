@@ -1,14 +1,19 @@
 // The window this page opens for a repair site: whoever stands in for the tenant writes when the door is open in their own words,
-// says whether it was read right, and this page's server answers the site's times by that. The site that asked gets what it
-// would get with no window, yes or no for each of its times and the signature, and by: "note" or "sample hours". The note,
-// its rows and their signed reading stay in this window and in this site's own storage: nothing here hands them on.
+// says whether it was read right and how long a visit may take, and this page's server answers the site's times by that. The site
+// that asked gets what it would get with no window, yes or no for each of its times, the longest visit that a yes is for and the
+// signature, and by: "note" or "sample hours". The note, its rows and their signed reading stay in this window and in this site's
+// own storage: nothing here hands them on.
 //
 // The window is there as soon as it opens, before the times are: the site's assistant may still be asking for them.
 import { ANSWER_SCHEMA, answerWindows } from "../js/door-times.js";
 import { DoorNote } from "../js/door-note.js";
-import { time } from "../js/when.js";
+import { hoursLong, time } from "../js/when.js";
 
 const STYLES_MS = 4000;
+
+// What was answered, as the server signed it: a note that names an end can leave less than the length that was chosen. With no yes there is
+// no visit for a length to be of.
+const answeredWords = ({ answers, maxHours }) => `Answered: ${answers.map(({ answer }) => answer).join(", ")}.${answers.some(({ answer }) => answer === "yes") ? ` Visits of up to ${hoursLong(maxHours)}.` : ""}`;
 
 export class NoteWindow {
   static definition(callers) {
@@ -39,7 +44,7 @@ export class NoteWindow {
     NoteWindow.root = Object.assign(document.createElement("div"), { className: "door-note" });
     main.append(heading, you, NoteWindow.line, NoteWindow.root);
     document.body.append(band, main);
-    new DoorNote(NoteWindow.root, { onRight: ({ reading }) => NoteWindow.send("note", { reading }), onSample: () => NoteWindow.send("sample hours") });
+    new DoorNote(NoteWindow.root, { onRight: ({ reading, longest }) => NoteWindow.send("note", { reading, longest }), onSample: () => NoteWindow.send("sample hours") });
     heading.focus();
     const { asked: { windows }, from } = await NoteWindow.asked;
     NoteWindow.line.textContent = `${from ? new URL(from).host : "A repair site"} asks if someone can open the door: ${windows.map((window) => time(window, { today: window })).join("; ")}.`;
@@ -50,13 +55,13 @@ export class NoteWindow {
     return NoteWindow.answered;
   }
 
-  // reading: the note as this page's server has read and signed it, for the server alone.
-  static async send(by, reading = {}) {
+  // note: { reading, longest }, the note as this page's server has read and signed it and the hours of the longest visit, for the server alone.
+  static async send(by, note = {}) {
     NoteWindow.say("Waiting for the repair site's times…");
     const { asked } = await NoteWindow.asked;
     try {
-      const reply = await answerWindows({ ...asked, ...reading });
-      NoteWindow.say(reply.ok ? `Answered: ${reply.answers.map(({ answer }) => answer).join(", ")}.` : reply.reason);
+      const reply = await answerWindows({ ...asked, ...note });
+      NoteWindow.say(reply.ok ? answeredWords(reply) : reply.reason);
       NoteWindow.done.resolve({ ...reply, by });
     } catch (error) {
       NoteWindow.say(error.message);

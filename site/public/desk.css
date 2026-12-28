@@ -185,12 +185,14 @@ body:is([data-scene="start"], [data-scene="read"], [data-scene="fits"], [data-sc
 body:is([data-scene="prep"], [data-scene="nofit"], [data-scene="picked"]) #board #now > *, body[data-plan="on"] #dock :is(.consent, .window-card, .example-window) > * { animation: scene-b 0.2s ease-out; }
 
 /* The day, the hours and the price in one line. The button stands lower than those of the card that its press brings: that card then has
-   no need to get out of the way of the pointer (moveOff in board.js). */
+   no need to get out of the way of the pointer (moveOff in board.js), nor does the button stand where Allow was before it (press.js).
+   So the sheet has a height, and its words the middle of what the button leaves. */
 body[data-scene="picked"] .now-title { font-size: 29px; letter-spacing: -0.02em; }
-body[data-scene="picked"] #board #now { padding-top: 30px; }
+body[data-scene="picked"] #board #now { min-height: 350px; padding-top: 30px; }
+body[data-scene="picked"] .now-say { margin-top: auto; }
 body[data-scene="picked"] .now-note { margin-top: 20px; }
 body[data-scene="picked"] .now-note p + p { margin-top: 11px; }
-body[data-scene="picked"] .now-act { margin-top: 30px; }
+body[data-scene="picked"] .now-act { margin-top: auto; padding-top: 30px; }
 body[data-card="booking"] #board #dock .consent { padding-top: 22px; }
 body[data-card="booking"] #dock .consent-gets { margin-top: 11px; }
 body[data-card="booking"] #board #dock .consent > button { margin-top: 16px; }
@@ -297,8 +299,8 @@ body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet[data-
 body[data-plan="on"] #board .party[data-untouched] .party-status { font-size: 0; }
 body[data-plan="on"] .party[data-untouched] .party-status::after { content: "not asked yet"; font-size: 15px; }
 /* Under the sheets, in as few lines as it takes. */
-body[data-plan="on"] #wm-order { margin: 14px 0 0; font-size: 15px; line-height: 1.42; }
 body[data-plan="on"] #how-read { margin: 2px 0 0; font-size: 14px; line-height: 1.45; }
+body[data-plan="on"] #board:not([data-folded], [data-order="door"]) #how-read { margin-top: 10px; }
 #how-read:not([hidden]) { display: block; }
 #how-read[open] { padding: 0 18px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 #how-read :is(p, ul, #systems) { margin: 7px 0 0; font-size: 14px; line-height: 1.45; }
@@ -359,6 +361,9 @@ body[data-plan="on"] #board #journal > summary { display: flex; flex-wrap: wrap;
 /* ---- under the desk: the assistant and the license check ---- */
 body[data-plan="on"] #assistant { margin: 0; padding: 0; border: 0; }
 body[data-plan="on"] :is(#assistant, #agent-app .drawer, #ns-log) { scroll-margin-top: var(--under-bar); }
+/* Not while the example runs, but for what the visitor needs of the assistant's section (Board.showAssistant), which then has the width. */
+body[data-run] :is(#assistant:not([data-wanted]), .licence-check) { display: none; }
+body[data-run] #assistant { grid-column: 1 / -1; }
 
 /* ---- the price lists next to one another ---- */
 @media (min-width: 700px) {
@@ -500,6 +505,7 @@ body[data-plan="on"] :is(#assistant, #agent-app .drawer, #ns-log) { scroll-margi
   body[data-plan="on"]:is([data-scene="prep"], [data-scene="read"], [data-scene="door"], [data-scene="window"]) #board #now:not([hidden]) { min-height: calc(var(--card-high) + var(--more)); padding-right: 18px; }
   body[data-plan="on"]:is([data-scene="nofit"], [data-scene="fits"]) #board #now:not([hidden]) { justify-content: center; min-height: calc(var(--card-high) + var(--more) - 100px); }
   body[data-plan="on"][data-run][data-scene="start"] #board #now:not([hidden]) { justify-content: center; min-height: calc(var(--card-high) + var(--more)); }
+  body[data-scene="picked"] #board #now { min-height: 441px; }
   body[data-plan="on"] #dock .window-card { min-height: 380px; padding-right: 18px; align-content: flex-start; }
   body[data-plan="on"]:is([data-scene="prep"], [data-scene="read"], [data-scene="door"], [data-scene="window"]) #board #now::after, body[data-plan="on"] #dock .window-card::after { top: auto; right: 50%; bottom: 34px; width: 220px; height: 170px; margin: 0 -110px 0 0; }
   body .now-title { font-size: 25px; }

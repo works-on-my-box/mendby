@@ -19,7 +19,7 @@ before(async () => {
 test("the board from its top: the city's order, the limit and step 1 in one form, where the visit stands now, what the board says without a scene, steps 2 and 3, the contractors, the tenant, the folds, the card that waits and the journal, then, folded, what the run is made of", () => {
   const board = /<section id="board"[^]*?<\/section>/.exec(index)[0];
   const parts = ['id="recorded-run"', 'data-row="owner"', 'id="notice"', 'id="board-violation"', 'id="owner-limit"', 'data-step="1"', 'id="limit-trace"', 'id="now"', 'class="now-title"', 'class="now-line"', 'class="now-note"', 'class="now-act"', 'id="board-message"', 'id="board-result"', 'data-step="2"', 'data-step="3"', 'id="board-answers"', 'id="board-activity"',
-    'id="city-order"', 'id="contractor-cards"', 'id="wm-order"', 'id="how-read"', 'id="one-order"', 'id="systems"', 'id="tenant-card"', 'id="about-booking"', 'id="after-visit"', 'id="receipt-details"', 'id="dock"', "Your decision", '<div class="dock-slot"></div>', 'id="journal"', "What has left this page", 'class="j-lines"', '<details id="about-run"><summary>', "<b>Partner sandbox:</b>", 'class="board-how"', 'class="steps-note"', 'id="key-panel"', 'id="board-calls"', "</details>\n  </section>"];
+    'id="city-order"', 'id="contractor-cards"', 'id="how-read"', 'id="one-order"', 'id="systems"', 'id="tenant-card"', 'id="about-booking"', 'id="after-visit"', 'id="receipt-details"', 'id="dock"', "Your decision", '<div class="dock-slot"></div>', 'id="journal"', "What has left this page", 'class="j-lines"', '<details id="about-run"><summary>', "<b>Partner sandbox:</b>", 'class="board-how"', 'class="steps-note"', 'id="wm-order"', 'id="key-panel"', 'id="board-calls"', "</details>\n  </section>"];
   const at = parts.map((part) => board.lastIndexOf(part));
   assert.ok(at.every((place) => place > 0), parts.filter((part, i) => at[i] < 0).join());
   assert.deepEqual(at, [...at].sort((a, b) => a - b));
@@ -110,6 +110,20 @@ test("the main column ends with the building's list, and the board comes after i
   assert.match(index, /<main class="col-main">[^]*<p id="plan-bar" hidden><button[^>]* id="plan-list"><\/button><\/p>\s*<div id="answer" aria-live="polite"><\/div>\s*<\/main>/);
   const side = /<aside class="col-side">[^]*?<\/aside>/.exec(index)[0];
   assert.ok(side.indexOf('id="assistant"') > side.indexOf('id="board"') && side.indexOf('class="licence-check"') > side.indexOf('id="assistant"'));
+});
+
+test("while the example runs the assistant and the license check are off the page, for the keyboard and a screen reader, too; the assistant's section comes back for what the visitor needs in it, and the focus that was there goes to the bar", async () => {
+  const css = await readFile(new URL("../public/desk.css", import.meta.url), "utf8");
+  assert.match(css, /^body\[data-run\] :is\(#assistant:not\(\[data-wanted\]\), \.licence-check\) \{ display: none; \}$/m);
+  assert.match(index, /<header id="run-bar" class="run-bar" tabindex="-1">/);
+  const board = await readFile(new URL("../public/js/board.js", import.meta.url), "utf8");
+  // The buttons that lead to the model's settings, before they open them; a question in the chat; a card of it; a model that has refused.
+  assert.match(board, /closest\?\.\("#run-settings, #open-settings"\)\) Board\.showAssistant\(\); \}, true\);/);
+  assert.match(board, /askedInChat\(\) \{\s*this\.showAssistant\(\);/);
+  assert.match(board, /if \(beforePlan\) this\.showAssistant\(\);/);
+  assert.match(board, /if \(tone === "refusal"\) this\.showAssistant\(\);/);
+  // Each run begins without it, and so it is once the run has gone over to the recording.
+  assert.match(board, /new MutationObserver\(\(\) => Board\.runChanged\(\)\)\.observe\(document\.body, \{ attributes: true, attributeFilter: \["data-run"\] \}\);/);
 });
 
 test("the link over the violation: the whole list and how long it is, or the way back", () => {
