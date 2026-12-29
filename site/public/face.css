@@ -79,6 +79,10 @@ body[data-example] :is(.live, #top-settings) { visibility: hidden; }
 /* With no model to run on, the button says that it plays the recording, and the line next to it why. */
 .cta-recorded, .cta-used-up, body[data-key="needed"] .cta-live, body[data-trial="used-up"] .cta-no-model { display: none; }
 body[data-key="needed"] .cta-recorded, body[data-trial="used-up"] .cta-used-up { display: inline; }
+/* Pressed before the page is ready, or a page that has not loaded whole (js/first.js). */
+:is(.cta-waits, .cta-lost), html[data-waits] :is(#run-order, .cta-note) > :is(.cta-live, .cta-recorded) { display: none; }
+html:is([data-waits="run"], [data-waits="watch"]) .cta-waits, html[data-waits="lost"] .cta-lost { display: inline; }
+html[data-waits] #run-order { min-width: 254px; justify-content: center; } /* as wide as it was, under the pointer */
 .address { margin-top: 30px; padding-top: 24px; border-top: 1px solid rgb(255 255 255 / 0.2); max-width: 33em; }
 #search label { margin-bottom: 8px; font-size: 15.5px; font-weight: 700; }
 #q { height: 50px; padding-top: 3px; border-color: #fff; background: #fff; }

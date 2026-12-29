@@ -97,6 +97,7 @@ import { OPENROUTER_KEY_LIMIT } from "./provider-texts.mjs";
 import { sceneCases } from "./scenes.mjs";
 import { startRouter, MODEL as SCRIPTED, withSum, workFor } from "./scripted-router.mjs";
 import { buildSides } from "./sides.mjs";
+import { slowNetCases } from "./slow-net.mjs";
 import { streetCases } from "./streets.mjs";
 import { bySampleHours, exampleRows, noteIn } from "./tenant-window.mjs";
 import { visitorCases } from "./visitor.mjs";
@@ -762,7 +763,7 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
       const { Board } = await import("/js/board.js");
       const { readOfferLine } = await import("/js/offer-line.js");
       const { readAnswerLine } = await import("/js/answer-line.js");
-      const { priceLists } = await import("/js/page.js");
+      const { priceLists, requests: letOut } = await import("/js/page.js");
       // The action a contractor's assistant ran for its offer or to decline, { name, args }, as the board has it (Board.ran).
       const action = async (p, text) => Board.ran.get((await readOfferLine(text)).line ?? p.id);
       // What the partner's page returned with an offer or a tenant's answer: the line, as it is in
@@ -782,7 +783,9 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
       // The keys as the page read them: it keeps them, so no site is asked again.
       const keys = Object.fromEntries(await Promise.all(repair.partners.map(async (p) => [p.id, await repair.lookUpKeys(p)])));
       return { asOf: repair.today(), sources: repair.sources, ownerLimitUsd: repair.ownerLimit, building: repair.building, violationId: repair.violation.id,
-        licences: Object.fromEntries([...repair.offers.values()].map((o) => [o.credential.number, o.credential])), keys, priceLists: Object.fromEntries(priceLists), booking: repair.booking, answers };
+        licences: Object.fromEntries([...repair.offers.values()].map((o) => [o.credential.number, o.credential])), keys, priceLists: Object.fromEntries(priceLists), booking: repair.booking, answers,
+        // What the page has let out, in the order it went: that of step 3 has no card.
+        requests: letOut.map(({ step, party, text }) => ({ step, partner: party, text })) };
     });
   }
   result.visible = visible;
@@ -2839,12 +2842,14 @@ const examplePlayed = (p) => {
 // What a new example run has to show: three readings of one order, one of them a no, and a limit that began too low.
 const recordedChecks = (r) => {
   if (!r.recording?.booking) return [["there is a booking to record", false]];
-  const { startLimitUsd, ownerLimitUsd, steps: [{ answers }], door } = exampleRun(r);
+  const { startLimitUsd, ownerLimitUsd, steps, door } = exampleRun(r);
+  const [{ answers }] = steps;
   const [price, dearer] = ["tamarack", "larkspur"].map((id) => Number(/^\$(\d+)/.exec(party(r, 1, id).offer)?.[1]));
   const no = answers.find((a) => a.partner === "thriftwell");
   return [
     [`it begins at $${startLimitUsd}, below both prices, and goes on at $${ownerLimitUsd}, the lowest whole ten that both fit: ${r.steps[1]?.board.result}`, startLimitUsd === FIRST_LIMIT && startLimitUsd < price
       && tooLow(r.steps[1]?.board.result, { by: price - startLimitUsd, to: price }) && price <= dearer && ownerLimitUsd === Math.ceil(dearer / 10) * 10],
+    [`each step has the requests that went out in it (${steps.map(({ requests }) => requests.map((q) => q.partner)).join("; ")})`, steps.map(({ requests }) => requests.map((q) => q.partner).sort().join()).join("; ") === "larkspur,tamarack,thriftwell; tenant-door; tamarack"],
     [`the note in the tenant's window was written for these times, and was read as it is meant: ${door?.note}`, Boolean(door && exampleRows(door.note)) && door.rows.map((row) => row.open).sort().join() === "false,true"],
     [`Thriftwell declined, with a reason and the action that its assistant ran (${JSON.stringify(no?.returned)}, ${no?.action?.name})`, party(r, 1, "thriftwell").status === "Declined" && no?.returned?.length === 1 && no.returned[0].declined === true
       && /^We do not do this kind of work\. /.test(no.returned[0].reason) && no.action?.name === "quote"],
@@ -5436,8 +5441,8 @@ const CASES = {
       return [
         [`every model call that began was answered (${r.steps[1].modelSpans.map((s) => s.status).join(", ")}), and Thriftwell's site was not asked for an offer`,
           r.steps[1].modelSpans.length === PER_STEP[0] - 1 && r.steps[1].modelSpans.every((s) => s.status === "ok") && requestsTo(r, `${ORIGINS.thriftwell}/api/offer`) === 0],
-        ["the line: what came in, that the time ran out, and which contractor to ask again",
-          b.message === `Larkspur Repairs and Tamarack Repairs answered; Thriftwell Repairs did not. ${LATE} Try “Ask Thriftwell Repairs” again, ${LATE_ON}` && b.tone === "refusal"],
+        [`the line: what came in, that the time ran out over Thriftwell's site and not over the provider, and which contractor to ask again: ${b.message}`,
+          b.message === "Larkspur Repairs and Tamarack Repairs answered; Thriftwell Repairs did not. Thriftwell Repairs' site was slow to answer, and the 90 seconds each message gets ran out. Try “Ask Thriftwell Repairs” again, or see the example run." && b.tone === "refusal"],
         ["Larkspur's offer stays; Thriftwell's row says to press step 1 again, and it can be pressed", b.parties.larkspur.status === "Offer received"
           && b.parties.thriftwell.note === "Did not answer. Ask the contractors again." && b.buttons[0] === true],
       ];
@@ -5872,7 +5877,7 @@ Object.assign(CASES, keptCases({ MAIN, ORIGINS, MODEL, router, target, wholeBuil
   upstream: TRIAL_UPSTREAM, trialModel: TRIAL_MODEL }));
 const H = { MAIN, ORIGINS, MODEL, BROWSER, EXAMPLE, BOOKED_TOO, router, browser, copy, target, wholeBuilding, truth: TRUTH.target, trades: PRICE_LISTS, orderOf, priced, counts, contractors: CONTRACTORS, watchPolicy, party, play, playExample, lengthOf, boardReceipt, changedSite, inTwoVisits, twoVisits, withSitesBack, addDays };
 Object.assign(CASES, layoutCases(H), choiceCases(H), limitCases(H), nextStepCases(H), listCases(H), buildingCases(H), visitorCases(H), orderCases(H), foldedCases(H), streetCases(H), addressCases(H), firstScreenCases(H));
-Object.assign(CASES, priceListCases(H), liveCases(H), deskCases(H), guideCases(H), promiseCases(H), sceneCases(H), onePressCases(H));
+Object.assign(CASES, priceListCases(H), liveCases(H), deskCases(H), guideCases(H), promiseCases(H), sceneCases(H), onePressCases(H), slowNetCases(H));
 
 const unknown = ONLY?.filter((name) => !Object.hasOwn(CASES, name)) ?? [];
 if (unknown.length) throw new Error(`No such case: ${unknown.join(", ")}`);
@@ -5941,7 +5946,7 @@ for (const [name, c] of Object.entries(CASES)) {
 }
 
 // The example run the board plays without a model (site/public/js/example.js), from the case
-// site-model: the partners' answers with their signatures and the cards' requests by step, what the
+// site-model: the partners' answers with their signatures and the page's requests by step, what the
 // page's code worked on (the day, the copy's date, the licenses, the partners' public keys, the
 // building and violation) and what the contractor's window showed.
 function exampleRun(r) {
@@ -5965,7 +5970,7 @@ function exampleRun(r) {
       step,
       seconds: Math.round(r.steps[step].seconds * 10) / 10,
       modelCalls: r.steps[step].pageCalls,
-      requests: r.steps[step].cards.filter((c) => c.party !== "window prompt").map((c) => ({ partner: c.party, text: c.request.replace(/^“|”$/g, "") })),
+      requests: rec.requests.filter((q) => q.step === step).map(({ partner, text }) => ({ partner, text })),
       answers: rec.answers.filter((a) => a.step === String(step)).map(({ step: _, ...answer }) => answer),
     })),
     // The tenant's window: the note that was in it and how it was read, as it was confirmed there.

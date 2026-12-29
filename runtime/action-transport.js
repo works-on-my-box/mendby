@@ -1,7 +1,8 @@
 // Changed by agentic-web. See README.md in this folder for what changed.
 // Changed again in this repository, on top of the file of its commit 287d599: an action's window that
-// is closed right after it has answered does not lose the answer (ActionBridgeClient, LAST_WORD_MS).
-// Not proposed there yet.
+// is closed right after it has answered does not lose the answer (ActionBridgeClient, LAST_WORD_MS);
+// and a page may give a partner's hidden frame longer than ten seconds, with no window asked for in its
+// place (registry.frameWaitMs). Not proposed there yet.
 import { ActionRegistry, cloneData, pickSlyData, plain, validateData } from "./actions.js";
 import { registerFormActions, watchHostForms } from "./form-actions.js";
 import { loadDiscoveredActions } from "./discovered-actions.js";
@@ -89,7 +90,8 @@ const LAST_WORD_MS = 1500;
 
 export class ActionBridgeClient {
   constructor(url, brand) { this.url = url; this.brand = brand; this.pending = new Map(); this.seq = 0; }
-  async connect(popup = false, signal) {
+  // frameMs: how long a hidden frame may take to answer.
+  async connect(popup = false, signal, frameMs = 10000) {
     if (this.port) return;
     const origin = new URL(this.url).origin;
     // Register listener before window.open; the bridge repeatedly announces ready
@@ -111,7 +113,7 @@ export class ActionBridgeClient {
         peer.postMessage({ protocol, type: "connect" }, origin, [channel.port2]);
         this.handshakeCleanup(); this.rejectHandshake = null; resolve();
       };
-      const timer = setTimeout(() => { this.handshakeCleanup(); reject(new Error("Action bridge unavailable. Check framing policy, callerOrigins and login; no action was sent.")); }, popup ? 120000 : 10000);
+      const timer = setTimeout(() => { this.handshakeCleanup(); reject(new Error("Action bridge unavailable. Check framing policy, callerOrigins and login; no action was sent.")); }, popup ? 120000 : frameMs);
       window.addEventListener("message", receive);
     });
     // Attach rejection immediately even while waiting for the user's click.
@@ -168,8 +170,14 @@ async function discoverRemoteActions(registry, scope, url, brand) {
   const client = new ActionBridgeClient(url, brand);
   const registered = [];
   try {
-    try { await client.connect(); }
-    catch { await client.connect(true); } // explicit user-opened fallback for framing restrictions
+    // A page whose chat is out of sight says how long a frame may take (frameWaitMs), and asks for no window: one that
+    // does not answer is an error there, and the next message tries it again.
+    const frameMs = registry.frameWaitMs?.();
+    try { await client.connect(false, undefined, frameMs); }
+    catch (error) {
+      if (frameMs) throw error;
+      await client.connect(true); // explicit user-opened fallback for framing restrictions
+    }
     const catalog = await client.request("catalog");
     if (!Array.isArray(catalog) || catalog.length > 100) throw new Error("Invalid remote action catalog.");
     if (!catalog.length) registry.discoveryIssues.push({ ...scope, page: "Remote action bridge", reason: "No actions exposed to this caller. Check the remote site's action sources and callerOrigins; host-page forms are local only." });
@@ -181,7 +189,7 @@ async function discoverRemoteActions(registry, scope, url, brand) {
       signal?.addEventListener("abort", abort, { once: true });
       try {
         if (signal?.aborted) throw new Error("Action was cancelled.");
-        await executor.connect(definition.effect !== "read" || definition.availability === "top-level", signal);
+        await executor.connect(definition.effect !== "read" || definition.availability === "top-level", signal, registry.frameWaitMs?.());
         if (signal?.aborted) throw new Error("Action was cancelled.");
         // slyData holds only the keys the action reads, picked by the registry.
         return await executor.request("execute", { name: definition.name, args, requestId, slyData: slyData || {} });

@@ -38,10 +38,11 @@
     <section class="hero-text" aria-labelledby="intro-heading">
       <h1 id="intro-heading">The city ordered the repair. Three yeses book the visit.</h1>
       <p class="hero-sub when-open">One each from the owner, a contractor and the tenant. Each contractor's AI assistant matches the order to its own price list, the tenant's page reads the tenant's note, code picks the time.</p>
-      <!-- One button: a live run, or, with no model to run on, the recording, and then why (body[data-key], body[data-trial]). -->
+      <!-- One button: a live run, or, with no model to run on, the recording, and then why (body[data-key], body[data-trial]). Pressed before
+           the page is ready, itself or the recording under it, it says so, and that the page has not loaded (html[data-waits], js/first.js). -->
       <div class="hero-cta when-open">
-        <button type="button" id="run-order"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3.5v13l11-6.5z" fill="currentColor"/></svg><span class="cta-live">Run this order live</span><span class="cta-recorded">Watch the recorded run</span></button>
-        <p class="cta-note"><span class="cta-live">about two minutes · no API key, no account</span><span class="cta-recorded"><span class="cta-used-up">Today's share of the trial model is used up. </span><span class="cta-no-model">No AI model is connected. </span>Connect your own AI provider to run it live.</span></p>
+        <button type="button" id="run-order"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3.5v13l11-6.5z" fill="currentColor"/></svg><span class="cta-live">Run this order live</span><span class="cta-recorded">Watch the recorded run</span><span class="cta-waits">Starting…</span><span class="cta-lost">Load the page again</span></button>
+        <p class="cta-note"><span class="cta-live">about two minutes · no API key, no account</span><span class="cta-recorded"><span class="cta-used-up">Today's share of the trial model is used up. </span><span class="cta-no-model">No AI model is connected. </span>Connect your own AI provider to run it live.</span><span class="cta-waits">Still loading. The run starts by itself.</span><span class="cta-lost">Part of the page did not load.</span></p>
         <button type="button" id="watch-recording" class="cta-live">or watch the recording play by itself</button>
       </div>
       <div class="address">

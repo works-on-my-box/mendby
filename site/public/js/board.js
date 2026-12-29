@@ -5,7 +5,7 @@
 // visitor's words (board-words.js); each row's state is set with its words, not read from them.
 import { canCheckSignatures } from "../accord/index.js";
 import { Access } from "./access.js";
-import { aboutRunWords, againWords, alsoFitsWords, answeredWords, ASK_AGAIN, askedWords, callsTable, callsTitle, callsWords, CHECK_THE_LINE, compareWords, consentWords, COPY_JOB, disagreeWords, doorTag, doorTerms, doorTime, doorWords, FITS, foldedWords, helpfulLimits, HOW_TO_CERTIFY, howRead, isSample, lengthWords, licenseLine, limitName, limitTraceWords, linkKept, listed, listLink, listSays, liveLimit, movedWords, NO_LINE, noSiteAsked, offerWhy, oneOrderWords, onTheWayWords, orderWords, outcomeWords, OVER, ownerYes, passedOverWords, ranWords, readAsWords, READINGS, sandboxTail, sceneOf, secondVisitWords, sentWords, setLimitWords, shortHash, shownName, slowWords, startsNext, stepName, takeLateWords, takenWords, TENANT_CARD, tenantWords, textTells, throughWords, tookWords, turnedWords, violationTitle, visitWhen, waitingWords, whose, whyThisOne, withoutSteps, wordMatchWords, yesesOn, yesNames } from "./board-words.js";
+import { aboutRunWords, againWords, alsoFitsWords, answeredWords, ASK_AGAIN, askedWords, callsTable, callsTitle, callsWords, CHECK_THE_LINE, compareWords, consentWords, COPY_JOB, disagreeWords, doorTag, doorTerms, doorTime, doorWords, FITS, foldedWords, helpfulLimits, HOW_TO_CERTIFY, howRead, isSample, lateSiteWords, lengthWords, licenseLine, limitName, limitTraceWords, linkKept, listed, listLink, listSays, liveLimit, movedWords, NO_LINE, noSiteAsked, offerWhy, oneOrderWords, onTheWayWords, orderWords, outcomeWords, OVER, ownerYes, passedOverWords, ranWords, readAsWords, READINGS, sandboxTail, sceneOf, secondVisitWords, sentWords, setLimitWords, shortHash, shownName, slowSiteWords, slowWords, startsNext, stepName, takeLateWords, takenWords, TENANT_CARD, tenantWords, textTells, throughWords, tookWords, turnedWords, violationTitle, visitWhen, waitingWords, whose, whyThisOne, withoutSteps, wordMatchWords, yesesOn, yesNames } from "./board-words.js";
 import { bookedVisits, KeptBoard } from "./kept-board.js";
 import { missedDateCost, placeOf } from "./nyc-copy.js";
 import { priceLists, repair, requests } from "./page.js";
@@ -168,6 +168,9 @@ const node =(tag, className, text) => Object.assign(document.createElement(tag),
 // The colours of the contractors' sheets, and what stands on one while its site's assistant is at it.
 const TINTS = ["canary", "pink", "sky"];
 const READING = "its assistant is reading…";
+const READING_SLOWLY = "its site is slow to answer…"; // after SITE_SLOW_MS
+// A site that was asked and has not answered, in its row.
+const NO_WORD = "Did not answer";
 // A paragraph: its text, and buttons after it; and a line of nyc-copy.js with one link in it, { text, links: { words: address } }.
 const line = (className, ...parts) => {
   const p = node("p", className, "");
@@ -243,6 +246,15 @@ function saveJson(name, text) {
 // a slow model (a step gets up to 90 seconds) never looks like a frozen page.
 const SLOW_AFTER_S = 20;
 const SHOW_TIME_AFTER_S = 10;
+// How long a partner's site may take before the board says that the step waits for it (Board.fromSite); and how long its page in a hidden frame may
+// take at most, on a slow network or a server that has just woken, where the runtime by itself gives it FRAME_MS.
+const SITE_SLOW_MS = 10_000;
+const FRAME_MS = 10_000;
+const FRAME_LONGEST_MS = 30_000;
+// The runtime's words for a page that has not come into its frame, or has not answered there (runtime/action-transport.js), and what that site's
+// assistant ends with then: it has nothing to go by, and to try again is the visitor's to press.
+const UNHEARD = /^Action (?:bridge unavailable|response timed out)/;
+const NOT_HEARD = "The page of this site did not load, so there is no answer.";
 // How long the board waits for a contractor's window to open before the chat takes over.
 const WINDOW_WAIT_MS = 2000;
 // How long the tenant's card and window may take together before the page answers by its sample hours. The runtime gives an action
@@ -320,7 +332,8 @@ const Activity = {
       el.innerHTML = trustedHtml(`<span class="activity-bar" aria-hidden="true"></span><p class="activity-title"><b></b> <span class="elapsed" aria-live="off"></span></p>`
         + `<p class="activity-now"></p><p class="activity-next" hidden></p><p class="activity-slow" hidden></p>`);
     }
-    draw($(".activity-slow", el), slowWords(Access.trial));
+    const sites = Board.slowSites();
+    draw($(".activity-slow", el), sites.length ? slowSiteWords(sites) : slowWords(Access.trial));
     const s = this.seconds();
     draw($(".activity-title b", el), this.title);
     // The time since the step was sent shows from 10 seconds on: before that the line of what it
@@ -330,7 +343,7 @@ const Activity = {
     const next = $(".activity-next", el);
     draw(next, Board.pressed ? startsNext(Board.pressed.step) : "");
     next.hidden = !Board.pressed;
-    $(".activity-slow", el).hidden = !this.slow;
+    $(".activity-slow", el).hidden = !this.slow && !sites.length;
     el.hidden = false;
   },
 };
@@ -362,6 +375,7 @@ export const Board = {
   loadedAgain: false,       // the page was loaded again on a repair the tab has kept: calls holds none of the calls before that
   composition: null,        // the runtime's limits of the current message, its clock among them
   leaving: new AbortController(), // of the current message: aborted once the visitor goes on without the sites it still waits for (goOnWithout)
+  siteWaits: new Map(),     // partner -> since when the current message waits for its site; of one that has failed until when, and whether it said nothing: { from, to, unheard } (fromSite)
   turnPlan: undefined,      // the plan (repair.plans) the current message began in: its answers are for that one
   allowed: false,           // the visitor has let a request out to a partner's site, on this page or before it was loaded again
   liveRun: null,            // Run it live has opened this repair (goLive): { plans, limit, instead }, for that plan (repair.plans)
@@ -491,7 +505,7 @@ export const Board = {
     const answered = repair.contractors.filter((p) => repair.offers.has(p.id) || repair.rejected.has(p.id)).length;
     const quiet = !this.silent.size && !this.questions.size && ![...this.notes.values()].some((note) => note && note !== SKIPPED) && [0, repair.contractors.length].includes(answered);
     return {
-      planned: Boolean(violation), live, running, quiet, led: this.led, run: Boolean(document.body.dataset.run), slow: Activity.slow, next: this.pressed ? startsNext(this.pressed.step) : "", ready: Boolean(this.engine) && !this.checking, unopened: Boolean(this.unopened),
+      planned: Boolean(violation), live, running, quiet, led: this.led, run: Boolean(document.body.dataset.run), slow: Activity.slow, slowSites: this.slowSites(), next: this.pressed ? startsNext(this.pressed.step) : "", ready: Boolean(this.engine) && !this.checking, unopened: Boolean(this.unopened),
       fresh: quiet && !this.checking && !repair.offers.size && !repair.rejected.size && !repair.asked.size,
       first: live ? !this.allowed : ![...this.letOut.values()].some((request) => request.plan === repair.plans),
       doorAsked: this.letOut.get(repair.tenant?.id)?.plan === repair.plans, times: (violation && repair.doorWindows?.length) || 0,
@@ -511,7 +525,7 @@ export const Board = {
       waitingCard: card ? { kind: card.classList.contains("consent") ? "allow" : "window", party: card.dataset.asks, step: running ? this.turnStep : null, all: Boolean(card.querySelector('[data-d="all"]')) } : null,
       offers: [...repair.offers.values()].map((o) => ({ party: o.partner, usd: o.usd, fits: repair.usableWindows(o.partner).length > 0, over: limit !== null && o.usd > limit })),
       declined: refused(true), refused: refused(false), silent: [...this.silent],
-      door: Boolean(violation) && repair.doorNeeded, doorRefused: repair.rejected.has(repair.tenant?.id), answers: repair.answers ? Object.values(repair.answers) : null,
+      door: Boolean(violation) && repair.doorNeeded, doorRefused: repair.rejected.has(repair.tenant?.id), doorSilent: Boolean(this.notes.get(repair.tenant?.id)?.startsWith(NO_WORD)), answers: repair.answers ? Object.values(repair.answers) : null,
       limit, fits: repair.contractors.filter((p) => repair.usableWindows(p.id).length).length,
       raiseTo: (repair.outcome?.agreed === false && !this.running && helpfulLimits(repair.outcome, repair)[0]) || null,
       picked: visit ? this.pickedState(visit) : null, moved: visit && this.moved(),
@@ -609,9 +623,47 @@ export const Board = {
     engine.resolveRemote = async (address, chain, span, manifest, base) => {
       const partner = partnerAt(address);
       const text = partner && partnerAt(base) !== partner ? this.written.get(partner.id) : null;
-      const network = await this.orLeaving(resolve(address, chain, span, manifest, base));
+      // Its own files and its page in a hidden frame: with none of them there when the message's 90 seconds are up, that site has not answered.
+      const network = await this.orLeaving(this.fromSite(partner, resolve(address, chain, span, manifest, base)), this.composition?.clock);
       return text ? { invoke: (request, options) => network.invoke({ ...request, user_message: { ...request.user_message, text } }, options) } : network;
     };
+  },
+
+  // What the step waits for from a partner's site: its own files, its page in a hidden frame, its server's answer. A site that takes long is named on
+  // the board while it is waited for, and in the line of a message whose time it has used up (outOfTime).
+  fromSite(partner, work) {
+    if (!partner) return work;
+    const { siteWaits } = this;
+    const wait = { from: Date.now(), to: null };
+    siteWaits.set(partner, wait);
+    const late = setTimeout(() => this.render(), SITE_SLOW_MS + 50); // by the clock, too, it is as long by then
+    const over = (error) => {
+      clearTimeout(late);
+      const slow = this.slowSites().length;
+      if (error) Object.assign(wait, { to: Date.now(), unheard: UNHEARD.test(error.message) });
+      else siteWaits.delete(partner);
+      if (slow) this.render();
+    };
+    work.then(() => over(null), over);
+    return work;
+  },
+  // In step 1 or 2 a site whose page has not come into its frame, or has said nothing there: whatever its assistant makes of that, the site has not answered.
+  unheard(partner) {
+    return [1, 2].includes(this.turnStep) && Boolean(this.siteWaits.get(partner)?.unheard);
+  },
+  // The partners whose site has taken so long, the ones still waited for, with lost also those that have been given up; and their sites by name.
+  slowPartners({ lost = false } = {}) {
+    return [...this.siteWaits].filter(([, { from, to }]) => (lost || !to) && (to ?? Date.now()) - from >= SITE_SLOW_MS).map(([partner]) => partner);
+  },
+  slowSites(which) {
+    return this.slowPartners(which).map((p) => (p.role === "tenant" ? called(p) : `${whose(called(p))} site`));
+  },
+
+  // How long the runtime may wait for a partner's page in a hidden frame: longer than by itself, but not past the message's 90 seconds. And as long as
+  // the page says so, it asks for no window in the place of a frame that has not come: it would ask in the chat, which is folded.
+  frameWaitMs() {
+    const { deadline = Infinity, clock } = this.composition ?? {};
+    return Math.max(FRAME_MS, Math.min(FRAME_LONGEST_MS, deadline - (clock?.pausedAt ?? Date.now())));
   },
 
   // What a partner's own page returns through its bridge. The runtime registers a partner's shared
@@ -640,7 +692,7 @@ export const Board = {
         const own = picked ? repair.bookingArgs(args)
           : partner.id !== repair.tenant.id ? repair.offerArgs(args, { step: this.turnStep, takesOrder: Object.hasOwn(definition.inputSchema?.properties ?? {}, "order") })
             : asksDoor ? this.withOffered(args) : args;
-        const run = () => execute(own, context);
+        const run = () => (definition.effect === "read" ? this.fromSite(partner, execute(own, context)) : execute(own, context));
         const value = asksDoor && this.turnStep === 2 ? await this.tenantSays(own, run, context?.signal) : definition.effect === "read" ? await this.orLeaving(run()) : await this.inWindow(() => this.tillClosed(run), context?.signal).catch((error) => {
           this.windowEnded(partner, returned);
           throw error;
@@ -666,6 +718,7 @@ export const Board = {
       });
     };
     actions.stepAnswer = (ctx, results) => this.stepAnswer(ctx, results);
+    actions.frameWaitMs = () => this.frameWaitMs();
   },
 
   // The contractor's window in step 3 has ended with no booking and no answer: the visitor has closed it, or its time is over.
@@ -682,14 +735,17 @@ export const Board = {
 
   // In a step an agent is done once its tools have brought what the step asked for, and the runtime calls
   // no model to say it again (runtime/runner.js). A partner's assistant: once its own page has answered the
-  // step; its answer is then what the page gave. This site's: once the assistant of every partner the step's
+  // step; its answer is then what the page gave; or once that page has not loaded. This site's: once the assistant of every partner the step's
   // message names is done; its answer is the chat's line for that. null leaves the agent to its model, as in
   // the open chat: a call that failed, that the visitor declined, that the page stopped or the runtime skipped, a
   // partner still to be asked, the trial model's notice in a partner's place, a tool that is not a partner's, or
   // the visitor's guidance not read yet.
   stepAnswer(ctx, results) {
     if (!this.turnStep) return null;
-    if (!ctx.isTop) return this.answered.get(repair.partnerByHost(ctx.displayOrigin)?.id) ?? null;
+    if (!ctx.isTop) {
+      const partner = repair.partnerByHost(ctx.displayOrigin);
+      return this.answered.get(partner?.id) ?? (this.unheard(partner) ? NOT_HEARD : null);
+    }
     const named = this.named ?? [];
     const done = named.length > 0 && named.every((id) => this.finished.has(id))
       && results.every((r) => r.entry?.kind === "remote" && !r.error) && !ctx.turnControl?.pending.length;
@@ -1288,6 +1344,7 @@ export const Board = {
     if (this.turnActive || this.example?.on) return;
     this.turnActive = true;
     this.leaving = new AbortController();
+    this.siteWaits = new Map();
     this.lockLimit();
     this.turn = new Map();
     this.written = new Map();
@@ -1326,6 +1383,7 @@ export const Board = {
     // The trial model's notice is not the partner's answer: the partner's row stays as it was.
     if (this.noticed.has(partner.id)) return;
     this.finished.add(partner.id);
+    if (this.unheard(partner)) return;
     if (String(ev.text ?? "").trim()) this.heard.add(partner.id);
     // Only a step changes what the board has of the offers and the tenant's door: what a partner says in the
     // open chat stays there. A visit the visitor booked in the contractor's window is booked, whoever asked.
@@ -1379,9 +1437,8 @@ export const Board = {
     clock.controller.abort(reason);
   },
 
-  // What a partner's site is asked for in a message, until the visitor goes on without it.
-  orLeaving(work) {
-    const { signal } = this.leaving;
+  // What a partner's site is asked for in a message, until the visitor goes on without it; with the message's clock, until its time is up, too.
+  orLeaving(work, { signal } = this.leaving) {
     return Promise.race([work, new Promise((_, giveUp) => {
       if (signal.aborted) giveUp(signal.reason);
       else signal.addEventListener("abort", () => giveUp(signal.reason), { once: true });
@@ -1568,7 +1625,7 @@ export const Board = {
   // run, here and at the partners, and starts no other, so the message ends. It is known by the
   // runtime's words: the error's name is not the same in every browser.
   outOfTime() {
-    this.trouble = { kind: "late", step: this.turnStep };
+    this.trouble = { kind: "late", step: this.turnStep, sites: this.slowSites({ lost: true }) };
   },
 
   setTrouble(trouble) {
@@ -1654,6 +1711,8 @@ export const Board = {
       parts = words.endsWith(" or ") ? [words, run, "."] : [words];
     } else if (t.kind === "silent") {
       parts = [`Still waiting: ${Access.trial ? "the trial model" : "your AI provider"} has not answered for ${PROVIDER_SILENT_MS / 1000} seconds. ${this.turnStep ? "The step" : "The message"} stops by itself at 90 seconds.`];
+    } else if (t.kind === "late" && t.sites.length) {
+      parts = [`${got}${lateSiteWords(t.sites)} Try ${label}${again}, or `, run, "."];
     } else if (t.kind === "late") {
       parts = [`${got}${Access.trial ? "The trial model" : "Your AI provider"} did not finish within the 90 seconds each message gets. `
         + `Try ${label}${again}, ${Access.trial ? "connect your own AI provider" : SWITCH}, or `, run, "."];
@@ -1772,7 +1831,7 @@ export const Board = {
       if (!got && !this.notes.has(id) && !this.questions.has(id)) {
         if (step === 1) this.silent.add(id);
         this.notes.set(id, step === 3 ? (this.windowOpened() ? NOT_CONFIRMED : this.noWindowWords())
-          : stopped ? `Asked; no answer came back before ${who} stopped the step. ${againWords(step)}` : `${this.leaving.signal.aborted ? "Had not answered when you went on" : "Did not answer"}. ${againWords(step)}`);
+          : stopped ? `Asked; no answer came back before ${who} stopped the step. ${againWords(step)}` : `${this.leaving.signal.aborted ? "Had not answered when you went on" : NO_WORD}. ${againWords(step)}`);
       }
     }
     // What was let out in this message and has brought nothing for the board.
@@ -1793,6 +1852,9 @@ export const Board = {
     if (reply && !this.ownNotice) this.stepReply(reply, step, this.replyLine(named));
     this.render();
     if (this.trouble && this.trouble.kind !== "silent") this.showLine();
+    // Whoever leads through the example (js/guide.js) hears that it is drawn, and lets go when the step has brought too little: only then the board
+    // has the button that is to come into sight.
+    await null;
     // The word by the limit that a step has locked it goes before the board scrolls to what the step ended with: on a phone it has a
     // row of its own over that.
     Press.after("limit", () => this.drawLimitWhy({ over: true }));
@@ -1826,7 +1888,10 @@ export const Board = {
     const rows = step === 1 && lines.length ? [] : asked.filter((id) => this.notes.has(id)).map((id) => $(`#board [data-party="${id}"] .party-note`));
     // Of one higher than the window its beginning: the visit, or the booking's reference. In a scene its block is what the step came to.
     // The button that goes on from there comes last, and so stays in sight, and what stands under Book this visit with it: its press is a yes to that.
-    for (const el of [...(now ? [now] : rows), ...lines, next, $("#book-gets")]) el?.scrollIntoView({ block: el.offsetHeight > innerHeight - 24 ? "start" : "nearest" });
+    // A contractor's site that has not answered is named in the lines, and what has stopped the example, with the button to its recording: on a phone
+    // the button that asks again is far under them, and they come last.
+    const why = !now && ((step === 1 && this.silent.size > 0) || (this.trouble && document.body.dataset.run)) ? lines : [];
+    for (const el of [...(now ? [now] : rows), ...lines, next, $("#book-gets"), ...why]) el?.scrollIntoView({ block: el.offsetHeight > innerHeight - 24 ? "start" : "nearest" });
     this.clearBook();
   },
 
@@ -2660,8 +2725,10 @@ export const Board = {
     const otherwise = []; // whose price list plain word matching reads otherwise than its assistant did
     const readers = []; // what each of them made of the order, for the fold under them
     const allIn = !(left && asking.step === 1);
+    const slow = this.slowPartners();
     for (const p of repair.contractors) {
       const card = document.querySelector(`#board [data-party="${p.id}"]`);
+      draw($(".s-reading", card), slow.includes(p) ? READING_SLOWLY : READING);
       const o = repair.offers.get(p.id);
       const problems = repair.problems(p.id);
       const usable = repair.usableWindows(p.id);

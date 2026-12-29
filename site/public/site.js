@@ -107,6 +107,7 @@ async function start() {
     }
     document.dispatchEvent(new Event("assistant-ready"));
   } catch (error) {
+    document.body.dataset.unassisted = "1"; // the main button waits for it no longer (js/guide.js)
     status.textContent = "The assistant could not load. You can still use the page directly.";
     console.error("Assistant startup failed", error);
   }

@@ -20,7 +20,7 @@ before(async () => {
 
 const SITES = ["larkspur", "tamarack", "thriftwell"];
 // Board.state() of an order that nobody has been asked for yet, but for what is given.
-const state = (more = {}) => ({ planned: true, live: true, running: false, quiet: true, led: true, ready: true, fresh: true, first: true, names: { larkspur: "Larkspur Repairs", tamarack: "Tamarack Repairs", thriftwell: "Thriftwell Repairs" },
+const state = (more = {}) => ({ planned: true, live: true, running: false, quiet: true, led: true, slowSites: [], ready: true, fresh: true, first: true, names: { larkspur: "Larkspur Repairs", tamarack: "Tamarack Repairs", thriftwell: "Thriftwell Repairs" },
   limits: [], step: 1, asking: null, waitingCard: null, offers: [], declined: [], refused: [], silent: [], door: true, answers: null, limit: 150, fits: 0, times: 0, raiseTo: null, picked: null, booked: null, trouble: "",
   model: { state: "trial", why: "", limit: null, label: "Qwen3.8 Flash" }, message: "", ...more });
 const asking = (step, left, sent = []) => ({ running: true, fresh: false, step, asking: { step, of: step === 1 ? 3 : 1, left, sent } });

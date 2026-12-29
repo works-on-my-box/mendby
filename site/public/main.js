@@ -271,7 +271,7 @@ async function answer(text) {
   await Example.exit();
   const t0 = performance.now(), r0 = copy.requests, b0 = copy.bytes;
   $("q").value = text;
-  // Pressed while the copy is still being opened, Show waits for that.
+  // Asked for while the copy is still being opened, it waits for that.
   const r = await ready.then(() => copy.find(text)).catch((error) => {
     console.error("The copy of the city's records was not read", error);
     return { kind: "unread" };
@@ -471,7 +471,9 @@ $("q").addEventListener("input", async () => {
   await copy.loadBuildings();
   $("suggestions").innerHTML = trustedHtml(copy.suggest($("q").value).map((x) => `<option value="${esc(x.label)}">`).join(""));
 });
+let copyComes = true; // it is on its way
 $("search").addEventListener("submit", (ev) => {
+  if (copyComes) return; // js/first.js makes it the page's address, which is opened below
   ev.preventDefault();
   // On a phone the keyboard goes away: it would cover the answer.
   if (matchMedia("(pointer: coarse)").matches) $("q").blur();
@@ -492,6 +494,7 @@ try {
   throw error;
 } finally {
   clearTimeout(slow);
+  copyComes = false;
 }
 const source = copy.source();
 if ($("copy-lead")) $("copy-lead").textContent = copyLead(copy.meta, copy.today());

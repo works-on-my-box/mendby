@@ -139,7 +139,7 @@ export class VisitWindow {
       <form>
         <p class="note filled">Sample details are filled in. Type your own if you like.</p>
         <label>Contact name <input name="contactName" autocomplete="name" maxlength="60" required value="Sample Owner"></label>
-        <label>Phone <input name="phone" type="tel" autocomplete="tel" maxlength="20"></label>
+        <label>Phone <input name="phone" type="tel" autocomplete="tel" maxlength="20" value="555-0100"></label>
         <p class="note">Sample site: no real contractor gets this booking, and your details and the address are not stored.</p>
         <p class="error" hidden></p>
         <button type="submit">Book this visit</button>

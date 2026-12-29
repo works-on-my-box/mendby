@@ -495,6 +495,29 @@ const CASES = {
     }
   },
 
+  // The tenant's site is slow to load: its page takes 13 seconds, in the hidden frame by which its assistant asks and in its window. The board names
+  // the site, the chat, which is folded, asks for no window in the place of the frame, and what is said in the window counts.
+  "slow-site": async () => {
+    const v = await visitor({ routes: (c) => c.route(`${DOOR}/bridge/action-bridge.html*`, async (route) => {
+      await new Promise((done) => setTimeout(done, 13_000));
+      await route.continue().catch(() => {});
+    }) });
+    await toTenant(v);
+    await v.page.waitForFunction(() => document.querySelector("#now .now-note").textContent === "The tenant's page is slow to answer. Still waiting.");
+    check("the board says what it waits for, next to the way without the window", await card(v, "[data-sample-hours]").isVisible(), await now(v));
+    const popup = await openWindow(v);
+    await inPopup(popup, "Read my note").click();
+    await inPopup(popup, "That's right").click();
+    await v.page.waitForFunction(() => document.querySelector("#now .now-title").textContent.startsWith("The tenant said"));
+    const b = await board(v);
+    check("the answers of the note", doorLine(b).endsWith(`The tenant's words stayed on its site. ${MOVED}`), b.journal);
+    const asks = await v.page.evaluate(() => [...document.querySelectorAll("#ns-msgs .ns-action-window")].map((el) => el.querySelector(".ns-consent-done")?.textContent ?? "waits"));
+    check("in the chat only the tenant's own window, given to the runtime", asks.length === 1 && asks[0].startsWith("✓"), asks);
+    onlyThere(v, 1);
+    noErrors(v);
+    await v.context.close();
+  },
+
   // The window is there before the assistant has asked: what is said in it waits for the times, and one that is closed by then is no answer.
   early: async () => {
     for (const closes of [false, true]) {

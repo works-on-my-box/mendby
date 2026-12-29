@@ -118,7 +118,7 @@ const look = (popup) => popup.evaluate(() => {
     scale: Number(visualViewport.scale.toFixed(2)), top: Math.round(scrollY), smallest: sizes.sort((a, b) => a[0] - b[0])[0],
     rows: Object.fromEntries([...document.querySelectorAll(".visit-window dt")].map((dt) => [dt.textContent, dt.nextElementSibling.textContent])),
     notes: [...document.querySelectorAll(".visit-window form .note")].map((p) => p.textContent),
-    name: document.querySelector("input[name=contactName]").value, overFields: document.querySelector(".visit-window .filled").getBoundingClientRect().bottom <= document.querySelector(".visit-window label").getBoundingClientRect().top,
+    name: document.querySelector("input[name=contactName]").value, phone: document.querySelector("input[name=phone]").value, overFields: document.querySelector(".visit-window .filled").getBoundingClientRect().bottom <= document.querySelector(".visit-window label").getBoundingClientRect().top,
     under: document.querySelector(".visit-window dl:last-of-type + .note")?.textContent,
     // Its rows, fields and buttons from top to bottom, as a finger, a keyboard and a screen reader meet them.
     down: [...document.querySelectorAll(".visit-window :is(dt, input, button)")].map((el) => [el.name || el.textContent, el.getBoundingClientRect().top]),
@@ -165,7 +165,7 @@ try {
     const booked = await ask("book_visit", { ...visit, place, ...given }, { inWindow: async (popup) => {
       [seen, away] = [await look(popup), await outOfSight(popup)];
       if (SHOTS) await popup.screenshot({ path: path.join(SHOTS, `window-${kind.replaceAll(" ", "-")}-${BROWSER}.png`), fullPage: true });
-      // Nothing is typed: the sample name is there already.
+      // Nothing is typed: the sample name and phone are there already.
       await popup.locator("button[type=submit]").tap({ timeout: 10_000 });
     } });
     check(`${kind}: the window is laid out for the phone's own width, nothing in it is wider, no text is smaller than 16px`, readable(seen), seen);
@@ -178,7 +178,7 @@ try {
     check(`${kind}: the fields and the buttons stand above the city's text`, seen.down.map(([name]) => name).join(", ") === order && seen.down.every(([, top], i) => !i || top >= seen.down[i - 1][1]), seen.down);
     check(`${kind}: the visit, its price, the place and both fields are in sight with no scroll`, !away.some((part) => !/^(Book this visit|Do not book):/.test(part)), away);
     check(`${kind}: over the fields that sample details are filled in, and under them that nothing typed here and no address is stored`, seen.notes.join("|") === "Sample details are filled in. Type your own if you like.|Sample site: no real contractor gets this booking, and your details and the address are not stored."
-      && seen.name === "Sample Owner" && seen.overFields, seen);
+      && seen.name === "Sample Owner" && seen.phone === "555-0100" && seen.overFields, seen);
     check(`${kind}: it says that the same hour can be booked twice here`, seen.under === "A sample contractor keeps no calendar of bookings, so the same hour can be booked twice. A real contractor's site answers from its own calendar.", seen.under);
     check(`${kind}: a tap on Book this visit books it`, /^LKB-[0-9A-F]{6}$/.test(booked.result?.reference ?? ""), booked);
     const signed = booked.private?.signed;

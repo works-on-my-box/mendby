@@ -21,7 +21,7 @@ before(async () => {
 const SITES = ["larkspur", "tamarack", "thriftwell"];
 const NAMES = { larkspur: "Larkspur Repairs", tamarack: "Tamarack Repairs", thriftwell: "Thriftwell Repairs" };
 // Board.state() of an order that nobody has been asked for yet, but for what is given.
-const state = (more = {}) => ({ planned: true, live: true, running: false, quiet: true, led: false, slow: false, next: "", ready: true, unopened: false, fresh: true, first: true, doorAsked: false, times: 0,
+const state = (more = {}) => ({ planned: true, live: true, running: false, quiet: true, led: false, slow: false, slowSites: [], next: "", ready: true, unopened: false, fresh: true, first: true, doorAsked: false, times: 0,
   names: NAMES, answered: "", blocked: false, limits: [], recordedWindow: false, opened: false, step: 1, asking: null, waitingCard: null, offers: [], declined: [], refused: [], silent: [], door: true, answers: null,
   limit: 150, fits: 0, raiseTo: null, picked: null, booked: null, trouble: "", model: { state: "trial", why: "", limit: null, label: "Qwen3.8 Flash" }, message: "", ...more });
 const asking = (step, left, sent = []) => ({ running: true, fresh: false, first: !sent.length && step === 1, step, asking: { step, of: step === 1 ? 3 : 1, left, sent } });
@@ -134,6 +134,20 @@ describe("the words of every scene", () => {
     const next = words.startsNext(3);
     assert.equal(next, "“Book this visit” starts as soon as the assistant finishes this one.");
     assert.equal(said(state({ ...visit, running: true, next }))[3], next);
+  });
+
+  test("a site that is slow to load is named, in the place of the model, in every scene that waits for it", () => {
+    const [one, two, door] = [["Larkspur Repairs' site"], ["Larkspur Repairs' site", "Tamarack Repairs' site"], ["the tenant's page"]];
+    const waits = (s, slowSites) => said(state({ ...s, slow: true, slowSites })).slice(3);
+    assert.deepEqual(waits(asking(1, SITES, SITES), one), ["Larkspur Repairs' site is slow to answer. Still waiting."]);
+    assert.deepEqual(waits(asking(1, SITES, SITES), two), ["Two sites are slow to answer. Still waiting."]);
+    for (const opened of [false, true]) assert.deepEqual(waits({ ...fits, ...asking(2, ["tenant-door"], ["tenant-door"]), opened }, door), ["The tenant's page is slow to answer. Still waiting."]);
+    assert.deepEqual(waits({ ...visit, ...asking(3, ["tamarack"], ["tamarack"]) }, one), ["Larkspur Repairs' site is slow to answer. Still waiting."]);
+    // And given up: the board says so over the button that asks it again.
+    const lost = words.sceneOf(state({ ...fits, quiet: false, doorSilent: true }));
+    assert.deepEqual([lost.line, lost.act], ["Tamarack Repairs fits. The tenant's page did not answer. Ask it again.", 2]);
+    assert.equal(words.lateSiteWords(door), "The tenant's page was slow to answer, and the 90 seconds each message gets ran out.");
+    assert.equal(words.lateSiteWords(two), "Two sites were slow to answer, and the 90 seconds each message gets ran out.");
   });
 
   test("no number of a step in any of them, no word of the page having let nothing out, and none on writing", () => {

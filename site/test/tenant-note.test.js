@@ -20,7 +20,7 @@ before(async () => {
 });
 
 // Board.state() in step 2 of the example: one offer fits, and the tenant's page has the times.
-const state = (more = {}) => ({ planned: true, live: true, running: true, quiet: true, led: true, run: true, slow: false, next: "", ready: true, unopened: false, fresh: false, first: false, doorAsked: true, times: 3,
+const state = (more = {}) => ({ planned: true, live: true, running: true, quiet: true, led: true, run: true, slow: false, slowSites: [], next: "", ready: true, unopened: false, fresh: false, first: false, doorAsked: true, times: 3,
   names: { larkspur: "Larkspur Repairs", tamarack: "Tamarack Repairs", thriftwell: "Thriftwell Repairs" }, answered: "", blocked: false, limits: [], recordedWindow: false, recordedDoor: false, opened: false, told: "", step: 2,
   asking: { step: 2, of: 1, left: ["tenant-door"], sent: ["tenant-door"] }, waitingCard: null, offers: [{ party: "tamarack", usd: 185, fits: true, over: false }], declined: ["thriftwell"], refused: [], silent: [], door: true, answers: null,
   limit: 185, fits: 1, raiseTo: null, picked: null, booked: null, trouble: "", model: { state: "trial", why: "", limit: null, label: "Qwen3.8 Flash" }, message: "", ...more });

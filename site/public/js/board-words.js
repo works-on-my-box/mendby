@@ -635,6 +635,11 @@ const COUNTS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Ei
 const inCapital = (n) => COUNTS[n] ?? String(n);
 // While a long step runs: whose model is slow (Activity in board.js).
 export const slowWords = (trial) => (trial ? "The trial model can take up to a minute for a step." : "Some AI providers are slow: a step gets 90 seconds, not counting your time on a card or in a window.");
+// And which site is (Board.slowSites), or how many are: while the step waits for them, and once the message's time has run out over them. names:
+// "Larkspur Repairs' site".
+const slowSites = (names, [one, more]) => (names.length === 1 ? `${names[0][0].toUpperCase()}${names[0].slice(1)} ${one}` : `${inCapital(names.length)} sites ${more}`);
+export const slowSiteWords = (names) => `${slowSites(names, ["is", "are"])} slow to answer. Still waiting.`;
+export const lateSiteWords = (names) => `${slowSites(names, ["was", "were"])} slow to answer, and the 90 seconds each message gets ran out.`;
 // "Sat, Jan 2, 9 AM": a time that the tenant's page is asked about, on its door.
 export const doorTime = (window) => `${onDay(window)}, ${atHour(window)}`;
 // "Sat, Jan 2, 9 to 11 AM": a visit from its start to its end. The day and the hours stay whole at the end of a line.
@@ -668,6 +673,7 @@ export function sceneOf(s) {
   const { asking, waitingCard: waits, picked, booked } = s;
   const several = picked && (picked.late || picked.second || picked.tooLate);
   const plain = picked && !several && !picked.taken && (s.run || !picked.others) && !s.blocked;
+  const site = s.slowSites.length ? [slowSiteWords(s.slowSites)] : [];
   if (booked) {
     return !picked || several ? null : { scene: "booked", title: "Booked.", line: `${picked.when} · ${picked.name} · $${picked.usd}`, act: "again",
       booked: { yeses: Object.values(yesNames(s.door)), reference: [booked.code, booked.signed ? "signed by its site" : "", s.live ? "" : "example"].filter(Boolean).join(" · "),
@@ -683,12 +689,12 @@ export function sceneOf(s) {
     if (waits || s.recordedWindow) return { scene: "window" };
     // ahead: Book this visit has opened the window already, and the visit has not come there yet.
     if (!asking.sent.length) return asking.left.length ? { scene: "window", title: "Preparing the booking request…", line: `${picked.name} does not have your address yet.${s.ahead ? " Its window waits for the visit." : ""}`, timed: true } : null;
-    return { scene: "window", title: s.opened ? `Confirm the visit in ${whose(picked.name)} window.` : s.ahead ? `The visit is on its way to ${whose(picked.name)} window.` : "The contractor's own window comes next.", line: s.opened ? "What you confirm there comes back to this board." : "You confirm the visit there, on the contractor's own site." };
+    return { scene: "window", title: s.opened ? `Confirm the visit in ${whose(picked.name)} window.` : s.ahead ? `The visit is on its way to ${whose(picked.name)} window.` : "The contractor's own window comes next.", line: s.opened ? "What you confirm there comes back to this board." : "You confirm the visit there, on the contractor's own site.", note: site };
   }
   if (waits) return card ? { scene: "card", card } : null;
   // The first request of all: said of the sites, and not of the page, for the step's message has gone to the AI model by then.
   const nothing = s.first ? " No site has got anything yet." : "";
-  const slow = s.slow ? [slowWords(s.model.state === "trial")] : [];
+  const slow = site.length ? site : s.slow ? [slowWords(s.model.state === "trial")] : [];
   // A step that the visitor has pressed while a message runs waits for its end, and that is said in every scene with its button.
   const kept = s.next ? { note: [s.next] } : {};
   const preparing = (names) => ({ scene: "prep", title: `Preparing ${inWord(names.length)} request${names.length === 1 ? "" : "s"}…`,
@@ -716,7 +722,7 @@ export function sceneOf(s) {
       return { scene: "read", title, line: "Each site's own AI assistant picks a line of its price list. Its server sets and signs the price.", note: slow };
     }
     if (!sent.length) return { scene: "door", title: "Preparing one request…", line: `To the tenant's page.${s.doorAsked ? "" : " It has got nothing yet."}`, timed: true, note: slow };
-    if (s.opened) return { scene: "door", title: TENANT_CARD.title, line: "Answer in the window that has opened: press “Read my note” there, then “That's right”.", act: "sample" };
+    if (s.opened) return { scene: "door", title: TENANT_CARD.title, line: "Answer in the window that has opened: press “Read my note” there, then “That's right”.", note: site, act: "sample" };
     return { scene: "door", title: "The tenant's page is answering.", line: `It got ${inWord(s.times)} visit time${s.times === 1 ? "" : "s"}. No address, no price.`, note: slow };
   }
   // An offer that fits, with the tenant's page next. So it is, too, when a site was declined or has not answered: the title counts the answers,
@@ -724,7 +730,7 @@ export function sceneOf(s) {
   // tenant's page has refused offers of an earlier day. While the page leads, the board says that by itself.
   const fitting = s.offers.filter((o) => o.fits).map((o) => s.names[o.party]);
   const fits = s.step === 2 && fitting.length && !s.answers && !s.blocked ? { scene: "fits", title: s.answered,
-    line: `${listed(fitting)} ${fitting.length === 1 ? "fits" : "fit"}. ${s.doorRefused ? "The last answer of the tenant's page was refused: its row says why." : "Next, the tenant's door: its page gets the visit times, no address and no price."}`,
+    line: `${listed(fitting)} ${fitting.length === 1 ? "fits" : "fit"}. ${s.doorRefused ? "The last answer of the tenant's page was refused: its row says why." : s.doorSilent ? "The tenant's page did not answer. Ask it again." : "Next, the tenant's door: its page gets the visit times, no address and no price."}`,
     note: [s.next].filter(Boolean), act: s.led ? null : 2, ...(s.quiet ? {} : { also: 1 }) } : null;
   const stuck = s.live && (s.trouble || s.model.state === "needed"); // then the board's own line says what the model has said
   if (!s.quiet) return s.led || stuck ? null : fits;

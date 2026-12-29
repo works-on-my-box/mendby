@@ -75,3 +75,37 @@ test("closed with no answer it is refused in the words it had, a second and a ha
   reply(BOOKED);
   assert.deepEqual(await seen(), { error: "Action bridge closed; outcome unknown." }, "nothing comes after that");
 });
+
+// A partner's page in a hidden frame that has not come yet. frameWaitMs: as js/board.js gives it to the runtime's registry, or none.
+// -> { over: how it has ended, windows: how many were asked for, frames }.
+async function inFrame(t, frameWaitMs) {
+  const saved = globalThis.document;
+  const seen = { over: null, windows: 0, frames: 0 };
+  globalThis.document = { createElement: () => ({ contentWindow: {}, remove() {} }), body: { append() { seen.frames += 1; } } };
+  t.after(() => { globalThis.document = saved; });
+  client.setActionWindowPrompt(() => { seen.windows += 1; return new Promise(() => {}); });
+  const registry = { ...(frameWaitMs ? { frameWaitMs } : {}), entries: new Map(), discoveryIssues: [], register() {} };
+  const ask = () => client.registerRemoteActions(registry, { base: PARTNER, network: "tamarack_repairs" }, { brand: "Tamarack", actions: { version: 1, bridge: "./bridge/action-bridge.html" } })
+    .then(() => { seen.over = "read"; }, (error) => { seen.over = error.message; });
+  const after = async (ms) => { t.mock.timers.tick(ms); for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done)); return { ...seen }; };
+  ask();
+  return { ask, after };
+}
+
+test("a hidden frame has ten seconds, and then a window is asked for: as the runtime has it, where the page says nothing", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const { after: later } = await inFrame(t);
+  assert.deepEqual(await later(9999), { over: null, windows: 0, frames: 1 });
+  assert.deepEqual(await later(1), { over: null, windows: 1, frames: 1 });
+});
+
+test("where the page says how long, the frame has that time, no window is asked for, and the next request tries a frame again", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const { ask, after: later } = await inFrame(t, () => 30_000);
+  assert.deepEqual(await later(29_999), { over: null, windows: 0, frames: 1 });
+  const ended = await later(1);
+  assert.match(ended.over, /^Action bridge unavailable\. .* no action was sent\.$/);
+  assert.deepEqual([ended.windows, ended.frames], [0, 1]);
+  ask();
+  assert.deepEqual([(await later(0)).windows, (await later(0)).frames], [0, 2]);
+});

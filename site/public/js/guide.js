@@ -48,7 +48,7 @@ export function pressOf(s, { mode, auto = false, pressed = new Set(), ready = tr
 if (typeof document !== "undefined") {
   const { Board } = await import("./board.js");
   const { Example } = await import("./example.js");
-  const { repair } = await import("./page.js");
+  const { ready: copyOpen, repair } = await import("./page.js");
   const $ = (selector, from = document) => from.querySelector(selector);
   const root = document.documentElement;
   const HASH = "#recorded-run";
@@ -61,7 +61,8 @@ if (typeof document !== "undefined") {
   };
   const TICK_MS = 200;
   const LOST_MS = 4000;           // how long a run may be without its order on the board, once the page has something in its place
-  const LOAD_MS = 10_000;         // and the recording without having begun
+  const LOAD_MS = 10_000;         // and the recording without having begun, once the city's copy is there
+  const READY_MS = 60_000;        // and how long the recording waits for that copy, and the main button for what the assistant runs on
   // How long the recording that plays by itself (Example.auto) shows what has come before its next press, and that button as pressed.
   const PAUSE_MS = { 1: 5500, limit: 12_000, 2: 4500, confirm: 12_500 };
   const PRESSED_MS = 700;
@@ -72,6 +73,8 @@ if (typeof document !== "undefined") {
   let run = null;    // { mode, after, kept, begun, plan, lost, pressed, allowed }
   let due = null;    // the press of the recording that is to come: { what, at }
   let ticker = 0;
+  let copyComes = true; // the city's copy is on its way
+  copyOpen.catch(() => {}).then(() => { copyComes = false; });
 
   const stepButton = (n) => $(`#board [data-step="${n}"]`);
   const buttonOf = (what) => (what === "limit" ? $('#board [data-choice="limit"]') : stepButton(what === "confirm" ? 3 : what));
@@ -89,6 +92,7 @@ if (typeof document !== "undefined") {
     Example.auto = auto;
     put("run", mode);
     root.dataset.q = "1"; // the first screen gives its place to the working one (face.css, desk.css)
+    if (root.dataset.waits === "watch") delete root.dataset.waits; // the press that js/first.js has kept
     if (mode === "live" && !kept) put("answered", ""); // whatever the page has found before: main.js writes it anew for the run's order
     scrollTo(0, 0);
     lead(true);
@@ -122,15 +126,18 @@ if (typeof document !== "undefined") {
   }
 
   // The main button: live, or the recording with no model to run on. What the assistant runs on is known a moment after the page is
-  // there: pressed before that, it waits. An assistant that does not load runs nothing.
+  // there, on a slow network a long one: pressed before that, it waits, and says so (js/first.js). An assistant that does not load runs
+  // nothing. A visitor who has gone another way meanwhile, to the recording or an address of their own, is left there.
   let starting = false;
   async function runOrder() {
     if (starting) return;
     starting = true;
-    const until = performance.now() + 8000;
-    while (!document.body.dataset.key && performance.now() < until) await new Promise((done) => setTimeout(done, 50));
+    const { q } = root.dataset;
+    const until = performance.now() + READY_MS;
+    while (!document.body.dataset.key && !document.body.dataset.unassisted && performance.now() < until) await new Promise((done) => setTimeout(done, 50));
     starting = false;
-    if (run) return;
+    delete root.dataset.waits;
+    if (run || root.dataset.q !== q) return;
     if (["trial", "set"].includes(document.body.dataset.key)) live();
     else record();
   }
@@ -175,7 +182,7 @@ if (typeof document !== "undefined") {
   // Whether the run goes on. Another repair planned, nothing found to run or a recording that did not load ends it.
   function goesOn(s) {
     if (!onBoard(s)) {
-      const gone = run.mode === "live" ? run.plan !== null || document.body.dataset.answered : !Example.on && !Board.liveBusy && performance.now() - run.begun > LOAD_MS;
+      const gone = run.mode === "live" ? run.plan !== null || document.body.dataset.answered : !Example.on && !Board.liveBusy && performance.now() - run.begun > (copyComes ? READY_MS : LOAD_MS);
       run.lost = gone ? run.lost || performance.now() : 0;
       if (run.lost && performance.now() - run.lost > LOST_MS) end();
       return false;
@@ -258,10 +265,12 @@ if (typeof document !== "undefined") {
     begin("recording", { auto: true });
   }
   addEventListener("hashchange", fromAddress);
+  if (root.dataset.waits === "watch") history.pushState(null, "", "#watch"); // pressed before this module was there
   fromAddress();
   if (!run && Example.on) begin("recording"); // the page was opened at the recording, and it has begun before this module was there
   // A live run that the visitor has left for another page, or whose page was loaded again, as a new connection does it, goes on from what
   // the tab has kept of its board.
   const planned = new URLSearchParams(location.search).get("plan");
   if (!run && planned && !location.hash && tab.get() === planned) begin("live", { kept: planned });
+  if (root.dataset.waits === "run") runOrder(); // the same with the main button
 }
