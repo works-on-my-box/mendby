@@ -59,7 +59,7 @@ test("the main site's assistant still asks its own partners alone, and the page 
 test("the page: its lines, its links, and no text of a site as HTML", async () => {
   const html = await read("any-site.html");
   assert.doesNotMatch(html, /%[A-Z_]+%|<script(?![^>]*\bsrc=)/);
-  for (const line of ["<h1>Ask any contractor's site</h1>", "Any site that publishes an agent manifest can answer a city order here. No sign-up, no approval from Mendby.",
+  for (const line of ["<h1>Ask any contractor's site</h1>", "A site with an agent manifest can answer a city order here, with no approval from Mendby, when its assistant needs only that site's own read-only actions.",
     "Its price is shown as it comes, marked “not checked by Mendby”. Mendby books a visit only with sites whose key and license it has checked.", ">Ask this site</button>", ">Allow</button>", ">Cancel</button>",
     ">Use the outside sample site</button>", "Sample Fernhill Repairs: built from the public template. Mendby's list has never had it."]) assert.ok(html.includes(line), line);
   for (const file of ["js/any-site.js", "js/any-site-ask.js", "js/any-site-words.js"]) {
