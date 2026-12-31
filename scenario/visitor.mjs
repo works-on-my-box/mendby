@@ -3,6 +3,7 @@
 // each request; here the browser's way to the site puts it there.
 import { NO_SQLITE, openD1 } from "../site/test/d1.js";
 import { DAY_CALLS, MINUTE_CALLS } from "../site/lib/counts.js";
+import { oneByOne } from "./by-hand.mjs";
 
 const VISITOR = "198.51.100.7";
 const USED = "This internet address has used its share of the trial model for today.";
@@ -72,6 +73,7 @@ export function visitorCases({ MAIN, browser, counts, contractors, party, play, 
       const again = await page.evaluate(() => !document.querySelector('[data-step="1"]').disabled);
       await nextMinute(page);
       await page.click('[data-step="1"]');
+      await oneByOne(page);
       for (const id of contractors) await page.click(`.consent[data-asks="${id}"] [data-d="allow"]`, { timeout: 20_000 });
       await page.waitForFunction((id) => document.querySelector(`[data-party="${id}"] .party-status`).textContent !== "Waiting", contractors[0], { timeout: 30_000 });
       return { again, next: await page.evaluate(() => [...document.querySelectorAll("#contractor-cards .party-status")].map((s) => s.textContent)) };

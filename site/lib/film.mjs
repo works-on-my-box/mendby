@@ -4,6 +4,7 @@
 //
 // Nothing in it is typed in by hand. Its order and dates are those of the recorded run (data/example-run.json), which the button runs
 // live on today's copy, and the price lists are the ones that the contractors' sites published then: how many lines each has.
+import { DEMO_TAG } from "../../parties/build.mjs";
 import { day } from "../../parties/lib/when.js";
 import { BORO_NAMES, shortStreet } from "../public/js/nyc-copy.js";
 
@@ -22,7 +23,7 @@ export function filmOf(record, partners) {
   if (!violation || !booked || !record.steps.some((s) => s.step === 3 && s.answers.length)) throw new Error("The recorded run (data/example-run.json) has no booked visit with a signed offer: record another one.");
   const lists = partners.filter((p) => p.role === "contractor" && record.priceLists[p.id]).map((p) => {
     const { tradeNames, tradeNotes } = record.priceLists[p.id];
-    return { id: p.id, name: p.name.replace(/^Sample /, ""), sample: Boolean(p.sample), host: new URL(p.page).host, lines: Object.keys({ ...tradeNames, ...tradeNotes }).length };
+    return { id: p.id, name: p.name.replace(/^Sample /, ""), sample: Boolean(p.sample), demo: Boolean(p.demoBooking), host: new URL(p.page).host, lines: Object.keys({ ...tradeNames, ...tradeNotes }).length };
   });
   return { order: booked.about.order, violation: violation.id, class: violation.class, classWord: capital(violation.classWord), issued: violation.issued, correctBy: violation.correctBy,
     address: `${record.building.address.housenumber} ${shortStreet(record.building.address.streetname)}, ${BORO_NAMES[record.building.address.boroid]}`,
@@ -35,11 +36,12 @@ const DOOR = `<svg viewBox="0 0 150 226" aria-hidden="true"><rect x="6" y="6" wi
           <circle cx="75" cy="52" r="4" fill="#e0b252"/><circle cx="118" cy="128" r="6" fill="#e0b252"/><rect x="112" y="138" width="12" height="4" rx="2" fill="#e0b252"/></svg>`;
 
 const SAMPLE = '<span class="tag">sample</span>'; // on whoever is made up
+const DEMO = `<span class="tag">${DEMO_TAG}</span>`; // on a real company whose booking here is a demo
 
 // What stands in <div id="stage">.
 export function stageHtml(film) {
   const sheet = (l, i) => `<li class="sheet" data-sheet="${esc(l.id)}" data-tint="${TINTS[i % TINTS.length]}">
-          ${l.sample ? SAMPLE : ""}
+          ${l.sample ? SAMPLE : l.demo ? DEMO : ""}
           <p class="s-name">${esc(l.name)}</p>
           <p class="s-host">${esc(l.host)}</p>
           <p class="s-count">${l.lines} line${l.lines === 1 ? "" : "s"} on its price list</p>

@@ -82,7 +82,7 @@ export function limitCases(h) {
     // The next repair on the same page: its own count of the model's calls, and a no to one contractor, which the others are not asked about.
     const calls = () => page.locator("#about-run > summary").textContent().then((text) => plain(text).split(", ").at(-1));
     const counts = [await calls()];
-    const other = await press(page, 1, { onCard: note(4), answer: ({ party }) => (party === contractors[0] ? "decline" : "all") });
+    const other = await press(page, 1, { onCard: note(4), answer: ({ party }) => (party === contractors[0] ? "decline" : "allow") });
     counts.push(await calls());
     const statuses = await page.locator("#contractor-cards .party-status").allTextContents();
     await press(page, 1, { onCard: note(5) });
@@ -90,15 +90,15 @@ export function limitCases(h) {
     // Of the requests until the card of step 3, those that ask a site for something: the press has opened the contractor's window, an empty page of that site.
     const asks = (until) => sent.slice(before, until).filter((q) => /\/api\//.test(q)).length;
     return [
-      [`one card for all three (${cards[1].map((c) => c.party)}): ${first.buttons.join(", ")}`, cards[1].length === 1 && first.buttons.join() === "Allow all 3,Allow,Decline" && contractors.every((id) => /\$\d+/.test(one.rows[id]))],
-      [`what it says: ${first.gets.join(" | ")}`, first.gets.length === 2 && /^Gets: the city's order without your address or apartment, the borough \(.+\), the deadline \(.+\)\.$/.test(first.gets[0]) && first.gets[1] === "Does not get: your address, your limit, your name."],
-      [`step 2 asks all the same: ${second?.gets.join(" | ")}`, cards[2].length === 1 && second.buttons.join() === "Allow,Decline" && /^Gets: \d+ visit times? and the contractors' signed lists of (them|it)\.$/.test(second.gets[0]) && second.gets[1] === "Does not get: the address, the apartment, the prices."],
+      [`one card for all three (${cards[1].map((c) => c.party)}): ${first.buttons.join(", ")}`, cards[1].length === 1 && first.buttons.join() === "Allow all 3,One by one,Decline" && contractors.every((id) => /\$\d+/.test(one.rows[id]))],
+      [`what it says: ${first.gets.join(" | ")}`, first.gets.length === 2 && /^Gets: the city's order without your address or apartment, the borough \(.+\), the deadline \(.+\)\.$/.test(first.gets[0]) && first.gets[1] === "Not sent: your address, your limit, your name. City orders are public, so the building can be found by this one."],
+      [`step 2 asks all the same: ${second?.gets.join(" | ")}`, cards[2].length === 1 && second.buttons.join() === "Allow,Decline" && /^Gets: \d+ visit times? and the contractors' signed lists of (them|it)\.$/.test(second.gets[0]) && second.gets[1] === "Not sent: the address, the apartment, the prices."],
       [`and so does step 3 when its request was changed, with the address named: ${third?.gets.join(" | ")}`, cards[3].length === 1 && third.buttons.join() === "Allow,Decline"
-        && third.gets.join("|") === `Gets: your address, apartment ${target.violation.apartment.trim()}, the city's number and text of the violation, the visit time, the tenant's signed answers.|Does not get: your limit, the other offers.|You confirm the visit in its own window.`],
+        && third.gets.join("|") === `Gets: your address, apartment ${target.violation.apartment.trim()}, the city's number and text of the violation, the visit time, the tenant's signed answers.|Not sent: your limit, the other offers.|You confirm the visit in its own window.`],
       [`while that card stands and after Decline no site was asked for anything (${asks(third?.sent)}), no request has the address in it (${told.length}), no window is left (${opened})`, asks(third?.sent) === 0 && !told.length && !opened && !declined.booked],
       [`pressed again, with the request as it stood under the button, it is booked with no card (${booked.booked})`, /^LKB-/.test(booked.booked)],
-      [`the next repair has cards again (${cards[4].map((c) => `${c.party}: ${c.buttons.join(", ")}`).join("; ")}): after a no to the first contractor the second one's is for both that are left`, cards[4].map((c) => c.party).join() === contractors.slice(0, 2).join()
-        && cards[4].map((c) => c.buttons.join()).join("|") === "Allow all 3,Allow,Decline|Allow both,Allow,Decline"],
+      [`the next repair has cards again (${cards[4].map((c) => `${c.party}: ${c.buttons.join(", ")}`).join("; ")}): One by one brings a card for each, and a no to the first is no answer for the others`, cards[4].map((c) => c.party).join() === contractors.join()
+        && cards[4].every((c) => c.buttons.join() === "Allow,Decline")],
       [`whose no it was: ${statuses.join(", ")}; ${other.rows[contractors[1]]}`, statuses[0] === "You declined" && statuses[1] === "Picked"],
       [`step 1 pressed again asks the first one alone (${cards[5].map((c) => `${c.party}: ${c.buttons.join(", ")}`)})`, cards[5].length === 1 && cards[5][0].party === contractors[0] && cards[5][0].buttons.join() === "Allow,Decline"],
       [`the calls of the repair before are not in its count: ${counts.join(", then ")}`, counts[0] === "your AI provider" && counts[1] === "4 model calls"],

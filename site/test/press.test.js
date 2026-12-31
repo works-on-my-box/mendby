@@ -115,7 +115,9 @@ test("Book this visit is not pressed by the press before it: not on its spot, no
     assert.ok(click(before, 5000));
     assert.ok(click(book, 300, [100, 130]), "at another place it is meant");
   }
+  assert.deepEqual(press.at, { x: 100, y: 130 }, "where the finger was last: the next card, which the page brings by itself, stands clear of it");
   assert.ok(click(limit, 5000, null));
+  assert.equal(press.at, null, "a key has no place");
   assert.equal(click(book, 550, null), false, "a key held down, once the focus has come to that button");
   assert.equal(click(book, 30, null), false);
   assert.ok(click(book, 1000, null));

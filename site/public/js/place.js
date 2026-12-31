@@ -5,8 +5,11 @@
 // building (BLDG, ENTIRE), a floor (1STFLO, 2NDFLO), the basement (BASEME, BSMT) or a private house of
 // one to three homes (PVT, PRIVAT, PVTHOU, HOUSE), inside which a violation has a door to open all the same.
 const WHOLE_BUILDING = new Set(["BLDG", "ENTIRE"]);
+// In the place of an apartment's number where this site does not give it: in its example, which is a real order in somebody's home
+// (withoutNumbers in nyc-copy.js). No word of the city's.
+export const NUMBER_HIDDEN = "HIDDEN";
 const PLACES = { "1STFLO": "1st floor", "2NDFLO": "2nd floor", BASEME: "basement", BSMT: "basement",
-  PVT: "private house", PRIVAT: "private house", PVTHOU: "private house", HOUSE: "private house" };
+  PVT: "private house", PRIVAT: "private house", PVTHOU: "private house", HOUSE: "private house", [NUMBER_HIDDEN]: "apartment (number hidden)" };
 
 // A violation with no apartment, or one the city marks as the whole building.
 export function wholeBuilding(apartment) {

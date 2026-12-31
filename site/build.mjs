@@ -30,13 +30,14 @@
 import { cp, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { isOrigin } from "../parties/build.mjs";
+import { DEMO_TAG, isOrigin } from "../parties/build.mjs";
 import { MAX_ORDER } from "../parties/lib/offer-line.js";
 import { MAX_WINDOWS } from "../parties/lib/tenant.js";
 import { network as contractorNetwork, offerAction } from "../parties/templates/contractor/network.mjs";
 import { DAY_CALLS, MINUTE_CALLS } from "./lib/counts.js";
 import { day } from "../parties/lib/when.js";
 import { filmOf, stageHtml } from "./lib/film.mjs";
+import { inShortHtml } from "./lib/in-short.mjs";
 import { MODEL_LABEL } from "./lib/site-model.js";
 import { network } from "./network.mjs";
 import { MAX_ROWS } from "./public/js/open-violations.js";
@@ -60,6 +61,9 @@ const COUNTS = ["no", "one", "two", "three", "four", "five", "six", "seven", "ei
 const SENDING_CALLS = [3, 5];
 const readingCalls = (contractors) => contractors + 2;
 const range = (from, to) => `${COUNTS[from]} to ${COUNTS[to]}`;
+// What more there is to say of a real company whose booking here is a demo, under DEMO_TAG next to its name.
+const demoHint = (name) => `A real company. ${name} runs this page for it, and a booking is not sent to it`;
+const namesOf = (names) => names.map((name, i, all) => (!i ? name : `${i === all.length - 1 ? " and " : ", "}${name}`)).join("");
 // What the tenant's page calls itself at its top (parties/templates/tenant/public/index.html).
 const TENANT_PAGE = "Door times";
 const AGENT_TOOLS = ["open_violations", "get_case", "get_request", "get_receipt"];
@@ -88,8 +92,18 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
   const readings = await dataOf("readings/result.json");
   const record = await dataOf("example-run.json");
   const { right, of } = readings.assistants;
+  const sampleContractors = `${COUNTS[samples]} sample contractor${samples === 1 ? "" : "s"}`;
+  // The real companies among the contractors whose booking is a demo (demoBooking in party.json). With none the pages say of them nothing.
+  const demos = contractors.filter((p) => p.demoBooking).map((p) => p.name);
+  const [demoNames, isDemo] = [namesOf(demos), demos.length === 1 ? "is a real company" : "are real companies"];
   const links = {
     "%STAGE%": stageHtml(filmOf(record, partners)),
+    "%IN_SHORT%": inShortHtml({ record, partners, name, model: record.model.label, samples: sampleContractors, demos: demoNames }),
+    "%WHO_PRICES%": `${sampleContractors}${demos.length ? ` and ${demoNames} (${DEMO_TAG})` : ""}`,
+    "%RUNS_ON%": demos.length ? `The visit itself is a demo: with sample contractors, and with ${demoNames} (${DEMO_TAG}), who ${demos.length === 1 ? "is" : "are"} sent nothing.` : "The visit itself runs on sample contractors until real ones connect.",
+    "%DEMO_IN_SANDBOX%": demos.length ? ` ${demoNames}: ${DEMO_TAG}. ${name} runs that page, and nothing is sent to the company.` : "",
+    "%DEMO_COMPANIES%": demos.length ? `\n    <p id="demo-companies"><b>Real company, demo booking:</b> ${demoNames} ${isDemo}. The name, the license number and the price list are the company's. ${name} runs the page that answers for it and holds that page's key, so the company itself has signed nothing. `
+      + "A booking there is a demo: nothing is sent to the company, and nobody comes.</p>" : "",
     "%BRAND%": brand("./", name),
     "%MODEL_LABEL%": MODEL_LABEL,
     "%RECORDED_ON%": day(record.asOf, { year: true }),
@@ -97,7 +111,7 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
     "%READ_WRONG%": String(of - right),
     "%READ_BY_WORDS%": String(readings.wordMatching.right),
     "%READ_OF%": String(of),
-    "%SAMPLE_CONTRACTORS%": `${COUNTS[samples]} sample contractor${samples === 1 ? "" : "s"}`,
+    "%SAMPLE_CONTRACTORS%": sampleContractors,
     "%MODEL_CALLS%": range(...SENDING_CALLS.map((n) => n + reading)),
     "%SENDING_CALLS%": range(...SENDING_CALLS),
     "%READING_CALLS%": COUNTS[reading],
@@ -125,7 +139,7 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
 
   await mkdir(pub, { recursive: true });
   await cp(path.join(HERE, "public"), pub, { recursive: true });
-  for (const file of ["index.html", "about.html", "price-list.html", "404.html", "verify/index.html", "_headers"]) {
+  for (const file of ["index.html", "about.html", "price-list.html", "404.html", "verify/index.html", "_headers", "_redirects"]) {
     let text = (await readFile(path.join(pub, file), "utf8")).replaceAll("%TOPBAR%", () => topbar(file)).replaceAll("%NAME%", name).replaceAll("%NETWORK%", networkName);
     for (const [mark, html] of Object.entries(links)) text = text.replaceAll(mark, () => html);
     // The count of visits needs the functions.
@@ -162,7 +176,7 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
 
   await put("_headers", (await readFile(path.join(pub, "_headers"), "utf8")).replaceAll("%PAGE_CSP%", pagePolicy(partners)));
   await put("js/site-config.js", "// Written by site/build.mjs: where the copy is and which party sites this site asks.\n"
-    + `export const SITE_NAME = ${JSON.stringify(name)};\nexport const COPY_BASE = ${JSON.stringify(copyUrl)};\nexport const PARTNERS = ${JSON.stringify(partners, null, 2)};\n`
+    + `export const DEMO_TAG = ${JSON.stringify(DEMO_TAG)}; // of a real company whose booking here is a demo: demoBooking of PARTNERS\nexport const SITE_NAME = ${JSON.stringify(name)};\nexport const COPY_BASE = ${JSON.stringify(copyUrl)};\nexport const PARTNERS = ${JSON.stringify(partners, null, 2)};\n`
     + `export const SITE_MODEL = ${JSON.stringify(modelUrl ? { label: MODEL_LABEL, status: `${modelUrl}/status` } : null)};\n`);
 
   const net = network({ name, networkName, partners });
@@ -243,9 +257,9 @@ function sidesList(name, partners) {
   const escaped = (text) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   const link = (p) => {
     const [who, hint] = p.role === "tenant" ? [`<b>Tenant</b> ${TENANT_PAGE}`, `A sample page in ${name}'s partner sandbox, not a real household`]
-      : [`<b>Contractor</b> ${escaped(p.name.replace(/^Sample /, ""))}`, `A sample site in ${name}'s partner sandbox, not a real company`];
+      : [`<b>Contractor</b> ${escaped(p.name.replace(/^Sample /, ""))}`, p.demoBooking ? demoHint(name) : `A sample site in ${name}'s partner sandbox, not a real company`];
     return `<li><a class="side" href="${p.page}#from-main" target="_blank" rel="noopener">${who} `
-      + `${p.sample ? `<span class="party-tag" title="${hint}">sample</span>` : ""}`
+      + `${p.sample || p.demoBooking ? `<span class="party-tag" title="${hint}">${p.sample ? "sample" : DEMO_TAG}</span>` : ""}`
       + '<span class="new-tab" aria-hidden="true">↗</span><span class="vh"> (opens in a new tab)</span></a></li>';
   };
   const of = (role) => partners.filter((p) => p.role === role).map(link);
@@ -346,7 +360,7 @@ async function readPartners(origins) {
     if (!isOrigin(origin.replace(/\/$/, ""))) throw new Error(`The address of "${id}" must be https://<host>, or http:// on this computer, with no path: ${origin}`);
     const base = origin.replace(/\/?$/, "/");
     partners.push({
-      id, role: party.role, name: party.name, ...(party.sample ? { sample: true } : {}), network: party.network, tool: party.network,
+      id, role: party.role, name: party.name, ...(party.sample ? { sample: true } : {}), ...(party.demoBooking ? { demoBooking: true } : {}), network: party.network, tool: party.network,
       url: `${base}${party.network}`, page: base,
       ...(party.role === "contractor" ? { offerPrefix: party.offerPrefix, licence: party.licence } : {}),
       ...(party.site ? { doorKey: party.knownKeys?.[0] } : {}),

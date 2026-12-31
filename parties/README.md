@@ -33,7 +33,7 @@ The city writes what is broken in its own words, and every contractor has names 
 
 ## A booking
 
-An offer is made for one order, a borough and a deadline. The contractor learns where the work is only when a visit is booked, and only the picked contractor does. The code of the site that asks adds two fields to the call of `book_visit`; its assistant sees neither:
+An offer is made for one order, a borough and a deadline. The contractor is sent the place only when a visit is booked, and only the picked contractor is; the city's orders are public, though, and [most of them lead to one building](../docs/limits.md). The code of the site that asks adds two fields to the call of `book_visit`; its assistant sees neither:
 
 - `place`: `address` (1 to 120 characters), `apartment` (up to 10, left out when the work is not in one), `violation` (its number, digits as text) and `text` (the city's text, up to 600 characters). The window names the kind of work by the contractor's own price list, from the offer's id;
 - `door`: the tenant's page's signed answer, `{ "statement", "sig" }`, as that page gave it in `signed`. It is needed when `place` has an apartment. The signature covers the whole statement, so the contractor also sees the tenant's answers for the other times that were asked about with this one.
@@ -119,7 +119,7 @@ This adds a fourth sample contractor to a clone of the repository. The commands 
    - `list` is the price of a trade, and `floor` the lowest one, which never leaves the server. A job due in `longLeadDays` or more gets the discount `longLeadDiscount`, unless that goes below `floor`.
    - `hours` of a trade, when a visit for it takes another time than `visitHours` of `party.json`, and `finishDays`, when its work is finished only so many days after the visit. Neither is needed; here a visit for `painting` takes 3 hours and one for `doors` the 2 of `visitHours`. The board books one visit. With `finishDays` above 0 it books the first, checks the deadline and the license against the day the work is finished, and says that the second visit is not agreed there. No sample contractor offers that.
    - `offerValidDays`: how many days an offer holds.
-   - `calendar`: `hours` for `Mon` to `Sun`, each time as `HH:MM`; `closed`, whole days off; `leadDays` and `horizonDays`, the first and the last day offered, counted from today. A trade with `finishDays` is offered a first visit only on the days whose work is finished on a day with `hours` that is not `closed`: with `finishDays` 2 and no Sunday hours, never on a Friday. The tenant's page answers for the next 14 days: a contractor with no time in them gets no visit to an apartment.
+   - `calendar`: `hours` for `Mon` to `Sun`, each time as `HH:MM`; `closed`, whole days off; `leadDays` and `horizonDays`, the first and the last day offered, counted from today. `leadDays` is 1, the next day, or more: the sites go by the day alone, and a time of the same day could be over. A trade with `finishDays` is offered a first visit only on the days whose work is finished on a day with `hours` that is not `closed`: with `finishDays` 2 and no Sunday hours, never on a Friday. The tenant's page answers for the next 14 days: a contractor with no time in them gets no visit to an apartment.
 
    For a visit that wins over Sample Larkspur, give it an earlier first day (`"leadDays": 1`) and hours on every weekday. The tenant's page says yes only to times in `parties/sites/tenant-door/private/door.json`, and only for visits of up to `longestVisitHours` there.
 
@@ -174,6 +174,12 @@ What the board says when something is missing:
 | Only times that a contractor has offered are answered; or: This page answers a repair site that brings a contractor's signed list; or: does not know the key this contractor signs with now | build the tenant's page and the main site again, and start their servers again; for a contractor with its own site, is the key it signs with now first in `knownKeys`? |
 | This site books a visit inside an apartment only with the tenant's signed yes for that time | was the contractor's site built with the tenant's page's key? The build says so: `books inside an apartment on the signed yes of tenant-door`. After the tenant's page changes its key, build the contractors' sites again too |
 | no row for the contractor | the main site was not built again |
+
+### A real company whose booking is a demo
+
+A real company may agree to be shown with its own name, license number and price list, while a booking with it stays a demo: whoever runs the main site builds and runs its page, too, holds the page's key, and nothing is sent to the company. Its folder is made as in steps 1 to 3, with the real name (no "Sample" in front of it) and the DCWP license number, and with `"demoBooking": true` in `party.json` in the place of `"sample": true`. Step 4 is not needed: such a number is looked up in the copy of the city's register.
+
+With that field the pages say `real company, demo booking` where they say `sample` of the others: next to the name on the board and in the list of the sides, under a booking, in the lines under **Book this visit**, on the company's own page and in its window, on the receipt check page, on the first page and under "Real and sample" on the about page. They say, too, that the company itself has signed nothing and is sent nothing. The build refuses the field for a sample. A receipt has no word for it: the check page of the main site knows it by its own list of sites, and another site's check does not.
 
 ### A contractor that runs its own site
 

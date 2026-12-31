@@ -10,7 +10,7 @@ const CARD = "#board .consent";
 const OPEN = "#board [data-open-window]";
 const BOOK = '#board [data-step="3"]:visible';
 const EXTRA = "You confirm the visit in its own window.";
-const getsOf = (place) => [`Gets: your address, ${place}, the city's number and text of the violation, the visit time, the tenant's signed answers.`, "Does not get: your limit, the other offers.", EXTRA];
+const getsOf = (place) => [`Gets: your address, ${place}, the city's number and text of the violation, the visit time, the tenant's signed answers.`, "Not sent: your limit, the other offers.", EXTRA];
 const near = (a, b, px = 24) => a.left - px < b.right && a.right + px > b.left && a.top - px < b.bottom && a.bottom + px > b.top;
 
 export function onePressCases(h) {
@@ -62,8 +62,6 @@ export function onePressCases(h) {
         const from = Date.now();
         await press(page.locator("#run-order"), "Run this order live");
         await press(page.locator(`${CARD} [data-d="all"]`), "Allow all 3");
-        await page.waitForSelector('body[data-press="limit"]');
-        await press(page.locator('#now [data-choice="limit"]'), "Set limit");
         const allow = page.locator(`${CARD}[data-asks="tenant-door"] [data-d="allow"]`);
         let door;
         if (width < 700) {
@@ -266,6 +264,36 @@ export function onePressCases(h) {
     ];
   });
 
+  // On a phone the button is in the window, whole, as the visit comes: the visitor scrolls nothing. In the example and on a repair of one's own,
+  // in a tall window and in a low one; and once a wide window with the visit in it has been made as narrow as a phone, or a phone is turned.
+  cases["book-in-sight-390"] = made(async (open) => {
+    const out = [];
+    const where = async (page) => { await page.waitForTimeout(600); return page.evaluate(() => { const { top, bottom } = document.querySelector('#board [data-step="3"]').getBoundingClientRect(); return { top: Math.round(top), bottom: Math.round(bottom), high: innerHeight, whole: top >= 0 && bottom <= innerHeight }; }); };
+    const say = (what, s) => out.push([`${what}: ${s.top} to ${s.bottom} of ${s.high}`, s.whole]);
+    const toVisit = async (page, own) => {
+      if (own) await page.click('#board [data-step="1"]');
+      else await page.click("#run-order");
+      await page.locator(`${CARD} [data-d="all"]`).click();
+      if (own) await page.locator('#board [data-step="2"]:visible:enabled').click();
+      await page.locator(`${CARD}[data-asks="tenant-door"] [data-d="allow"]`).click();
+      await page.waitForSelector('body[data-scene="picked"]');
+    };
+    for (const height of [844, 664]) for (const own of [false, true]) {
+      const { context, page } = await open(own ? target : null, { own: false, width: 390, height, device: phone, ...(own ? { limit: 280 } : {}) });
+      await toVisit(page, own);
+      say(`${own ? "a repair of one's own" : "the example"}, 390×${height}`, await where(page));
+      await context.close();
+    }
+    const { page } = await open(target, { own: false, width: 1280, height: 800, limit: 280 });
+    await toVisit(page, true);
+    say("a repair of one's own, 1280×800", await where(page));
+    for (const [width, height] of [[390, 844], [844, 390], [390, 664]]) {
+      await page.setViewportSize({ width, height });
+      say(`and the window made ${width}×${height}`, await where(page));
+    }
+    return out;
+  }, { site: "trial" });
+
   // A press too many: where the button stands against Allow of the scene before it, twice in a moment, and right after another button on the same spot.
   for (const [width, height, device] of [[360, 740, phone], [390, 844, phone], [820, 1180, {}], [1280, 800, {}]]) {
     cases[`book-spot-${width}`] = made(async (open) => {
@@ -273,8 +301,6 @@ export function onePressCases(h) {
       const box = (selector) => page.locator(selector).evaluate((el) => { const { left, right, top, bottom } = el.getBoundingClientRect(); return { left, right, top, bottom, x: (left + right) / 2, y: (top + bottom) / 2 }; });
       await page.click("#run-order");
       await page.locator(`${CARD} [data-d="all"]`).click();
-      await page.waitForSelector('body[data-press="limit"]');
-      await page.locator('#now [data-choice="limit"]').click();
       await page.locator(`${CARD}[data-asks="tenant-door"]`).waitFor();
       await page.waitForTimeout(300);
       const allow = await box(`${CARD} [data-d="allow"]`);
@@ -343,8 +369,6 @@ export function onePressCases(h) {
       await page.waitForSelector("body[data-ready][data-key]");
       await page.click("#run-order");
       await page.locator(`${CARD} [data-d="all"]`).click();
-      await page.waitForSelector('body[data-press="limit"]');
-      await page.locator('#now [data-choice="limit"]').click();
       await page.locator(`${CARD}[data-asks="tenant-door"] [data-d="allow"]`).click();
       await page.waitForSelector('body[data-press="confirm"]');
       await page.waitForTimeout(1100);
@@ -447,8 +471,6 @@ export function onePressCases(h) {
         await page.evaluate(() => { window.throughTenantWindow = true; });
         await page.click("#run-order");
         await page.locator(`${CARD} [data-d="all"]`).click();
-        await page.waitForSelector('body[data-press="limit"]');
-        await page.locator('#now [data-choice="limit"]').click();
         await page.locator(`${CARD}[data-asks="tenant-door"] [data-d="allow"]`).click();
         const [door] = await Promise.all([context.waitForEvent("page"), page.locator("#board [data-open-door]").click()]);
         await noteIn(door);
@@ -498,9 +520,8 @@ export function onePressCases(h) {
     const card = await page.locator(CARD).count();
     const shown = plain(await page.locator("#dock .example-window").innerText());
     await booked(page);
-    const { apartment } = EXAMPLE.building.violations.find((v) => v.id === EXAMPLE.violationId);
     return [
-      [`under the button: ${seen.lines.join(" ")}`, seen.shown && seen.lines.join("|") === [...getsOf(`apartment ${apartment.trim()}`), "Recording: nothing is sent."].join("|")],
+      [`under the button: ${seen.lines.join(" ")}`, seen.shown && seen.lines.join("|") === [...getsOf("the apartment (number hidden)"), "Recording: nothing is sent."].join("|")],
       ["no card after the press, and the window that the recorded run had", !card && shown.startsWith("In a live run the contractor's own window opens here") && shown.includes("Contact name: Sample Owner")],
       [`booked as recorded, with no window and no request of this page (${out.length})`, (await says(page)).booked === EXAMPLE.window.reference && context.pages().length === windows && !out.length],
     ];

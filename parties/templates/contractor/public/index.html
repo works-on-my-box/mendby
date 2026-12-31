@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{shortName}} (sample contractor site)</title>
+  <title>{{shortName}} ({{siteKind}})</title>
   <link rel="icon" href="mark.svg" type="image/svg+xml">
   <link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/overpass-latin-wght-normal.woff2">
   <link rel="stylesheet" href="styles.css">
   <script type="module" src="site.js"></script>
 </head>
 <body id="from-main">
-  <div class="sample-band">Sample contractor site in the {{product}} partner sandbox — not a real company.</div>
+  <div class="sample-band">{{band}}</div>
   <header><div class="in"><img class="mark" src="mark.svg" alt=""><strong>{{shortName}}</strong></div></header>
   <main>
     {{sides}}
@@ -18,7 +18,7 @@
       <div class="about">
         <h1>Small apartment repairs in New York City</h1>
         <p>We work in {{boroughList}}.</p>
-        <p class="licence">Sample license <code>{{licenceNumber}}</code></p>
+        <p class="licence">{{licenceWord}} <code>{{licenceNumber}}</code></p>
         <p class="ask">Ask for a sealed offer: one price and three visit times.</p>
       </div>
       <section class="price-list in-visit" aria-labelledby="work-heading">
@@ -30,9 +30,9 @@
     <section class="in-visit" aria-labelledby="in-visit-heading">
       <h2 id="in-visit-heading">This site in a repair visit</h2>
       <dl>
-        <div><dt>It is asked</dt><dd>for a sealed offer for one city order, with the borough and the legal deadline. No address, no owner's limit, no name. Its assistant reads the order and finds the line of this site's own price list that the work belongs to, or declines when it is on none.</dd></div>
+        <div><dt>It is asked</dt><dd>for a sealed offer for one city order, with the borough and the legal deadline. No address, no owner's limit and no name are sent with it; the city's orders are public, so the building can mostly be found by the order. Its assistant reads the order and finds the line of this site's own price list that the work belongs to, or declines when it is on none.</dd></div>
         <div><dt>It answers</dt><dd>one price, three visit times, how long a visit takes, when the work is finished, its license number and the order it priced, signed with this site's key. With them goes a signed list of the times alone, for the tenant's page.</dd></div>
-        <div><dt>It books</dt><dd>the picked visit in its own window. Only then does it get the address and the city's number and text of the violation, and it books inside an apartment only with the tenant's signed yes for that time and a visit that long. The visitor confirms there, with the sample contact details or their own. The site that asked gets the booking, signed with this site's key, never those details.</dd></div>
+        <div><dt>It books</dt><dd>the picked visit in its own window. Only then does it get the address and the city's number and text of the violation, and it books inside an apartment only with the tenant's signed yes for that time and a visit that long. The visitor confirms there, with the sample contact details or their own. The site that asked gets the booking, signed with this site's key, never those details.{{demoNote}}</dd></div>
         <div><dt>It keeps</dt><dd>its prices, the lowest ones too, and its calendar on its own server. Other sites get only its offers and its bookings.</dd></div>
       </dl>
     </section>

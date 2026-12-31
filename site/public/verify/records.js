@@ -20,7 +20,7 @@
 //             that it is valid; "changed": anything else, as a license may be renewed, expire or be suspended after
 //             that day; "unread". now, said: { status, expires } in the register and on the receipt, now.status
 //             null when the register does not have the number.
-import { BORO_NAMES, VALID_LICENSE_STATUSES, normStreet, numberFits, parseAddress, streetKey, wholeBuilding } from "../js/nyc-copy.js";
+import { BORO_NAMES, NUMBER_HIDDEN, VALID_LICENSE_STATUSES, normStreet, numberFits, parseAddress, streetKey, wholeBuilding, withoutNumber } from "../js/nyc-copy.js";
 import { fetchJson, openCopy } from "../js/open-violations.js";
 import { isOrderOf, orderOf } from "../js/repair.js";
 import { COPY_BASE, PARTNERS } from "../js/site-config.js";
@@ -97,8 +97,10 @@ async function placeNow({ building, violation, borough, correctBy, order }, asOf
     const [listed, there] = [copy.list.find((b) => b.id === String(building.id)), copy.suggest(address).find((b) => b.fit > 0)];
     for (const b of listed?.id === there?.id ? [listed] : [listed, there]) {
       const house = b && await within(copy.building(b));
-      const found = house?.violations.find((v) => v.id === String(violation.id));
-      if (!found) continue;
+      const row = house?.violations.find((v) => v.id === String(violation.id));
+      if (!row) continue;
+      // A receipt of this site's example has no apartment's number, and none is said here: it is held against the record without it.
+      const found = violation.apartment === NUMBER_HIDDEN ? withoutNumber(row) : row;
       // An address that names a borough is held against the receipt's other one without the city's record (words.js).
       const elsewhere = (address && !sameHouse(address, house.address)) || (borough != null && !boroughIn(address) && borough !== BORO_NAMES[house.address.boroid].toUpperCase());
       const state = elsewhere ? "elsewhere" : samePlace(found.apartment, violation.apartment) ? "same" : "other";

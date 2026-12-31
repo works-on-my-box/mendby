@@ -127,6 +127,12 @@ test("the contractor's window gets the place and the tenant's signed answer from
       assert.deepEqual(await run(id, "book_visit", "irreversible")(args), { ok: false, reason: "No window was opened: this is not the picked visit. Nothing was booked." });
       assert.equal(got.length, 0);
     }
+    // The picked visit once its hour has come in New York, a moment after the step or in the open chat: the reason that step 3 has.
+    const { today, clock } = repair;
+    Object.assign(repair, { today: () => "2026-12-28", clock: () => "13:00" });
+    assert.deepEqual(await run("larkspur", "book_visit", "irreversible")(visit), { ok: false, reason: "The picked time, Mon, Dec 28, 2026 at 13:00, has passed. Ask the contractors again for new times." });
+    assert.equal(got.length, 0);
+    Object.assign(repair, { today, clock });
     // An action that reads gets the call as it is.
     await run("larkspur", "get_offer", "read")(written);
     assert.deepEqual(got.pop(), written);
@@ -786,6 +792,74 @@ test("the runtime ends an agent with the page's answer and calls no model again;
   assert.deepEqual(await run((ctx, results) => { seen = [ctx.displayOrigin, results.map((r) => r.name)]; return "The page's answer."; }), { text: "The page's answer.", calls: 1 });
   assert.deepEqual(seen, ["x.example", ["nothing"]]);
   for (const none of [undefined, () => null]) assert.deepEqual(await run(none), { text: "The model's own words.", calls: 2 });
+});
+
+// The title of the board once an offer fits, and the line read out under the steps. usd: the price of each contractor on the board, null for one
+// that says it does not do such work, undefined for one that has given neither; dear: the ones that cannot be used.
+test("next to how many contractors answered, the line names each that has given no price: silent, or with another answer; one that says no is counted as declined, as before", async (t) => {
+  const { Board, repair } = await page(t);
+  const three = repair.contractors;
+  const before = { ...repair };
+  t.after(() => Object.assign(repair, before));
+  const says = (usd, { dear = [], youDeclined = [], contractors = three } = {}) => {
+    repair.contractors = contractors;
+    const having = (is) => contractors.filter((p) => is(usd[p.id])).map((p) => p.id);
+    repair.offers = new Map(having((price) => price).map((id) => [id, { partner: id, usd: usd[id] }]));
+    repair.rejected = new Map(having((price) => price === null).map((id) => [id, "declined"]));
+    repair.asked = new Map(contractors.map((p) => [p.id, youDeclined.includes(p.id) ? "declined" : "allowed"]));
+    t.mock.method(repair, "usableWindows", (id) => (usd[id] && !dear.includes(id) ? ["2026-12-09T09:00"] : []));
+    t.mock.method(repair, "problems", (id) => (usd[id] === null ? [{ kind: "declined", reason: "" }] : []));
+    return Board.answersLine();
+  };
+  // All of them have answered.
+  assert.equal(says({ larkspur: 290, tamarack: 219, thriftwell: 207 }), "3 answered: 3 usable, $207–$290.");
+  // One has given no price: it has said nothing, or something else.
+  assert.equal(says({ tamarack: 219, thriftwell: 207 }, { dear: ["thriftwell"] }), "2 answered: 1 usable, $219; 1 not usable. No price from Larkspur Repairs.");
+  assert.equal(says({ larkspur: 290, tamarack: 219 }), "2 answered: 2 usable, $219–$290. No price from Thriftwell Repairs.");
+  // Two of them.
+  assert.equal(says({ tamarack: 219 }), "1 answered: 1 usable, $219. No price from Larkspur Repairs and Thriftwell Repairs.");
+  // An honest no is an answer, and keeps its word; next to it one with no price.
+  assert.equal(says({ larkspur: 290, tamarack: 219, thriftwell: null }), "3 answered: 2 usable, $219–$290; 1 declined.");
+  assert.equal(says({ tamarack: 219, thriftwell: null }), "2 answered: 1 usable, $219; 1 declined. No price from Larkspur Repairs.");
+  // A card that the visitor has declined: the visitor knows, and the row says it.
+  assert.equal(says({ tamarack: 219 }, { youDeclined: ["larkspur"] }), "1 answered: 1 usable, $219. No price from Thriftwell Repairs.");
+  // None has answered: there is no count to stand next to.
+  assert.equal(says({}), "");
+  // A fourth contractor.
+  const four = { contractors: [...three, { id: "mapleton", name: "Sample Mapleton Repairs", role: "contractor" }] };
+  assert.equal(says({ larkspur: 290, tamarack: 219, thriftwell: 207 }, four), "3 answered: 3 usable, $207–$290. No price from Mapleton Repairs.");
+  assert.equal(says({ tamarack: 219 }, four), "1 answered: 1 usable, $219. No price from Larkspur Repairs, Thriftwell Repairs and Mapleton Repairs.");
+});
+
+test("a contractor's sheet says that there is no price once step 1 waits for nobody, of a silent one and of one with another answer; while the step runs, and before it, the site is waited for", async (t) => {
+  const { Board, repair } = await page(t);
+  const { silent: s, notes, questions, asking: a, unopened: u } = Board;
+  const [before, was] = [{ ...repair }, { silent: s, notes, questions, asking: a, unopened: u }];
+  t.after(() => { Object.assign(repair, before); Object.assign(Board, was); });
+  t.mock.method(repair, "usableWindows", () => ["2026-12-09T09:00"]);
+  const on = (id) => Board.noPrice(repair.contractors.find((p) => p.id === id));
+  const asking = (...left) => ({ step: 1, plan: repair.plans, left: new Set(left) });
+  const put = ({ offers = [], asked = {}, silent = [], notes = {}, asking: now = null, unopened = null }) => {
+    repair.offers = new Map(offers.map((id) => [id, { partner: id, usd: 219 }]));
+    repair.asked = new Map(Object.entries(asked));
+    Object.assign(Board, { silent: new Set(silent), notes: new Map(Object.entries(notes)), questions: new Map(), asking: now, unopened });
+    return ["larkspur", "tamarack", "thriftwell"].filter(on);
+  };
+  const OTHER = { larkspur: "No offer line in the answer: “WHICH FLOOR IS IT ON”" };
+  const all = { larkspur: "allowed", tamarack: "allowed", thriftwell: "allowed" };
+  assert.deepEqual(put({}), [], "nobody has been asked");
+  // Larkspur has answered with something else, Thriftwell with nothing: neither says so before the step has them all.
+  assert.deepEqual(put({ offers: ["tamarack"], asked: all, notes: OTHER, asking: asking("thriftwell") }), []);
+  assert.deepEqual(put({ offers: ["tamarack"], asked: all, notes: { ...OTHER, thriftwell: "Did not answer. Ask the contractors again." }, silent: ["thriftwell"] }), ["larkspur", "thriftwell"]);
+  assert.deepEqual(put({ offers: ["tamarack", "thriftwell"], asked: all, silent: ["larkspur"], asking: { ...asking("tenant-door"), step: 2 } }), ["larkspur"], "step 2 asks no contractor");
+  // None of them has given a price, and none a no.
+  assert.deepEqual(put({ asked: all, notes: OTHER, silent: ["tamarack", "thriftwell"] }), ["larkspur", "tamarack", "thriftwell"]);
+  // Asked again, it is waited for again; a card that the visitor has declined has its own word.
+  assert.deepEqual(put({ offers: ["tamarack", "thriftwell"], asked: all, silent: ["larkspur"], asking: asking("larkspur") }), []);
+  assert.deepEqual(put({ offers: ["tamarack", "thriftwell"], asked: { ...all, larkspur: "declined" } }), []);
+  // On a page loaded again nothing is left of who was asked: the title and the sheet say the same.
+  assert.deepEqual(put({ offers: ["tamarack", "thriftwell"] }), ["larkspur"]);
+  assert.deepEqual(put({ offers: ["tamarack"], unopened: "A-1" }), [], "a booked visit that could not be opened waits for no side");
 });
 
 // The rule of the earlier steps works on the runtime's own record of the conversation: another way of keeping

@@ -1,6 +1,6 @@
 // The cases layout-…: where the board stands on the screen, what of it is in sight at each step, where the focus is, and
 // what the list next to it shows. On the site with its trial model, as a first visitor has it.
-import { byHand, plain, raiseLimit } from "./by-hand.mjs";
+import { byHand, oneByOne, plain, raiseLimit } from "./by-hand.mjs";
 import { pressExample } from "./press-plan.mjs";
 
 const SIZES = [[1440, 900], [1024, 768], [390, 844], [390, 664]];
@@ -143,6 +143,7 @@ export function layoutCases(h) {
       for (const id of held) await context.route(`${ORIGINS[id]}/api/offer`, async (route) => { await gate; await route.continue(); });
       await page.fill("#owner-limit", "400");
       await page.click('[data-step="1"]');
+      await oneByOne(page);
       for (const id of contractors) await page.click(`.consent[data-asks="${id}"] [data-d="allow"]`, { timeout: 20_000 });
       await page.waitForFunction((id) => document.querySelector(`[data-party="${id}"] .party-status`).textContent === "Not usable", last, { timeout: 20_000 });
       await page.waitForTimeout(300);

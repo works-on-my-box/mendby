@@ -248,7 +248,7 @@ function privateValues({ trades = {}, calendar, hours = calendar?.hours, away = 
 // number is declared by the party; whoever reads it checks the number in a register. keys: the
 // public keys its signatures are checked with, the one it signs with now first.
 function partyFile(party, keys) {
-  const base = { format: "accord-party/1", id: party.id, role: party.role, name: party.name, ...(party.sample ? { sample: true } : {}), network: party.network, keys };
+  const base = { format: "accord-party/1", id: party.id, role: party.role, name: party.name, ...(party.sample ? { sample: true } : {}), ...(party.demoBooking ? { demoBooking: true } : {}), network: party.network, keys };
   if (party.role === "contractor") {
     return { ...base, licence: { ...party.licence, register: party.sample ? "sample register, not the city register" : "DCWP register of home improvement contractors" },
       trades: party.trades, tradeNames: party.tradeNames, tradeNotes: party.tradeNotes, boroughs: party.boroughs };
@@ -271,8 +271,9 @@ function fill(party, callers, product, sheet, examples) {
     callersJson: JSON.stringify(callers),
     maxStatement: String(MAX_STATEMENT),
   };
-  values.sides = party.sample ? sidesLine(party.role, values) : "";
+  values.sides = party.sample || party.demoBooking ? sidesLine(party.role, values) : "";
   if (party.role === "contractor") {
+    Object.assign(values, (party.demoBooking ? demoWords : sampleWords)(values));
     const { name, trade, borough, correctBy } = offerAction(party);
     Object.assign(values, {
       sheet,
@@ -293,6 +294,25 @@ function fill(party, callers, product, sheet, examples) {
   }
   return values;
 }
+
+// What the template says a contractor's site is, on its page and in its window: a sample; or, with demoBooking in party.json, a real company
+// that has agreed to be shown, while whoever runs the main site runs this page for it, and a booking goes no further than this page.
+export const DEMO_TAG = "real company, demo booking"; // the main site says it in the same words (site/build.mjs)
+const sampleWords = ({ product }) => ({
+  siteKind: "sample contractor site",
+  band: `Sample contractor site in the ${product} partner sandbox — not a real company.`,
+  licenceWord: "Sample license", licenceTag: " (sample)", windowTag: "sample", contractorTag: "", demoNote: "",
+  bookingNote: "Sample site: no real contractor gets this booking, and your details and the address are not stored.",
+  noBookings: "A sample contractor keeps no calendar of bookings, so the same hour can be booked twice. A real contractor's site answers from its own calendar.",
+});
+const demoWords = ({ product, shortName }) => ({
+  siteKind: DEMO_TAG,
+  band: `${shortName}: ${DEMO_TAG}. ${product} runs this page for it; nothing is sent to the company, and nobody comes.`,
+  licenceWord: "License", licenceTag: "", windowTag: "demo booking", contractorTag: ` · ${DEMO_TAG}`,
+  demoNote: ` ${shortName} is a real company, and a booking here is a demo: ${product} runs this page and holds its key, so the company itself has signed nothing and gets nothing.`,
+  bookingNote: `Demo booking: ${shortName} is a real company and does not get it. Your details and the address are not stored.`,
+  noBookings: `This is a demo booking: nothing is sent to ${shortName}, nobody comes, and the same hour can be booked twice.`,
+});
 
 // The first line of a sample's page: whose side of a repair visit it is, and the way to the list of
 // the sides on the main site. Its second sentence shows only at #from-main, the address the main
@@ -317,6 +337,10 @@ function checkParty(id, party) {
   }
   const texts = [party.name, party.licence?.label, party.licence?.number, ...(party.trades ?? []), ...Object.values(party.tradeNames ?? {}), ...Object.values(party.tradeNotes ?? {}), ...(party.boroughs ?? [])];
   if (texts.some((t) => t != null && UNSAFE.test(t))) fail("names may not contain quotes, < > & \\ ` or $");
+  if (party.demoBooking !== undefined) {
+    if (party.demoBooking !== true || party.role !== "contractor") fail("demoBooking is true, for a contractor, or left out");
+    if (party.sample || /^Sample\b/.test(party.name) || /^SAMPLE-/.test(party.licence?.number)) fail("demoBooking is for a real company: its own name and license number, and no sample");
+  }
   if (party.role === "contractor") {
     if (!/^[A-Z]{2,4}$/.test(party.offerPrefix ?? "")) fail("offerPrefix must be 2 to 4 capital letters");
     if (!party.licence?.number || !party.licence?.label) fail("licence needs a label and a number");
@@ -352,11 +376,13 @@ const isCode = (text) => typeof text === "string" && /^[a-z_]{1,32}$/.test(text)
 // A number of hours or days as an offer line and an answer line carry it: one or two digits.
 const fitsLine = (value, least) => Number.isInteger(value) && value >= least && value <= 99;
 
-// A calendar the offers can be worked out from: a slip here would show only as an offer that never comes.
-function checkCalendar(id, { hours, closed }) {
+// A calendar the offers can be worked out from: a slip here would show only as an offer that never comes. The first day
+// offered is the next one at the earliest: the sites go by the day alone, and a time of the same day could be over.
+function checkCalendar(id, { hours, closed, leadDays }) {
   const right = Object.entries(hours).every(([day, times]) => DAYS.includes(day) && times.every((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)));
   if (!right) throw new Error(`${id}: terms.json: hours are lists of times such as 09:00 for the days ${DAYS.join(", ")}`);
   if (!Array.isArray(closed) || !closed.every(isDate)) throw new Error(`${id}: terms.json: closed is a list of days, YYYY-MM-DD`);
+  if (!fitsLine(leadDays, 1)) throw new Error(`${id}: terms.json: leadDays, the first day offered, must be a whole number from 1 (the next day) to 99`);
 }
 
 // An address of a site: https, or http on this computer.

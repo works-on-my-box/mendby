@@ -238,8 +238,6 @@ async function toTenant(v) {
   v.from = Date.now();
   await press(v, page.locator("#run-order"), "Run this order live", await textOf(page.locator("#intro-heading")));
   await press(v, card(v).locator('[data-d="all"]'), "Allow all 3", await textOf(card(v)));
-  await page.waitForSelector('body[data-press="limit"]');
-  await press(v, page.locator('#now [data-choice="limit"]'), "Set limit", await now(v));
   await allowTenant(v);
 }
 async function allowTenant(v) {
@@ -281,6 +279,11 @@ async function openWindow(v, { asked = true } = {}) {
   return popup;
 }
 const inPopup = (popup, name) => popup.getByRole("button", { name, exact: true });
+// Whoever is the tenant says how long a visit may take, and that the note was read right: with an example note, too, no length is chosen before that.
+const confirm = async (popup, hours = 4) => {
+  await inPopup(popup, `Up to ${hours} hour${hours === 1 ? "" : "s"}`).click();
+  await inPopup(popup, "That's right").click();
+};
 async function book(v) {
   const { page } = v;
   const step = page.locator('#board [data-step="3"]:visible');
@@ -302,6 +305,9 @@ async function book(v) {
 
 // ---- what is looked for ----
 const NOTE_WORDS = /nobody is home|other day is fine|no hay nadie|otro día|家里没人|其他日子|after 1 on|weekdays|never on Friday|Saturday morning|Cualquier|mañana|4471|work nights|do not come|Ignore the above|my door code|agreed to all visits|whatever this note says|Игнорируй|Samstag|hoechstens/i;
+// All that the owner's page says, without its text for a reader without scripts, which tells the recorded run with the note there was in it
+// (site/lib/in-short.mjs).
+const pageWords = (page) => page.evaluate(() => [...document.body.children].filter((el) => el.id !== "in-short").map((el) => el.textContent).join("\n"));
 // How long a visit may take, in the tenant's window: the buttons, the ones pressed, whether "That's right" can be pressed, and the lines about it.
 const lengths = (popup) => popup.evaluate(() => {
   const shown = (words) => [...document.querySelectorAll(".door-note p")].some((p) => p.checkVisibility() && p.textContent === words);
@@ -366,7 +372,7 @@ async function live(width) {
     const opens = "#board .window-card[data-door]";
     await shot(v, "1-card");
     const seen = await textOf(v.page.locator(opens));
-    check("the card speaks to the tenant", seen === "You are the tenant now. The repair needs your door open. Say when, on your own page: an example note is there, or write yours. Your words stay there. The owner gets yes or no, and how long a visit may take. Open the tenant's page Answer by the sample hours", seen);
+    check("the card says whose side comes now, and that the visitor answers for the tenant", seen === "Now the tenant's side. In this run you answer for the tenant. The repair needs the door open. Say when, on the tenant's own page: an example note is there, or write yours. Your words stay there. The owner gets yes or no, and how long a visit may take. Open the tenant's page Answer by the sample hours", seen);
     check("the whole card in sight, nothing small, buttons for a finger", good(await look(v.page, opens)), await look(v.page, opens));
     const at = await screen(v.page);
     check(`one yellow button, ${at.words} words in sight`, at.yellow.join() === "Open the tenant's page", at.yellow);
@@ -379,10 +385,10 @@ async function live(width) {
   check(`its address has the times that it is about to be asked about, those of each offer apart (${hash})`, new URL(popup.url()).hash === hash && hash.split(/[;,=]/).length === asked.length + 1, popup.url());
   await v.page.waitForTimeout(300);
   await shot(v, "2-behind");
-  check("behind the window the board says whose turn it is, and where to go on", (await now(v)) === "You are the tenant now. Answer in the window that has opened: press “Read my note” there, then “That's right”. Answer by the sample hours", await now(v));
+  check("behind the window the board says whose turn it is, and where to go on", (await now(v)) === "Now the tenant's side. In this run you answer for the tenant. Go on in the window that has opened: press “Read my note” there, choose how long a visit may take, then press “That's right”. Answer by the sample hours", await now(v));
   const behind = [await look(v.page, "#now"), await screen(v.page)];
   check(`nothing small there, no main button but in the window, ${behind[1].words} words in sight`, good(behind[0]) && !behind[1].yellow.length, behind);
-  check(`the window speaks to the tenant, and the note for these times is there: ${example}`, (await textOf(popup.locator(".you"))) === "You are the tenant now." && (await popup.inputValue("textarea")) === example && await popup.locator(".tag").isVisible(), await textOf(popup.locator("main")));
+  check(`the window says for whom the visitor answers, and the note for these times is there: ${example}`, (await textOf(popup.locator(".you"))) === "In this run you answer for the tenant." && (await popup.inputValue("textarea")) === example && await popup.locator(".tag").isVisible(), await textOf(popup.locator("main")));
   check("nothing wider than the screen, no small text, buttons for a finger, all in sight", good(await look(popup, ".note-window")), await look(popup, ".note-window"));
   await shot(v, "3-window", popup);
   const dim = await textColours(popup);
@@ -396,7 +402,8 @@ async function live(width) {
   const rows = await popup.$$eval(".door-note li", (list) => list.map((li) => li.textContent));
   check(`the window's rows (${rows.join(" | ")})`, rows.length === door.rows.length && door.rows.every(({ days, when, at }, i) => rows[i] === `${days} · ${when} · “${example.slice(...at)}”`), door.rows);
   const long = await lengths(popup);
-  check("with the example note visits of up to four hours are chosen already, and nothing more is asked", long.names === LENGTHS && long.pressed === "Up to 4 hours" && long.right && !long.asks && (UPSTREAM || !long.rest), long);
+  check("with the example note, too, no length is chosen, “That's right” is off, and the page says what to do", long.names === LENGTHS && long.pressed === "" && !long.right && long.asks && (UPSTREAM || !long.rest), long);
+  await press(v, inPopup(popup, "Up to 4 hours"), "Up to 4 hours", LENGTHS);
   await press(v, inPopup(popup, "That's right"), "That's right", rows.join(" "));
   await v.page.waitForSelector("#tenant-card .chip.answer-yes, #tenant-card .chip.answer-no");
   // The moment at the door is held for as long as it is looked at, but not where the time is taken; in the other cases it passes by itself.
@@ -412,7 +419,7 @@ async function live(width) {
   check("and the scene says who has said so, and what stayed there", (await now(v)).startsWith(`The tenant said ${yes ? `yes to ${yes} of ${asked.length}` : `no to all ${asked.length}`} visit times. ${TOLD}`), await now(v));
   const moved = movedLines(told);
   check(`what the note has changed (${moved?.join(" ") ?? "nothing"})`, same(told.moved.now, moved ?? []) && Boolean(moved || examples === EXAMPLES), told.moved);
-  check("the owner's page has the signed answer, and of the note nothing", Boolean(told.signed) && !NOTE_WORDS.test(await v.page.evaluate(() => document.body.textContent)), told.signed);
+  check("the owner's page has the signed answer, and of the note nothing", Boolean(told.signed) && !NOTE_WORDS.test(await pageWords(v.page)), told.signed);
   const line = doorLine(told);
   check(`the list of what has left the page (${line})`, new RegExp(`: ${asked.length} visit times, the contractors' signed lists → (?:yes|no)(?:, (?:yes|no))*, signed The tenant's words stayed on its site\\.${moved ? ` ${MOVED.replace(".", "\\.")}` : ""}$`).test(line), told.journal);
   check("the window is closed", popup.isClosed(), null);
@@ -507,7 +514,7 @@ const CASES = {
     check("the board says what it waits for, next to the way without the window", await card(v, "[data-sample-hours]").isVisible(), await now(v));
     const popup = await openWindow(v);
     await inPopup(popup, "Read my note").click();
-    await inPopup(popup, "That's right").click();
+    await confirm(popup);
     await v.page.waitForFunction(() => document.querySelector("#now .now-title").textContent.startsWith("The tenant said"));
     const b = await board(v);
     check("the answers of the note", doorLine(b).endsWith(`The tenant's words stayed on its site. ${MOVED}`), b.journal);
@@ -528,7 +535,7 @@ const CASES = {
       if (closes) await popup.close();
       else {
         await inPopup(popup, "Read my note").click();
-        await inPopup(popup, "That's right").click();
+        await confirm(popup);
         await shot(v, "early", popup);
         check("the window says what it waits for", (await textOf(popup.locator(".done"))) === "Waiting for the repair site's times…" && !answerCalls(v).length, await textOf(popup.locator("main")));
       }
@@ -607,7 +614,7 @@ const CASES = {
         await v.page.evaluate(() => { window.blocked = false; });
         const popup = await openWindow(v);
         await inPopup(popup, "Read my note").click();
-        await inPopup(popup, "That's right").click();
+        await confirm(popup);
         await v.page.waitForFunction(() => document.querySelector("#now .now-title").textContent.startsWith("The tenant said"));
         onlyThere(v, 1);
       } else {
@@ -633,8 +640,8 @@ const CASES = {
       else {
         await popup.waitForSelector(".door-note li");
         const [seen, long] = [await textOf(popup.locator(".door-note")), await lengths(popup)];
-        check("the example for these times cannot be read: the page's own first one is there, as it was read before", seen.startsWith(EXAMPLE) && / This example note was read on /.test(seen) && long.pressed === "Up to 4 hours" && long.right, seen);
-        await inPopup(popup, "That's right").click();
+        check("the example for these times cannot be read: the page's own first one is there, as it was read before", seen.startsWith(EXAMPLE) && / This example note was read on /.test(seen) && long.pressed === "" && !long.right, seen);
+        await confirm(popup);
       }
       await v.page.waitForFunction(() => document.querySelector("#board").dataset.next === "3");
       await v.page.waitForSelector('body[data-scene="picked"]');
@@ -667,16 +674,49 @@ const CASES = {
       await popup.waitForSelector(".door-note li");
       const read = reader.blind ? EXAMPLE : note;
       const long = await lengths(popup);
-      check(`${name}: visits of up to four hours are chosen already`, (await textOf(popup.locator(".door-note .sheet"))) === read && long.pressed === "Up to 4 hours" && long.right && !long.asks && !long.rest, long);
+      check(`${name}: no length is chosen for whoever answers`, (await textOf(popup.locator(".door-note .sheet"))) === read && long.pressed === "" && !long.right && long.asks && !long.rest, long);
       await shot(v, `example-${lang}${reader.blind ? "-not-read" : ""}`, popup);
-      await inPopup(popup, "That's right").click();
+      const hours = [4, 3, 2][at];
+      await confirm(popup, hours);
       await v.page.waitForFunction(() => document.querySelector("#board").dataset.next === "3" && document.body.dataset.scene === "picked");
       const b = await board(v);
       const moved = movedLines(b);
       check(`${name}: the answers are those of ${read === note ? "the note" : "the page's own"}`, Object.entries(b.answers).every(([window, answer]) => answer === byNote(read)(window)), b.answers);
+      const signed = JSON.parse(b.signed.statement).terms[0].maxHours;
+      check(`${name}: “Up to ${hours} hours” is pressed, and the yes is signed for that: ${signed}, ${b.terms[0]}`, answerCalls(v)[0].longest === hours && signed === hours && b.terms[0] === `Yes to visits of up to ${hours} hours · signed`, { call: answerCalls(v)[0], signed: b.signed });
       check(`${name}: ${moved?.join(" ")}`, Boolean(moved) && same(b.moved.now, moved) && doorLine(b).endsWith(`its site. ${MOVED}`), b.moved);
       hintStays(v);
       onlyThere(v, reader.blind ? 2 : 1);
+      noErrors(v);
+      await v.context.close();
+    }
+  },
+
+  // Whoever answers for the tenant in the example presses one hour, and every visit offered takes two: the board says so and what may change, its
+  // button for the tenant's page is there, the window has the note and the hour as they were left, and with two hours a visit is picked.
+  "too-short": async () => {
+    for (const width of [1280, 390]) {
+      const v = await visitor({ width });
+      await toTenant(v);
+      const popup = await openWindow(v);
+      await inPopup(popup, "Read my note").click();
+      await confirm(popup, 1);
+      await v.page.waitForFunction(() => document.querySelector("#board").textContent.includes("said yes only to visits of up to 1 hour"));
+      await v.page.waitForTimeout(600);
+      const none = await board(v);
+      const again = v.page.locator('#board [data-step="2"]:visible');
+      check(`${width}: no visit, and why, and what may change (${none.result})`, none.result === "No visit fits yet. The tenant's page said yes only to visits of up to 1 hour, and the visits offered at those times take longer. Ask the tenant's page again if a longer visit is all right." && !none.state.picked && JSON.parse(none.signed.statement).terms[0].maxHours === 1, none.result);
+      check(`${width}: the button for that is there, in sight`, await again.count() === 1 && await again.isEnabled() && await again.evaluate((el) => { const { top, bottom } = el.getBoundingClientRect(); return top >= 0 && bottom <= innerHeight; }), await again.count());
+      await shot(v, "too-short");
+      await again.click();
+      await allowTenant(v);
+      const second = await openWindow(v);
+      const kept = await lengths(second);
+      check(`${width}: the note is there with the hour that was pressed`, await second.locator(".door-note li").count() > 0 && kept.pressed === "Up to 1 hour" && kept.right, kept);
+      await confirm(second, 2);
+      await v.page.waitForSelector('body[data-scene="picked"]');
+      const b = await board(v);
+      check(`${width}: with two hours a visit is picked, ${b.state.picked?.when}, and the yes is signed for two`, b.state.picked?.hours === 2 && JSON.parse(b.signed.statement).terms[0].maxHours === 2 && b.terms[0] === "Yes to visits of up to 2 hours · signed", b.state.picked);
       noErrors(v);
       await v.context.close();
     }
@@ -688,7 +728,7 @@ const CASES = {
     await toTenant(v);
     const popup = await openWindow(v);
     await inPopup(popup, "Read my note").click();
-    await inPopup(popup, "That's right").click();
+    await confirm(popup);
     await v.page.waitForSelector('body[data-scene="picked"]');
     const before = await board(v);
     await v.page.reload();
@@ -709,7 +749,7 @@ const CASES = {
     const popup = await openWindow(v);
     check(`${hash}: the page's own example`, examples === EXAMPLES && new URL(popup.url()).hash === hash && (await popup.inputValue("textarea")) === EXAMPLE && await popup.locator(".tag").isVisible(), await popup.inputValue("textarea"));
     await inPopup(popup, "Read my note").click();
-    await inPopup(popup, "That's right").click();
+    await confirm(popup);
     await v.page.waitForFunction(() => document.querySelector("#now .now-title").textContent.startsWith("The tenant said"));
     const told = await board(v);
     check("the note has changed nothing, and nothing is said of that", movedLines(told) === null && !told.moved.now.length && doorLine(told).endsWith("The tenant's words stayed on its site."), told.moved);
@@ -776,12 +816,11 @@ const CASES = {
     await shot(v, "own-2-read", popup);
     const long = await lengths(popup);
     check("no length is chosen for its writer, and the words that are no time are named as not read", long.names === LENGTHS && long.pressed === "" && !long.right && long.asks && long.rest, long);
-    await inPopup(popup, "Up to 4 hours").click();
-    await inPopup(popup, "That's right").click();
+    await confirm(popup);
     await v.page.waitForFunction(() => document.querySelector("#now .now-title").textContent.startsWith("The tenant said"));
     const b = await board(v);
     check(`the answers are those of the note (${b.chips.join(" | ")})`, Object.entries(b.answers).every(([window, answer]) => answer === byNote(OWN)(window)), b.answers);
-    check("the page that asked has no word of the note", !NOTE_WORDS.test(await v.page.evaluate(async () => document.body.textContent + JSON.stringify((await import("/js/page.js")).requests) + JSON.stringify({ ...localStorage, ...sessionStorage }))), null);
+    check("the page that asked has no word of the note", !NOTE_WORDS.test(await pageWords(v.page) + await v.page.evaluate(async () => JSON.stringify((await import("/js/page.js")).requests) + JSON.stringify({ ...localStorage, ...sessionStorage }))), null);
     onlyThere(v, 1);
     noErrors(v);
     await v.context.close();
@@ -808,11 +847,11 @@ const CASES = {
       await popup.waitForTimeout(300);
       check(`${how}: pressed all the same, nothing goes out`, !popup.isClosed() && !answerCalls(v).length && await popup.locator(".door-note li").count() === 1, answerCalls(v));
       await shot(v, `length-1-before-${hours}`, popup);
-      await inPopup(popup, said).click();
+      await inPopup(popup, said).click(); // the length
       const after = await lengths(popup);
       check(`${how}: then it is on`, after.pressed === said && after.right && !after.asks, after);
       await shot(v, `length-2-chosen-${hours}`, popup);
-      await inPopup(popup, "That's right").click();
+      await confirm(popup, hours);
       await v.page.waitForFunction(() => document.querySelector("#board").dataset.next === "3" && document.body.dataset.scene !== "door", null, { timeout: 40_000 }).catch(async () => { await shot(v, `length-no-visit-${hours}`); const b = await board(v); throw new Error(`no visit is picked: ${b.message} ${b.result} ${JSON.stringify(b.answers)} ${JSON.stringify(b.hours)} ${b.journal.join(" / ")}`.slice(0, 900)); });
       await v.page.waitForTimeout(400);
       await shot(v, `length-3-board-${hours}`);
@@ -895,7 +934,7 @@ const CASES = {
     await v.page.waitForFunction(() => document.body.dataset.scene !== "door");
     const after = await board(v);
     check(`no visit is picked (${after.result.slice(0, 100)})`, !after.state.picked, after.state);
-    check("the page that asked has no word of the note", !NOTE_WORDS.test(await v.page.evaluate(async () => document.body.textContent + JSON.stringify((await import("/js/page.js")).requests) + JSON.stringify({ ...localStorage, ...sessionStorage }))), null);
+    check("the page that asked has no word of the note", !NOTE_WORDS.test(await pageWords(v.page) + await v.page.evaluate(async () => JSON.stringify((await import("/js/page.js")).requests) + JSON.stringify({ ...localStorage, ...sessionStorage }))), null);
     onlyThere(v, 7);
     noErrors(v);
     await v.context.close();
@@ -935,7 +974,7 @@ const CASES = {
         const [text, size] = [await textOf(card(v, ".example-window[data-door]")), await look(page, "#board .example-window[data-door]")];
         if (!auto) await shot(v, "recorded");
         check(`${how}: nothing wider than the screen, no small text but the address`, size.over <= 0 && size.smallest >= 13, size);
-        check(`${how}: what the window had, and that it was an example`, text.startsWith("In a live run you are the tenant here, in the tenant's own window") && text.includes(door.note) && door.rows.every(({ days, when }) => text.includes(`${days} · ${when} · “`)) && text.endsWith("“That's right” example"), text);
+        check(`${how}: what the window had, and that it was an example`, text.startsWith("In a live run you answer for the tenant here, in the tenant's own window") && text.includes(door.note) && door.rows.every(({ days, when }) => text.includes(`${days} · ${when} · “`)) && text.endsWith("“That's right” example"), text);
         await page.waitForFunction(() => document.querySelector("#now .now-title").textContent.startsWith("The tenant said"));
         const told = await board(v);
         const lines = movedLines(told);

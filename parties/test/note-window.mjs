@@ -151,6 +151,11 @@ const lengths = async (popup) => {
     asks: await popup.getByText("Choose how long a visit may take.", { exact: true }).isVisible(), rest: await popup.getByText(REST, { exact: true }).isVisible() };
 };
 const chosen = (seen, hours) => seen.there && seen.names.join() === LENGTHS.join() && (hours ? seen.pressed.join?.() === LENGTHS[hours - 1] && seen.right && !seen.asks : seen.pressed === 0 && seen.right === false && seen.asks);
+// Whoever answers says how long a visit may take, and that the note was read right.
+const confirm = async (popup, hours = 4) => {
+  await button(popup, LENGTHS[hours - 1]).click();
+  await button(popup, "That's right").click();
+};
 const answered = async (popup) => { await popup.waitForFunction(() => document.querySelector(".done")?.textContent.startsWith("Answered: ")); return popup.textContent(".done"); };
 
 try {
@@ -178,20 +183,20 @@ try {
       seen.read = await look(popup);
       seen.lengths = await lengths(popup);
       await shot(popup, `${on}-2-read`);
-      await button(popup, "That's right").click();
+      await confirm(popup, 3);
       seen.done = await answered(popup);
     });
     check(`${on}: the window's words`, seen.heading === "Sample tenant page" && seen.label === "When is your door open? Write it your way, in any language." && seen.note === EXAMPLE && seen.tag
-      && seen.notes[0] === "Only this site's AI model reads your note. The owner and the contractors get yes or no for exact times, and how long a visit may take."
-      && seen.notes[1] === "This sample page reads notes on its own trial model.", seen);
+      && seen.notes[0] === "Only this site's AI model reads your note. The owner gets yes or no for exact times, and how long a visit may take. The contractor that is booked gets the same, your no to the other times too."
+      && seen.notes[1] === "This page is not told which time is picked: the owner has to tell you." && seen.notes[2] === "This sample page reads notes on its own trial model.", seen);
     check(`${on}: it says who asks, and about which times`, seen.asked.startsWith(`127.0.0.1:${port} asks if someone can open the door: Wed `) && seen.asked.split(";").length === 4, seen.asked);
     check(`${on}: the rows with their words, marked in the note`, JSON.stringify(seen.rows) === JSON.stringify(["Mon–Thu · after 1 PM · “After 1 on weekdays”", "Fri · never · “never on Friday”", "Sat · morning · “Saturday morning is fine”"])
       && seen.marks.join("|") === "After 1 on weekdays|never on Friday|Saturday morning is fine" && seen.focus === "Read as:", seen);
     check(`${on}: nothing wider than the screen, no small text, buttons for a finger, the main one in sight`, [seen.write, seen.read].every((s) => s.over <= 0 && s.smallest >= 14 && s.low >= 44 && s.inSight), [seen.write, seen.read]);
-    check(`${on}: with the example note a visit of up to four hours is chosen, and every word of it is marked`, chosen(seen.lengths, 4) && !seen.lengths.rest, seen.lengths);
-    check(`${on}: the window says what was answered, and for how long a visit`, seen.done === "Answered: no, yes, no, yes. Visits of up to 4 hours.", seen.done);
+    check(`${on}: with the example note, too, no length is chosen, and every word of it is marked`, chosen(seen.lengths, null) && !seen.lengths.rest, seen.lengths);
+    check(`${on}: “Up to 3 hours” is pressed, and the window says what was answered, for visits of up to that`, seen.done === "Answered: no, yes, no, yes. Visits of up to 3 hours.", seen.done);
     const { by, ...answer } = reply;
-    check(`${on}: the site that asked gets what it always gets, and by: note`, by === "note" && Object.keys(answer).join() === "ok,answers,maxHours,line,signed" && answer.answers.map((a) => a.answer).join() === "no,yes,no,yes" && answer.maxHours === 4, reply);
+    check(`${on}: the site that asked gets what it always gets, and by: note`, by === "note" && Object.keys(answer).join() === "ok,answers,maxHours,line,signed" && answer.answers.map((a) => a.answer).join() === "no,yes,no,yes" && answer.maxHours === 3, reply);
     const keys = (await (await fetch(`${door.origin}/.well-known/accord-party.json`)).json()).keys;
     check(`${on}: its line and its signature are good`, (await readAnswerLine(answer.line)).ok && JSON.stringify(await readSigned(answer.signed, keys)) === JSON.stringify(answerStatement({ id: "tenant-door", sample: true }, answer, today)), answer);
     const withNote = one.requests.filter(({ url, body }) => /weekdays|Friday|Saturday/i.test(decodeURIComponent(url) + body));
@@ -203,9 +208,10 @@ try {
     // The same visitor once more today: the note is there as it was read, and no model is asked.
     const again = await ask(one, async (popup) => {
       seen.again = await rowsOf(popup);
+      seen.kept = await lengths(popup);
       await button(popup, "That's right").click();
     });
-    check(`${on}: the second time the note is there, read`, seen.again.length === 3 && provider.heard.length === 1 && again.line === reply.line, seen.again);
+    check(`${on}: the second time the note is there, read, with the length that was pressed`, seen.again.length === 3 && chosen(seen.kept, 3) && provider.heard.length === 1 && again.line === reply.line, seen.again);
     // Another visitor has the example, and nothing of the first one's.
     const other = await visitor(on);
     await ask(other, async (popup) => {
@@ -429,8 +435,8 @@ try {
     await one.context.close();
   }
 
-  // Opened with the times to come in its address: the example note is for them, in each language, and is an example like the page's own, a length
-  // chosen with it. The runtime takes that address as it takes the other, and no server is told what it ends in.
+  // Opened with the times to come in its address: the example note is for them, in each language, and is an example like the page's own, with no
+  // length chosen. The runtime takes that address as it takes the other, and no server is told what it ends in.
   {
     const HASH = `#asked=${WINDOWS.slice(0, 2).join()};${WINDOWS.slice(2).join()}`; // Wednesday; Friday and Saturday
     const FOR_THEM = { English: ["Not on Wednesday, nobody is home. Any other day is fine.", "en"], Español: ["El miércoles no, no hay nadie en casa. Cualquier otro día está bien.", "es"], 中文: ["星期三不行，家里没人。其他日子都可以。", "zh"] };
@@ -453,11 +459,11 @@ try {
         seen.lengths = await lengths(popup);
         seen.rows = await rowsOf(popup);
         await shot(popup, `${on}-8-for-these-times-${lang}`);
-        await button(popup, "That's right").click();
+        await confirm(popup);
         seen.done = await answered(popup);
       }, { early: on === "computer" ? 400 : 0, hash: HASH });
       check(`${on}, ${language}: ${seen.form[0]}`, seen.first === FOR_THEM.English[0] && JSON.stringify(seen.form) === JSON.stringify([note, lang, true, language]), seen);
-      check(`${on}, ${language}: a visit of up to four hours is chosen, and all of it is marked (${seen.rows.join(" | ")})`, chosen(seen.lengths, 4) && !seen.lengths.rest && seen.rows.length === 2 && seen.look.over <= 0 && seen.look.smallest >= 14 && seen.look.low >= 44 && seen.look.inSight, seen);
+      check(`${on}, ${language}: no length is chosen, and all of it is marked (${seen.rows.join(" | ")})`, chosen(seen.lengths, null) && !seen.lengths.rest && seen.rows.length === 2 && seen.look.over <= 0 && seen.look.smallest >= 14 && seen.look.low >= 44 && seen.look.inSight, seen);
       check(`${on}, ${language}: ${seen.done}`, seen.done === "Answered: no, no, yes, yes. Visits of up to 4 hours." && reply.by === "note" && reply.maxHours === 4, reply);
       const told = [...one.requests.map(({ url, body }) => (url.startsWith(`${door.origin}/bridge/action-bridge.html#`) ? "" : url + body)), ...got.slice(from)].filter((text) => /asked=/.test(text));
       check(`${on}, ${language}: what the address ends in is in no request`, !told.length && got.length > from, told);
@@ -500,9 +506,9 @@ try {
         seen.back = [await popup.inputValue("textarea"), await popup.isVisible(".tag")];
         await button(popup, "Read my note").click();
         await popup.waitForSelector("li");
-        await button(popup, "That's right").click();
+        await confirm(popup);
       }, { hash: HASH });
-      check(`${how}: the page's own example, read once in its place (${seen.rows.join(" | ")})`, seen.sheet === EXAMPLE && seen.rows.length === 3 && (notes ? notes.test(seen.notes[0]) : !seen.notes.length) && chosen(seen.lengths, 4) && seen.back.join() === `${EXAMPLE},true` && provider.heard.length === 3, { seen, heard: provider.heard.length });
+      check(`${how}: the page's own example, read once in its place (${seen.rows.join(" | ")})`, seen.sheet === EXAMPLE && seen.rows.length === 3 && (notes ? notes.test(seen.notes[0]) : !seen.notes.length) && chosen(seen.lengths, null) && seen.back.join() === `${EXAMPLE},true` && provider.heard.length === 3, { seen, heard: provider.heard.length });
       check(`${how}: and the answers are by that`, reply.by === "note" && reply.answers.map((a) => a.answer).join() === "no,yes,no,yes", reply);
       await one.context.close();
     }
@@ -527,7 +533,7 @@ try {
     let seen = {};
     const reply = await ask(one, async (popup) => {
       await button(popup, "Read my note").click();
-      await button(popup, "That's right").click();
+      await confirm(popup);
       await answered(popup);
       seen.atOnce = await popup.locator(".way-back").count();
       const back = button(popup, `Back to 127.0.0.1:${port}`);

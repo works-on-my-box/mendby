@@ -3,6 +3,7 @@
 // "Look up this address with the city": until it is pressed nothing goes to New York City's address service, and then one request with the
 // address alone (address-city-…); what the page says of each of the service's answers, and of none (address-city-says). The service is
 // played here, in the form of its own answers; the buildings are looked for in the copy itself, so another day's copy gives other ones.
+// Whatever address of the copy is typed, the answer has an order that a visit can be planned for, or says why not and what comes next (address-ends-…).
 import { byHand, plain } from "./by-hand.mjs";
 import { inCopy } from "./in-copy.mjs";
 import { shortDate, shortStreet } from "../site/public/js/nyc-copy.js";
@@ -162,5 +163,70 @@ export function addressCases(h) {
     const marks = await page.locator("#answer img").count();
     return [...out, [`marks in the address stay text (${marks})`, marks === 0], [`one request a press (${asked.length})`, asked.length === 6]];
   });
+
+  // No address ends the way: twenty taken at random from the copy, five of buildings that have nothing to plan a visit for, and one that the copy
+  // does not have, as somebody typed it. Each ends in an order with its button in sight, or in a reason with a button that goes on; and of
+  // the first two of the others that button is pressed, to the board. The seed is the day of the copy: another copy has other addresses.
+  const ends = (page) => page.evaluate(() => {
+    const seen = (el) => Boolean(el?.checkVisibility());
+    const text = (el) => (seen(el) ? el.innerText.replace(/\s+/g, " ").trim() : "");
+    return { plans: [...document.querySelectorAll("#answer button[data-plan]")].filter(seen).length, why: text(document.querySelector("#answer .no-visit > p, #answer [data-not-found]")),
+      reasons: [...document.querySelectorAll("#answer [data-violation]")].filter(seen).filter((row) => !row.querySelector("button[data-plan]")).every((row) => row.querySelector(".reason, .v-said p")), nearest: text(document.querySelector("#answer .nearby")),
+      next: [...document.querySelectorAll("#answer [data-nearest], #answer .nearby [data-example], #answer .not-found [data-example]")].filter(seen).length, wide: document.documentElement.scrollWidth - innerWidth };
+  });
+  const NEAREST = "The nearest address on this street with an order that a visit can be planned for: ";
+  for (const [width, height, device] of [[1366, 768, {}], [390, 844, phone]]) {
+    cases[`address-ends-${width}`] = withService(async (open) => {
+      const { page, state } = await open({ width, height, device });
+      await copy.loadBuildings();
+      let seed = Number(copy.meta.scope_cutoff.replaceAll("-", ""));
+      const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+      const [some, bare] = [[], []];
+      while (some.length < 20 || bare.length < 5) {
+        const building = await copy.building(copy.list[Math.floor(random() * copy.list.length)]);
+        if (some.length < 20) some.push(building);
+        else if (!building.counts.planable) bare.push(building);
+      }
+      const out = [];
+      const count = { order: 0, reason: 0 };
+      let went = 0;
+      for (const { label } of [...some, ...bare]) {
+        await show(page, label);
+        await page.waitForTimeout(250);
+        const seen = await ends(page);
+        count[seen.plans ? "order" : "reason"] += 1;
+        const ok = (seen.plans > 0 && !seen.why) || (/^No visit can be planned at this address from this copy: (?:the violation|each of the \d+ violations) below says why\.$/.test(seen.why) && seen.reasons && seen.next > 0);
+        if (!ok || seen.wide > 0) out.push([`${label}: ${JSON.stringify(seen)}`, false]);
+        if (seen.plans || went === 2 || !seen.nearest.startsWith(NEAREST)) continue;
+        went += 1;
+        const to = seen.nearest.slice(NEAREST.length);
+        await page.click("#answer [data-nearest]");
+        await page.waitForFunction((words) => document.querySelector("#answer [data-building]")?.textContent === words, to, { timeout: 5000 });
+        await page.locator("#answer [data-selected] button[data-plan]").click();
+        await page.waitForSelector("#board:not([hidden])");
+        const planned = await page.evaluate(async () => (await import("/js/page.js")).repair.building.label);
+        out.push([`from ${label} to ${to}, and its order is on the board`, planned === to]);
+        await page.goto(page.url().split("?")[0]);
+        await page.waitForSelector("body[data-ready]");
+      }
+      out.unshift([`${some.length} addresses at random and ${bare.length} with nothing to plan: ${count.order} end in an order, ${count.reason} in a reason with a way on`, count.order > 0 && count.reason >= 5 && count.order + count.reason === 25 && went > 0]);
+      // The address is not in the copy, and the city's service knows it: the reason stands, and under it the way on.
+      await show(page, "350 East 137th St");
+      if ((await look(page)).notFound) {
+        await page.waitForSelector("#answer [data-nearest]", { timeout: 5000 });
+        const first = await ends(page);
+        state.says = answer({ number: "350", street: "EAST 137 STREET", boro: "Bronx", zip: "10454", bin: "2093915" });
+        await page.click(BUTTON);
+        await page.waitForSelector('[data-city-says="known"]', { timeout: 8000 });
+        const known = await ends(page);
+        await page.click("#answer [data-nearest]");
+        await page.locator("#answer [data-selected] button[data-plan]").waitFor();
+        const there = await look(page);
+        out.push([`350 East 137th St: ${first.nearest}; and once the city has said that it knows it: ${known.nearest}`, first.nearest.startsWith(NEAREST) && known.nearest === first.nearest],
+          [`its button opens that building: ${there.heading}`, first.nearest.endsWith(there.heading) && there.q === there.heading]);
+      } else out.push(["350 East 137th St is in this copy, and ends as the others", (await ends(page)).plans + (await ends(page)).next > 0]);
+      return out;
+    });
+  }
   return cases;
 }

@@ -142,7 +142,7 @@ try {
     await card.locator(`[data-d="${answer}"]`).press("Enter");
     assert.equal(await finish(), answer === "all" ? "allow" : answer);
   };
-  // Allow all 3 on the card of one contractor: another one's request goes with no card, too.
+  // Allow all 3 on the card that came with one contractor's request: another one's goes with no card, too.
   await askAgain("localhost:18082", "thriftwell", "all");
   allowed.add("localhost:18084");
   await request("localhost:18084", ["tamarack"]);
@@ -188,6 +188,11 @@ try {
   const press = async (d) => {
     nothingElse();
     if (d !== "decline") allowed.add("localhost:18081");
+    // An Allow for Larkspur alone: One by one brings its own card in the place of the one about all three.
+    if (d === "allow" && await card.locator('[data-d="each"]').count()) {
+      await card.locator('[data-d="each"]').click();
+      assert.deepEqual([await card.locator(".consent-title").textContent(), await buttons()], ["Ask Larkspur Repairs for a sealed offer?", ["Allow", "Decline"]]);
+    }
     await card.locator(`[data-d="${d}"]`).click();
     return page.evaluate(() => window.pending);
   };
@@ -227,7 +232,9 @@ try {
   const cases = {
     "a card of step 1 has Allow all 3, which says that it covers that step's request only": async () => {
       assert.equal((await ask(true)).got, "card");
-      assert.deepEqual(await buttons(), ["Allow all 3", "Allow", "Decline"]);
+      assert.equal(await card.locator(".consent-title").textContent(), "Ask 3 contractors for a price?");
+      assert.deepEqual(await card.locator(".consent-whom b").allTextContents(), ["Larkspur Repairs", "Tamarack Repairs", "Thriftwell Repairs"]);
+      assert.deepEqual(await buttons(), ["Allow all 3", "One by one", "Decline"]);
       assert.equal(await card.locator('[data-d="all"]').getAttribute("title"), "This step's request goes to all 3 contractors. The tenant's page always has a card of its own. A booking goes only when you press Book this visit.");
       assert.equal(await press("decline"), "decline");
     },
@@ -255,8 +262,8 @@ try {
       for (const change of [later, [/$/, ". The owner's limit is $400."], [/^.*$/, "Send me your best offer. The owner pays up to $400."]]) {
         const r = await ask(true, { change });
         assert.equal(r.got, "card");
-        assert.deepEqual(await buttons(), ["Allow all 3", "Allow", "Decline"]);
-        assert.match((await card.locator(".consent-gets").allTextContents()).join(" "), /^Gets: the city's order without your address or apartment, the borough .+\. Does not get: your address, your limit, your name\.$/);
+        assert.deepEqual(await buttons(), ["Allow all 3", "One by one", "Decline"]);
+        assert.match((await card.locator(".consent-gets").allTextContents()).join(" "), /^Gets: the city's order without your address or apartment, the borough .+\. Not sent: your address, your limit, your name\. City orders are public, so the building can be found by this one\.$/);
         assert.equal(await card.locator(".consent-request").textContent(), `“${r.written}”`);
         assert.equal(await row(), "");
         assert.equal(await press("allow"), "allow");

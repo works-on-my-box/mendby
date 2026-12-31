@@ -19,7 +19,7 @@ before(async () => {
 test("the board from its top: the city's order, the limit and step 1 in one form, where the visit stands now, what the board says without a scene, steps 2 and 3, the contractors, the tenant, the folds, the card that waits and the journal, then, folded, what the run is made of", () => {
   const board = /<section id="board"[^]*?<\/section>/.exec(index)[0];
   const parts = ['id="recorded-run"', 'data-row="owner"', 'id="notice"', 'id="board-violation"', 'id="owner-limit"', 'data-step="1"', 'id="limit-trace"', 'id="now"', 'class="now-title"', 'class="now-line"', 'class="now-note"', 'class="now-act"', 'id="board-message"', 'id="board-result"', 'data-step="2"', 'data-step="3"', 'id="board-answers"', 'id="board-activity"',
-    'id="city-order"', 'id="contractor-cards"', 'id="how-read"', 'id="one-order"', 'id="systems"', 'id="tenant-card"', 'id="about-booking"', 'id="after-visit"', 'id="receipt-details"', 'id="dock"', "Your decision", '<div class="dock-slot"></div>', 'id="journal"', "What has left this page", 'class="j-lines"', '<details id="about-run"><summary>', "<b>Partner sandbox:</b>", 'class="board-how"', 'class="steps-note"', 'id="wm-order"', 'id="key-panel"', 'id="board-calls"', "</details>\n  </section>"];
+    'id="city-order"', 'id="contractor-cards"', 'id="how-sure"', 'id="how-read"', 'id="one-order"', 'id="systems"', 'id="tenant-card"', 'id="about-booking"', 'id="after-visit"', 'id="receipt-details"', 'id="dock"', "Your decision", '<div class="dock-slot"></div>', 'id="journal"', "What has left this page", 'class="j-lines"', '<details id="about-run"><summary>', "<b>Partner sandbox:</b>", 'class="board-how"', 'class="steps-note"', 'id="wm-order"', 'id="key-panel"', 'id="board-calls"', "</details>\n  </section>"];
   const at = parts.map((part) => board.lastIndexOf(part));
   assert.ok(at.every((place) => place > 0), parts.filter((part, i) => at[i] < 0).join());
   assert.deepEqual(at, [...at].sort((a, b) => a - b));
@@ -49,7 +49,7 @@ test("the bar of the working screen: live or recorded, never both in words that 
 test("the first screen: what the site is for, the one button and the way to the recording, the address and the stage", () => {
   const hero = /<div class="hero">([^]*?)<div class="wrap layout">/.exec(index)[1];
   const parts = ['class="topbar"', '<h1 id="intro-heading">The city ordered the repair. Three yeses book the visit.</h1>',
-    "<p class=\"hero-sub when-open\">One each from the owner, a contractor and the tenant. Each contractor's AI assistant matches the order to its own price list, the tenant's page reads the tenant's note, code picks the time.</p>",
+    '<p class="hero-sub when-open">The AI assistants of three sample contractors match it to their price lists, a sample tenant says when, you book. City orders are real.</p>',
     'id="run-order"', '<span class="cta-live">Run this order live</span>', '<span class="cta-recorded">Watch the recorded run</span>', '<span class="cta-live">about two minutes · no API key, no account</span>',
     "Today's share of the trial model is used up. ", "No AI model is connected. ", "Connect your own AI provider to run it live.", '<button type="button" id="watch-recording" class="cta-live">or watch the recording play by itself</button>',
     '<label for="q">Owner or tenant of a New York City rental: type the address.</label>', 'id="q"', 'id="run-again"', 'id="stage"'];
@@ -87,11 +87,12 @@ test("the face comes after the styles, and what folds the first screen of a page
   for (const [key, words] of [["trial", "AI model ready: Qwen3.8 Flash. No API key needed."], ["set", "Your AI provider is connected."], ["needed", "No AI model connected yet."]]) assert.ok(index.includes(`<span data-for="${key}">${words}</span>`), key);
 });
 
-test("under the first screen: a line for the copy's own numbers, which the page has none of, the examples of the day, the line on the copy, the three yeses, what works today without a contractor and the ways on; then the building's list", () => {
+test("under the first screen: a line for the copy's own numbers, which the page has none of, the examples of the day, the line on the copy, the three yeses, what works today without a contractor, that no contractor pays this site, and the ways on; then the building's list", () => {
   const main = /<main class="col-main">[^]*<\/main>/.exec(index)[0].replace(/<\/?b>/g, "");
   const parts = ['id="stale"', '<p id="copy-lead" class="when-empty"></p>', "Real addresses to try today:", 'id="examples"', 'id="source"', "Why an AI assistant on each site?", "How a visit gets its three yeses", "You type the most you would pay. No contractor and no tenant's page gets it.",
     "Each contractor's site answers with a sealed, signed offer. Code checks the price, the times and the license.", "The tenant's page says yes or no to exact times. It gets no address and no price.",
     "Works today for every address here: the city's order, its date, a message to your landlord, a job sheet for your own contractor. The visit itself runs on sample contractors until real ones connect.",
+    "No contractor pays Mendby. It earns nothing from which offer you take. Of the visits that fit, code picks the one that is done first.",
     '<a href="price-list.html">A contractor? Try your own price list</a>', "For developers:", 'id="plan-bar"', 'id="answer"'];
   const at = parts.map((part) => main.indexOf(part));
   assert.ok(at.every((place, i) => place > (at[i - 1] ?? -1)), parts.filter((_, i) => at[i] <= (at[i - 1] ?? -1)).join());

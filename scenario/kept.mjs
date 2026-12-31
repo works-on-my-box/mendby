@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { newKey, publicKey, signStatement } from "../parties/lib/sign.js";
+import { oneByOne } from "./by-hand.mjs";
 import { pressPlan } from "./press-plan.mjs";
 import { withSum } from "./scripted-router.mjs";
 
@@ -51,7 +52,10 @@ const unopened = (s) => {
 };
 
 const press = (page, step) => page.click(`[data-step="${step}"]`);
-const answer = (page, id, d = "allow") => page.click(`.consent[data-asks="${id}"] [data-d="${d}"]`, { timeout: 20_000 });
+const answer = async (page, id, d = "allow") => {
+  await oneByOne(page);
+  await page.click(`.consent[data-asks="${id}"] [data-d="${d}"]`, { timeout: 20_000 });
+};
 const status = (page, id, text) => page.waitForFunction(([row, words]) => document.querySelector(`[data-party="${row}"] .party-status`).textContent === words, [id, text], { timeout: 20_000 });
 // A step is over once what it brought is on the board.
 async function ended(page) {
@@ -509,7 +513,7 @@ export function keptCases(h) {
         return out;
       } },
       checks: ({ after: a }) => [
-        [`the answer that was in is there, and nothing of any other contractor (${a.after.rows.larkspur.slice(0, 40)}; ${a.after.rows.thriftwell})`, ["limit", "next", "receipt", "booked", "check"].every((k) => a.before[k] === a.after[k]) && priced(a.after.rows.larkspur) === priced(a.before.rows.larkspur) && a.after.rows.larkspur.startsWith("Offer received") && OTHERS.every((id) => a.after.rows[id] === "Waiting: ")
+        [`the answer that was in is there, and nothing of any other contractor (${a.after.rows.larkspur.slice(0, 40)}; ${a.after.rows.thriftwell})`, ["limit", "next", "receipt", "booked", "check"].every((k) => a.before[k] === a.after[k]) && priced(a.after.rows.larkspur) === priced(a.before.rows.larkspur) && a.after.rows.larkspur.startsWith("Offer received") && OTHERS.every((id) => a.after.rows[id] === "No price: ")
           && a.after.message === BACK && onlyKeys(a.after, ["larkspur"])],
         [`step 1 then asks only the rest (${a.cards.join(", ")}; ${a.both.rows.thriftwell})`, a.cards.sort().join() === [...OTHERS].sort().join() && priced(a.both.rows.larkspur) === priced(a.after.rows.larkspur) && a.both.rows.thriftwell.startsWith("Not usable")],
         ["and its answer is kept as well: an offer that cannot be used is there again with its reason", same(a.both, a.bothAfter) && a.bothAfter.message === BACK],
@@ -534,9 +538,9 @@ export function keptCases(h) {
       } })),
       checks: ({ after: a }) => [
         [`an offer that was refused is not kept (${a.before.rows.larkspur})`, a.before.rows.larkspur.startsWith("Offer refused") && !a.kept?.includes("offer=LK-") && a.kept?.includes("offer=TW-")],
-        [`after the page was loaded its contractor waits to be asked, and the rest is there (${a.after.rows.larkspur}; ${a.after.message})`, a.after.rows.larkspur === "Waiting: " && OTHERS.every((id) => priced(a.after.rows[id]) === priced(a.before.rows[id]))
+        [`after the page was loaded there is no price of its contractor, and the rest is there (${a.after.rows.larkspur}; ${a.after.message})`, a.after.rows.larkspur === "No price: " && OTHERS.every((id) => priced(a.after.rows[id]) === priced(a.before.rows[id]))
           && a.after.message === BACK && onlyKeys(a.after, OTHERS)],
-        [`so it is after a card that the visitor declined (${a.declined.rows.larkspur})`, a.declined.rows.larkspur === "You declined: " && a.declinedAfter.rows.larkspur === "Waiting: " && a.declinedAfter.message === BACK],
+        [`so it is after a card that the visitor declined (${a.declined.rows.larkspur})`, a.declined.rows.larkspur === "You declined: " && a.declinedAfter.rows.larkspur === "No price: " && a.declinedAfter.message === BACK],
         [`and step 1 asks it, and takes its offer (${a.taken.rows.larkspur})`, a.taken.rows.larkspur.startsWith("Offer received") && a.taken.next === "2"],
       ],
     },

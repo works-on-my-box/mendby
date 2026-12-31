@@ -1,7 +1,7 @@
 // The cases fold-…: the board with a visit picked is folded (Board.foldBoard): the visit and step 3 under the limit, each partner a line
 // that a press opens, and that opens by itself for a card, a refusal, a late visit and an error of the model. And window-closed: step 3
 // pressed at once after the contractor's window was closed.
-import { byHand, idle, plain, raiseLimit } from "./by-hand.mjs";
+import { byHand, idle, oneByOne, plain, raiseLimit } from "./by-hand.mjs";
 import { inCopy } from "./in-copy.mjs";
 import { lineName } from "./price-lines.mjs";
 
@@ -189,6 +189,7 @@ export function foldedCases(h) {
   cases["fold-declined"] = made(async (open) => {
     const { page } = await open(target);
     await page.click('[data-step="1"]');
+    await oneByOne(page);
     for (const id of contractors) await page.locator(`.consent[data-asks="${id}"] [data-d="${id === "tamarack" ? "decline" : "allow"}"]`).click({ timeout: 20_000 });
     await idle(page);
     const two = await press(page, 2);

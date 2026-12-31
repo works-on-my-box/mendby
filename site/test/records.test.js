@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { apartmentsOf, CITY_PAGES, compileDictionaries, describeViolation, inApartment, listOrder, missedDateCost, namesFloor, NycCopy, violationWords, workTypeOf } from "../public/js/nyc-copy.js";
+import { apartmentsOf, CITY_PAGES, compileDictionaries, describeViolation, inApartment, listOrder, missedDateCost, namesFloor, NUMBER_HIDDEN, NycCopy, violationWords, withoutNumber, withoutNumbers, workTypeOf } from "../public/js/nyc-copy.js";
 import { openViolations } from "../public/js/open-violations.js";
 import { BUILDINGS, EXAMPLES, smallCopy, TODAY } from "./records.js";
 
@@ -234,6 +234,26 @@ test("the list for one apartment: its records first, by the same order, and the 
   for (const { key } of apartmentsOf(violations)) assert.ok(inApartment(key)(listOrder(violations, key)[0]), key);
   for (const [written, typed] of [["APT6B", "6B"], ["UNIT 1", "1"], ["2 C", "2c"], [".4E", "4E"], ["2NDFLO", "2nd floor"], ["APTC1", "C1"]]) assert.ok(inApartment(typed)({ apartment: written }), written);
   for (const [written, typed] of [["16C", "6C"], ["", "6C"], ["BLDG", "BLDG"], ["6C", ""]]) assert.ok(!inApartment(typed)({ apartment: written }), written);
+});
+
+test("the example has no apartment's number: not in the city's field, in its text or among the apartments to choose from; a floor, a private house and the building stay", async () => {
+  const text = (apartment, words) => withoutNumber({ apartment, text: words }).text;
+  assert.equal(text("4D", "§ 27-2005 HMC: REPAIR THE LOCK AT ENTRANCE TO 4D, APARTMENT # 4-D LOCATED AT APT 4D, 2nd STORY, 1st APARTMENT FROM NORTH AT EAST"),
+    "§ 27-2005 HMC: REPAIR THE LOCK AT ENTRANCE , APT (number hidden) LOCATED AT APT (number hidden)");
+  // A number alone names other things, too; after a word for an apartment it goes.
+  assert.equal(text("2", "§ 27-2005 HMC: REPAIR THE 2 DOORS IN THE 2nd ROOM IN APT. 2"), "§ 27-2005 HMC: REPAIR THE 2 DOORS IN THE 2nd ROOM IN APT (number hidden)");
+  assert.equal(text("BB", "REPAIR THE DOOR FROM STREET TO APARTMENT BB AT BASEMENT. LOCATED AT BSMT-APT BB"), "REPAIR THE DOOR FROM STREET TO APT (number hidden) AT BASEMENT. LOCATED AT APT (number hidden)");
+  assert.deepEqual(withoutNumber({ apartment: "4D", text: "" }).apartment, NUMBER_HIDDEN);
+  for (const apartment of ["", "BLDG", "2NDFLO", "BASEME", "PVT", NUMBER_HIDDEN]) assert.deepEqual(withoutNumber({ apartment, text: "AT 2nd STORY" }), { apartment, text: "AT 2nd STORY" }, apartment);
+  assert.equal(withoutNumber({ apartment: "", unnamedApartment: true, text: "SEAL THE PIPES AT CELLAR APARTMENT # B2, 1ST CELLAR APT FROM SOUTH" }).text, "SEAL THE PIPES AT CELLAR APT (number hidden), 1ST CELLAR APT FROM SOUTH");
+  // A whole building: what a visit can be planned for stays, but that an order to vacate is of the same apartment cannot be told any more.
+  const copy = await open();
+  const building = await copy.building({ id: BUILDINGS.many, file: "2-10451" });
+  const hidden = withoutNumbers(building);
+  assert.deepEqual(apartmentsOf(hidden.violations), []);
+  assert.deepEqual(hidden.violations.map((v) => [v.id, v.plan, v.when]), building.violations.map((v) => [v.id, v.plan, v.when]));
+  const again = copy.describedAgain(hidden, TODAY).violations.filter((v) => v.plan.offered).map((v) => v.id);
+  for (const { id } of building.violations.filter((v) => v.plan.offered)) assert.ok(again.includes(id), id);
 });
 
 test("a floor, the basement, the ground floor or a penthouse: one place, however the city's six letters and the visitor write it", () => {

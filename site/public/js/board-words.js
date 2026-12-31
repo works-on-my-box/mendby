@@ -78,19 +78,21 @@ export const tookWords = (seconds, { recorded = null, signed = false } = {}) => 
 export function consentWords(repair, step, partnerId, requestText) {
   const request = step ? repair.requestTo(partnerId, step) : null;
   if (!request || request !== String(requestText ?? "")) return null;
-  const name = shownName(repair.partners.find((p) => p.id === partnerId).name);
+  const partner = repair.partners.find((p) => p.id === partnerId);
+  const name = shownName(partner.name);
   if (step === 1) {
     const { correctBy } = repair.violation;
     const borough = titleCase(repair.borough);
     return { title: `Ask ${name} for a sealed offer?`,
       gets: [`Gets: the city's order without your address or apartment, the borough (${borough}), the deadline (${day(correctBy, { today: repair.today() })}).`,
-        "Does not get: your address, your limit, your name."],
+        // Most orders lead to one building of the city's open data (docs/limits.md), so "does not get your address" would not be the whole of it.
+        "Not sent: your address, your limit, your name. City orders are public, so the building can be found by this one."],
       leaves: `the order, ${borough}, the deadline` };
   }
   if (step === 2) {
     const times = plural(repair.doorWindows.length, "visit time");
     return { title: "Ask the tenant's page about the door?",
-      gets: [`Gets: ${times} and the contractors' signed lists of ${repair.doorWindows.length === 1 ? "it" : "them"}.`, "Does not get: the address, the apartment, the prices."],
+      gets: [`Gets: ${times} and the contractors' signed lists of ${repair.doorWindows.length === 1 ? "it" : "them"}.`, "Not sent: the address, the apartment, the prices."],
       leaves: `${times}, the contractors' signed lists` };
   }
   // What goes with the request is what bookingArgs in repair.js sends. The tenant's page signs all its
@@ -99,9 +101,13 @@ export function consentWords(repair, step, partnerId, requestText) {
   const place = floor ? `the ${floor}` : `apartment ${apartment}`;
   const goes = (record) => ["your address", ...(whole ? [] : [place]), record, "the visit time", ...(whole ? [] : ["the tenant's signed answers"])].join(", ");
   return { title: `Ask ${name} to book the visit?`,
-    gets: [`Gets: ${goes(CITY_RECORD)}.`, "Does not get: your limit, the other offers.", "You confirm the visit in its own window."],
+    gets: [`Gets: ${goes(CITY_RECORD)}.`, "Not sent: your limit, the other offers.",
+      partner.demoBooking ? "You confirm the visit in a window that this site runs for it. Real company, demo booking: the company itself is sent nothing." : "You confirm the visit in its own window."],
     leaves: goes(CITY_TEXT) };
 }
+
+// The title of the card of step 1 that is about several contractors at once: they all get the same request, so its lines are those of a card for one.
+export const askAllWords = (count) => `Ask ${count} contractors for a price?`;
 
 // Of a contractor that does not do such work: the words of its own price list that rule out what the order names, "no cabinets", next to its
 // no (ruledOut in word-match.js). "" when its list has none, or has not been read. Not "because": its assistant has given no reason.
@@ -160,10 +166,14 @@ export function gotLines(repair, requests, lists = new Map()) {
 }
 
 // Under a booking with a sample contractor: that nobody is coming, and with a sample tenant's page asked
-// about the door, that nobody at the address was asked. "" for a contractor that is no sample.
+// about the door, that nobody at the address was asked. "" for a contractor that is no sample; a real company whose booking here is a demo
+// (demoBooking in its party.json, parties/README.md) has a line of its own.
 export function sandboxTail(repair, visit) {
-  if (!isSample(visit.contractor)) return "";
   const contractor = shownName(visit.contractor);
+  if (repair.partners.some((p) => p.demoBooking && p.name === visit.contractor)) {
+    return `Demo booking: ${contractor} is a real company and was sent nothing, so no one is coming${repair.doorNeeded && isSample(repair.tenant.name) ? "; the tenant's page is a sample, and nobody at this address was asked" : ""}. This site runs the page that booked it.`;
+  }
+  if (!isSample(visit.contractor)) return "";
   const who = repair.doorNeeded && isSample(repair.tenant.name)
     ? `${contractor} and the tenant's page are samples, so no one is coming and nobody at this address was asked`
     : `${contractor} is a sample site, so no one is coming`;
@@ -323,9 +333,9 @@ const NO_LATER = "The tenant's door is not open at any later offered time either
 const allDeclinedWords = (contractors) => `${contractors === 2 ? "Both" : `All ${inWord(contractors)}`} contractors declined this kind of work. Ask them again, or send the job to a contractor of your own.`;
 export const COPY_JOB = "Copy this job for your contractor";
 
-// No visit fits: the contractors that did not answer (silent: their names), what would change it, and the
-// refusals no change can fix.
-export function outcomeWords(outcome, repair, silent = []) {
+// No visit fits: the contractors that did not answer (silent: their names) or answered with something else than a price (unpriced), what
+// would change it, and the refusals no change can fix.
+export function outcomeWords(outcome, repair, silent = [], unpriced = []) {
   const today = repair.today();
   const offerOf = (offerId) => [...repair.offers.values()].find((o) => o.offerId === offerId);
   const nameOf = (offerId) => shownName(offerOf(offerId)?.name ?? "A contractor");
@@ -347,6 +357,8 @@ export function outcomeWords(outcome, repair, silent = []) {
       if (short) lines.push(`The tenant's page said yes only to visits of up to ${hoursLong(f.maxHours)}, and the visits offered at those times take longer.`);
       if (declined.length === 1) lines.push("The tenant's page said no to the one time we asked about.");
       if (declined.length > 1) lines.push(`The tenant's page said no to all ${declined.length} times we asked about.`);
+      // The length is the tenant's own press: where nothing else can be asked about, that is what may change.
+      if (short && !over && !repair.later?.length) lines.push("Ask the tenant's page again if a longer visit is all right.");
       if ((short || declined.length) && repair.later?.length) lines.push(`Ask the tenant's page again about ${repair.later.length === 1 ? "the one later time" : `the ${repair.later.length} later times`}.`);
     }
     if (f.kind === "far") lines.push(`No offered time is within ${DOOR_DAYS} days, as far ahead as the tenant's page answers.`);
@@ -355,19 +367,23 @@ export function outcomeWords(outcome, repair, silent = []) {
       : "There is no offer to pick from: the contractors' rows say why.");
   }
   const missing = silent.length ? `${listed(silent)} did not answer. ` : "";
-  return `${missing}${late || shut ? "" : "No visit fits yet. "}${lines.length ? lines.join(" ") : "None of the offered times works."}`;
+  return `${missing}${unpriced.length ? `No price from ${listed(unpriced)}. ` : ""}${late || shut ? "" : "No visit fits yet. "}${lines.length ? lines.join(" ") : "None of the offered times works."}`;
 }
 
 // The line under the step buttons once contractors have answered: how many did, how many of the offers can be used and
 // at what prices, how many cannot, and how many contractors do not do such work (declined). usable: the prices of those that
-// can. "" with no answer.
-export function answeredWords(answered, usable, declined = 0) {
+// can. unpriced: the names of those that the count leaves out (noPriceFrom). "" with no answer.
+export function answeredWords(answered, usable, declined = 0, unpriced = []) {
   if (!answered) return "";
   const [low, high] = [Math.min(...usable), Math.max(...usable)];
   const unusable = answered - usable.length - declined;
   const parts = [usable.length ? `${usable.length} usable, $${low}${high > low ? `–$${high}` : ""}` : "", unusable ? `${unusable} not usable` : "", declined ? `${declined} declined` : ""];
-  return `${answered} answered: ${parts.filter(Boolean).join("; ")}.`;
+  return `${answered} answered: ${parts.filter(Boolean).join("; ")}.${unpriced.length ? ` No price from ${listed(unpriced)}.` : ""}`;
 }
+// The contractors with neither an offer nor a no on the board: silent, or with an answer that is no price; the row says which. Not one
+// whose card the visitor has declined. And the word on the sheet of one, once it is not waited for (Board.noPrice).
+export const noPriceFrom = (repair) => repair.contractors.filter((p) => !repair.offers.has(p.id) && !repair.rejected.has(p.id) && repair.asked.get(p.id) !== "declined");
+export const NO_PRICE = "No price";
 // The same line while the step still waits for some of them.
 export const waitingWords = (left) => `Waiting for ${left} more ${left === 1 ? "answer" : "answers"}.`;
 // A step pressed while a message runs goes out when that one has ended.
@@ -503,7 +519,7 @@ export function foldedWords(repair, id, { visit = null, fits = [], over = null, 
   // Declined by the contractor's site, or by the visitor on its card.
   if (!offer) {
     if (problems.length) return problems[0].kind === "declined" ? "declined" : "offer refused";
-    return repair.asked.get(id) === "declined" ? "you declined" : questions.has(id) ? "asked a question" : silent.has(id) ? "no answer" : "not asked";
+    return repair.asked.get(id) === "declined" ? "you declined" : questions.has(id) ? "asked a question" : silent.has(id) ? "no answer" : repair.asked.get(id) === "allowed" ? "no price" : "not asked";
   }
   const picked = visit?.offerId === offer.offerId;
   const kind = short ? "" : `${tradeWords(offer.trade, lists.get(id))} · `;
@@ -577,11 +593,11 @@ export function doorTerms(answers, maxHours, signed) {
   return `${yes}${signed ? (yes ? " · signed" : "Signed") : ""}`;
 }
 
-// The card that opens the tenant's own window where the owner's Allow has not (Board.tenantCard); the scene behind that window has its title. It
-// speaks to the tenant, whose part the visitor takes in the sandbox: the yes before it was the owner's. sample: the way without a window. blocked: once the browser gave none.
+// The card that opens the tenant's own window where the owner's Allow has not (Board.tenantCard); the scene behind that window has its title and who.
+// It says whose side comes now, and that the visitor, whose yes before it was the owner's, answers for the tenant in the sandbox. sample: the way without a window. blocked: once the browser gave none.
 export const TENANT_CARD = {
-  title: "You are the tenant now.",
-  lines: ["The repair needs your door open. Say when, on your own page: an example note is there, or write yours.", "Your words stay there. The owner gets yes or no, and how long a visit may take."],
+  title: "Now the tenant's side.", who: "In this run you answer for the tenant.",
+  lines: ["The repair needs the door open. Say when, on the tenant's own page: an example note is there, or write yours.", "Your words stay there. The owner gets yes or no, and how long a visit may take."],
   open: "Open the tenant's page", sample: "Answer by the sample hours",
   blocked: "Your browser blocked the window. Allow pop-ups for this page and press again, or answer by the sample hours.",
 };
@@ -676,8 +692,8 @@ export function sceneOf(s) {
   const site = s.slowSites.length ? [slowSiteWords(s.slowSites)] : [];
   if (booked) {
     return !picked || several ? null : { scene: "booked", title: "Booked.", line: `${picked.when} · ${picked.name} · $${picked.usd}`, act: "again",
-      booked: { yeses: Object.values(yesNames(s.door)), reference: [booked.code, booked.signed ? "signed by its site" : "", s.live ? "" : "example"].filter(Boolean).join(" · "),
-        sample: booked.sample ? `Sample booking: nobody is coming${booked.sampleDoor ? ", and nobody at this address was asked" : ""}.` : "" } };
+      booked: { yeses: Object.values(yesNames(s.door)), reference: [booked.code, booked.signed ? `signed by its ${booked.demo ? "demo page" : "site"}` : "", s.live ? "" : "example"].filter(Boolean).join(" · "),
+        sample: booked.sample || booked.demo ? `${booked.demo ? "Real company, demo booking: it was sent nothing, and nobody" : "Sample booking: nobody"} is coming${booked.sampleDoor ? ", and nobody at this address was asked" : ""}.` : "" } };
   }
   const card = waits?.kind === "allow" ? waits.step : null;
   // The tenant's own window: the card that opens it, or in the recorded run what it showed; and what was said there.
@@ -699,6 +715,7 @@ export function sceneOf(s) {
   const kept = s.next ? { note: [s.next] } : {};
   const preparing = (names) => ({ scene: "prep", title: `Preparing ${inWord(names.length)} request${names.length === 1 ? "" : "s"}…`,
     line: `${names.length === 1 ? `To ${whose(names[0])} site.` : "One to each contractor's site."}${nothing}`, timed: true, note: slow });
+  const toDoor = { scene: "door", title: "Preparing one request…", line: `To the tenant's page.${s.doorAsked ? "" : " It has got nothing yet."}`, timed: true, note: slow };
   if (asking) {
     const { step, left, sent } = asking;
     if (!left.length) {
@@ -721,12 +738,12 @@ export function sceneOf(s) {
       }
       return { scene: "read", title, line: "Each site's own AI assistant picks a line of its price list. Its server sets and signs the price.", note: slow };
     }
-    if (!sent.length) return { scene: "door", title: "Preparing one request…", line: `To the tenant's page.${s.doorAsked ? "" : " It has got nothing yet."}`, timed: true, note: slow };
-    if (s.opened) return { scene: "door", title: TENANT_CARD.title, line: "Answer in the window that has opened: press “Read my note” there, then “That's right”.", note: site, act: "sample" };
+    if (!sent.length) return toDoor;
+    if (s.opened) return { scene: "door", title: TENANT_CARD.title, line: `${TENANT_CARD.who} Go on in the window that has opened: press “Read my note” there, choose how long a visit may take, then press “That's right”.`, note: site, act: "sample" };
     return { scene: "door", title: "The tenant's page is answering.", line: `It got ${inWord(s.times)} visit time${s.times === 1 ? "" : "s"}. No address, no price.`, note: slow };
   }
-  // An offer that fits, with the tenant's page next. So it is, too, when a site was declined or has not answered: the title counts the answers,
-  // its sheet says what came of it, and the board keeps its button that asks the contractors (also): it may be the way on, too, once the
+  // An offer that fits, with the tenant's page next. So it is, too, when a site was declined or has not answered: the title counts the answers
+  // and names who gave no price, its sheet says what came of it, and the board keeps its button that asks the contractors (also): it may be the way on, too, once the
   // tenant's page has refused offers of an earlier day. While the page leads, the board says that by itself.
   const fitting = s.offers.filter((o) => o.fits).map((o) => s.names[o.party]);
   const fits = s.step === 2 && fitting.length && !s.answers && !s.blocked ? { scene: "fits", title: s.answered,
@@ -750,6 +767,8 @@ export function sceneOf(s) {
     return { scene: "nofit", title: `No visit fits your limit of $${s.limit}.`, line: s.offers.length === 1 ? `The one offer is $${raise}. It is open to you; your limit is closed to its site.`
       : `The lowest offer ${s.offers.some((o) => o.usd < raise) ? "that can be used " : ""}is $${raise}. The offers are open to you; your limit is closed to them.`, act: "limit", limit: raise };
   }
+  // The page that leads presses step 2 in a moment: it goes straight on to the door, and what would stand for a blink is not shown.
+  if (fits && s.led && !stuck && (s.ready || !s.live)) return { ...toDoor, timed: false };
   return fits;
 }
 
@@ -759,9 +778,12 @@ const moved = ({ from, to }) => (to > from ? "raised" : "lowered");
 export const limitTraceWords = ({ from, to, at }) => (at ? `You ${moved({ from, to })} it from $${from} to $${to} at ${at}.` : `${to > from ? "Raised" : "Lowered"} from $${from} to $${to} in the recorded run.`);
 export const limitLineWords = ({ from, to, live }) => `${live ? "you " : ""}${moved({ from, to })} ${live ? "your" : "the owner's"} limit to $${to} · sent to no site`;
 
-// On a contractor's sheet in a scene, in place of its row's words: whether its price fits the owner's limit.
+// On a contractor's sheet in a scene, in place of its row's words: whether its price fits the owner's limit; and of one over it, that its site
+// does not know by how much, for no step tells the limit. Not once a text of the open chat has gone to that site: the visitor may have written it there.
 export const FITS = "fits your limit";
-export const OVER = "over your limit";
+const OVER = "over your limit";
+const NOT_TOLD = "that site was not told your limit";
+export const overLimitWords = (told) => (told ? OVER : `${OVER} · ${NOT_TOLD}`);
 // And under its name, when its site does not do such work: the whole sentence is under How the sites read it.
 export const NO_LINE = "no line for this job";
 export const howRead = (n) => (n === 1 ? "How the site read it" : `How the ${inWord(n)} sites read it`);

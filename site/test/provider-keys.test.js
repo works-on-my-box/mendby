@@ -30,6 +30,12 @@ test("each key prefix finds its provider", () => {
   for (const key of ["", "abc", "s", "sk", "SK-0123", "key-0123"]) assert.equal(providerForApiKey(key), null, key);
 });
 
+test("a pasted Google or OpenAI key starts with a model on which the three steps have been played with such a key", () => {
+  for (const [key, model] of [["AIzatest", "models/gemini-3.1-flash-lite"], ["AQ.test", "models/gemini-3.1-flash-lite"], ["sk-proj-test", "gpt-6-luna"], ["sk-svcacct-test", "gpt-6-luna"]]) {
+    assert.equal(providerForApiKey(key).model, model, key);
+  }
+});
+
 test("an older OpenAI key, sk- with OpenAI's mark inside, finds OpenAI; any other sk- key, such as one of a visitor's own gateway, finds no provider", () => {
   // Put together from parts, so no scanner takes a line of this file for a key.
   const mark = ["T3Blbk", "FJ"].join("");

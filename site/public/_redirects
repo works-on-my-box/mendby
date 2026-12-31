@@ -1,0 +1,5 @@
+# Redirects, in the format of Cloudflare Pages; the local server does not follow them.
+# Other agent sites know this one by /%NETWORK%, an address with no page of its own: whoever opens it comes to the first screen.
+# A rule here goes before a file of the same path, so there is none with "*", and none for a file of the site.
+/%NETWORK% / 302
+/%NETWORK%/ / 302

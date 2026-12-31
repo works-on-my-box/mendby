@@ -274,11 +274,25 @@ test("each sample page says whose side of a repair visit it is, leads to the lis
     assert.deepEqual([...list.matchAll(/<dt>([^<]+)<\/dt><dd>([^<]+)<\/dd>/g)].map((m) => [m[1], m[2]]), trades.map((t) => [tradeNames[t], tradeNotes[t]]), site.id);
     if (tenant) assert.ok(block.includes(`at most ${MAX_WINDOWS} times a request, up to ${HORIZON_DAYS} days ahead`), block);
     assert.equal(text.includes(`<p>This page gives no list of hours. It answers yes or no only for times that a contractor it knows offered today, for the next ${HORIZON_DAYS} days.</p>`), tenant, site.id);
-    assert.ok(block.includes(tenant ? "It also says the longest visit its yes covers.</dd>" : "how long a visit takes, when the work is finished"), block);
+    assert.ok(block.includes(tenant ? "It also says the longest visit its yes covers. The contractor that is booked gets all these answers, each no among them. "
+      + "This page is not told which time was picked: the owner has to tell the tenant.</dd>" : "how long a visit takes, when the work is finished"), block);
+    if (!tenant) assert.ok(block.includes("No address, no owner's limit and no name are sent with it; the city's orders are public, so the building can mostly be found by the order."), block);
     for (const rel of await readdir(path.join(site.dir, "public"), { recursive: true })) {
       if (/\.(html|css)$/.test(rel)) assert.ok(!(await readFile(path.join(site.dir, "public", rel), "utf8")).includes("{{"), `${site.id} ${rel}`);
     }
   }
+});
+
+test("under the tenant's note stand who gets the answers and what the tenant is not told, as it is", async () => {
+  const { text } = await fetchText(sites["tenant-door"], "/js/door-note.js");
+  for (const line of ["Only this site's AI model reads your note. The owner gets yes or no for exact times, and how long a visit may take. The contractor that is booked gets the same, your no to the other times too.",
+    "This page is not told which time is picked: the owner has to tell you."]) assert.ok(text.includes(`textContent: "${line}"`), line);
+  // The page signs its answers in one statement, which is what goes with a booking; and it has no action to be told of one.
+  const windows = [1, 2, 3, 4, 5, 6, 7].map((d) => `${addDays(todayIn(), d)}T09:00`);
+  const said = await answer(windows, [await listOf("larkspur", windows)]);
+  assert.deepEqual(Object.keys(JSON.parse(said.signed.statement).terms[0].answers), windows);
+  const { actions } = JSON.parse((await fetchText(sites["tenant-door"], "/agent-manifest.json")).text);
+  assert.deepEqual(actions.agentTools, ["answer_windows"]);
 });
 
 test("a contractor's window has every module it loads, and names a place in a building by the main site's own words", async () => {

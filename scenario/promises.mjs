@@ -6,9 +6,9 @@
 // never shows the first screen (promise-no-flash). A decision pressed again and again on one spot is that one decision, though the page
 // goes on by itself after it (promise-same-spot). The numbers of the reading test are those of data/readings/result.json
 // (promise-numbers). The page for a price list of one's own gets the order that the contractors' sites got (promise-own-list). On a
-// phone nothing is wider than its place, in any state (promise-narrow-390).
+// phone nothing is wider than its place, in any state (promise-narrow-390). The addresses on the first card are whole (promise-addresses-whole).
 import { readFile } from "node:fs/promises";
-import { byHand, idle, plain, raiseLimit } from "./by-hand.mjs";
+import { byHand, idle, LIVE_USD, oneByOne, plain, raiseLimit } from "./by-hand.mjs";
 
 const { assistants, wordMatching } = JSON.parse(await readFile(new URL("../data/readings/result.json", import.meta.url), "utf8"));
 const README = await readFile(new URL("../README.md", import.meta.url), "utf8");
@@ -91,6 +91,7 @@ export function promiseCases(h) {
     await idle(page);
     await page.waitForTimeout(300);
   };
+  const tenantCard = (page) => page.waitForFunction(() => document.body.dataset.card === "tenant" && document.body.dataset.press === "card", null, { timeout: 30_000 });
   // The example run, which the page leads (js/guide.js), from the press that starts it: at(name) at each stop.
   const run = async (page, at, { live = true } = {}) => {
     await waitsFor(page, "card");
@@ -98,10 +99,13 @@ export function promiseCases(h) {
     await answer(page, "all");
     await page.waitForTimeout(150);
     await at("the sites read");
-    await waitsFor(page, "limit");
-    await at("the answers");
-    await raiseLimit(page);
-    await waitsFor(page, "card");
+    // The limit of a live run fits two offers from the first; the recorded one began lower.
+    if (!live) {
+      await waitsFor(page, "limit");
+      await at("the answers");
+      await raiseLimit(page);
+    }
+    await tenantCard(page);
     await at("the tenant's card");
     await answer(page, "allow");
     await waitsFor(page, "confirm");
@@ -196,8 +200,9 @@ export function promiseCases(h) {
         return seen;
       };
       await waitsFor(page, "card");
-      const one = await thrice("Allow all 3", '#board .consent [data-d="all"]', "limit");
-      const two = await thrice("Set limit", '#board [data-choice="limit"]', "card");
+      // A live run goes on to the tenant's card by itself.
+      const one = await thrice("Allow all 3", '#board .consent [data-d="all"]', live ? "card" : "limit");
+      const two = live ? one : await thrice("Set limit", '#board [data-choice="limit"]', "card");
       const three = await thrice("the tenant's Allow", '#board .consent [data-d="allow"]', "confirm", live); // the recording shows the tenant's window for seconds first: a press after that is meant for Book this visit
       // The button stands where Allow was, and a press within a second of the last one there is not taken (press.js).
       await page.waitForTimeout(1000);
@@ -205,7 +210,7 @@ export function promiseCases(h) {
       const four = await thrice("step 3", '#board [data-step="3"]', live ? "window" : "booked", live);
       return [
         ...out.map(([what, seen, ok]) => [`${what} pressed on one spot again and again: ${JSON.stringify(seen)}`, ok]),
-        ["the limit is not raised by it", one.limit === EXAMPLE.startLimitUsd && one.lines === 3],
+        ["the limit is not raised by it", one.limit === (live ? LIVE_USD : EXAMPLE.startLimitUsd) && one.lines === 3],
         ["the tenant's page is not asked by it", two.waits === "allow of step 2" && two.lines === 3],
         ["the contractor is not asked by it", three.waits === null && three.lines === 4 && three.picked],
         [`one request to book, and it waits for its window (${four.lines}, ${four.waits})`, four.lines === 5 && (live ? four.waits === "window of step 3" && !four.booked : four.booked)],
@@ -223,10 +228,13 @@ export function promiseCases(h) {
     await step(1);
     await page.waitForTimeout(2000);
     out.push([`before the first Allow no request to any site (${net.sites().length})`, !net.sites().length], await agree(page, net, "the first card"));
+    await oneByOne(page);
     await answer(page, "decline");
     await page.waitForFunction(() => document.querySelector("#board .consent")?.dataset.asks === "tamarack", null, { timeout: 15_000 });
     out.push([`one declined: still no request to any site (${net.sites().length})`, !net.sites().length], await agree(page, net, "one declined"));
-    await answer(page, "all");
+    await answer(page, "allow");
+    await page.waitForFunction(() => document.querySelector("#board .consent")?.dataset.asks === "thriftwell", null, { timeout: 15_000 });
+    await answer(page, "allow");
     await idle(page);
     out.push(await agree(page, net, "the two others answered"), [`nothing to the one that was declined (${net.sites().filter(({ to }) => to === "larkspur").length})`, !net.sites().some(({ to }) => to === "larkspur")]);
     await step(1);
@@ -345,7 +353,7 @@ export function promiseCases(h) {
     await page.click("#run-order");
     await waitsFor(page, "card");
     await answer(page, "all");
-    await waitsFor(page, "limit");
+    await tenantCard(page);
     const orders = net.asked().map(({ body }) => JSON.parse(body).order);
     const before = net.all.length;
     const link = page.locator("#own-list a");
@@ -367,6 +375,21 @@ export function promiseCases(h) {
       [`no site was asked for it (${net.sites().length - sites}); its own requests: ${net.all.length - before}`, net.sites().length === sites],
     ];
   }, { site: "trial" });
+
+  // The first card of the example, about three sites: the address of each is in one piece on one line, as long as it is online, and makes nothing wider.
+  cases["promise-addresses-whole"] = made(async (open) => Promise.all([[1280, 800], [1440, 900], [390, 844], [360, 640]].map(async ([width, height]) => {
+    const { page } = await start(open, { width, height, device: width < 1000 ? phone : {} });
+    await page.click("#run-order");
+    await waitsFor(page, "card");
+    const wide = await sticksOut(page); // which writes the addresses as they are online
+    const seen = await page.evaluate(() => [...document.querySelectorAll("#board .consent-whom span")].map((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return { host: el.textContent, lines: new Set([...range.getClientRects()].map((box) => Math.round(box.top))).size };
+    }));
+    return [`${width} px wide: ${seen.map(({ host, lines }) => `${host} on ${lines} line${lines === 1 ? "" : "s"}`).join(", ")}; wider than its place: ${wide.join(", ") || "nothing"}`,
+      seen.length === 3 && seen.every(({ host, lines }) => /^sample-[a-z]+\.pages\.dev$/.test(host) && lines === 1) && !wide.length];
+  })), { site: "trial" });
 
   // Every state of the first screen, of the list, of the board and of the other pages on the narrowest usual phone.
   cases["promise-narrow-390"] = made(async (open) => {
@@ -426,7 +449,7 @@ export function promiseCases(h) {
     }
     const wrong = Object.entries(seen).filter(([, list]) => list.length);
     return [
-      [`${Object.keys(seen).length} states looked at: ${Object.keys(seen).join("; ")}`, Object.keys(seen).length >= 38 && Boolean(receipt)],
+      [`${Object.keys(seen).length} states looked at: ${Object.keys(seen).join("; ")}`, Object.keys(seen).length >= 37 && Boolean(receipt)],
       [`nothing is wider than its place or out of the window (${wrong.map(([what, list]) => `${what}: ${list.join(", ")}`).join(" | ") || "nothing"})`, !wrong.length],
     ];
   }, { site: "trial" });

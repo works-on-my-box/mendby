@@ -28,8 +28,9 @@ before(async () => {
 
 // The board's repair on the recorded day, copy and licenses, with the recorded violation planned
 // and, when the sites signed their answers, the keys they published.
+// The hour is the visitor's own, as on the page: at the latest one the recorded visit is still ahead.
 function replay(run = record) {
-  const r = new Repair({ partners, today: () => run.asOf, sources: run.sources, ownerLimit: run.ownerLimitUsd, keys: async (partner) => run.keys[partner.id],
+  const r = new Repair({ partners, today: () => run.asOf, clock: () => "23:59", sources: run.sources, ownerLimit: run.ownerLimitUsd, keys: async (partner) => run.keys[partner.id],
     licence: async (number) => run.licences[number] ?? { number, status: null, expires: null, register: "sample register" } });
   r.listsNeeded = false;
   r.start(run.building, run.building.violations.find((v) => v.id === run.violationId));
@@ -82,6 +83,15 @@ test("the record: a real run on the trial model, with the day, the copy's date, 
   assert.ok(record.building.violations.some((v) => v.id === record.violationId && v.plan.offered));
   assert.deepEqual(record.steps.map((s) => [s.step, s.modelCalls]), [[1, 4], [2, 2], [3, 2]]);
   assert.match(record.window.reference, /^[A-Z]{2,4}B-[0-9A-F]{6}$/);
+});
+
+test("no apartment of the recorded building has its number in the record: neither in the city's field nor in the city's text", () => {
+  const places = new Set(record.building.violations.map((v) => v.apartment));
+  assert.deepEqual([...places].filter((apartment) => !["HIDDEN", "", null, "BLDG", "ENTIRE"].includes(apartment)), []);
+  for (const { text } of record.building.violations) assert.doesNotMatch(text, /\b(?:APARTMENT|APT|UNIT)S?\b[ .#(]*(?:NO\b[ .]*)?(?:[A-Z]{0,2}\d|[A-Z]\b)/i);
+  const { apartment, text } = record.building.violations.find((v) => v.id === record.violationId);
+  assert.equal(apartment, "HIDDEN");
+  assert.match(text, / LOCATED AT APT \(number hidden\)$/);
 });
 
 test("the recorded answers through the site's code: the receipt hash and the booking as recorded, and the check page agrees", async () => {

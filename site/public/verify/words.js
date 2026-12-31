@@ -4,10 +4,10 @@
 // trusting it; and under Details in full what fits: the hash, the visit, each signature, the booking, the city's
 // record and the licenses.
 import { solve } from "./accord/index.js";
-import { BORO_NAMES, VALID_LICENSE_STATUSES, addDays, daysBetween, placeOf, wholeBuilding } from "../js/nyc-copy.js";
+import { BORO_NAMES, NUMBER_HIDDEN, VALID_LICENSE_STATUSES, addDays, daysBetween, placeOf, wholeBuilding } from "../js/nyc-copy.js";
 import { lineOf } from "../js/party-file.js";
 import { plain } from "../js/plain.js";
-import { PARTNERS, SITE_NAME } from "../js/site-config.js";
+import { DEMO_TAG, PARTNERS, SITE_NAME } from "../js/site-config.js";
 import { day, hoursLong, time, timeRange } from "../js/when.js";
 import { EARLIER, notPriced, pricedFor } from "./priced.js";
 import { boroughIn } from "./records.js";
@@ -139,9 +139,12 @@ function linesOf(result, receipt, parties, { fromLink, noTenant, whole, verdict,
   const samples = parties.filter((p) => p?.sample === true || partnerOf(p?.id)?.sample);
   const offerOf = (d) => parties.flatMap((p) => p?.terms ?? []).find((t) => t?.kind === "offer" && t.id === d.offer);
   const when = (d) => (isTime(d.window) && isHours(offerOf(d)?.hours) ? timeRange(d.window, offerOf(d).hours, { year: true }) : timed(d.window));
-  const who = (d) => `${nameOf(d.party)}${samples.some((p) => p.id === d.party) ? " (sample site)" : ""}`;
+  // A real company whose booking here is a demo: the receipt cannot say it, this site knows it of the pages that it runs.
+  const demos = parties.filter((p) => partnerOf(p?.id)?.demoBooking).map((p) => p.id);
+  const who = (d) => `${nameOf(d.party)}${samples.some((p) => p.id === d.party) ? " (sample site)" : demos.includes(d.party) ? ` (${DEMO_TAG})` : ""}`;
   const visit = (d) => `a visit by ${who(d)} on ${when(d)}, for $${d.usd}`;
   if (samples.length) warnings.push(sandbox(parties, samples));
+  for (const id of demos) warnings.push(`${nameOf(id)}: ${DEMO_TAG}. ${SITE_NAME} runs the page that answered for it and holds that page's key: the company itself has signed nothing and was sent nothing, and no one is coming.`);
   if (result.bySample) warnings.push("This sample is signed with the example keys of the source, which anyone can read: its signatures show how the check works, not who signed.");
 
   const d = receipt.decision?.party && receipt.decision.window ? receipt.decision : null;
@@ -169,7 +172,7 @@ function linesOf(result, receipt, parties, { fromLink, noTenant, whole, verdict,
   const known = receipt.format === "accord-receipt/1";
   if (known && result.sameSolver) {
     (result.choiceFollows ? more : reasons).push(`The visit follows from the receipt's own data: ${result.choiceFollows ? "yes" : "no"}`);
-    if (result.choiceFollows) more.push(whatItShows(result));
+    if (result.choiceFollows) more.push(whatItShows(result), "Of the visits that fit, the check takes the one whose work is finished first. The price decides only between visits at the same time.");
   }
   for (const { state, line } of signatureLines(result, receipt.asOf, parties)) (state === "signed" ? more : state === "bad" ? reasons : warnings).push(line);
   const booked = booking && bookingLine(booking);
@@ -427,7 +430,8 @@ function placeLine({ subject }, records) {
   if (state === "same") {
     // The city may write a building another way by now, or the receipt another number of the same one.
     const said = typeof building.address === "string" && building.address.trim();
-    return [{ fits: true, line: `The city's record, by this site's copy of ${dated(date)}, has violation ${id} in the same place: ${plain(address)}, ${placed(violation.apartment)}.${said && said !== address ? ` The receipt writes the address as ${plain(said)}.` : ""}` },
+    const where = violation.apartment === NUMBER_HIDDEN ? `at ${plain(address)}, in an apartment. The receipt leaves out the number of that apartment, as this site's example does` : `in the same place: ${plain(address)}, ${placed(violation.apartment)}`;
+    return [{ fits: true, line: `The city's record, by this site's copy of ${dated(date)}, has violation ${id} ${where}.${said && said !== address ? ` The receipt writes the address as ${plain(said)}.` : ""}` },
       ...(due?.moved ? [{ line: `The city's record now has ${dated(due.now)} as the date to correct violation ${id}. It was ${dated(due.said)} before, as the receipt says.` }] : []),
       ...(due?.renewed ? [{ line: `The city sent a new notice of violation ${id} on ${dated(due.renewed)}, after this receipt. Its date to correct is now ${dated(due.now)}, and the receipt says ${dated(due.said)}.` }] : [])];
   }

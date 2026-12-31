@@ -5,7 +5,7 @@
 // after a Decline (next-declined), step 1 under a question of the open chat (next-chat), and in the example run (next-example). A second
 // press of the same step asks nobody twice (next-twice), nor answers the card that has come meanwhile (next-same-spot), and what is
 // kept goes to no other board (next-elsewhere, next-locked).
-import { byHand, idle, raiseLimit } from "./by-hand.mjs";
+import { byHand, idle, oneByOne, raiseLimit } from "./by-hand.mjs";
 import { alone } from "./desk.mjs";
 import { pressPlan } from "./press-plan.mjs";
 
@@ -62,6 +62,7 @@ export function nextStepCases(h) {
   const answer = async (page, said, { timeout = 12_000, touch = false } = {}) => {
     const card = page.locator(CARD).first();
     if (!await card.waitFor({ timeout }).then(() => true, () => false)) return "none";
+    if (said !== "all") await oneByOne(page, { wait: false });
     const party = await card.evaluate((el) => el.dataset.asks);
     await card.locator(`button[data-d="${said}"]`)[touch ? "tap" : "click"]();
     return party;
@@ -98,7 +99,9 @@ export function nextStepCases(h) {
     const kept = await look(page);
     const two = await cameBy(page, 2);
     const second = await look(page);
-    const offers = await page.locator('#contractor-cards [data-party]:is([data-state="yes"], [data-state="answer"], [data-state="no"])').count();
+    // A site that has not answered has No price on its sheet once the step has ended.
+    const offers = await page.locator('#contractor-cards [data-party]:is([data-state="yes"], [data-state="answer"], [data-state="no"])')
+      .filter({ hasNot: page.locator(".party-status", { hasText: /^No price$/ }) }).count();
     const note = await page.locator('#contractor-cards [data-party="thriftwell"] .party-note').textContent();
     const [, door] = await Promise.all([atOnce(page, 3), answer(page, "allow")]);
     const three = await cameBy(page, 3);
@@ -211,6 +214,44 @@ export function nextStepCases(h) {
       [`no line and no pressed button for a second press (${lines.map((s) => s.pressed.length)})`, lines.every(waitsNot)],
       [`one message for each step (${end.sent}), a card for the first two (${cards}), a window for the last (${windows})`, end.sent.join() === "1,2,3" && cards.join() === `${contractors[0]},tenant-door` && windows === 1 && !end.cards.length],
       [`each site asked once: ${JSON.stringify(sent)}; one booking (${end.booked})`, Object.keys(sent).filter((k) => / (offer|answer|book)$/.test(k)).length === contractors.length + 2 && Object.values(sent).every((n) => n === 1) && BOOKED.test(end.booked)],
+    ];
+  });
+
+  // Book this visit pressed once more in the moment in which its message has ended and the booking that its window gave is not on the board yet, a
+  // few milliseconds: what the page does at such a press, done here in just that moment. No second window, no second message, one booking.
+  cases["next-third-press"] = made(async (open) => {
+    const { context, page } = await open(target);
+    const sent = asked(context);
+    await button(page, 1).click();
+    await answer(page, "all");
+    await idle(page);
+    await button(page, 2).click();
+    await answer(page, "allow");
+    await idle(page);
+    await page.evaluate(async () => {
+      const { Board } = await import("/js/board.js");
+      const { repair } = await import("/js/page.js");
+      const { open: own } = window;
+      window.opened = 0;
+      window.open = (...given) => { window.opened += 1; return own.apply(window, given); };
+      const bar = document.querySelector(".ns-inputbar");
+      // The page's own watch on the message is older than this one, and has begun to end the step by now.
+      new MutationObserver(() => {
+        if (bar.dataset.turnActive === "true" || window.pressedAt || !window.opened) return;
+        window.pressedAt = { step: Board.turnStep, running: Board.running, booked: Boolean(repair.booking) };
+        Board.allowBooking();
+        Board.press(3);
+      }).observe(bar, { attributes: true, attributeFilter: ["data-turn-active"] });
+    });
+    await button(page, 3).click();
+    await page.waitForFunction(() => window.pressedAt, null, { timeout: 30_000 });
+    await page.waitForTimeout(2500);
+    const end = await look(page);
+    const { at, opened, card } = await page.evaluate(() => ({ at: window.pressedAt, opened: window.opened, card: document.querySelectorAll("#board .consent, #board .window-card").length }));
+    return [
+      [`pressed as the message had ended, with the booking still to come onto the board: ${JSON.stringify(at)}`, at.step === null && at.running && !at.booked],
+      [`one window (${opened}), no card (${card}), one message of step 3 (${end.sent})`, opened === 1 && !card && end.sent.join() === "1,2,3"],
+      [`one request to book (${JSON.stringify(sent)}), and it is booked: ${end.booked}`, Object.entries(sent).filter(([k]) => k.endsWith(" book")).map(([, n]) => n).join() === "1" && BOOKED.test(end.booked)],
     ];
   });
 

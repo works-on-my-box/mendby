@@ -61,6 +61,28 @@ test("word matching: the most words shared, whatever their endings; the first of
   assert.equal(matchWords(party("larkspur"), "REMOVE THE RUBBISH"), "decline");
 });
 
+test("what the rules do not say: the orders that name a property and not the material, how the key reads them, and what the softer reading would count, as rules.md and the README tell it", () => {
+  const data = (name) => readFileSync(path.join(ROOT, "data/readings", name), "utf8");
+  const [{ orders }, { orders: key }, { assistants }] = ["sample-300.json", "key-300.json", "result.json"].map((name) => JSON.parse(data(name)));
+  const property = orders.filter(({ order }) => /\bFIRE RETAR[A-Z]+ MATERIALS?\b/.test(order)).map(({ id }) => id);
+  assert.equal(property.length, 12);
+  for (const { order } of orders.filter(({ id }) => property.includes(id))) assert.doesNotMatch(order, /PLASTER|DRYWALL|SHEETROCK/);
+  for (const { larkspur, tamarack, thriftwell } of key.filter(({ id }) => property.includes(id))) assert.deepEqual([larkspur, tamarack, thriftwell], [["plaster_paint"], ["walls_ceilings"], ["paint_and_patch"]]);
+  // decline right as well for the two whose note names the material.
+  const material = { larkspur: "plaster_paint", tamarack: "walls_ceilings" };
+  for (const [id, line] of Object.entries(material)) assert.match(party(id).tradeNotes[line], /plaster.+drywall/);
+  assert.equal(party("thriftwell").tradeNotes.paint_and_patch, "patching walls and ceilings, and painting of any surface");
+  const softly = assistants.wrong.filter(({ id, side, line }) => !(line === "decline" && property.includes(id) && side in material));
+  const right = assistants.of - new Set(softly.map(({ id }) => id)).size;
+  assert.deepEqual([assistants.right, right], [278, 282]);
+  assert.ok(data("rules.md").includes(`Counted so, the assistants would be right for ${right} of the ${assistants.of} orders, and not for ${assistants.right}. The count that is given out is the strict one.`));
+  assert.ok(data("README.md").includes(`it would be ${right} of ${assistants.of} ([what the rules do not say](rules.md#two-things-these-rules-do-not-say)).`));
+  // The knob and the pane of a door: on the line for doors, and in no note.
+  const lineOf = (words) => key.find(({ id }) => id === orders.find(({ order }) => order.includes(words)).id);
+  for (const words of ["DOOR KNOB", "PLEXIGLASS INSTALLED AT VESTIBULE DOOR"]) assert.deepEqual([lineOf(words).larkspur, lineOf(words).tamarack, lineOf(words).thriftwell], [["doors_locks"], ["doors"], ["door_repair"]], words);
+  for (const id of ["larkspur", "tamarack", "thriftwell"]) assert.doesNotMatch(JSON.stringify(party(id).tradeNotes), /knob|plexiglass/);
+});
+
 test("the draw: the same for the same seed, each item once", () => {
   const items = Array.from({ length: 1000 }, (_, i) => i);
   const some = drawn(items, 300, 7);

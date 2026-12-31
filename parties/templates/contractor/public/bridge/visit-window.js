@@ -20,7 +20,7 @@ const STYLES_MS = 4000;
 const WAITS = "The visit comes here in a moment. The site that opened this window is asking for it now.";
 const LOST = "This window was loaded again, and the visit in it is gone. Close it: the site that opened it says what to press.";
 // Under the visit, and after the booking for as long as the window is open: the browser runtime closes it once it has the answer.
-const NO_BOOKINGS = "A sample contractor keeps no calendar of bookings, so the same hour can be booked twice. A real contractor's site answers from its own calendar.";
+const NO_BOOKINGS = "{{noBookings}}";
 // "1f56ebdb…739558ed": the receipt's hash, short; the whole hash is in its title.
 const short = (sha256) => `${sha256.slice(0, 8)}…${sha256.slice(-8)}`;
 const showHash = (el, sha256) => Object.assign(el, { textContent: short(sha256), title: sha256 }).setAttribute("data-sha256", sha256);
@@ -70,7 +70,7 @@ export class VisitWindow {
 
   // Shows the window before a visit is there. Not for a hidden frame, where this page has none.
   static async open() {
-    document.title = `Confirm your visit - ${SITE_NAME} (sample)`;
+    document.title = `Confirm your visit - ${SITE_NAME} ({{windowTag}})`;
     await VisitWindow.dress();
     if (VisitWindow.asked) return;
     const main = VisitWindow.page();
@@ -85,7 +85,7 @@ export class VisitWindow {
   static page() {
     const there = document.querySelector("main.visit-window");
     if (there) return there;
-    const band = Object.assign(document.createElement("div"), { className: "sample-band", textContent: "Sample contractor site in the {{product}} partner sandbox — not a real company." });
+    const band = Object.assign(document.createElement("div"), { className: "sample-band", textContent: "{{band}}" });
     const main = Object.assign(document.createElement("main"), { className: "visit-window" });
     document.body.append(band, main);
     return main;
@@ -140,7 +140,7 @@ export class VisitWindow {
         <p class="note filled">Sample details are filled in. Type your own if you like.</p>
         <label>Contact name <input name="contactName" autocomplete="name" maxlength="60" required value="Sample Owner"></label>
         <label>Phone <input name="phone" type="tel" autocomplete="tel" maxlength="20" value="555-0100"></label>
-        <p class="note">Sample site: no real contractor gets this booking, and your details and the address are not stored.</p>
+        <p class="note">{{bookingNote}}</p>
         <p class="error" hidden></p>
         <button type="submit">Book this visit</button>
         <button type="button" class="cancel">Do not book</button>
@@ -153,7 +153,7 @@ export class VisitWindow {
       </dl>
       <p class="note">${NO_BOOKINGS}</p>`;
     main.querySelector(".asked").textContent = `The assistant on ${from} asked us to book this visit. Type your details here, not in the chat. Its chat gets only the booking reference.`;
-    main.querySelector(".contractor").textContent = offer.contractor.replace(/^Sample /, "");
+    main.querySelector(".contractor").textContent = `${offer.contractor.replace(/^Sample /, "")}{{contractorTag}}`;
     // The line of this site's own price list that the offer is for, as its server reads it from the offer's id.
     main.querySelector(".work").textContent = `“${TRADE_NAMES[offer.trade]}” on our price list`;
     main.querySelector(".text").textContent = place.text;
@@ -168,7 +168,7 @@ export class VisitWindow {
       ? `Yes for this time${upTo ? ` and for a visit of up to ${hoursLong(upTo)}` : ""}, signed by ${DOOR_PAGE}${said.sample ? " (sample)" : ""}`
       : "No apartment door: the owner or the super lets us in";
     main.querySelector(".price").textContent = `$${offer.usd}`;
-    main.querySelector(".licence").textContent = `${offer.licence} (sample)`;
+    main.querySelector(".licence").textContent = `${offer.licence}{{licenceTag}}`;
     showHash(main.querySelector(".hash"), visit.receiptSha256);
     const form = main.querySelector("form");
     const error = main.querySelector(".error");

@@ -56,6 +56,17 @@ test("a contractor's sheet: what plain word matching would have picked there, an
   assert.equal(READINGS, `${wordMatching.right} against ${assistants.right} of ${assistants.of} orders`);
 });
 
+test("how far the readings can be trusted: a line in sight under the sheets as soon as a visit is picked, by the count of 300 orders; folded, whose count it is, and no more said of the code than it checks", async () => {
+  const [index, board, result] = await Promise.all(["../../dist/test-site-choice/public/index.html", "../public/js/board.js", "../../data/readings/result.json"].map((file) => readFile(new URL(file, import.meta.url), "utf8")));
+  const { assistants, model } = JSON.parse(result);
+  const count = `${assistants.right} of ${assistants.of}`;
+  assert.ok(index.includes(`<p id="how-sure" hidden>How sure? <a href="about.html#how-well">${count}</a> test orders read right.</p>`));
+  assert.ok(index.includes(`<p id="how-sure-why">On the trial model the three sample sites read ${count} test orders right, on all three price lists. This reading may be wrong all the same: code checks prices, times and licenses, not the reading. Compare it with the order.</p>`));
+  assert.ok(index.indexOf('id="contractor-cards"') < index.indexOf('id="how-sure"') && index.indexOf('<details id="how-read"') < index.indexOf('id="how-sure-why"'));
+  assert.match(board, /\$\("#how-sure"\)\.hidden = fold\.hidden \|\| !v\.visit;/);
+  assert.equal(model, (await import("../lib/site-model.js")).MODEL);
+});
+
 test("a live run: the limit typed for the visitor, and an example of the day in place of the recorded violation", () => {
   const { limitName, liveInstead, liveLimit } = words;
   assert.equal(liveLimit(150), "Example limit: $150. You can change it.");
@@ -241,6 +252,7 @@ test("a folded row in a line: the kind of work by the contractor's price list, t
   assert.equal(none({ asked: { tamarack: "declined" } }), "you declined");
   assert.equal(none({}, { questions: new Map([["tamarack", "“Which floor?”"]]) }), "asked a question");
   assert.equal(none({}, { silent: new Set(["tamarack"]) }), "no answer");
+  assert.equal(none({ asked: { tamarack: "allowed" } }), "no price", "it has answered with something else");
   assert.equal(none({}), "not asked");
   assert.equal(says("tenant-door", { doorNeeded: false, answers: null }), "not needed");
   assert.equal(says("tenant-door", { answers: { "2026-12-26T09:00": "yes" } }), "yes to 1 of 1 time");

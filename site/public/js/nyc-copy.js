@@ -9,8 +9,8 @@
 // Dates are "YYYY-MM-DD" strings in New York; "today" is New York's date on the visitor's
 // clock, so days left keep counting whatever the age of the copy.
 
-import { placeOf, wholeBuilding } from "./place.js";
-export { placeOf, wholeBuilding };
+import { NUMBER_HIDDEN, placeOf, wholeBuilding } from "./place.js";
+export { NUMBER_HIDDEN, placeOf, wholeBuilding };
 
 export const NEW_YORK = "America/New_York";
 export const CITY_SEARCH_URL = "https://hpdonline.nyc.gov/hpdonline/";
@@ -30,6 +30,9 @@ export function nyToday(now = new Date()) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: NEW_YORK, year: "numeric", month: "2-digit", day: "2-digit" })
     .format(now);
 }
+
+// The hour in New York, "15:04", as the time of a visit has it.
+export const nyTime = (now = new Date()) => new Intl.DateTimeFormat("en-GB", { timeZone: NEW_YORK, hour: "2-digit", minute: "2-digit" }).format(now);
 
 export function daysBetween(from, to) {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
@@ -82,6 +85,11 @@ export function copyLead(meta, today) {
 // An address with no building in the copy: what that says of it, on the page and to an assistant alike.
 export const notListed = (meta, today) => `No building is listed under this address in this copy (violations with a date to correct from ${shortDate(meta.scope_cutoff, today)} on). `
   + "This does not mean it has none: the city lists some buildings under another street or number, and older violations are only on the city's page.";
+
+// A building of the copy with none that a visit can be planned for, n being how many it has; and the way on from there, and from an address that is
+// not in the copy (nearby), before the button with the other address.
+export const noVisitHere = (n) => `No visit can be planned at this address from this copy: ${n === 1 ? "the violation below says why" : `each of the ${n} violations below says why`}.`;
+export const NEAREST_ORDER = "The nearest address on this street with an order that a visit can be planned for:";
 
 // The numbers of a building's list (counts of a building), each with its words. The owner's report in time keeps a
 // violation out of the overdue ones (reportedInTime of describeViolation).
@@ -590,11 +598,28 @@ export function apartmentsOf(violations) {
   const all = new Map();
   for (const { apartment } of violations) {
     const key = unit(apartment);
-    if (wholeBuilding(apartment) || all.has(key)) continue;
+    if (wholeBuilding(apartment) || apartment === NUMBER_HIDDEN || all.has(key)) continue;
     all.set(key, /^\d+FL$/.test(key) ? `${nth(parseInt(key, 10))} floor` : { BASEMENT: "Basement", GROUND: "Ground floor" }[key] ?? placeOf(apartment).label);
   }
   return [...all].map(([key, label]) => ({ key, label })).sort((a, b) => a.label.localeCompare(b.label, "en", { numeric: true }));
 }
+
+// A building as this site's example has it: a real order in somebody's home, so no apartment in it has its number, neither in the city's
+// field nor in the city's text, which mostly ends with it ("… LOCATED AT APT 4D, 2nd STORY, 1st APARTMENT FROM NORTH AT EAST"). A floor,
+// a basement and a private house stay as they are, and so does all that the contractors get of an order (orderOf in repair.js).
+const HERE = "APT (number hidden)";
+const called = (name) => new RegExp(`\\b(?:APARTMENT|APT|UNIT)S?\\b[ .#]*(?:NO\\b[ .]*)?(?:${name})\\b`, "gi");
+const ANY_NUMBER = "[A-Z]{0,2}\\d[A-Z0-9-]*|[A-Z]";
+export function withoutNumber(v) {
+  const { apartment } = placeOf(v.apartment);
+  if (!apartment) return v.unnamedApartment ? { ...v, text: v.text.replace(called(ANY_NUMBER), HERE) } : v;
+  const name = [...apartment.replace(/[^A-Za-z0-9]/g, "")].join("[ -]?");
+  const text = v.text.replace(/\bLOCATED AT\b[^]*$/i, `LOCATED AT ${HERE}`).replace(called(`${name}|${ANY_NUMBER}`), HERE);
+  // "4D" by itself, too; a number or letters alone, and "1ST", are in the text for other things.
+  const alone = /\d/.test(apartment) && /[A-Z]/i.test(apartment) && !/^\d+(?:ST|ND|RD|TH)$/i.test(apartment);
+  return { ...v, apartment: NUMBER_HIDDEN, text: alone ? text.replace(new RegExp(`(?:\\b(?:AT|TO|OF|IN|ON|FROM|FOR|BY|NEAR) )?\\b${name}\\b`, "gi"), "").replace(/ {2,}/g, " ") : text };
+}
+export const withoutNumbers = (building) => ({ ...building, violations: building.violations.map(withoutNumber) });
 
 // The order of a building's list: the violations a visit can be planned for, then the rest; in each
 // the deadlines ahead, the nearest first, then those past, the latest first. The violations of
@@ -755,6 +780,8 @@ export function licenseOnDay(lic, day) {
 }
 
 // ---- the copy ----
+
+const NEAREST = 12; // how many neighbours of an address are looked at for an order that a visit can be planned for (nearby)
 
 export class NycCopy {
   // copyBase: where the copy files are; dictBase: where the site's data/ files are.
@@ -1040,6 +1067,25 @@ export class NycCopy {
     return hits.length ? hits : this.matching({ number, street: normStreet(street), boro, zip: null }).filter((h) => h.fit === 2);
   }
 
+  // The way on from an address at which no visit can be planned: the nearest building on its street, by the house number, with a violation that one
+  // can be planned for. a: the address as find has read it, or the { number, street, boro } of a building of the copy, whose id is except.
+  // { building, violation }, or null when none of the nearest ones has any. The files are by ZIP code: neighbours are in one or two of them.
+  async nearby(a, except = null) {
+    const from = parseNumber(a.number), key = streetKey(a.street), boro = this.typedBoro(a);
+    const pool = new Set([...(this.byStreet.get(key) ?? []), ...(this.dicts.aliases.get(key) ?? []).flatMap((al) => (this.byStreet.get(al.key) ?? []).filter((x) => this.boroOf(x) === al.borough))]);
+    const far = new Map();
+    for (const x of pool) {
+      const at = parseNumber(x.hn);
+      if (x.id !== except && from && at?.length === from.length && (!boro || this.boroOf(x) === boro)) far.set(x, at.reduce((sum, n, i) => sum * 1000 + Math.abs(n - from[i]), 0));
+    }
+    for (const [x] of [...far].sort((p, q) => p[1] - q[1]).slice(0, NEAREST)) {
+      const building = await this.building(x);
+      const violation = building && listOrder(building.violations).find((v) => v.plan.offered);
+      if (violation) return { building, violation };
+    }
+    return null;
+  }
+
   async file(name) {
     if (!this.files.has(name)) this.files.set(name, await this.get(`violations/${name}.json`));
     return this.files.get(name);
@@ -1065,7 +1111,8 @@ export class NycCopy {
   // planned in a place that another row says is about an order to vacate; an order for the
   // whole building is about every place in it.
   described(rows, today) {
-    const at = (v) => (wholeBuilding(v.apartment) ? "" : String(v.apartment).trim().toUpperCase());
+    // An apartment with no number is nobody's but its own row's.
+    const at = (v) => (wholeBuilding(v.apartment) ? "" : v.apartment === NUMBER_HIDDEN ? v : String(v.apartment).trim().toUpperCase());
     const alone = rows.map((v) => describeViolation(v, today, this.dicts));
     const orders = alone.filter((v) => v.work.verdict === "order");
     const violations = alone.map((v, i) => {

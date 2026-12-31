@@ -60,6 +60,11 @@ body[data-key="trial"] .live [data-for="trial"], body[data-key="set"] .live [dat
 body[data-example] :is(.live, #top-settings) { visibility: hidden; }
 :is(.topbar, .hero) :focus-visible { outline-color: var(--cta); }
 
+/* ---- the page in one text, for a reader without its scripts (js/first.js) ---- */
+html[data-js] #in-short { display: none; }
+#in-short { padding-top: 22px; padding-bottom: 18px; }
+#in-short :is(h2, p) { max-width: 46em; margin: 0 0 12px; }
+
 /* ---- the first screen ---- */
 .hero { background: var(--green-800); color: var(--on-green); }
 /* No margins of the browser's own here; any class says more than this. */
@@ -135,7 +140,7 @@ button.chip:hover { background: var(--accent-weak); }
 .yeses li b::before { content: counter(yes); display: grid; flex: none; place-items: center; width: 28px; height: 28px; margin-top: -3px; padding-top: 3px; border-radius: 50%; background: var(--green-800); color: #fff; font-size: 15px; line-height: 1; }
 .yeses li span { display: block; margin-top: 8px; font-size: 15px; line-height: 1.4; color: var(--muted); }
 .today { margin: 16px 0 0; padding: 13px 16px 11px; border-left: 4px solid var(--green-600); border-radius: 4px; background: var(--accent-weak); font-size: 15px; line-height: 1.45; }
-.ways { margin: 14px 0 0; font-size: 15px; }
+:is(.stake, .ways) { margin: 14px 0 0; font-size: 15px; line-height: 1.45; }
 
 /* ---- a building and its violations ---- */
 #answer { margin-top: 0; }

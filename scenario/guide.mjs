@@ -1,11 +1,12 @@
 // The cases guide-…: the example order on the working screen, led by js/guide.js: the page presses steps 1 and 2, and the board says in one
 // block (#now, its scene) where the run stands and what to press. Live on the trial model, from the main button of the first screen to the
-// booking in presses of the visitor's own (guide-live-1280, -390); an offer that fits at once; every site declines; the tenant's page says
+// booking in presses of the visitor's own (guide-live-1280, -390); a day on which every offer is over the limit (guide-dearer-1280, -390); every site declines; the tenant's page says
 // no to every time; a site that answers late; the visitor who presses before the page does, who leaves in the middle and comes back; the
 // model out before the run and in the middle of it. And the recording: by itself (guide-watch) and by the visitor's hand. In each of them:
 // what the page has pressed itself, which in a live run is never what lets something out or changes the visitor's terms, and the list of
-// what has left the page against the network's.
-import { byHand, idle, plain } from "./by-hand.mjs";
+// what has left the page against the network's. Where a card that the page brings by itself stands (guide-card-whole-1280, -390), and that
+// nothing on a phone jumps as the last answer comes (guide-no-jump-390).
+import { byHand, idle, LIVE_USD, oneByOne, plain } from "./by-hand.mjs";
 
 // The page keeps every scene with its words and what the screen says of the run, and every press that no visitor made.
 const keep = () => {
@@ -114,8 +115,26 @@ export function guideCases(h) {
   };
   // Nothing that lets a request out, changes the limit or books was pressed by the page.
   const onlySteps = (pressed) => [`the page itself pressed ${pressed.join(", ") || "nothing"}`, pressed.every((p) => p === "step 1" || p === "step 2") && new Set(pressed).size === pressed.length];
+  // A live run goes from the contractors' answers to the card of the tenant's page by itself: its limit is there beforehand, and two offers fit it.
+  const doorCard = (page) => page.waitForFunction(() => document.body.dataset.card === "tenant" && document.body.dataset.press === "card", null, { timeout: 30_000 }).then(() => look(page));
+  // How the card that waits stands on the screen: its question and all of it under the bar, and how far its nearest button is from the last press
+  // on the board (kept by whereLast), at whatever time that was.
+  const whereLast = (page) => page.evaluate(() => addEventListener("click", (ev) => { if (ev.isTrusted && ev.target.closest("#board")) window.last = { x: ev.clientX, y: ev.clientY }; }, true));
+  const stands = async (page) => {
+    await page.waitForTimeout(400); // it slides in
+    return page.evaluate(() => {
+      const box = (el) => el.getBoundingClientRect();
+      const card = document.querySelector("#board .consent"), at = window.last;
+      const off = [...card.querySelectorAll("button, summary")].map((el) => { const b = box(el); return Math.max(b.left - at.x, at.x - b.right, b.top - at.y, at.y - b.bottom); });
+      return { bar: Math.round(box(document.querySelector("#run-bar")).bottom), asks: Math.round(box(card.querySelector(".consent-title")).top), top: Math.round(box(card).top), bottom: Math.round(box(card).bottom),
+        last: Math.round(Math.max(...[...card.querySelectorAll("button")].map((el) => box(el).bottom))), height: innerHeight, off: Math.round(Math.min(...off)) };
+    });
+  };
+  // low: in a low window the empty edge under its last button may be out of sight.
+  const standsWell = (what, s, { low = false } = {}) => [`${what}: the question from ${s.asks}, under the bar to ${s.bar}; the card ${s.top}–${s.bottom} of ${s.height}, its last button to ${s.last}; the nearest one ${s.off} px from the press`,
+    s.asks >= s.bar && s.top >= s.bar && (low ? s.last : s.bottom) <= s.height && s.off >= 24];
   const NOT_YET = "Not sent so far: your address, your apartment, your name. Not sent to any site: your limit.";
-  const ASK_FIRST = "Ask Larkspur Repairs for a sealed offer?";
+  const ASK_FIRST = "Ask 3 contractors for a price?";
   const PREPARING = "Preparing three requests… One to each contractor's site. No site has got anything yet.";
 
   for (const [width, height, device] of [[1280, 800, {}], [390, 844, phone]]) {
@@ -134,9 +153,7 @@ export function guideCases(h) {
       const waits = await page.evaluate(() => window.waits);
       const early = sites();
       await answer(page, "all");
-      const nofit = await waitsFor(page, "limit");
-      await raise(page);
-      const door = await waitsFor(page, "card");
+      const door = await doorCard(page);
       const atDoor = sites().filter((to) => to === "tenant-door").length;
       await answer(page, "allow");
       const picked = await waitsFor(page, "confirm");
@@ -158,49 +175,108 @@ export function guideCases(h) {
         [`until the requests are ready: ${waits.join(", ")}, after “${went.find((s) => s.startsWith("Preparing three")) ?? ""}”`, waits.includes("2 s") && went.includes(PREPARING)],
         [`the first card: ${ask.said} ${ask.main}`, ask.said === ASK_FIRST && ask.scene === "card" && ask.card === "contractors" && ask.main.join() === "Allow all 3" && !ask.title && ask.count === "nothing yet" && ask.foot === ""],
         [`before the first Allow no request to any site (${early.join() || "none"})`, !early.length],
-        [`nothing fits: ${nofit.said} [${nofit.acts}]`, nofit.scene === "nofit" && nofit.said === NOTHING_FITS(usd, nofit.state) && nofit.state.two?.fit === 2 && nofit.acts.join() === `Set limit to $${named(nofit.state)}` && nofit.yeses === ""&& nofit.count === "3 requests" && (width < 1000 || nofit.foot === NOT_YET)],
-        [`the list: ${nofit.journal.map((j) => `${j.host} / ${j.says} / ${j.back}`).join("; ")}`, nofit.journal.map((j) => j.to).join() === "larkspur,tamarack,thriftwell" && nofit.journal.every((j) => j.host === hosts[j.to] && j.says === "the order, Bronx, the deadline" && /^\d\d:\d\d:\d\d$/.test(j.time))
-          && nofit.journal.map((j) => j.back.replace(/\$\d+/, "$")).join() === "signed offer, $,signed offer, $,declined"],
-        [`the limit raised by the visitor: ${door.trace} ${door.limits.map((l) => l.says)}`, new RegExp(`^You raised it from \\$${usd} to \\$${named(nofit.state)} at \\d\\d:\\d\\d:\\d\\d\\.$`).test(door.trace) && door.limits.length === 1 && door.limits[0].says === `you raised your limit to $${named(nofit.state)} · sent to no site`],
+        [`the limit was there beforehand, two offers fit it and one site has declined: $${door.state.limit}, ${door.state.fits}, ${door.state.declined}`, ask.state.limit === LIVE_USD && door.state.limit === LIVE_USD && door.state.fits === 2 && door.state.declined.join() === "thriftwell" && door.yeses === "limit,contractor" && !door.trace && !door.limits.length && door.count === "3 requests"],
+        [`the list: ${door.journal.map((j) => `${j.host} / ${j.says} / ${j.back}`).join("; ")}`, door.journal.map((j) => j.to).join() === "larkspur,tamarack,thriftwell" && door.journal.every((j) => j.host === hosts[j.to] && j.says === "the order, Bronx, the deadline" && /^\d\d:\d\d:\d\d$/.test(j.time))
+          && door.journal.map((j) => j.back.replace(/\$\d+/, "$")).join() === "signed offer, $,signed offer, $,declined"],
         [`the tenant's door, asked about by the page's own press: ${door.said} ${door.main}`, door.card === "tenant" && /^Ask the tenant's page/.test(door.said) && door.main.join() === "Allow" && !atDoor],
         [`the visit: ${picked.said} [${picked.acts}] ${picked.yeses}`, picked.scene === "picked" && PICKED.test(picked.said) && picked.acts.join() === "Book this visit" && picked.yeses === "limit,contractor,door" && picked.count === "4 requests" && !picked.guide
           && picked.journal.at(-1).back === `${picked.state.answers.join(", ")}, signed` && picked.state.answers.includes("yes")], // which of the times are a yes changes with the day
         [`the line that the order was read as stands over the button (${picked.note.length} line), and that it may be wrong in “Receipt and details”, folded`, picked.note.length === 1 && picked.note[0].startsWith(`${picked.state.picked.name}' assistant read this as its “`) && /An assistant can read an order wrong or only in part\./.test(picked.folded)],
         [`in between: ${went.map((s) => s.slice(0, 40)).join(" | ")}`, went.some((s) => /^(?:Three|Two) sites are (?:still )?reading the order\. Each site's own AI assistant picks a line of its price list\. Its server sets and signs the price\.$/.test(s)) && went.some((s) => s === "The tenant's page is answering. It got six visit times. No address, no price.")],
-        [`that nothing fits over offers that do not fit only: ${said.filter((s) => /^No (?:visit|offer) fits/.test(s.said)).length}`, said.filter((s) => /^No (?:visit|offer) fits/.test(s.said)).length === 1 && said.every((s) => s.scene || !s.said || /^Opening /.test(s.said))],
+        [`never that nothing fits: ${said.filter((s) => /^No (?:visit|offer) fits/.test(s.said)).length}`, !said.some((s) => /^No (?:visit|offer) fits/.test(s.said)) && said.every((s) => s.scene || !s.said || /^Opening /.test(s.said))],
         onlySteps(picked.pressed),
-        [`the booking: under the button ${gets} / ${window?.main ?? "its window at the press"}`, /^Gets: your address, apartment .+ Does not get: your limit, the other offers\. You confirm .+ Exact message$/.test(gets) && !cards && (width < 700 ? window.main.join() === "Open the window" : window === null)],
-        [`booked: ${booked.said} ${booked.note.join(" / ")} [${booked.acts}] ${booked.journal.at(-1).says} / ${booked.journal.at(-1).back} / ${booked.foot}`, booked.scene === "booked" && booked.title === "Booked." && booked.line.endsWith(` · ${picked.state.picked.name} · $${picked.state.picked.usd}`) && picked.state.picked.usd <= named(nofit.state) && booked.acts.join() === "Type your own address"
+        [`the booking: under the button ${gets} / ${window?.main ?? "its window at the press"}`, /^Gets: your address, the apartment \(number hidden\), .+ Not sent: your limit, the other offers\. You confirm .+ Exact message$/.test(gets) && !cards && (width < 700 ? window.main.join() === "Open the window" : window === null)],
+        [`booked: ${booked.said} ${booked.note.join(" / ")} [${booked.acts}] ${booked.journal.at(-1).says} / ${booked.journal.at(-1).back} / ${booked.foot}`, booked.scene === "booked" && booked.title === "Booked." && booked.line.endsWith(` · ${picked.state.picked.name} · $${picked.state.picked.usd}`) && picked.state.picked.usd <= LIVE_USD && booked.acts.join() === "Type your own address"
           && booked.note.includes(`${booked.state.booked.code} · signed by its site`) && booked.note.includes("Sample booking: nobody is coming, and nobody at this address was asked.") && booked.journal.length === 5
           && booked.journal.at(-1).back === `booked, ${booked.state.booked.code}` && (width < 1000 || booked.foot === "Not sent to any site: your limit.")],
         [`the sites that the network saw are those of the list: ${[...asked].join()}`, [...asked].sort().join() === [...new Set(booked.journal.map((j) => j.to))].sort().join()],
         [`the model was asked ${out.filter(({ to }) => to === "model").length} times`, out.some(({ to }) => to === "model")],
         onlySteps(booked.pressed),
         [`Leave the example: the first screen, with nothing of the run (${JSON.stringify([left.run, left.stage, left.search, left.count])})`, !left.run && left.hero && left.stage && !left.search && !left.hash && left.top === 0 && !left.plan],
-        [`nothing scrolls sideways (${[before, at0, ask, nofit, door, picked, booked].map((s) => s.sideways)})`, [before, at0, ask, nofit, door, picked, booked].every((s) => s.sideways <= 0)],
+        [`nothing scrolls sideways (${[before, at0, ask, door, picked, booked].map((s) => s.sideways)})`, [before, at0, ask, door, picked, booked].every((s) => s.sideways <= 0)],
       ];
+    }, { site: "trial" });
+
+    // A day on which both contractors are dearer than the limit that is there beforehand: the board says so on their sheets, that their sites were
+    // not told it, and which limit two offers fit; the visitor gives that one, and the page goes on to the tenant's door.
+    const dearer = made(async (open) => {
+      for (const id of ["larkspur", "tamarack"]) await changedSite(id, `parties-guide-dearer-${id}`, "private/terms.json", (text) => { const terms = JSON.parse(text); for (const trade of Object.values(terms.trades)) Object.assign(trade, { list: trade.list + 100, floor: trade.floor + 100 }); return JSON.stringify(terms); });
+      const { page } = await start(open, { width, height, device });
+      await page.click("#run-order");
+      await waitsFor(page, "card");
+      await answer(page, "all");
+      const nofit = await waitsFor(page, "limit");
+      const sheets = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#contractor-cards [data-party]")].map((el) => [el.dataset.party, el.querySelector(".verdict")?.textContent ?? ""])));
+      await whereLast(page);
+      await raise(page);
+      const door = await waitsFor(page, "card");
+      const card = await stands(page);
+      return [
+        [`nothing fits: ${nofit.said} [${nofit.acts}]`, nofit.scene === "nofit" && nofit.said === NOTHING_FITS(LIVE_USD, nofit.state) && nofit.state.two?.fit === 2 && nofit.acts.join() === `Set limit to $${named(nofit.state)}` && nofit.yeses === "" && nofit.count === "3 requests" && (width < 1000 || nofit.foot === NOT_YET)],
+        [`on the sheets: ${JSON.stringify(sheets)}`, ["larkspur", "tamarack"].every((id) => sheets[id] === "over your limit · that site was not told your limit") && sheets.thriftwell === "no line for this job"],
+        [`the limit raised by the visitor: ${door.trace} ${door.limits.map((l) => l.says)}`, new RegExp(`^You raised it from \\$${LIVE_USD} to \\$${named(nofit.state)} at \\d\\d:\\d\\d:\\d\\d\\.$`).test(door.trace) && door.limits.length === 1 && door.limits[0].says === `you raised your limit to $${named(nofit.state)} · sent to no site`],
+        [`and the tenant's door comes next: ${door.said}`, door.card === "tenant" && door.yeses === "limit,contractor"],
+        standsWell("its card", card),
+        onlySteps(door.pressed),
+        [`nothing scrolls sideways (${[nofit, door].map((s) => s.sideways)})`, [nofit, door].every((s) => s.sideways <= 0)],
+      ];
+    }, { site: "trial" });
+    cases[`guide-dearer-${width}`] = { ...dearer, custom: () => withSitesBack(dearer.custom) };
+
+    // The recording by the visitor's hand: the card of the tenant's page comes by itself after Set limit, to where that button was. Its own buttons
+    // stand clear of the press, for a second one there would answer for the tenant, and its question is in sight all the same; in a low window too.
+    cases[`guide-card-whole-${width}`] = made(async (open) => {
+      const out = [];
+      for (const low of [height, width < 1000 ? 664 : 650]) out.push(...await Promise.all(["at the upper edge", "in the middle", "at the lower edge"].map(async (where, i) => {
+        const { page } = await start(open, { width, height: low, device, at: "#recorded-run" });
+        await waitsFor(page, "card");
+        await answer(page, "all");
+        await waitsFor(page, "limit");
+        const button = page.locator('#now [data-choice="limit"]');
+        await button.scrollIntoViewIfNeeded();
+        const box = await button.boundingBox();
+        await whereLast(page);
+        const at = [box.x + box.width / 2, box.y + [3, box.height / 2, box.height - 3][i]];
+        await (device.hasTouch ? page.touchscreen.tap(...at) : page.mouse.click(...at));
+        await doorCard(page);
+        return standsWell(`${width}×${low}, Set limit pressed ${where}`, await stands(page), { low: low < height });
+      })));
+      return out;
     }, { site: "trial" });
   }
 
-  // The limit of the recorded run is high enough for an offer: nothing is said of a limit, and the page goes on to the tenant's door.
-  const withLimit = (limit) => (c) => c.route("**/data/example-run.json", async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), startLimitUsd: limit } });
-  });
-  cases["guide-fits-at-once"] = made(async (open) => {
-    const { page } = await start(open, { routes: withLimit(400) });
+  // On a phone the price lists stand under the sheet that says what goes on, and stay where they are as the answers come, one after another, until
+  // the tenant's door takes their place. The page presses step 2 by itself: what it takes away at once is not shown before.
+  cases["guide-no-jump-390"] = made(async (open) => {
+    const { page } = await start(open, { width: 390, height: 844, device: phone });
+    await router.control({ slow: { "Sample Larkspur Repairs": 900, "Sample Tamarack Repairs": 1500, "Sample Thriftwell Repairs": 2600 } });
+    await page.evaluate(() => {
+      window.tops = []; // of the first price list, frame by frame, while the sites read
+      window.jumps = [];
+      const frame = () => {
+        const { scene = "" } = document.body.dataset;
+        const list = document.querySelector('#board:not([data-order="door"]) #contractor-cards .party');
+        const top = list && Math.round(list.getBoundingClientRect().top + scrollY);
+        if (window.scenes.some((s) => s.scene === "read") && list && window.tops.at(-1)?.top !== top) window.tops.push({ top, scene });
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+      if (PerformanceObserver.supportedEntryTypes?.includes("layout-shift")) new PerformanceObserver((list) => { for (const e of list.getEntries()) if (!e.hadRecentInput) window.jumps.push({ at: e.startTime, by: e.value }); }).observe({ type: "layout-shift" });
+    });
     await page.click("#run-order");
     await waitsFor(page, "card");
+    await page.waitForTimeout(1000);
     await answer(page, "all");
-    await page.waitForFunction(() => document.body.dataset.card === "tenant" && document.body.dataset.press === "card", null, { timeout: 30_000 });
-    const door = await look(page);
-    await answer(page, "allow");
-    const picked = await page.waitForFunction(() => document.querySelector("#board").dataset.next === "3", null, { timeout: 30_000 }).then(async () => { await idle(page); return look(page); });
-    const said = await scenes(page);
+    await doorCard(page);
+    await page.waitForTimeout(600);
+    const { tops, jumps, said } = await page.evaluate(() => ({ tops: window.tops, jumps: window.jumps, said: window.scenes }));
+    // Of one second, as the browsers count it: the shifts with less than a second between them.
+    const sums = jumps.reduce((all, { at, by }) => { const last = all.at(-1); if (last && at - last.at < 1000) Object.assign(last, { at, by: last.by + by }); else all.push({ at, by }); return all; }, []).map(({ by }) => by);
+    const short = said.slice(0, -1).map((s, i) => ({ ...s, ms: said[i + 1].at - s.at })).filter((s) => s.scene === "fits");
     return [
-      [`from the answers to the tenant's door (${door.yeses}): ${picked.said || picked.ownLines.slice(0, 80)}`, door.yeses === "limit,contractor" && picked.yeses === "limit,contractor,door" && picked.press === "confirm"],
-      [`no word of a limit that nothing fits: ${said.map((s) => s.said.slice(0, 30)).join(" | ")}`, said.every((s) => !/No (?:visit|offer) fits/.test(s.said)) && !picked.trace && !picked.limits.length],
-      onlySteps(picked.pressed),
+      [`the price lists stay where they are from the first answer to the tenant's door: ${tops.map((t) => `${t.top} (${t.scene})`).join(", ")}`, tops.length > 0 && tops.every((t) => Math.abs(t.top - tops[0].top) <= 2)],
+      [`nothing is said that the page's own press takes away at once: ${short.map((s) => `“${s.said}” for ${s.ms} ms`).join("; ") || "nothing"}`, !short.length],
+      [`the shifts that the browser counts, less than 0.1 together: ${sums.map((by) => by.toFixed(3)).join(", ") || (BROWSER === "chromium" ? "none" : "it counts none")}`, sums.every((by) => by < 0.1)],
     ];
   }, { site: "trial" });
 
@@ -236,9 +312,7 @@ export function guideCases(h) {
     await page.click("#run-order");
     await waitsFor(page, "card");
     await answer(page, "all");
-    await waitsFor(page, "limit");
-    await raise(page);
-    await waitsFor(page, "card");
+    await doorCard(page);
     await answer(page, "allow");
     await idle(page);
     await page.waitForTimeout(900);
@@ -256,7 +330,10 @@ export function guideCases(h) {
     await router.control({ slow: { "Tamarack Repairs": 2500 } });
     const { page } = await start(open);
     await page.click("#run-order");
-    const one = await waitsFor(page, "card");
+    const all = await waitsFor(page, "card");
+    await oneByOne(page);
+    await page.waitForTimeout(250);
+    const one = await look(page);
     await answer(page, "allow");
     await page.waitForFunction(() => document.querySelector("#board .consent")?.dataset.asks === "tamarack", null, { timeout: 15_000 });
     await page.waitForTimeout(150);
@@ -268,14 +345,12 @@ export function guideCases(h) {
     await answer(page, "decline");
     await until(page, "read", "One site is still reading the order.");
     const reading = await look(page);
-    await idle(page);
-    await page.waitForTimeout(400);
-    const end = await look(page);
+    const end = await doorCard(page);
     return [
-      [`${[one, two, three].map((s) => `${s.said} [${s.main}]`).join(" / ")}`, [one, two, three].map((s) => s.main.join()).join() === "Allow all 3,Allow both,Allow" && two.said === "Ask Tamarack Repairs for a sealed offer?" && three.said === "Ask Thriftwell Repairs for a sealed offer?"],
+      [`${[all, one, two, three].map((s) => `${s.said} [${s.main}]`).join(" / ")}`, [all, one, two, three].map((s) => s.main.join()).join() === "Allow all 3,Allow,Allow,Allow" && all.said === ASK_FIRST && one.said === "Ask Larkspur Repairs for a sealed offer?" && two.said === "Ask Tamarack Repairs for a sealed offer?" && three.said === "Ask Thriftwell Repairs for a sealed offer?"],
       [`while one still reads: ${reading.said} [${reading.acts}]`, reading.line === "Each site's own AI assistant picks a line of its price list. Its server sets and signs the price." && !reading.acts.length],
       [`the list has what went and no more: ${end.journal.map((j) => `${j.to} ${j.back}`)}`, end.journal.map((j) => j.to).join() === "larkspur,tamarack" && end.count === "2 requests"],
-      [`a declined card is told of by the board itself: “${end.said || end.ownLines}”`, /over your limit|No visit fits/.test(`${end.said} ${end.ownLines}`) && end.state.raiseTo > usd],
+      [`the run goes on with the two that were asked: ${end.said}, ${end.state.fits} offers fit`, end.state.fits === 2 && end.yeses === "limit,contractor"],
       onlySteps(end.pressed),
     ];
   }, { site: "trial" });
@@ -289,11 +364,12 @@ export function guideCases(h) {
     await waitsFor(page, "card");
     await answer(page, "all");
     await page.waitForFunction(() => document.querySelectorAll("#journal li[data-to] em").length === 3, null, { timeout: 30_000 });
-    const nofit = await waitsFor(page, "limit");
+    const door = await doorCard(page);
     const said = await scenes(page);
     const other = await start(open);
     await other.page.click("#run-order");
     await waitsFor(other.page, "card");
+    await oneByOne(other.page);
     await answer(other.page, "decline");
     await waitsFor(other.page, "card");
     await answer(other.page, "allow");
@@ -301,9 +377,9 @@ export function guideCases(h) {
     await other.page.waitForTimeout(1200);
     const declined = await look(other.page);
     return [
-      [`the page pressed ${nofit.pressed.join(", ")}; the list: ${nofit.journal.map((j) => `${j.to} ${j.back}`)}`, nofit.pressed.join() === "step 1,step 1" && nofit.journal.map((j) => j.to).join() === "larkspur,tamarack,thriftwell" && nofit.count === "3 requests"],
-      [`with one card for the three (${said.filter((s) => /^Ask .+ for a sealed offer\?/.test(s.said)).length})`, said.filter((s) => /^Ask .+ for a sealed offer\?/.test(s.said)).length === 1 && nofit.state.declined.join() === "thriftwell"],
-      [`where the visitor answered card by card, and declined one, it is pressed once: ${declined.pressed.join(", ")}; ${declined.journal.map((j) => j.to)}`, declined.pressed.join() === "step 1" && declined.journal.map((j) => j.to).join() === "tamarack"],
+      [`the page pressed ${door.pressed.join(", ")}; the list: ${door.journal.map((j) => `${j.to} ${j.back}`)}`, door.pressed.join() === "step 1,step 1,step 2" && door.journal.map((j) => j.to).join() === "larkspur,tamarack,thriftwell" && door.count === "3 requests"],
+      [`with one card for the three (${said.filter((s) => /^Ask .+ (?:for a sealed offer|for a price)\?/.test(s.said)).length})`, said.filter((s) => /^Ask .+ (?:for a sealed offer|for a price)\?/.test(s.said)).length === 1 && door.state.declined.join() === "thriftwell"],
+      [`where the visitor answered card by card, and declined one, step 1 is pressed once: ${declined.pressed.join(", ")}; ${declined.journal.map((j) => j.to)}`, declined.pressed.filter((p) => p === "step 1").length === 1 && declined.journal.map((j) => j.to).join() === "tamarack"],
     ];
   }, { site: "trial" });
 
@@ -317,9 +393,7 @@ export function guideCases(h) {
     await page.click("#run-order");
     await waitsFor(page, "card");
     await answer(page, "all");
-    await waitsFor(page, "limit");
-    await raise(page);
-    await waitsFor(page, "card");
+    await doorCard(page);
     await answer(page, "allow");
     const picked = await waitsFor(page, "confirm");
     const messages = await page.evaluate(() => [...document.querySelectorAll("#ns-msgs [data-step-message]")].map((m) => m.dataset.stepMessage));
@@ -339,19 +413,17 @@ export function guideCases(h) {
     await page.click("#run-order");
     const again = await waitsFor(page, "card");
     await answer(page, "all");
-    const nofit = await waitsFor(page, "limit");
+    const door = await doorCard(page);
     await page.goto(`${MAIN}/about.html`);
     await page.goBack();
     await page.waitForFunction(() => document.body?.dataset.run === "live", null, { timeout: 15_000 });
-    const back = await waitsFor(page, "limit");
-    await raise(page);
-    await waitsFor(page, "card");
+    const back = await doorCard(page);
     await answer(page, "allow");
     const picked = await waitsFor(page, "confirm");
     return [
       [`left: ${JSON.stringify([left.run, left.stage, left.search])}, and nothing went to a site (${none})`, !left.run && left.stage && !left.search && !none.length],
       [`begun again: ${again.said}`, again.said === ASK_FIRST && again.count === "nothing yet"],
-      [`back from another page the run is where it was: ${back.said}`, back.said === nofit.said && back.state.offers.length === 2],
+      [`back from another page the run is where it was: ${back.said}`, back.said === door.said && back.state.offers.length === 2 && back.state.limit === LIVE_USD],
       [`and goes on: ${picked.said}`, PICKED.test(picked.said)],
       onlySteps(picked.pressed),
     ];
@@ -396,8 +468,6 @@ export function guideCases(h) {
     await page.click("#run-order");
     await waitsFor(page, "card");
     await answer(page, "all");
-    await waitsFor(page, "limit");
-    await raise(page);
     await page.waitForFunction(() => document.querySelector("#board-message").textContent && !document.body.dataset.scene, null, { timeout: 30_000 });
     await idle(page);
     await page.waitForTimeout(1500);
@@ -491,8 +561,8 @@ export function guideCases(h) {
     await page.click("#run-order");
     await waitsFor(page, "card");
     await answer(page, "all");
-    const nofit = await waitsFor(page, "limit");
-    return [[`${nofit.run}: ${nofit.said}`, nofit.run === "live" && nofit.scene === "nofit" && nofit.journal.length === 3], onlySteps(nofit.pressed)];
+    const door = await doorCard(page);
+    return [[`${door.run}: ${door.said}`, door.run === "live" && door.scene === "card" && door.journal.length === 3], onlySteps(door.pressed)];
   });
 
   // A saved setup whose model the provider has since taken off its list: the runtime sends nothing and says so in its settings alone. The board
@@ -559,11 +629,11 @@ export function guideCases(h) {
     await page.waitForFunction(() => document.body.dataset.run === "live", null, { timeout: 10_000 });
     const live = await waitsFor(page, "card");
     await answer(page, "all");
-    const nofit = await waitsFor(page, "limit");
+    const door = await doorCard(page);
     return [
-      [`${plain(card.screen)} / ${plain(live.screen)}`, card.run === "recording" && live.run === "live" && live.state.live && live.count === "nothing yet"],
-      [`the live list has its own three: ${nofit.journal.map((j) => j.time)}`, nofit.journal.length === 3 && nofit.journal.every((j) => j.time)],
-      onlySteps(nofit.pressed),
+      [`${plain(card.screen)} / ${plain(live.screen)}`, card.run === "recording" && live.run === "live" && live.state.live && live.count === "nothing yet" && card.state.limit === usd && live.state.limit === LIVE_USD],
+      [`the live list has its own three: ${door.journal.map((j) => j.time)}`, door.journal.length === 3 && door.journal.every((j) => j.time)],
+      onlySteps(door.pressed),
     ];
   }, { site: "trial" });
   return cases;

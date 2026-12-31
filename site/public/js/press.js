@@ -22,6 +22,7 @@ export const Press = {
   lifted: false,          // it is up again, and its click has not come yet
   waiting: new Map(),     // what to draw after the press, by the part of the board: the last one of each
   spot: null,             // where the button stood that the pointer has pressed last (Board.clearBook); null for a key
+  at: null,               // and where on it, { x, y } in the window: the card of a step that the page presses by itself stands clear of it (board.js)
 
   // Whether this has to wait: during a press, draw is kept for its end.
   holds(part, draw) {
@@ -93,6 +94,7 @@ export const Press = {
       } else if (button && onBoard(ev.target)) {
         last = { at: ev.timeStamp, x: ev.clientX, y: ev.clientY, button, key };
         this.spot = key ? null : button.getBoundingClientRect();
+        this.at = key ? null : { x: ev.clientX, y: ev.clientY };
       }
     }, true);
   },

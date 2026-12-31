@@ -49,19 +49,21 @@ export function slowNetCases(h) {
     return async () => { for (const [url, handler] of later) await context.unroute(url, handler); };
   };
 
-  // A step from its press to its end, or as it stands after that many seconds. press: null when the page presses it by itself.
-  const run = async (page, { press, longest = 80 }) => {
+  // A step from its press to its end, or as it stands after that many seconds. press: null when the page presses it by itself. until: the card,
+  // of the step after it, that ends it, and is left unanswered.
+  const run = async (page, { press, longest = 80, until = null }) => {
     const from = Date.now();
     await page.evaluate(() => { window.said = []; window.windowCards = []; });
     if (press) await page.click(press);
     let began = false;
     let over = false;
     while (!over && Date.now() < from + longest * 1000) {
+      if (until && await page.locator(until).count()) { over = true; break; }
       const allow = page.locator('#board .consent [data-d="all"], #board .consent [data-d="allow"]').first();
       if (await allow.count()) await allow.click();
       const busy = await page.evaluate(async () => (await import("/js/board.js")).Board.liveBusy);
       began ||= busy;
-      over = began && !busy;
+      over = began && !busy && !until;
       await page.waitForTimeout(100);
     }
     return page.evaluate(async ([started, ended]) => {
@@ -121,9 +123,9 @@ export function slowNetCases(h) {
     ];
   });
 
-  // In the live run of the example, which the page leads: it presses the steps by itself, and gives the visitor the buttons once a site is missing.
-  // On a phone, where the board is longer than the screen: what has happened and what to press are in sight, first for a contractor's site and
-  // then for the tenant's page.
+  // In the live run of the example, which the page leads: it presses the steps by itself. With a contractor's site missing it goes on to the tenant's
+  // page as long as another one's offer fits, and the missing site's sheet says so; with the tenant's page missing, too, the visitor gets the
+  // buttons. On a phone, where the board is longer than the screen, what has happened and what to press are in sight.
   cases["slow-lost-contractor"] = made(async (open) => {
     const { context, page } = await open(null, { own: false, width: 390, height: 664, device: phone, init: [keep, null] });
     const inSight = async (selector) => {
@@ -131,22 +133,20 @@ export function slowNetCases(h) {
       return page.evaluate((s) => [...document.querySelectorAll(s)].filter((el) => el.checkVisibility()).filter((el) => { const { top, bottom } = el.getBoundingClientRect(); return top >= 0 && bottom <= innerHeight; }).map((el) => el.innerText.replace(/\s+/g, " ").trim()).join(" / "), selector);
     };
     const back = await slowly(context, "tamarack", null);
-    const lost = await run(page, { press: "#run-order" });
-    const told = await inSight("#board-result, #board-result button");
-    await back();
-    const button = lost.press.find((text) => /Tamarack/.test(text));
-    const again = button ? await run(page, { press: '#board [data-step="1"]' }) : lost;
     const door = await slowly(context, "tenant-door", null);
-    await page.locator('#board [data-choice="limit"]').first().click();
-    await page.waitForTimeout(1500);
-    const byHand = await page.locator('#board [data-step="2"]:visible').count() && !await page.locator("#board .consent").count();
-    const shut = await run(page, { press: byHand ? '#board [data-step="2"]' : null });
+    const lost = await run(page, { press: "#run-order", until: '#board .consent[data-asks="tenant-door"]' });
+    const told = await inSight("#board .consent-title, #board .consent button");
+    const shut = await run(page, { press: null });
     const said = await inSight("#now, #now button");
+    await back();
+    // Its button asks that site alone. After it the button of step 2 has to be there: the page has pressed that step once already.
+    const button = shut.press.find((text) => /Tamarack/.test(text));
+    const again = button ? await run(page, { press: '#board [data-step="1"]' }) : shut;
     await door();
     const open_ = await run(page, { press: '#board [data-step="2"]' });
     return [
-      [`on a phone's screen after it: ${told}`, /^Tamarack Repairs did not answer\. .* Set limit to \$\d+ \/ Set limit to \$\d+$/.test(told)],
-      [`the same with the tenant's page, ${shut.seconds} s: ${said}`, shut.ended && shut.seconds >= 28 && shut.seconds <= 45 && / fit\. The tenant's page did not answer\. Ask it again\. Ask the tenant's page \/ Ask the tenant's page$/.test(said)],
+      [`the other site's offer fits, so the run goes on with it, on a phone's screen: ${told}`, told === "Ask the tenant's page about the door? / Allow / Decline"],
+      [`the tenant's page does not load either, ${shut.seconds} s: ${said}`, shut.ended && shut.seconds >= 28 && shut.seconds <= 45 && /Larkspur Repairs fits\. The tenant's page did not answer\. Ask it again\. Ask the tenant's page \/ Ask the tenant's page$/.test(said)],
       [`and pressed again it answers: ${open_.answers}`, open_.ended && open_.answers.length > 0],
       [`Tamarack's site does not load at all: ${last(lost)}`, lost.ended && lost.seconds >= 28 && lost.seconds <= 50 && lost.offers.join() === "larkspur" && lost.notes.tamarack === "Did not answer. Ask the contractors again." && Boolean(button)],
       ["the folded chat was asked for nothing, and no card opens a window of a site", nothingAsked(lost)],
@@ -213,7 +213,6 @@ export function slowNetCases(h) {
     await page.waitForSelector("#watch-recording");
     await page.click("#run-order", { noWaitAfter: true });
     await step("Allow all 3", () => page.locator('#board .consent [data-d="all"]').click());
-    await step("Set limit", () => page.locator('#now [data-choice="limit"]').click());
     await step("Allow", () => page.locator('#board .consent[data-asks="tenant-door"] [data-d="allow"]').click());
     await step("Book this visit", async () => {
       await page.waitForSelector('body[data-scene="picked"]');
@@ -224,7 +223,7 @@ export function slowNetCases(h) {
     await step("booked", () => page.waitForFunction(() => document.querySelector("#board").dataset.booked));
     const said = await page.evaluate(() => window.said.map(({ text }) => text));
     return [
-      [`from the main button to the booking: ${at.join(", ")}`, at.length === 6],
+      [`from the main button to the booking: ${at.join(", ")}`, at.length === 5],
       [`with the sites named that were slow: ${[...new Set(said.map((text) => /[^.]* slow to answer\. Still waiting\./.exec(text)?.[0].trim()).filter(Boolean))].join(" ")}`, said.some((text) => SLOW.test(text))],
     ];
   }, { site: "trial" });
@@ -256,7 +255,7 @@ export function slowNetCases(h) {
       return [
         [`pressed before any script of the page is there: ${JSON.stringify(before)}`, before.button === "Run this order live" && !before.ready],
         [`the button shows at once that the press is taken: ${JSON.stringify(pressed)}`, pressed.button === "Starting…" && pressed.note === "Still loading. The run starts by itself." && wide <= 0],
-        [`the run begins by itself once the page is ready, ${seconds} s later, and live: ${began}, ${plain(card)}`, began === "live" && seconds >= 9 && plain(card) === "Ask Larkspur Repairs for a sealed offer?"],
+        [`the run begins by itself once the page is ready, ${seconds} s later, and live: ${began}, ${plain(card)}`, began === "live" && seconds >= 9 && plain(card) === "Ask 3 contractors for a price?"],
         [`and the example left, the button is as it was: ${JSON.stringify(left)}`, left.button === "Run this order live"],
       ];
     }, { site: "trial" });
@@ -328,7 +327,7 @@ export function slowNetCases(h) {
     const now = await typed(page);
     return [
       [`pressed before any script of the page is there: ${JSON.stringify(pressed)}`, !pressed.ready && !pressed.run],
-      [`the run begins by itself: ${now.run}, at ${now.building}, ${plain(card)}`, now.run === "live" && now.building === EXAMPLE.building.id && plain(card) === "Ask Larkspur Repairs for a sealed offer?"],
+      [`the run begins by itself: ${now.run}, at ${now.building}, ${plain(card)}`, now.run === "live" && now.building === EXAMPLE.building.id && plain(card) === "Ask 3 contractors for a price?"],
     ];
   }, { site: "trial" });
 

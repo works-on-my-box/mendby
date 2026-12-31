@@ -5,7 +5,7 @@
 // visitor's words (board-words.js); each row's state is set with its words, not read from them.
 import { canCheckSignatures } from "../accord/index.js";
 import { Access } from "./access.js";
-import { aboutRunWords, againWords, alsoFitsWords, answeredWords, ASK_AGAIN, askedWords, callsTable, callsTitle, callsWords, CHECK_THE_LINE, compareWords, consentWords, COPY_JOB, disagreeWords, doorTag, doorTerms, doorTime, doorWords, FITS, foldedWords, helpfulLimits, HOW_TO_CERTIFY, howRead, isSample, lateSiteWords, lengthWords, licenseLine, limitName, limitTraceWords, linkKept, listed, listLink, listSays, liveLimit, movedWords, NO_LINE, noSiteAsked, offerWhy, oneOrderWords, onTheWayWords, orderWords, outcomeWords, OVER, ownerYes, passedOverWords, ranWords, readAsWords, READINGS, sandboxTail, sceneOf, secondVisitWords, sentWords, setLimitWords, shortHash, shownName, slowSiteWords, slowWords, startsNext, stepName, takeLateWords, takenWords, TENANT_CARD, tenantWords, textTells, throughWords, tookWords, turnedWords, violationTitle, visitWhen, waitingWords, whose, whyThisOne, withoutSteps, wordMatchWords, yesesOn, yesNames } from "./board-words.js";
+import { aboutRunWords, againWords, alsoFitsWords, answeredWords, ASK_AGAIN, askAllWords, askedWords, callsTable, callsTitle, callsWords, CHECK_THE_LINE, compareWords, consentWords, COPY_JOB, disagreeWords, doorTag, doorTerms, doorTime, doorWords, FITS, foldedWords, helpfulLimits, HOW_TO_CERTIFY, howRead, isSample, lateSiteWords, lengthWords, licenseLine, limitName, limitTraceWords, linkKept, listed, listLink, listSays, liveLimit, movedWords, NO_LINE, NO_PRICE, noPriceFrom, noSiteAsked, offerWhy, oneOrderWords, onTheWayWords, orderWords, outcomeWords, overLimitWords, ownerYes, passedOverWords, ranWords, readAsWords, READINGS, sandboxTail, sceneOf, secondVisitWords, sentWords, setLimitWords, shortHash, shownName, slowSiteWords, slowWords, startsNext, stepName, takeLateWords, takenWords, TENANT_CARD, tenantWords, textTells, throughWords, tookWords, turnedWords, violationTitle, visitWhen, waitingWords, whose, whyThisOne, withoutSteps, wordMatchWords, yesesOn, yesNames } from "./board-words.js";
 import { bookedVisits, KeptBoard } from "./kept-board.js";
 import { missedDateCost, placeOf } from "./nyc-copy.js";
 import { priceLists, repair, requests } from "./page.js";
@@ -13,7 +13,7 @@ import { plain } from "./plain.js";
 import { Press } from "./press.js";
 import { fullRefusal, keepRefusals, OUT_OF_TIME, readRefusal, SITE_NOTICE_MODEL } from "./provider-refusal.js";
 import { BOOKED_STAYS, LIMIT_FIRST, MAX_REQUEST, NOT_A_LIMIT, NOT_CONFIRMED } from "./repair.js";
-import { SITE_MODEL, SITE_NAME } from "./site-config.js";
+import { DEMO_TAG, SITE_MODEL, SITE_NAME } from "./site-config.js";
 import { trustedHtml } from "./trusted-html.js";
 import { day, inWords, time, timeRange } from "./when.js";
 import { matchWords } from "./word-match.js";
@@ -139,6 +139,8 @@ const partnerAt = (address) => {
 const sampleTag = (role) => Object.assign(node("span", "party-tag", "sample"), {
   title: role === "tenant" ? `A sample page in ${SITE_NAME}'s partner sandbox, not a real household`
     : `A sample site in ${SITE_NAME}'s partner sandbox, not a real company` });
+// And next to that of a real company whose booking here is a demo (demoBooking in its party.json).
+const demoTag = () => Object.assign(node("span", "party-tag demo-tag", DEMO_TAG), { title: `A real company. ${SITE_NAME} runs this page for it, and a booking is not sent to it` });
 // After a step the chat says one line of the page's, picked by who was asked and whose answers reached
 // it (replyLine): the model's own words, when it was asked for them and they differ, stay folded in the
 // same bubble.
@@ -213,23 +215,30 @@ function cardIntoSight(card) {
 }
 // The card that a press of a step brings opens over the step's button, and its own buttons would stand right where the pointer
 // or the finger is: a second press there would answer for the visitor, and Decline for the tenant. So they are moved off that
-// place, at, with the line over them that unfolds the message: the page scrolls by as little as it takes; where it cannot, the
-// card stands lower.
+// place, at, with the line over them that unfolds the message: up or down, to where all of the card is in sight under the bar, by as
+// little as it takes. The page scrolls for it; where it cannot be scrolled back that far, the card alone stands lower.
 // A phone gives a touch beside a button to that button: up to 15 px away in Safari, 12 px in Chrome.
 const CLEAR_PX = 24;
 function moveOff(card, at) {
-  const boxes = [...card.querySelectorAll("button, summary")].map((el) => el.getBoundingClientRect());
+  const title = $(".consent-title", card);
+  const slide = new DOMMatrixReadOnly(getComputedStyle(title).transform).m42; // what is on the card slides in by a little (desk.css)
+  const boxes = [...card.querySelectorAll("button, summary")].map((el) => el.getBoundingClientRect()).map(({ left, right, top, bottom }) => ({ left, right, top: top - slide, bottom: bottom - slide }));
   if (!boxes.some((box) => at.x > box.left - CLEAR_PX && at.x < box.right + CLEAR_PX && at.y > box.top - CLEAR_PX && at.y < box.bottom + CLEAR_PX)) return;
   const [top, bottom] = [Math.min(...boxes.map((box) => box.top)), Math.max(...boxes.map((box) => box.bottom))];
   const [up, down] = [Math.ceil(bottom + CLEAR_PX - at.y), Math.ceil(at.y + CLEAR_PX - top)];
   const { scrollHeight, clientHeight } = document.documentElement;
-  // Its buttons stay in the window; better, all of it does.
-  const whole = card.getBoundingClientRect();
-  const inWindow = (box, by) => box.top - by >= 0 && box.bottom - by <= clientHeight;
-  const rank = (by) => (inWindow(whole, by) ? 0 : clientHeight) + Math.abs(by);
-  const [by] = [up, -down].filter((px) => scrollY + px >= 0 && scrollY + px <= scrollHeight - clientHeight && inWindow({ top, bottom }, px)).sort((a, b) => rank(a) - rank(b));
-  if (by) scrollBy({ top: by, behavior: "instant" });
-  else card.style.marginTop = `${parseFloat(getComputedStyle(card).marginTop) + down}px`;
+  const alone = (by) => scrollY + by < 0;
+  // On a phone the first row of the bar goes with the page.
+  const bar = $("#run-bar");
+  const [high, low] = [bar.getBoundingClientRect().height, parseFloat(getComputedStyle(bar).top) || 0];
+  const inSight = (box, by) => box.top - by >= high + Math.max(-scrollY - (alone(by) ? 0 : by), low) && box.bottom - by <= clientHeight;
+  // Best all of it, else from the question to the last button; the buttons without the question only of a card that is higher than the window.
+  const asks = { top: title.getBoundingClientRect().top - slide, bottom };
+  const parts = [card.getBoundingClientRect(), asks, ...(bottom - asks.top > clientHeight - high - low ? [{ top, bottom }] : [])];
+  const rank = (by) => (parts.findIndex((box) => inSight(box, by)) + 1) || Infinity;
+  const [by] = [-down, up].filter((px) => px < 0 || (scrollY + px <= scrollHeight - clientHeight && rank(px) < Infinity)).sort((a, b) => (rank(a) === rank(b) ? Math.abs(a) - Math.abs(b) : rank(a) - rank(b)));
+  if (alone(by)) card.style.marginTop = `${parseFloat(getComputedStyle(card).marginTop) + down}px`;
+  else scrollBy({ top: by, behavior: "instant" });
 }
 const tell = (name, detail) => document.dispatchEvent(new CustomEvent(name, { detail }));
 // Whether a card is in the place of the decision on the working screen, and not in its partner's row (Board.cardSlot).
@@ -353,6 +362,7 @@ export const Board = {
   defaultConsent: null,
   turn: new Map(),          // partner id -> the card's answer in the current visitor message
   turnStep: null,           // the step the current message runs, when a step button sent it
+  endedStep: null,          // the step of the message that has ended last (turnEnded); null for one of the open chat
   again: false,             // the current step's message is the page's own second one, after one that asked no site
   stepTexts: new Set(),     // the text of every step's message the board has sent
   ownTools: 0,              // the tool results this site's own assistant got in the current message
@@ -529,7 +539,7 @@ export const Board = {
       limit, fits: repair.contractors.filter((p) => repair.usableWindows(p.id).length).length,
       raiseTo: (repair.outcome?.agreed === false && !this.running && helpfulLimits(repair.outcome, repair)[0]) || null,
       picked: visit ? this.pickedState(visit) : null, moved: visit && this.moved(),
-      booked: booking ? { party: booking.party, code: booking.reference, signed: Boolean(booking.signed), sample: isSample(repair.nameOf(booking.party)), sampleDoor: repair.doorNeeded && isSample(repair.tenant.name) } : null,
+      booked: booking ? { party: booking.party, code: booking.reference, signed: Boolean(booking.signed), sample: isSample(repair.nameOf(booking.party)), demo: repair.partners.some((p) => p.id === booking.party && p.demoBooking), sampleDoor: repair.doorNeeded && isSample(repair.tenant.name) } : null,
       trouble: this.trouble && this.trouble.kind !== "silent" ? this.trouble.code ?? this.trouble.kind : "",
       unsigned: live && this.canCheck === false,
       model: { state: Access.state, why: Access.reason, limit: Access.limit, label: Access.trial ? SITE_MODEL?.label ?? "" : "" },
@@ -549,11 +559,19 @@ export const Board = {
       read: compareWords(subject.order, { name: visit.contractor, trade: repair.offers.get(party)?.trade }, this.lists.get(party))[1] };
   },
 
-  // How many contractors have answered, and with what (answeredWords).
+  // How many contractors have answered, and with what, and who has given no price (answeredWords).
   answersLine() {
     const { contractors, offers, rejected } = repair;
     const answered = contractors.filter((p) => offers.has(p.id) || rejected.has(p.id));
-    return answeredWords(answered.length, answered.filter((p) => repair.usableWindows(p.id).length).map((p) => offers.get(p.id).usd), this.declinedBy().length);
+    return answeredWords(answered.length, answered.filter((p) => repair.usableWindows(p.id).length).map((p) => offers.get(p.id).usd), this.declinedBy().length, noPriceFrom(repair).map((p) => shownName(p.name)));
+  },
+
+  // Whether nothing more is waited for of this contractor, and the board has no price of it: step 1 has ended, and it was silent or has
+  // answered with something else, or others have answered and the page knows no more of it, as when it was loaded again.
+  noPrice(p) {
+    const { asking } = this;
+    if (this.unopened || (asking?.plan === repair.plans && asking.step === 1 && asking.left.size) || !noPriceFrom(repair).includes(p)) return false;
+    return Boolean(this.answersLine()) || this.silent.has(p.id) || NO_OFFER_LINE.test(this.notes.get(p.id) ?? "");
   },
 
   // The contractors whose sites do not do this kind of work.
@@ -688,6 +706,7 @@ export const Board = {
       return register(scope, asksDoor ? { ...definition, timeoutMs: LONGEST_ACTION_MS } : definition, async (args, context) => {
         const picked = definition.name === "book_visit" && repair.isPickedVisit(partner.id, args);
         if (definition.effect !== "read" && !picked) return { ok: false, reason: NO_WINDOW };
+        if (picked && repair.tooLate()) return { ok: false, reason: repair.tooLate() };
         const returned = this.returned;
         const own = picked ? repair.bookingArgs(args)
           : partner.id !== repair.tenant.id ? repair.offerArgs(args, { step: this.turnStep, takesOrder: Object.hasOwn(definition.inputSchema?.properties ?? {}, "order") })
@@ -886,7 +905,8 @@ export const Board = {
   // step, the request has its card. A second press of a step that is on its way, or that waits for the running message, is the same one.
   allowBooking() {
     const { bookOffer: offer, asking } = this;
-    const onItsWay = this.pressed?.step === 3 || (this.turnStep === 3 && !asking?.ids.some((id) => this.stepFailed(3, id)));
+    // So is one in the moment in which the step's message has ended and what its window gave is not on the board yet: a booking may be in it.
+    const onItsWay = this.pressed?.step === 3 || (this.turnStep === 3 && !asking?.ids.some((id) => this.stepFailed(3, id))) || (this.endedStep === 3 && this.liveWork.has(this.ending));
     // Nor when the step cannot be sent now (sendStep), as on a page left open past the offer's last day: the board says why, and no window is to come and go.
     // With another limit typed right before the press the receipt is still worked out: whether the request is the same then is seen when it goes.
     const over = repair.receipt && !repair.stepMessage(3).ok;
@@ -970,7 +990,7 @@ export const Board = {
       document.body.dataset.card = CARD_OF[2];
       const slot = this.cardSlot(id);
       slot.innerHTML = trustedHtml(`<div class="window-card" data-door role="group" aria-label="${esc(words.title)}" data-asks="${esc(id)}">`
-        + `<p class="consent-title" tabindex="-1">${esc(words.title)}</p>${words.lines.map((text) => `<p class="consent-gets">${esc(text)}</p>`).join("")}<p class="card-blocked" role="alert">${blocked ? esc(words.blocked) : ""}</p>`
+        + `<p class="consent-title" tabindex="-1">${esc(words.title)}</p>${[words.who, ...words.lines].map((text) => `<p class="consent-gets">${esc(text)}</p>`).join("")}<p class="card-blocked" role="alert">${blocked ? esc(words.blocked) : ""}</p>`
         + `<button type="button" data-open-door data-main>${esc(words.open)}</button><button type="button" data-sample-hours>${esc(words.sample)}</button></div>`);
       const card = $(".window-card", slot);
       const done = (now) => Press.after("window-done", () => {
@@ -1400,7 +1420,7 @@ export const Board = {
   // A step begins to ask these partners: until each has answered or been declined, the board says how many answers are
   // still to come, and not that nothing fits.
   askedFrom(step, ids) {
-    this.asking = { step, plan: repair.plans, ids, all: ids.length, left: new Set(ids), sent: new Set() };
+    this.asking = { step, plan: repair.plans, ids, all: ids.length, left: new Set(ids), sent: new Set(), oneByOne: false, noToAll: new Set() };
   },
 
   // A step pressed while a message runs: an answer is on the board, and the next step can be pressed, before the message has
@@ -1783,6 +1803,7 @@ export const Board = {
     const noSite = !this.example?.on && noSiteAsked({ step, moved: this.turnPlan !== repair.plans, cards: this.turn.size, heard: this.heard.size,
       returned: this.returned.size, tools: this.ownTools, answers: this.ownAnswers, trouble: this.trouble, notice: this.ownNotice, hold: this.holdLeft() });
     const second = this.again;
+    this.endedStep = step;
     this.turnStep = null;
     this.named = null;
     this.asking = null;
@@ -2133,9 +2154,10 @@ export const Board = {
   // press the step again.
   // Outside a step, in the open chat, every request gets a card with its whole text, Allow and
   // Decline; one too long for the card, or with something in it that the card cannot show, is not sent.
-  // Allow all 3, on a card of step 1, is for that step's own request in the running plan, to the contractors that the visitor has
-  // not answered for in it yet (Allow both, once there are two of three) and to nobody else: step 2 asks every time, step 3 has a
-  // press of its own, and step 1 of the next plan asks again. The page keeps it, and the
+  // The first card of step 1 is about all the contractors that the step asks, by their names: they all get the same request. Allow all 3
+  // is for that step's own request in the running plan, to those contractors (Allow both, when the step asks two) and to nobody else: step 2
+  // asks every time, step 3 has a press of its own, and step 1 of the next plan asks again. Decline is a no to all of them, and One by one
+  // brings a card for each in the place of this one. The page keeps the yes, and the
   // runtime only ever gets allow or decline: once the runtime has "always" for a host it no longer asks
   // the page, and a later message could then reach a partner with no check at all.
   // Its card also says when the text tells the owner's limit, the address or the apartment, or can book the picked
@@ -2178,7 +2200,8 @@ export const Board = {
       throw new Error("The card has to show the whole request, so it may have no invisible character, no line break and only single spaces between words: nothing was sent.");
     }
     if (earlier) {
-      this.notes.set(partner.id, SKIPPED);
+      // The no to the card about all of them is the answer here, too, and has been said in its row.
+      if (!this.asking?.noToAll.delete(partner.id)) this.notes.set(partner.id, SKIPPED);
       this.render();
       return earlier === "decline" ? "decline" : "allow";
     }
@@ -2199,7 +2222,8 @@ export const Board = {
     // The contractors of this step that have no answer of the visitor's yet: with one left there is no "all".
     const rest = offers ? (this.asking?.ids ?? repair.contractors.map((p) => p.id)).filter((id) => !this.turn.has(id)) : [];
     const every = rest.length === repair.contractors.length;
-    const at = step ? this.pressedAt : null;
+    let group = rest.length > 1 && !this.asking?.oneByOne;
+    let at = step ? this.pressedAt : null;
     if (step) this.pressedAt = null;
     // What the row says of an earlier request does not stand over the card for this one.
     if (!remembered) {
@@ -2209,27 +2233,31 @@ export const Board = {
       this.render();
     }
     let card = null;
-    const decision = remembered ? "allow" : await new Promise((resolve) => {
+    const ask = () => new Promise((resolve) => {
       if (beforePlan) this.showAssistant();
       else document.body.dataset.card = CARD_OF[step] ?? "chat";
       const place = beforePlan ? slot : this.cardSlot(partner.id);
-      const all = rest.length > 1;
+      const all = group && askAllWords(rest.length);
+      // Whose sites get the request: of a card about several each by its name, right under the question.
+      const whom = all && `<ul class="consent-whom">${rest.map((id) => repair.partners.find((p) => p.id === id)).map((p) => `<li><b>${esc(shownName(p.name))}</b> <span>${esc(new URL(p.url).host)}</span></li>`).join("")}</ul>`;
+      const heading = all || title;
       place.innerHTML = trustedHtml(`
-        <div class="consent" role="group" aria-label="${esc(title)}" data-asks="${esc(partner.id)}" data-words="${words ? "summary" : "exact"}">
-          <p class="consent-title" tabindex="-1">${esc(title).replace(esc(name), `<b>${esc(name)}</b>`)}</p>
-          ${words ? `${words.gets.map((line) => `<p class="consent-gets">${esc(line).replace(/^(?:Gets|Does not get):/, "<b>$&</b>")}</p>`).join("")}${host}<details class="consent-exact"><summary>Exact message</summary>${whole}</details>`
+        <div class="consent" role="group" aria-label="${esc(heading)}" data-asks="${esc(partner.id)}" data-words="${words ? "summary" : "exact"}"${all ? " data-group" : ""}>
+          <p class="consent-title" tabindex="-1">${esc(heading).replace(esc(name), `<b>${esc(name)}</b>`)}</p>${whom || ""}
+          ${words ? `${words.gets.map((line) => `<p class="consent-gets">${esc(line).replace(/^(?:Gets|Not sent):/, "<b>$&</b>")}</p>`).join("")}${all ? "" : host}<details class="consent-exact"><summary>Exact message</summary>${whole}</details>`
             : `<p class="consent-gets">${esc(Called(partner))} gets exactly this text:</p>${whole}${host}${textTells(text, repair, partner.id).map((line) => `<p class="consent-tells">${esc(line)}</p>`).join("")}`}
           ${live ? "" : `<p class="consent-recording">${NOTHING_SENT}</p>`}
-          ${all ? `<button type="button" data-d="all" data-main title="This step's request goes to ${every ? `all ${rest.length} contractors` : `the ${rest.length} contractors you have not answered for`}. The tenant's page always has a card of its own. A booking goes only when you press Book this visit.">Allow ${every || rest.length > 2 ? `all ${rest.length}` : "both"}</button>` : ""}
-          <button type="button" data-d="allow"${all ? "" : " data-main"}>Allow</button>
+          ${all ? `<button type="button" data-d="all" data-main title="This step's request goes to ${every ? `all ${rest.length} contractors` : `the ${rest.length} contractors you have not answered for`}. The tenant's page always has a card of its own. A booking goes only when you press Book this visit.">Allow ${every || rest.length > 2 ? `all ${rest.length}` : "both"}</button>
+          <button type="button" data-d="each">One by one</button>` : '<button type="button" data-d="allow" data-main>Allow</button>'}
           <button type="button" data-d="decline">Decline</button>
         </div>`);
       card = $(".consent", place);
       $(".consent-request", card).textContent = `“${text}”`;
       const cancel = () => resolve("decline");
       exampleSignal?.addEventListener("abort", cancel, { once: true });
-      card.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+      card.querySelectorAll("button").forEach((b) => b.addEventListener("click", (ev) => {
         exampleSignal?.removeEventListener("abort", cancel);
+        at = ev.detail ? { x: ev.clientX, y: ev.clientY } : null; // for the card that One by one brings in the place of this one
         if (live && step === 2 && words && b.dataset.d === "allow") this.openTenant();
         if (live && step === 3 && words && b.dataset.d === "allow") this.openContractor(partner.id);
         resolve(b.dataset.d);
@@ -2247,19 +2275,30 @@ export const Board = {
         setTimeout(() => { if (card.isConnected) yes.click(); }, AUTO_MS);
       }
     });
+    let decision = remembered ? "allow" : await ask();
+    if (decision === "each") {
+      group = false;
+      if (this.asking) this.asking.oneByOne = true;
+      if (Press.pointer !== null) await Press.over();
+      decision = exampleSignal?.aborted ? "decline" : await ask();
+    }
     if (exampleSignal?.aborted) return "decline";
     card?.parentElement?.replaceChildren();
     if (decision === "all" && live) this.allowAll = { plan, ids: rest };
     if (decision !== "decline" && live) this.allowed = true;
-    this.turn.set(partner.id, decision === "decline" ? "decline" : "allow");
-    repair.noteAsked(partner.id, decision === "decline" ? "declined" : "allowed");
-    this.notes.delete(partner.id);
-    if (step === 1) this.questions.delete(partner.id);
-    this.silent.delete(partner.id);
-    if (decision === "decline") {
-      this.notes.set(partner.id, DECLINED);
-      this.asking?.left.delete(partner.id);
-    } else {
+    // A no to the card about several contractors is a no for each: none of the others gets a card, whether the assistant still asks for it or not.
+    for (const id of decision === "decline" && group ? rest : [partner.id]) {
+      this.turn.set(id, decision === "decline" ? "decline" : "allow");
+      repair.noteAsked(id, decision === "decline" ? "declined" : "allowed");
+      this.notes.delete(id);
+      if (step === 1) this.questions.delete(id);
+      this.silent.delete(id);
+      if (decision !== "decline") continue;
+      this.notes.set(id, DECLINED);
+      this.asking?.left.delete(id);
+      if (id !== partner.id) this.asking?.noToAll.add(id);
+    }
+    if (decision !== "decline") {
       if (live && step) {
         this.written.set(partner.id, text);
         if (text === asked) this.reworded.delete(partner.id);
@@ -2317,8 +2356,8 @@ export const Board = {
     }
     const { plans } = repair;
     await this.settled();
-    // Not for another repair, such as the visitor's own once the example run is left.
-    if (plans === repair.plans) this.sendStep(step);
+    // Not for another repair, such as the visitor's own once the example run is left; and not once the visit is booked, as it may be by now.
+    if (plans === repair.plans && !repair.booking) this.sendStep(step);
     this.endBooking();
   },
 
@@ -2389,6 +2428,7 @@ export const Board = {
     $("#contractor-cards").innerHTML = trustedHtml(repair.contractors.map((p, i) => card(p, TINTS[i % TINTS.length])).join(""));
     $("#tenant-card").innerHTML = trustedHtml(card(repair.tenant));
     for (const p of repair.contractors) if (isSample(p.name)) $(`#board [data-party="${p.id}"] .party-name`).append(sampleTag(p.role));
+    for (const p of repair.contractors) if (p.demoBooking) $(`#board [data-party="${p.id}"] .party-name`).append(demoTag());
     $("#board").prepend(Object.assign(node("p", "", ""), { id: "live-note", hidden: true }));
     // Under Book this visit, wherever that button stands (drawNow).
     const book = $('#board [data-step="3"]');
@@ -2410,7 +2450,7 @@ export const Board = {
     const exact = node("details", "gets-exact", "");
     exact.append(node("summary", "", "Exact message"), node("p", "", `“${text}”`));
     draw(el, ...words.gets.map((words) => {
-      const [, what, rest] = /^((?:Gets|Does not get):)?(.*)$/.exec(words);
+      const [, what, rest] = /^((?:Gets|Not sent):)?(.*)$/.exec(words);
       const p = node("span", "gets-line", "");
       p.append(...(what ? [node("b", "", what)] : []), rest);
       return p;
@@ -2460,7 +2500,11 @@ export const Board = {
     if (act !== 3) this.booksAt = false;
     else if (!this.booksAt) {
       this.booksAt = true;
-      requestAnimationFrame(() => this.clearBook());
+      requestAnimationFrame(() => {
+        // What the tenant has said has stood in this place before the visit: nothing else scrolls for the button, which on a low phone ends under the edge.
+        if (dataset.plan === "on") for (const el of [$("#book-gets"), $('#now [data-step="3"]')]) el?.scrollIntoView({ block: "nearest" });
+        this.clearBook();
+      });
     }
   },
 
@@ -2523,7 +2567,8 @@ export const Board = {
   noteBookings() {
     const { booking, violation } = repair;
     const visits = [...bookedVisits(), ...(booking ? [{ violation: violation.id, reference: booking.reference, party: booking.party }] : [])];
-    const fresh = visits.map(({ violation: id, reference, party }) => [id, `Visit booked${isSample(repair.partners.find((p) => p.id === party)?.name) ? " (sample)" : ""} · ${reference}`])
+    const kind = (partner) => (isSample(partner?.name) ? " (sample)" : partner?.demoBooking ? " (demo)" : "");
+    const fresh = visits.map(({ violation: id, reference, party }) => [id, `Visit booked${kind(repair.partners.find((p) => p.id === party))} · ${reference}`])
       .filter(([id, text]) => this.bookings.get(id) !== text);
     for (const [id, text] of fresh) this.bookings.set(id, text);
     if (fresh.length) document.dispatchEvent(new Event("visit-booked"));
@@ -2596,7 +2641,7 @@ export const Board = {
     const door = p.role === "tenant";
     if (folded) {
       // Of a violation of the whole building the tenant's page is not asked: there are no answers to call samples.
-      draw(button, node("b", "", door ? "Tenant's door" : shownName(p.name)), ...(isSample(p.name) && !(door && !repair.doorNeeded) ? [" ", Object.assign(sampleTag(p.role), { textContent: door ? doorTag(this.doorBy) : "sample" })] : []),
+      draw(button, node("b", "", door ? "Tenant's door" : shownName(p.name)), ...(isSample(p.name) && !(door && !repair.doorNeeded) ? [" ", Object.assign(sampleTag(p.role), { textContent: door ? doorTag(this.doorBy) : "sample" })] : p.demoBooking ? [" ", demoTag()] : []),
         "\u00a0· ", node("span", "party-words", foldedWords(repair, p.id, folded)));
     }
     button.hidden = !folded;
@@ -2734,7 +2779,7 @@ export const Board = {
       const usable = repair.usableWindows(p.id);
       const status = o ? (v.visit?.offerId === o.offerId && !repair.past(o) ? { state: "yes", text: "Picked" } : usable.length ? { state: "answer", text: "Offer received" } : { state: "no", text: "Not usable" })
         : problems.length ? { state: "no", text: problems[0].kind === "declined" ? "Declined" : "Offer refused" } : this.questions.has(p.id) ? { state: "waiting", text: "Asked a question" }
-          : repair.asked.get(p.id) === "declined" ? { state: "no", text: YOU_DECLINED } : { state: "waiting", text: waiting };
+          : repair.asked.get(p.id) === "declined" ? { state: "no", text: YOU_DECLINED } : this.noPrice(p) ? { state: "no", text: NO_PRICE } : { state: "waiting", text: waiting };
       draw($(".party-status", card), status.text);
       card.dataset.state = status.state;
       // The offer: its price first, the line of the contractor's price list that its assistant read the city's order as, how long
@@ -2757,7 +2802,7 @@ export const Board = {
       const licence = o && usable.length ? node("span", "licence", licenseLine(o.credential, { today, signed: Boolean(o.signed) && !repair.signaturesUnchecked })) : null;
       const over = problems.some((problem) => problem.kind === "price");
       card.dataset.fit = !o || !allIn ? "" : usable.length ? "fits" : over ? "over" : "";
-      if (scene && o) draw(offer, price, !usable.length && problems.some((problem) => problem.kind !== "price") ? node("span", "verdict", why) : card.dataset.fit ? node("span", "verdict", usable.length ? FITS : OVER) : null, licence, alsoFits.get(p.id));
+      if (scene && o) draw(offer, price, !usable.length && problems.some((problem) => problem.kind !== "price") ? node("span", "verdict", why) : card.dataset.fit ? node("span", "verdict", usable.length ? FITS : overLimitWords(requests.some((q) => q.party === p.id && !q.step))) : null, licence, alsoFits.get(p.id));
       else if (scene && problems[0]?.kind === "declined") draw(offer, node("span", "verdict", NO_LINE), says && node("span", "list-says", says));
       else if (o && !usable.length) draw(offer, price, node("span", "detail read-as", readAs), node("span", "verdict", why));
       else if (o) draw(offer, price, node("span", "detail read-as", `${readAs} · ${lengthWords(o)}`), o.windows.every((w) => v.tenantAnswers && w in v.tenantAnswers) ? null : windows, licence);
@@ -2813,6 +2858,7 @@ export const Board = {
     draw($("#read-sites"), ...readers);
     draw($("#read-count"), Object.assign(node("a", "", READINGS), { href: "about.html#how-well" }));
     $("#read-count").hidden = !otherwise.length;
+    $("#how-sure").hidden = fold.hidden || !v.visit; // next to the answer that is to be booked; before that it is in the fold alone
     const wmOrder = $("#wm-order");
     wmOrder.hidden = !oneOrder || !otherwise.length;
     draw(wmOrder, otherwise.length ? disagreeWords(otherwise.length, repair.offers.size + declined.length) : "");
@@ -2968,14 +3014,15 @@ export const Board = {
           [...check, ...around, ...(tooLate ? [] : after)].map((p) => p.outerHTML).join("")}`) }), receipt());
     } else if (left) draw(result);
     else {
-      const silent = repair.contractors.filter((p) => this.silent.has(p.id) && !repair.offers.has(p.id) && !repair.rejected.has(p.id)).map((p) => shownName(p.name));
+      const [silent, unpriced] = [(id) => this.silent.has(id), (id) => this.questions.has(id) || NO_OFFER_LINE.test(this.notes.get(id) ?? "")]
+        .map((is) => repair.contractors.filter((p) => is(p.id) && !repair.offers.has(p.id) && !repair.rejected.has(p.id)).map((p) => shownName(p.name)));
       const late = v.outcome && repair.outcome.late;
       const limits = (v.outcome ? helpfulLimits(repair.outcome, repair) : notAsked ? [this.example.record.ownerLimitUsd] : []).map((usd) => choice("limit", setLimitWords(usd), { offer: String(usd) }));
       // All of them declined. The button is main.js's, which takes the job from the building's list: with another one's on the page
       // it does not show (styles.css).
       const copyJob = v.outcome && declined.length === repair.contractors.length ? Object.assign(node("button", "choice", COPY_JOB), { type: "button" }) : null;
       if (copyJob) copyJob.dataset.job = repair.violation.id;
-      draw(result, v.outcome ? outcomeWords(repair.outcome, repair, silent) : askAgain || (this.unopened ? "" : inWords(cannotStart, { today })),
+      draw(result, v.outcome ? outcomeWords(repair.outcome, repair, silent, unpriced) : askAgain || (this.unopened ? "" : inWords(cannotStart, { today })),
         ...(late || limits.length ? [line("choices", ...limits, ...(late ? [choice("late", takeLateWords(late))] : []))] : []),
         ...(copyJob ? [line("choices", copyJob)] : []),
         ...(late ? [linked("late-cost", missedDateCost(repair.violation))] : []),
@@ -2996,8 +3043,9 @@ if (typeof document !== "undefined") {
   document.addEventListener("click", (ev) => {
     const step = ev.target.closest?.("[data-step]");
     if (step) {
-      // A press of a key, and of a screen reader, has no place.
-      Board.pressedAt = ev.detail ? { x: ev.clientX, y: ev.clientY } : null;
+      // A press of a key, and of a screen reader, has no place. Where the page presses the step by itself (js/guide.js), the finger is still where the
+      // visitor's own last press was: Allow all 3, and the tenant's card comes next.
+      Board.pressedAt = ev.detail ? { x: ev.clientX, y: ev.clientY } : ev.isTrusted ? null : Press.at;
       if (step.dataset.step === "3" && ev.isTrusted) Board.allowBooking();
       Board.press(Number(step.dataset.step));
     }
@@ -3042,6 +3090,20 @@ if (typeof document !== "undefined") {
   // own turn: the card changes the size of that place.
   document.addEventListener("focusin", (ev) => { Board.focused = ev.target; });
   if ($("#dock")) new ResizeObserver(() => setTimeout(() => Board.moveCard())).observe($("#dock"));
+  // What waits to be pressed, a card or the button of the next step, stays in sight in a window that gets narrower or wider, as on a phone that is
+  // turned: the board has another place in the page then. Whether it was in sight before is known from the last scroll or drawing.
+  const waiting = () => $("#board :is(.consent, .window-card)") ?? Board.toPress();
+  const isSeen = (el) => { const { top, bottom, height } = el?.getBoundingClientRect() ?? {}; return height > 0 && top >= 0 && bottom <= innerHeight; };
+  let [width, wasSeen] = [innerWidth, false];
+  const look = () => { wasSeen = innerWidth === width && isSeen(waiting()); };
+  addEventListener("scroll", look, { passive: true });
+  document.addEventListener("board-drawn", () => requestAnimationFrame(look));
+  addEventListener("resize", () => {
+    if (innerWidth === width) return;
+    width = innerWidth;
+    // The card goes to its place in the new width after this (moveCard).
+    if (wasSeen) setTimeout(() => { for (const el of [$("#now"), $("#book-gets"), waiting()]) el?.scrollIntoView({ block: "nearest" }); }, 60);
+  });
   new MutationObserver(() => Board.place()).observe(document.body, { attributes: true, attributeFilter: ["data-plan"] });
   new MutationObserver(() => Board.runChanged()).observe(document.body, { attributes: true, attributeFilter: ["data-run"] });
   // Before the panel is opened and brought into sight (face.js, main.js).

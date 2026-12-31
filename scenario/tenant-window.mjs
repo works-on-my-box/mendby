@@ -22,9 +22,10 @@ export function exampleRows(note) {
   return [{ quote: shut, days: named, when: "any", open: false }, { quote: open, days: Object.keys(DAYS).filter((day) => !named.includes(day)), when: "any", open: true }];
 }
 
-// The note that is in the window is read and confirmed. -> { note, lang, rows }, what data/example-run.json keeps of it as door. One that the
+// The note that is in the window is read and confirmed, with the longest visit it is for, hours: no length is chosen there before it is pressed.
+// -> { note, lang, rows }, what data/example-run.json keeps of it as door. One that the
 // model makes nothing of gives way there to the page's own first note: what is confirmed is the one that has been read.
-export async function noteIn(popup) {
+export async function noteIn(popup, hours = 4) {
   const field = popup.locator(".note-window textarea");
   await field.waitFor();
   const lang = await field.getAttribute("lang");
@@ -33,6 +34,7 @@ export async function noteIn(popup) {
   await popup.getByRole("button", { name: "Read my note", exact: true }).click();
   await popup.locator(".door-note li").first().waitFor();
   const [note, { rows }] = [await popup.locator(".door-note .sheet").textContent(), (await Promise.all(answers)).at(-1)];
+  await popup.getByRole("button", { name: `Up to ${hours} hour${hours === 1 ? "" : "s"}`, exact: true }).click();
   await popup.getByRole("button", { name: "That's right", exact: true }).click();
   return { note, lang, rows: rows.map(({ days, when, open, at }) => ({ days, when, open, at })) };
 }

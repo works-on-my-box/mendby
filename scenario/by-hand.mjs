@@ -5,6 +5,8 @@ import { pressPlan } from "./press-plan.mjs";
 // In the row of its partner, or in the place of the decision on the working screen; data-asks: whose card it is.
 const CARD = "#board .consent, #board .window-card";
 export const plain = (text) => String(text ?? "").replaceAll("\u00a0", " ").replace(/\s+/g, " ").trim();
+// The limit that is typed for the visitor at the beginning of a live run of the example's order (LIVE_LIMIT_USD in main.js).
+export const LIVE_USD = 270;
 // Until nothing runs on the board, live or in the example, and nothing starts by itself; and what the tenant has said in the window of a
 // recording, which stands on the door for a moment (Board.told), has given way to the visit. Not page.waitForFunction: it takes the promise
 // of an async function for a yes and waits for nothing.
@@ -16,9 +18,19 @@ export async function idle(page, { timeout = 45_000 } = {}) {
     await page.waitForTimeout(100);
   }
 }
+// The first card of step 1 is about all the contractors that it asks. For an answer to one of them alone the visitor presses One by one there, and
+// a card for each comes, one after another. Returns whether there was such a card. wait: for the first card; else the one that is there now.
+export async function oneByOne(page, { wait = true } = {}) {
+  if (wait) await page.locator(CARD).first().waitFor({ timeout: 20_000 });
+  const each = page.locator('#board .consent[data-group] [data-d="each"]');
+  if (!await each.count()) return false;
+  await each.click();
+  return true;
+}
 // Every offer is over the owner's limit, as at the start of the example run: the board has said which limit helps, and its
-// button gives that one. Then the tenant's door can be asked about.
+// button gives that one. Then the tenant's door can be asked about. A live run begins with a limit that two offers fit: nothing to raise.
 export async function raiseLimit(page) {
+  if (await page.evaluate(() => document.body.dataset.run === "live" || !document.querySelector('#board [data-step="2"]').disabled)) return;
   await page.locator("#board .choice", { hasText: "Set limit to $" }).first().click();
   await page.waitForFunction(() => !document.querySelector('#board [data-step="2"]').disabled, null, { timeout: 15_000 });
 }
@@ -93,7 +105,7 @@ export function byHand({ MAIN, MODEL, router, browser, watchPolicy }) {
   };
 
   // A step from its press to its end, live or in the example, each card answered as it comes; how it stood on the screen is kept.
-  // how: "enter" presses Enter in the limit's field; onCard(seen): before the answer.
+  // how: "enter" presses Enter in the limit's field; onCard(seen): before the answer. Any answer but "all" is to one contractor: One by one.
   async function step(page, n, { how = "click", onCard = null, answer = "allow" } = {}) {
     await page.evaluate(() => { window.inChat = []; });
     // In the example run the page presses steps 1 and 2 itself (js/guide.js), and their buttons are not there.
@@ -108,6 +120,7 @@ export function byHand({ MAIN, MODEL, router, browser, watchPolicy }) {
     while (Date.now() < from + 45_000) {
       const card = page.locator(CARD).first();
       if (await card.count()) {
+        if (answer !== "all" && await oneByOne(page, { wait: false })) continue;
         await page.waitForTimeout(120);
         const seen = await card.evaluate((el) => {
           const box = (x) => { const { top, bottom } = x.getBoundingClientRect(); return { top: Math.round(top), bottom: Math.round(bottom) }; };

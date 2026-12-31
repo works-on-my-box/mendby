@@ -49,6 +49,10 @@ describe("what it waits for", () => {
       ["the model busy, before an answer", { trouble: "busy" }], ["the model out", { model: { state: "needed" } }], ["the tenant's page said no", { ...nofit, answers: ["no"] }],
       ["the recorded run did not ask for this limit", { ...fits, live: false, blocked: true }],
     ]) assert.equal(leadsOn(state(s)), false, what);
+    // Step 2 is pressed by the page once in a run. The contractors asked again after it: the button of step 2 is the visitor's then.
+    assert.equal(leadsOn(state(fits), { pressed: new Set([1]) }), true);
+    assert.equal(leadsOn(state(fits), { pressed: new Set([1, 2]) }), false);
+    assert.equal(leadsOn(state({ ...fits, ...asking(2, ["tenant-door"]) }), { pressed: new Set([1, 2]) }), true, "while it is asked");
   });
 });
 
@@ -161,7 +165,7 @@ describe("what has left this page", () => {
     limit(160, 185);
     limit(150, 185, false);
     // The contractor's window was never opened: what the card said would go did not.
-    Journal.sent({ id: "r3", party: "tamarack", host: "sample-tamarack.pages.dev", step: 3, says: "your address, apartment 21F", live: true }, { plan: 1 });
+    Journal.sent({ id: "r3", party: "tamarack", host: "sample-tamarack.pages.dev", step: 3, says: "your address, the apartment (number hidden)", live: true }, { plan: 1 });
     Journal.back({ id: "r3", kind: "failed", why: "Not booked", opened: false, says: "the visit time, the offer's number, the receipt's hash" });
     limit(185, 200);
     limit(200, 185);

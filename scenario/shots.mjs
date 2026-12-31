@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { startSite } from "../parties/serve.mjs";
 import { buildSite } from "../site/build.mjs";
 import { addDays, NycCopy, pickExamples } from "../site/public/js/nyc-copy.js";
-import { raiseLimit } from "./by-hand.mjs";
+import { oneByOne, raiseLimit } from "./by-hand.mjs";
 import { textColours } from "./contrast.mjs";
 import { startFaultRouter } from "./fault-router.mjs";
 import { planButton, pressPlan } from "./press-plan.mjs";
@@ -216,6 +216,7 @@ async function step(page, n, { answer = "allow", onCard = null, onWindow = null,
   while (Date.now() < until) {
     for (const card of await page.locator("#board .consent").all()) {
       if (onCard) { await onCard(); onCard = null; }
+      if (answer !== "all") await oneByOne(page, { wait: false });
       await card.locator(`button[data-d="${answer}"]`).click();
     }
     for (const open of await page.locator("#board [data-open-window]").all()) {
@@ -246,6 +247,7 @@ async function exampleStep(page, n, onCard = null) {
   while (Date.now() < until) {
     for (const card of await page.locator("#board .consent").all()) {
       if (onCard) { await onCard(); onCard = null; }
+      await oneByOne(page, { wait: false });
       await card.locator('button[data-d="allow"]').click();
     }
     if (!await examplePlaying(page) && !await page.locator("#board .consent").count()) break;
@@ -540,7 +542,7 @@ const FLOWS = {
     await tabTo(page, (at) => at.name === "#owner-limit", 10);
     await page.keyboard.press("Control+A");
     await page.keyboard.type("400");
-    for (const [n, cards] of [[1, await contractorCards(page)], [2, 1], [3, 0]]) {
+    for (const [n, cards] of [[1, 1], [2, 1], [3, 0]]) { // the first card is about all the contractors
       await tabTo(page, (at) => at.name === `step ${n}`, 15);
       // The press of step 3 is the yes: no card, and the contractor's window opens in it. Not within a second of the key before it (press.js).
       if (n === 3) await page.waitForTimeout(1000);
@@ -548,7 +550,7 @@ const FLOWS = {
       await page.keyboard.press("Enter");
       for (let c = 0; c < cards; c++) {
         await until((at) => at.title);
-        await tabTo(page, (at) => at.name === "card allow", 3);
+        await tabTo(page, (at) => /^card (all|allow)$/.test(at.name), 3);
         await page.keyboard.press("Enter");
       }
       if (n === 3) {
@@ -598,7 +600,7 @@ const FLOWS = {
       await tabTo((at) => at.text === "See an example run");
       await page.keyboard.press("Enter");
       await page.waitForSelector("#recorded-run:not([hidden])");
-      for (const [n, cards] of [[1, await contractorCards(page)], [2, 1], [3, 0]]) {
+      for (const [n, cards] of [[1, 1], [2, 1], [3, 0]]) { // the first card is about all the contractors
         // The page leads through the recording and presses steps 1 and 2 itself (js/guide.js). Every price is over the limit that the
         // run began with: the button of the one that helps comes before step 2.
         if (n === 2) {
@@ -614,7 +616,7 @@ const FLOWS = {
         for (let c = 0; c < cards; c++) {
           await page.waitForFunction(() => document.activeElement.classList.contains("consent-title"), null, { timeout: 10_000 });
           await note("a card opens");
-          await tabTo((at) => at.name === "card allow", 3);
+          await tabTo((at) => /^card (all|allow)$/.test(at.name), 3);
           await page.keyboard.press("Enter");
         }
         for (let i = 0; i < 100 && await examplePlaying(page); i++) await page.waitForTimeout(100);
@@ -654,9 +656,8 @@ const FLOWS = {
       await allow("all");
       await page.waitForSelector("#board [data-asking]");
       await taken("desk-reading");
-      await press("limit");
-      await taken("desk-answers");
-      await raiseLimit(page);
+      // Two offers fit the limit that the run begins with: the page goes on to the tenant's page by itself. Offers over it: example-offers.
+      await page.waitForFunction(() => /tenant/i.test(document.querySelector("#board .consent .consent-title")?.textContent ?? ""), null, { timeout: 30_000 });
       await press("card");
       await taken("desk-tenant");
       await allow("allow");
@@ -737,7 +738,7 @@ const FLOWS = {
 const names = { first: ["first"], steps: ["building", "building-next-step", "board", "consent", "offers", "consent-tenant", "tenant", "book", "window-card", "window", "booked", "receipt", "chat-steps"],
   "not-found": ["not-found-outside", "not-found-none", "not-found-unparsed"], running: ["running", "provider-silent"],
   parties: ["party-larkspur", "party-tamarack", "party-thriftwell", "party-tenant-door"], keyboard: ["keyboard"], trial: ["trial", "trial-step"],
-  desk: ["first-live", "desk-start", "desk-card", "desk-reading", "desk-answers", "desk-tenant", "desk-visit", "desk-window", "desk-booked", "desk-recording"], "price-list": ["price-list", "price-list-line", "price-list-read"],
+  desk: ["first-live", "desk-start", "desk-card", "desk-reading", "desk-tenant", "desk-visit", "desk-window", "desk-booked", "desk-recording"], "price-list": ["price-list", "price-list-line", "price-list-read"],
   example: ["example", "example-consent", "example-offers", "example-window", "example-booked", "verify", "verify-details", "example-no-agreement"], "keyboard-example": ["keyboard-example"] };
 for (const [flow, run] of Object.entries(FLOWS)) {
   if (!(names[flow] ?? [flow]).some(want)) continue;

@@ -105,7 +105,7 @@ const bookingIn = (returned) => returned?.find((v) => v?.ok === true && typeof v
 const ORDER_VERB = /\b(?:REPAIR|REPLACE|REFIT|INSTALL|PAINT|PROVIDE|REMOVE|ABATE|SCRAPE|RESTORE|SECURE|MAKE|FURNISH|ARRANGE|PLASTER|FIX|ADJUST|CLEAN|SEAL|RESET|WHITEWASH|SAFEGUARD|CLOSE|PAVE|FIRE RETARD|MAINTAIN)\b/;
 const ORDER_WHERE = new RegExp([
   "LOCATED AT",
-  "(?:APARTMENT|APT|UNIT)S?(?:\\d|\\b[ .]*(?:NO\\b)?[ .(#']*(?:[A-Z]{0,2}\\d|([A-Z])\\1?\\b))",
+  "(?:APARTMENT|APT|UNIT)S?(?:\\d|\\b[ .]*(?:NO\\b)?[ .(#']*(?:[A-Z]{0,2}\\d|([A-Z])\\1?\\b|NUMBER HIDDEN))", // the last: as the example has it (withoutNumber in nyc-copy.js)
   "(?:\\d+ ?(?:ST|ND|RD|TH)?|FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|SEVENTH|EIGHTH|NINTH|TENTH)[ .-]*(?:STOR(?:Y|IES|EY)|(?:STYS?|FLR?|FLOORS?(?! (?:TILES?|BOARDS?)))\\b)",
   "\\d+(?:-\\d+)?(?:[A-Z]|ST|ND|RD|TH)? (?:(?!FROM|TO|AT|ON|IN|THE)[A-Z0-9]+ ){0,3}(?:STREET|AVENUE|AVE|ROAD|PLACE|BOULEVARD|BLVD|DRIVE|PARKWAY)\\b",
   "AKA\\b",
@@ -189,15 +189,16 @@ export function alsoFits(deal) {
 }
 
 export class Repair {
-  // partners: [{ id, role, name, sample?, network, url, page, tool, offerPrefix?, licence?, doorKey? }]
+  // partners: [{ id, role, name, sample?, demoBooking?, network, url, page, tool, offerPrefix?, licence?, doorKey? }]
   // licence(number) -> Promise<{ number, status, expires, register }>, status null when the
   //   register has no such number
   // keys(partner, { fresh }) -> Promise<the public keys the partner's site publishes>; rejects when
   //   they cannot be read. fresh: read again, not from what was read before
-  // today() -> "YYYY-MM-DD" in New York; sources: the data copies, for the receipt
+  // today() -> "YYYY-MM-DD" in New York; clock() -> the hour there, "15:04", null when nobody gives it; sources: the
+  //   data copies, for the receipt
   // ownerLimit: null until the owner gives one, and step 1 asks nobody before that. The page never puts a
   // number of its own there: the limit is the owner's yes.
-  constructor({ partners, licence, keys = null, today, sources = [], ownerLimit = null }) {
+  constructor({ partners, licence, keys = null, today, clock = null, sources = [], ownerLimit = null }) {
     this.partners = partners;
     this.contractors = partners.filter((p) => p.role === "contractor");
     this.tenant = partners.find((p) => p.role === "tenant");
@@ -207,6 +208,7 @@ export class Repair {
     this.signaturesUnchecked = false;   // only the example run sets it, where they cannot be: see checkSigned
     this.listsNeeded = true;            // only the example run unsets it: it asks no tenant's page, and its record has no lists of times
     this.today = today;
+    this.clock = clock;
     this.sources = sources;
     this.ownerLimit = ownerLimit;
     this.building = null;
@@ -380,6 +382,8 @@ export class Repair {
       const d = this.receipt.receipt.decision;
       const offer = this.offers.get(d.party);
       if (this.past(offer)) return { ok: false, reason: `The picked offer was valid until ${shortDate(offer.validUntil)}. Ask the contractors again for a new one.` };
+      const over = this.tooLate();
+      if (over) return { ok: false, reason: over };
       // Left open past midnight: the contractor would refuse yesterday's yes. The tenant's page answers for offers of today only, so step 1 comes first.
       const yes = this.doorSigned && readStatement(this.doorSigned).day;
       if (yes && yes !== this.today()) {
@@ -611,9 +615,11 @@ export class Repair {
       this.refusals.delete(partner.id);
       this.rejected.delete(this.tenant.id); // the tenant's page refused the offers before this one
       // With an offer of today here, the ones of an earlier day go: the tenant's page would refuse the
-      // whole of step 2 for them. Their contractors have no answer again, and step 1 asks them.
-      if (this.doorNeeded && !this.booking && !this.earlier(this.offers.get(partner.id))) {
-        for (const o of this.offers.values()) if (this.earlier(o)) this.offers.delete(o.partner);
+      // whole of step 2 for them. Their contractors have no answer again, and step 1 asks them. With no
+      // apartment door only the ones with a time earlier today go: the solver goes by the day, and could pick it.
+      if (!this.booking && !this.earlier(this.offers.get(partner.id))) {
+        const stale = (o) => this.doorNeeded || o.windows.some((window) => window.startsWith(this.today()) && this.over(window));
+        for (const o of this.offers.values()) if (this.earlier(o) && stale(o)) this.offers.delete(o.partner);
       }
       results.push({ ok: true, partner: partner.name, offerId: offer.offerId });
     }
@@ -629,6 +635,16 @@ export class Repair {
 
   // Signed on another day than today, however long it is good.
   earlier(offer) { return Boolean(offer.signed) && readStatement(offer.signed).day !== this.today(); }
+
+  // Whether a visit's time has come or gone in New York: its day, and on the day itself its hour.
+  over(window) { return window <= `${this.today()}T${this.clock?.() ?? ""}`; }
+
+  // Why the picked visit cannot be booked any more on a page that was left open: its time is over. The contractor's
+  // server would book it, as it goes by the day alone. Null while the time is ahead.
+  tooLate() {
+    const window = this.receipt?.receipt.decision.window;
+    return window && this.over(window) ? `The picked time, ${withWeekday(window.slice(0, 10))} at ${window.slice(11)}, has passed. Ask the contractors again for new times.` : null;
+  }
 
   // An offer past its last day goes out of the deal, and its contractor's row says so in the words
   // of an offer that came too late.

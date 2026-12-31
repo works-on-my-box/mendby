@@ -2,6 +2,7 @@
 // another site calls this one. Built as the site is online (with the trial model) and without it.
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { buildSite } from "../build.mjs";
@@ -10,7 +11,7 @@ import { HORIZON_DAYS, MAX_WINDOWS } from "../../parties/lib/tenant.js";
 import { DAY_CALLS, MINUTE_CALLS } from "../lib/counts.js";
 import { MODEL, MODEL_LABEL } from "../lib/site-model.js";
 import { askCity } from "../public/js/city-address.js";
-import { CITY_PAGES, missedDateCost, shortDate } from "../public/js/nyc-copy.js";
+import { CITY_PAGES, missedDateCost, NycCopy, shortDate } from "../public/js/nyc-copy.js";
 import { partyOf, readRows } from "../public/js/price-list-party.js";
 
 const OUT = fileURLToPath(new URL("../../dist/test-site-about/", import.meta.url));
@@ -83,6 +84,7 @@ test("Real, sample and recorded: how many contractors and sites there are, and t
   assert.ok(said.includes(`Recorded: a run of the example order on the same sites and model, answers of ${shortDate(run.asOf)}. It plays, marked Recording, when you press its link or when no AI model can answer: `
     + "none is connected, or the day's allowance is used up. No model is asked, nothing is sent."), said);
   assert.ok(said.includes("What the model once read in the tenant's example notes is recorded, too, for when it does not answer; the tenant's page then names the day."), said);
+  assert.ok(said.includes("The example is somebody's home. It is a real order of the city, so the example, live or recorded, leaves out the number of the apartment, and so does its receipt."), said);
   // A run that was recorded with the tenant's window has the note in it (door, js/example.js), and only then does the page say so.
   const DOOR = "The tenant's note in it, and what was read in it, are those of that run.";
   assert.equal(said.includes(DOOR), Boolean(run.door), `the recorded run has ${run.door ? "a" : "no"} tenant's note: under Recorded, after “nothing is sent.”, the page ${run.door ? "has to say" : "must not say"} “${DOOR}”`);
@@ -168,7 +170,8 @@ test("the tenant's note: who writes it and where, who reads it, what the owner g
   for (const page of [about, plain]) {
     const said = text(page);
     for (const line of ["Find a time when someone can open the door. Here you are the tenant, too: in the window of the tenant's page you write when your door is open, in your own words and your own language, say whether the page read them right and choose how long a visit may take. "
-        + "On a computer your Allow opens that window; on a phone, or when the browser blocks it, a card does. The owner gets a signed yes or no for each time and none of your words. With no note the page answers by its sample hours.",
+        + "On a computer your Allow opens that window; on a phone, or when the browser blocks it, a card does. The owner gets a signed yes or no for each time and none of your words. "
+        + "The contractor that is booked gets the same answers, each no among them. The tenant's page is not told which time was picked: the owner has to tell the tenant. With no note the page answers by its sample hours.",
       "How a tenant's note is read. The tenant's page has a small model write the note down as rows of a timetable: one more model call, not in the count above. "
         + "Code takes a row only with the words of the note that it was read from, and the page shows the two together. Once you press That's right, code answers yes or no to each time by these rows. What the note does not say is no.",
       "What you write in the tenant's window goes to the server of that page, not to Mendby or a contractor. That server sends it to the small model it pays for, through OpenRouter, also when you have connected a provider of your own, "
@@ -181,6 +184,7 @@ test("the tenant's note: who writes it and where, who reads it, what the owner g
     "The tenant's page has a model write the tenant's note down as a timetable; the tenant says whether that is right, and code answers each time by it.",
     "The tenant's words go to the tenant's page and its model alone: the owner gets a signed yes or no and how long a visit may take.",
     "the tenant's page always reads notes on one of its own.",
+    "**The tenant is not told the time.** After its answer the tenant's page gets nothing more, neither the time that was picked nor the booking: the owner has to tell the tenant.",
     "The page shows each row next to the words it was read from, for the tenant to correct, and what the note does not say is no. The sample page has no sign-in: whoever opens its window is the tenant."]) assert.ok(readme.includes(line), line);
   assert.match(await shared("lib/read-note.js"), /provider: \{ data_collection: "deny" \}/);
   assert.match(await shared("templates/tenant/functions/api/note.js"), /over: \(\) => overLimit\(request, env, Date\.now\(\)\)/);
@@ -198,10 +202,10 @@ test("the first two paragraphs say why there is an AI model, on one order as the
     const [, address, order, larkspur, tamarack] = new RegExp("^One city order, three price lists\\. At ([^:]+), the city ordered: “([^”]+)”\\. Of the sample contractors, Larkspur Repairs' assistant read this as its “([^”]+)”, "
       + "Tamarack Repairs' as its “([^”]+)”, and Thriftwell Repairs' declined: no such line on its price list\\. ").exec(example);
     assert.ok(example.endsWith("The model only chooses the line. The contractor's server sets the price and signs it for that very order, and Mendby's code checks the answers and picks the visit."), example);
-    // Violation 19546666 of the city's record.
+    // Violation 19546666 of the city's record, but for the apartment, whose number stands nowhere in this repository.
     const { orderOf } = await import(`${OUT}online/public/js/repair.js`);
     assert.equal(address, "705 Gerard Ave, Bronx");
-    assert.equal(order, orderOf({ apartment: "21F", text: "§ 27-2005 ADM CODE PROPERLY SECURE THE LOOSE UPPER CABINET AT EAST WALL IN THE KITCHEN LOCATED AT APT 21F, 5th STORY, 3rd APARTMENT FROM NORTH AT EAST" }));
+    assert.equal(order, orderOf({ apartment: "4D", text: "§ 27-2005 ADM CODE PROPERLY SECURE THE LOOSE UPPER CABINET AT EAST WALL IN THE KITCHEN LOCATED AT APT 4D, 2nd STORY, 1st APARTMENT FROM NORTH AT EAST" }));
     // The lines by the names that the contractors' sites give them, each with cabinets in its note; the third has no such line.
     const list = Object.fromEntries((await sampleContractors()).map((p) => [p.id, p]));
     const codeOf = (id, name) => Object.entries(list[id].tradeNames).find(([, said]) => said === name)?.[0];
@@ -239,6 +243,35 @@ test("How it works says what the AI model does, what each sample site names its 
   // What a contractor's assistant is told of two kinds of work (parties/templates/contractor/network.mjs).
   assert.ok(contractorNetwork(contractors[0]).tools[0].instructions.includes("When a job names more than one kind of work, take the one it names first."));
   assert.match(text(index), /three sample contractors and a sample tenant page stand in/);
+});
+
+// The owner's own link would lead to nothing: a confirmed note lies in the browser that it was written in (parties/templates/tenant/public/js/door-note.js).
+test("no page and no file of the repository says that a tenant opens the tenant's page from a link in real use", async () => {
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  const words = ["In real use the tenant", "opens this page from a link"].join(" ");
+  const read = [];
+  for (const dir of ["dist/test-site-about/online", "site/public", "parties/templates", "parties/sites", "docs", "scenario", "data"]) {
+    for (const file of await readdir(root + dir, { recursive: true, withFileTypes: true })) {
+      if (!file.isFile() || !/\.(?:html|js|mjs|md|json)$/.test(file.name)) continue;
+      read.push(file.name);
+      assert.ok(!(await readFile(`${file.parentPath}/${file.name}`, "utf8")).includes(words), `${dir}: ${file.name}`);
+    }
+  }
+  for (const name of ["index.html", "board-words.js", "note-window.js", "example-run.json"]) assert.ok(read.includes(name), name);
+  assert.ok(!(await readmeAndDocs()).includes(words));
+});
+
+test("whether this site has a stake in the choice: no contractor pays it, and by what the code picks", async () => {
+  const STAKE = "Has Mendby a stake in the choice? No. No contractor pays Mendby, for being here or for a visit, and it earns nothing from which one you book. "
+    + "Of the visits that fit, code picks the one whose work is done first; of two at the same time, the cheaper one. The receipt check works that choice out again.";
+  for (const page of [about, plain]) assert.ok(text(page).includes(STAKE), text(page));
+  // As the solver does.
+  const { solve } = await import("../../accord/solver.js");
+  const offer = (id, usd, window, finishDays = 0) => ({ id, role: "contractor", terms: [{ kind: "offer", id: `${id}-1`, usd, windows: [window], hours: 2, finishDays }] });
+  const picks = (...offers) => solve({ asOf: "2026-12-26", subject: {}, parties: [{ id: "owner", role: "owner", terms: [{ kind: "maxPrice", usd: 500 }] }, ...offers] }).decision.party;
+  assert.equal(picks(offer("cheap", 100, "2027-01-05T09:00"), offer("dear", 400, "2027-01-04T09:00")), "dear");
+  assert.equal(picks(offer("sooner", 100, "2027-01-04T09:00", 3), offer("done", 400, "2027-01-05T09:00")), "done");
+  assert.equal(picks(offer("a-dear", 400, "2027-01-04T09:00"), offer("cheap", 100, "2027-01-04T09:00")), "cheap");
 });
 
 // That a visit does all that the city ordered nobody signs: the words are a contractor's of its own line, and nobody's here.
@@ -283,7 +316,8 @@ test("the length of a visit: what a contractor says and signs of it, what the te
   for (const page of [about, plain]) {
     const said = text(page);
     for (const line of ["Get prices without a phone call. Type your limit and ask. Each contractor answers with one price from its own list, "
-        + "three visit times, how long a visit takes and whether it needs a second one, or declines. It does not learn your limit, nor your address unless you book it.",
+        + "three visit times, how long a visit takes and whether it needs a second one, or declines. It does not learn your limit. "
+        + "Mendby does not send it your address unless you book it, but the city's orders are public, and a contractor can mostly find the building by the order: 72 of 100 lead to one building of the city's open data.",
       `The tenant's page gives no list of hours. It answers yes or no only for times that a contractor it knows offered today, for the next ${HORIZON_DAYS} days, and says the longest visit its yes covers.`,
       "Get the earliest visit that fits. It is within your limit, the tenant said yes to that time and that length, and it is by the deadline "
         + "(or as soon as possible when that has passed), on a day when the contractor's license is valid. You can take a later, cheaper offer that fits instead, "
@@ -302,7 +336,8 @@ test("the length of a visit: what a contractor says and signs of it, what the te
     "the address, the place, the class and the city's date to correct the violation, the order that was priced and each contractor's license",
     "**An assistant can read an order wrong or only in part.** The price is then for a part of what the city ordered, or for something else, and no signature shows it",
     "An order for two kinds of work is priced by the one named first.",
-    "A contractor gets the address and the apartment only when it is booked.",
+    "Mendby sends a contractor the address and the apartment only when it is booked; the city's orders are public, though, and [most of them lead to one building](docs/limits.md).",
+    "**The building can be found by the order.** Mendby sends a contractor no address before a visit is booked. But the city's orders are public",
     "The receipt names only the offers within the limit, or no dearer than the one the owner chose, so it shows that the limit is at least the dearest price on it",
     "With more than six times offered, the visit may not be the soonest."]) assert.ok(readme.includes(line), line);
   assert.doesNotMatch(readme, /single visit|agrees the second visit|Always allow/);
@@ -330,21 +365,50 @@ test("Privacy says how the trial model's calls are counted, what is stored of a 
 test("who gets what: every step by itself, the address only the contractor you book, from this site's code", () => {
   for (const page of [about, plain]) {
     const said = text(page);
-    for (const line of ["Each contractor: the city's order without your address or apartment, the borough and the deadline.",
+    for (const line of ["Each contractor: the city's order without your address or apartment, the borough and the deadline. The order is public, so the building can mostly be found by it in the city's open data.",
       "The tenant's page: the visit times, with the contractors' signed lists of the times they offered. Not the address, the apartment, a price or how long each contractor needs.",
       "The contractor you book and no other: the visit time, its own offer number and the receipt code; and, from this site's code and not through the AI model, the address, the apartment, "
         + "the city's number and text of the violation, and all the tenant's signed answers, with the longest visit its yes covers.",
-      "Allow all 3 on a contractor's card answers for all three contractors. The tenant's page always has a card of its own. A booking goes only when you press Book this visit.",
+      "The first card is about all three contractors, by their names: Allow all 3 answers for all of them, Decline is a no to all, and One by one brings a card for each. The tenant's page always has a card of its own. A booking goes only when you press Book this visit.",
       "A partner site gets only the requests you allow. Its card shows what will be sent, and for a booking the lines under Book this visit do:",
       "No step sends your limit to a partner, or one contractor's price to another. If the assistant rewords a step's request, the site sends its own text instead.",
       "The sample contractors store neither them nor the address.",
       "Book this visit is your yes to the request, and under it stands what the contractor gets. On a computer it opens the contractor's own window; on a phone, or when the browser blocks it, a card does. "
-        + "Sample contact details are filled in there. You confirm, and its site signs the booking. Only that contractor gets the address and the apartment.",
+        + "Sample contact details are filled in there. You confirm, and its site signs the booking. Only that contractor is sent the address and the apartment.",
       "Mendby counts an answer only when that site's own page returned it to your browser in the same message and the signature fits, an offer's for the very order that was sent.",
       "A receipt holds the address, the violation, the offers within your limit, or no dearer than the one you took, the tenant's yes and no, and the picked visit",
       "The contractor you book gets its hash, and of what is on it only what a booking sends.",
       "The booking that the contractor's site signs holds the visit, the price, the license number, the address, the apartment, the violation's number and the receipt's hash — no names or phone numbers."]) assert.ok(said.includes(line), line);
     assert.doesNotMatch(said, /nothing is sent\. The three steps|only its hash goes to the contractor|exactly the text on its card|Always allow/);
+    // That a contractor cannot know the building is nowhere said: it is sent no address, and most orders lead to one building.
+    assert.doesNotMatch(said, /nor your address|does not (?:get|learn) your address/);
+  }
+});
+
+// The share is counted here again, on the copy that this repository is tested with: of the orders that a visit can be planned for, those whose text,
+// borough and deadline, which a contractor gets, only one building of the copy has. The numbers in docs/limits.md are those of the copy of December 26, 2026.
+test("most orders lead to one building of the city's open data, as the about page and docs/limits.md say", { skip: !existsSync(new URL("../../dist/copy/meta.json", import.meta.url)) }, async () => {
+  const { orderOf } = await import(`${OUT}online/public/js/repair.js`);
+  const fetchJson = async (url) => {
+    const read = await readFile(new URL(url.replace("copy:/", "../../dist/copy/").replace("data:/", "../../data/"), import.meta.url), "utf8");
+    return { data: JSON.parse(read), bytes: read.length };
+  };
+  const noon = JSON.parse(await readFile(new URL("../../dist/copy/meta.json", import.meta.url), "utf8")).copied_at_new_york.slice(0, 10);
+  const copy = await new NycCopy({ copyBase: "copy:", dictBase: "data:", fetchJson, now: () => new Date(`${noon}T17:00:00Z`) }).open();
+  await copy.loadBuildings();
+  const [has, asked] = [new Map(), []];
+  for (const listed of copy.list) {
+    const house = await copy.building(listed);
+    for (const v of house.violations) {
+      const sent = `${house.address.boroid}|${v.correctBy}|${orderOf(v, house.label)}`;
+      has.set(sent, (has.get(sent) ?? new Set()).add(house.id));
+      if (v.plan.offered) asked.push(sent);
+    }
+  }
+  const one = asked.filter((sent) => has.get(sent).size === 1).length;
+  assert.ok(Math.abs(one / asked.length - 0.72) < 0.05, `${one} of ${asked.length}`);
+  if (noon === "2026-12-26") {
+    assert.ok((await readmeAndDocs()).includes(`for ${one.toLocaleString("en-US")} of the ${asked.length.toLocaleString("en-US")} orders that a visit could be planned for on December 26, 2026, which is ${Math.round((100 * one) / asked.length)} of 100`), `${one} of ${asked.length}`);
   }
 });
 

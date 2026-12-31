@@ -128,10 +128,14 @@ button.chip:hover { border-color: var(--accent); color: var(--accent); }
 .your-apartment { margin: 0 0 14px; font-size: 15px; font-weight: 600; }
 .your-apartment select { min-height: 42px; max-width: 100%; margin-left: 6px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; font-size: 16px; font-weight: 400; }
 .show-all { margin: 14px 0 0; }
-.not-found { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; padding: 14px 16px; }
-.not-found p { margin: 0 0 10px; }
-.not-found p:last-child { margin: 0; }
-.not-found button.chip { margin: 4px 4px 4px 0; }
+:is(.not-found, .no-visit) { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; padding: 14px 16px; }
+:is(.not-found, .no-visit) p { margin: 0 0 10px; }
+:is(.not-found, .no-visit) p:last-child { margin: 0; }
+:is(.not-found, .no-visit) button.chip { margin: 4px 4px 4px 0; }
+/* A building with nothing to plan a visit for: why, and the way on (showNearby in main.js), over its list. */
+.no-visit { margin: 0 0 14px; }
+.nearby:empty { display: none; }
+.nearby .button-link { margin-top: 6px; text-align: left; }
 /* An address the copy does not list: the button to the city's address service, and the city's own page next to it. */
 .city-lookup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 
@@ -317,6 +321,8 @@ a.side:hover { border-color: var(--accent); color: var(--accent); }
 .consent { margin-top: 10px; padding: 12px; border: 2px solid var(--accent); border-radius: 8px; background: var(--surface); }
 .consent-title { margin: 0; font-size: 15px; }
 .consent-gets { margin: 6px 0 0; font-size: 14px; }
+.consent-whom { margin: 6px 0 0; padding: 0; list-style: none; font-size: 14px; }
+.consent-whom span { display: inline-block; font: 13px/1.4 var(--mono); color: var(--muted); overflow-wrap: anywhere; } /* an address goes to the next line whole */
 .consent-host { margin: 2px 0 8px; font: 13px/1.4 var(--mono); color: var(--muted); }
 /* What a text of the open chat gives away, said before the visitor allows it. */
 .consent-tells { margin: 0 0 6px; font-size: 14px; font-weight: 700; color: var(--no); }

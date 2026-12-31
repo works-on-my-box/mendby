@@ -1,7 +1,7 @@
 // The first screen (index.html): the address search, a building's open violations, the
 // examples of the day and the license check. A script file of its own, not inline: the page's
 // Content-Security-Policy runs scripts from this site's files only (_headers).
-import { addDays, apartmentsOf, CITY_PAGES, CITY_SEARCH_URL, copyLead, countsWords, inApartment, jobForContractor, listOrder, messageToLandlord, missedDateCost, NO_STREET, notListed, placeLabel, shortDate, unnamedPlace } from "./js/nyc-copy.js";
+import { addDays, apartmentsOf, CITY_PAGES, CITY_SEARCH_URL, copyLead, countsWords, inApartment, jobForContractor, listOrder, messageToLandlord, missedDateCost, NEAREST_ORDER, NO_STREET, normStreet, notListed, noVisitHere, NUMBER_HIDDEN, placeLabel, shortDate, unnamedPlace, withoutNumbers } from "./js/nyc-copy.js";
 import { askCity, CITY_BUTTON, CITY_NOTE, cityWords } from "./js/city-address.js";
 import { copy, ready, repair, sources } from "./js/page.js";
 import { Access } from "./js/access.js";
@@ -22,7 +22,7 @@ let examples = []; // the examples of the day, in the order of their buttons
 const examplesOfDay = ready.then(() => copy.examples());
 examplesOfDay.catch(() => {}); // a copy that did not load is told below, where the page waits for it
 const FIRST_SHOWN = 10; // how many violations of a longer list are in sight until Show all
-const LIVE_LIMIT_USD = 150; // of a live run (runLive) without the recorded run's own first limit
+const LIVE_LIMIT_USD = 270; // typed for the visitor at the beginning of a live run (runLive): two of the sample contractors price the example's order within it
 
 function exampleButtons() {
   return examples.map((e, i) =>
@@ -143,12 +143,41 @@ function showBuilding(b, { today = copy.today(), since = copy.meta.scope_cutoff,
       <ul class="counts" aria-labelledby="counts-heading">${countsWords(b.counts).map(([n, words]) => `<li><b>${n}</b> ${esc(words)}</li>`).join("")}</ul>
       <p class="official">Older open violations are not here. The city lists every one: <a href="${esc(b.officialUrl)}">Official building page (HPD Online)</a>.</p>
     </div>
+    ${b.counts.planable || Example.on ? "" : `<div class="no-visit"><p>${esc(noVisitHere(b.violations.length))}</p>${NEARBY}</div>`}
     ${apartments.length && b.violations.length > 1 ? `<p class="your-apartment"><label>Your apartment <select id="your-apartment"><option value="">All apartments</option>${apartments.map((a) =>
       `<option value="${esc(a.key)}"${a === own ? " selected" : ""}>${esc(a.label)}</option>`).join("")}</select></label></p>` : ""}
     ${unnamed ? `<p id="no-apartment" class="official">No violation in this list names ${esc(unnamed)}. Violations due before ${esc(from)} are only on <a href="${esc(b.officialUrl)}">the city's page</a>.</p>` : ""}
     <ol class="violations">${rows}</ol>
     ${b.violations.length > FIRST_SHOWN ? `<p class="show-all"><button type="button" id="show-all" class="button-link">Show all ${b.violations.length}</button></p>` : ""}`);
   mark(repair.violation?.id);
+  if (!b.counts.planable && !Example.on) showNearby({ number: b.address.housenumber, street: normStreet(b.address.streetname), boro: b.address.boroid }, { except: b.id, examples: true });
+}
+
+// The way on from an address at which no visit can be planned: a button to the nearest one on its street that has an order for it (nearby in
+// nyc-copy.js), and with none there the examples of the day, where the answer has none of its own (examples). It comes into its place in the answer
+// once it is found; not once the visitor has gone on.
+const NEARBY = '<p class="nearby"></p>';
+let nearest = null; // { building, violation }, of the button that is there
+async function showNearby(a, { except = null, examples: instead = false } = {}) {
+  const place = document.querySelector("#answer .nearby");
+  const found = await copy.loadBuildings().then(() => copy.nearby(a, except)).catch(() => null);
+  if (!place?.isConnected) return;
+  nearest = found;
+  if (found) place.innerHTML = trustedHtml(`${NEAREST_ORDER} <button type="button" class="button-link" data-nearest>${esc(found.building.label)}</button>`);
+  else if (instead) place.innerHTML = trustedHtml(`Try one of these: ${exampleButtons()}`);
+}
+async function openNearest() {
+  const { building, violation } = nearest;
+  await Example.exit();
+  Board.searched();
+  showBuilding(building);
+  $("q").value = building.label;
+  keepAddress(building.label);
+  mark(violation.id);
+  document.querySelector(`[data-violation="${CSS.escape(violation.id)}"]`)?.scrollIntoView({ block: "nearest" });
+  document.body.dataset.answered = "found";
+  // The button has gone with the answer it stood in: the keyboard goes on from the address; not on a phone (see "submit").
+  if (!matchMedia("(pointer: coarse)").matches) $("q").focus({ preventScroll: true });
 }
 
 // The violation of the board, or of an example of the day, marked in the list.
@@ -284,7 +313,8 @@ async function answer(text) {
     const known = ["none", "no-street"].includes(r.kind); // an address of the city, by its form
     $("answer").innerHTML = trustedHtml(`<div class="not-found" data-kind="${r.kind}"><p data-not-found="${r.kind}">${NOT_FOUND[r.kind](r)}</p>
       ${r.street ? `<p><button type="button" class="chip" data-street="${esc(r.street.address)}">Did you mean ${esc(r.street.name)}?</button></p>` : ""}
-      ${known ? cityLookUp(text) : ""}<p>Try one of these: ${exampleButtons()}</p>${known ? "" : `<p>${citySearch}</p>`}</div>`);
+      ${r.kind === "none" ? NEARBY : ""}${known ? cityLookUp(text) : ""}<p>Try one of these: ${exampleButtons()}</p>${known ? "" : `<p>${citySearch}</p>`}</div>`);
+    if (r.kind === "none") showNearby(r.address);
   }
   stats(t0, r0, copy.bytes - b0);
   document.body.dataset.answered = r.kind;
@@ -385,7 +415,7 @@ async function planFromChat(id, of) {
 }
 
 // Run it live, on the band of the example run and at the end of the film on the first screen (the event mendby:live): the recorded
-// violation on the board, from today's copy and with the recorded run's first limit typed. Once the city's list has it no more, or
+// violation on the board, from today's copy and with a limit typed for the visitor, who can change it. Once the city's list has it no more, or
 // no visit can be planned for it, an example of the day stands in for it, and the board says so. With no model to run on the
 // board has the panel for that, and no limit is typed.
 async function runLive() {
@@ -413,10 +443,11 @@ async function runLive() {
     if (!instead) return answer(record?.building.label ?? "");
   }
   KeptBoard.forget();
+  showBuilding(withoutNumbers(shown)); // the example is an order in somebody's home
   planRepair(id);
   // A visit is booked for it in this tab: its board has opened, with nothing to type or to press.
   if (Board.bookings.has(id)) return;
-  await Board.goLive({ limit: Access.state === "needed" ? null : record?.startLimitUsd ?? record?.ownerLimitUsd ?? LIVE_LIMIT_USD, instead: record ? instead : "" });
+  await Board.goLive({ limit: Access.state === "needed" ? null : LIVE_LIMIT_USD, instead: record ? instead : "" });
 }
 document.addEventListener("mendby:live", runLive);
 
@@ -449,6 +480,7 @@ document.addEventListener("click", (ev) => {
     search(el.dataset.street);
   }
   if (el.matches("button[data-look-up]")) lookUp(el);
+  if (el.matches("button[data-nearest]")) openNearest();
   if (el.id === "show-all") showAll(el);
   if (el.matches("button[data-send], button[data-job]")) sendRecord(el);
   if (el.matches("button[data-plan]")) {
@@ -524,9 +556,14 @@ async function fromAddress() {
   // What the tab has kept stays kept: the page loaded again brings it back.
   if (document.body.dataset.answered === "unread") return;
   // The repair of another building than the one searched for (keepAddress): its board comes back next to the list.
-  const building = plan && of ? await Board.trackLive(copy.find(of).then((r) => r.building, () => null)) : shown;
-  const violation = building?.violations.find((v) => v.id === plan);
+  let building = plan && of ? await Board.trackLive(copy.find(of).then((r) => r.building, () => null)) : shown;
   const kept = plan && KeptBoard.read(building?.label ?? of ?? q, plan);
+  // The board of the example comes back as it was, with no number of an apartment (runLive).
+  if (building && kept?.violation?.apartment === NUMBER_HIDDEN) {
+    building = withoutNumbers(building);
+    if (!of) showBuilding(building);
+  }
+  const violation = building?.violations.find((v) => v.id === plan);
   const button = [...document.querySelectorAll("button[data-plan]")].find((b) => b.dataset.plan === plan);
   if (button) planRepair(plan);
   else if (of && violation?.plan.offered) {

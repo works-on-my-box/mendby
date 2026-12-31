@@ -370,7 +370,7 @@ export const Example = {
     }
     slot.innerHTML = trustedHtml(`
       <div class="example-window" data-door role="group" aria-labelledby="example-door-title" data-asks="${esc(partner.id)}">
-        <p class="ew-title" id="example-door-title">In a live run you are the tenant here, in the tenant's own window</p>
+        <p class="ew-title" id="example-door-title">In a live run you answer for the tenant here, in the tenant's own window</p>
         <div class="ew-frame">
           <p class="ew-host">${esc(new URL(partner.url).host)}</p>
           <p class="ew-heading">When is your door open?</p>

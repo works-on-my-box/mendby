@@ -1,7 +1,7 @@
 // The page's objects, shared by the page script, the board and the assistant's actions:
 // the dated copy and the repair being agreed.
 
-import { NycCopy } from "./nyc-copy.js";
+import { NycCopy, nyTime } from "./nyc-copy.js";
 import { copyAddress, fetchJson } from "./open-violations.js";
 import { partyFile } from "./party-file.js";
 import { Repair } from "./repair.js";
@@ -46,7 +46,7 @@ function keys(partner, { fresh = false } = {}) {
   return keysOf.get(partner.id);
 }
 
-export const repair = new Repair({ partners: PARTNERS, licence, keys, today: () => copy.today() });
+export const repair = new Repair({ partners: PARTNERS, licence, keys, today: () => copy.today(), clock: () => nyTime(copy.now()) });
 
 // Every request that the visitor has let out of this page to a partner's site, the earliest first, with its text and what came back of it
 // (Board.noteSent, Board.cameBack): what the assistant tells of them it reads here (gotLines in board-words.js). None of the recorded run's.

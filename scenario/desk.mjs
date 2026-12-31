@@ -1,7 +1,7 @@
 // The cases board-…: what the board tells of itself to the parts of the page around it. The two events of a request, board-sent at the
 // visitor's Allow and board-back when its answer is on the board, on a live run (board-events-live) and on the recorded one
 // (board-events-recording), against the requests that the network saw; and Board.state(), read at every stop of the way.
-import { byHand, idle, raiseLimit } from "./by-hand.mjs";
+import { byHand, idle, LIVE_USD, oneByOne, raiseLimit } from "./by-hand.mjs";
 
 export const listen = async (context) => context.addInitScript(() => {
   window.told = [];
@@ -31,12 +31,11 @@ export function deskCases(h) {
   const cases = {};
 
   // What is told on the way of the three steps, live or not: every request has its answer under the same id, and says what its card says.
-  // times: how many the tenant's page is asked about.
-  const way = (list, { live, booker, times = 3 }) => {
+  // times: how many the tenant's page is asked about; place: where the repair is, in the card's words.
+  const way = (list, { live, booker, place, times = 3 }) => {
     const sent = list.filter((e) => e.name === "board-sent");
     const back = list.filter((e) => e.name === "board-back");
-    const apartment = recorded.apartment;
-    const says = [...Array(3).fill("the order, Bronx, the deadline"), `${times} visit times, the contractors' signed lists`, `your address, apartment ${apartment}, the city's number and text, the visit time, the tenant's signed answers`];
+    const says = [...Array(3).fill("the order, Bronx, the deadline"), `${times} visit times, the contractors' signed lists`, `your address, ${place}, the city's number and text, the visit time, the tenant's signed answers`];
     return [
       [`a request to each site, in the words of its card: ${short(sent)}`, sent.map((e) => e.party).join() === [...PARTNERS, booker].join() && sent.every((e, i) => e.says === says[i] && !e.tells.length) && sent.map((e) => e.step).join() === "1,1,1,2,3"],
       [`live: ${live} on every one`, list.every((e) => e.live === live) && new Set(sent.map((e) => e.id)).size === sent.length],
@@ -71,10 +70,13 @@ export function deskCases(h) {
     const booked = await state(page);
     const list = await told(page);
     const seen = await page.evaluate(() => window.drawn);
+    const number = await page.evaluate(async () => (await import("/js/page.js")).repair.apartment);
     return [
       [`before the first Allow nothing is told as sent (${short(early)}), and the card is there: ${JSON.stringify(waits.waitingCard)}`, !early.length && waits.waitingCard?.party === "larkspur" && waits.waitingCard.kind === "allow" && waits.waitingCard.step === 1 && waits.waitingCard.all
         && waits.running && waits.asking.left.length === 3 && /the borough \(Bronx\)/.test(card)],
-      ...way(list, { live: true, booker: picked.picked.party }),
+      // Planned from the building's list, a repair of one's own has its number; the example has none.
+      ...way(list, { live: true, booker: picked.picked.party, place: `apartment ${number}` }),
+      [`the apartment by its number in the city's record: ${number}`, /^\d+[A-Z]$/.test(number)],
       [`the board before step 1: ${JSON.stringify(fresh)}`, fresh.step === 1 && fresh.live && !fresh.running && fresh.limit === usd && !fresh.offers.length && fresh.waitingCard === null && fresh.asking === null && fresh.raiseTo === null && fresh.picked === null && fresh.booked === null && fresh.door],
       [`two offers over the limit: ${JSON.stringify(over)}`, over.offers.length === 2 && over.offers.every((o) => o.over && !o.fits) && over.declined.join() === "thriftwell" && over.fits === 0 && over.raiseTo === Math.min(...over.offers.map((o) => o.usd)) && over.step === 1 && over.asking === null && !over.running],
       [`the limit raised: ${JSON.stringify(fits)}`, fits.step === 2 && fits.fits === 1 && fits.raiseTo === null && fits.limit === over.raiseTo],
@@ -98,7 +100,7 @@ export function deskCases(h) {
     const list = await told(page);
     const booked = await state(page);
     return [
-      ...way(list, { live: false, booker: EXAMPLE.window.partner, times: EXAMPLE.steps[1].answers[0].text.match(/=(?:yes|no)\b/g).length }),
+      ...way(list, { live: false, booker: EXAMPLE.window.partner, place: "the apartment (number hidden)", times: EXAMPLE.steps[1].answers[0].text.match(/=(?:yes|no)\b/g).length }),
       [`the state says that it is no live run: ${JSON.stringify([fresh.live, fresh.step, fresh.limit, booked.live, booked.booked])}`, fresh.live === false && fresh.step === 1 && fresh.limit === usd && booked.live === false && booked.booked.code === EXAMPLE.window.reference],
     ];
   });
@@ -160,10 +162,13 @@ export function deskCases(h) {
       await page.waitForTimeout(200);
       const back = await cardText(page);
       const early = [...hosts];
+      await oneByOne(page);
+      const own = await cardText(page);
       await page.click('.consent [data-d="decline"]');
       await page.waitForFunction(() => document.querySelector("#board .consent")?.dataset.asks === "tamarack", null, { timeout: 15_000 });
       const second = await cardText(page);
-      await page.click('.consent [data-d="all"]');
+      await page.click('.consent [data-d="allow"]');
+      await page.click('.consent[data-asks="thriftwell"] [data-d="allow"]', { timeout: 15_000 });
       await idle(page);
       const one = await seenOnBoard(page);
       const declined = [...hosts].filter((url) => url.startsWith(h.ORIGINS.larkspur));
@@ -181,6 +186,7 @@ export function deskCases(h) {
         [`the first card in the place of the decision, and nothing else in it: ${JSON.stringify(first)}`, first.dock && first.focus && first.inSight && !first.asking && first.party === "larkspur" && !/Recording/.test(first.text) && !first.now],
         [`beside the building's list the card is in its site's row, and back in its place with the board: ${JSON.stringify([row.dock, row.text === first.text, back.dock])}`, !row.dock && row.text === first.text && back.dock && back.text === first.text && back.inSight],
         [`not one request to a partner's site before the first Allow (${early.length}), and none to the one declined (${declined.length})`, !early.length && !declined.length],
+        [`it asks about all three, and One by one brings a card for the first in its place: ${JSON.stringify(own)}`, first.text.startsWith("Ask 3 contractors for a price? Larkspur Repairs ") && own.dock && own.focus && own.inSight && own.party === "larkspur" && own.text.startsWith("Ask Larkspur Repairs for a sealed offer? ") && own.text.endsWith(" Allow Decline")],
         [`Decline from there, and the next card: ${second.party}, ${JSON.stringify(one.took)}`, second.party === "tamarack" && second.dock && one.took.larkspur === "" && /^answered in \d+\.\d s · signed$/.test(one.took.tamarack) && /^answered in \d+\.\d s$/.test(one.took.thriftwell)],
         [`nothing is left there once it is answered: ${one.dock}`, one.dock === 0],
         [`the tenant's card, and on a phone the one that opens the contractor's window: ${cards.map((c) => `${c.party} ${c.kind} ${c.dock}`).join(", ")}`, cards.map((c) => `${c.party} ${c.kind}`).join() === (width < 700 ? "tenant-door card,tamarack window" : "tenant-door card") && cards.every((c) => c.dock && c.focused)],
@@ -234,8 +240,7 @@ export function deskCases(h) {
     await page.waitForTimeout(3500);
     const live = await page.evaluate(() => ({ card: Boolean(document.querySelector("#board .consent")), pressed: document.querySelectorAll("#board [data-pressed]").length }));
     const toldLive = await told(page);
-    await page.click('.consent [data-d="decline"]');
-    for (const id of ["tamarack", "thriftwell"]) await page.click(`.consent[data-asks="${id}"] [data-d="decline"]`, { timeout: 15_000 });
+    await page.click('.consent [data-d="decline"]'); // a no to all three
     await idle(page);
     await page.evaluate(() => { location.hash = "#recorded-run"; });
     await recordingOpen(page);
@@ -274,7 +279,7 @@ export function deskCases(h) {
   cases["switch-to-recording"] = made(async (open) => {
     const { page } = await open(null, { own: false, width: 1280, height: 800, routes: listen });
     await page.evaluate(() => { document.dispatchEvent(new CustomEvent("mendby:live")); });
-    await page.waitForFunction((n) => document.querySelector("#board:not([hidden])") && document.querySelector("#owner-limit").value === n, String(usd), { timeout: 15_000 });
+    await page.waitForFunction((n) => document.querySelector("#board:not([hidden])") && document.querySelector("#owner-limit").value === n, String(LIVE_USD), { timeout: 15_000 });
     await idle(page);
     await h.router.control({ scenario: "switch", tag: "step 1", fail: { "step 1": { 1: "error" } } });
     await page.click('[data-step="1"]');

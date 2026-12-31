@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>%NAME% · open housing violations by address</title>
+<meta name="description" content="Type a New York City rental address: the repairs the city has ordered, their deadlines, and a repair visit that owner, contractor and tenant agree to. Free.">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <script src="js/first.js"></script>
 <link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/overpass-latin-wght-normal.woff2">
@@ -14,6 +15,8 @@
 <script type="module" src="site.js"></script>
 </head>
 <body>
+<!-- The whole of it in one text, for a reader without the page's scripts; with them it is not shown (js/first.js, face.css). -->
+%IN_SHORT%
 <!-- The bar of the working screen (desk.css), in the place of the site's bar while a repair is planned: whether the answers come
      now or out of the recording, and the three yeses. body[data-run] is "live" or "recording" while the example runs (js/guide.js).
      .mode-more: read out, and seen where the bar has room for it. -->
@@ -37,7 +40,7 @@
   <div class="wrap hero-in">
     <section class="hero-text" aria-labelledby="intro-heading">
       <h1 id="intro-heading">The city ordered the repair. Three yeses book the visit.</h1>
-      <p class="hero-sub when-open">One each from the owner, a contractor and the tenant. Each contractor's AI assistant matches the order to its own price list, the tenant's page reads the tenant's note, code picks the time.</p>
+      <p class="hero-sub when-open">The AI assistants of %WHO_PRICES% match it to their price lists, a sample tenant says when, you book. City orders are real.</p>
       <!-- One button: a live run, or, with no model to run on, the recording, and then why (body[data-key], body[data-trial]). Pressed before
            the page is ready, itself or the recording under it, it says so, and that the page has not loaded (html[data-waits], js/first.js). -->
       <div class="hero-cta when-open">
@@ -87,7 +90,8 @@
       <li><b>A licensed contractor</b><span>Each contractor's site answers with a sealed, signed offer. Code checks the price, the times and the license.</span></li>
       <li><b>The tenant's door</b><span>The tenant's page says yes or no to exact times. It gets no address and no price.</span></li>
     </ol>
-    <p class="today"><b>Works today for every address here:</b> the city's order, its date, a message to your landlord, a job sheet for your own contractor. The visit itself runs on sample contractors until real ones connect.</p>
+    <p class="today"><b>Works today for every address here:</b> the city's order, its date, a message to your landlord, a job sheet for your own contractor. %RUNS_ON%</p>
+    <p class="stake"><b>No contractor pays %NAME%.</b> It earns nothing from which offer you take. Of the visits that fit, code picks the one that is done first.</p>
     <p class="ways"><a href="price-list.html">A contractor? Try your own price list</a> · For developers: <a href="%REPO%/blob/main/parties/README.md#connect-a-contractor">the template</a>, <a href="verify/">the receipt check</a>, <a href="%REPO%/tree/main/data/readings">the 300 orders</a></p>
   </section>
 
@@ -128,7 +132,9 @@
     <div id="board-now"><p id="board-answers" role="status"></p>
       <div id="board-activity" role="status" tabindex="-1" hidden></div></div>
     <div class="row" data-row="contractors"><h3>Contractors</h3><p id="city-order" hidden></p><div id="contractor-cards"></div>
-      <details id="how-read" hidden><summary></summary><p id="one-order"></p><ul id="read-sites"></ul><p id="read-count"></p><details id="systems" hidden></details><p id="own-list" hidden><a target="_blank" rel="noopener" aria-label="Read this order into a price list of your own (opens in a new tab)">Read this order into a price list of your own<span class="new-tab" aria-hidden="true">↗</span></a></p></details></div>
+      <!-- How far the readings can be trusted, by the count of 300 orders: a line in sight once a visit is picked, the rest folded. -->
+      <p id="how-sure" hidden>How sure? <a href="about.html#how-well">%READ_RIGHT% of %READ_OF%</a> test orders read right.</p>
+      <details id="how-read" hidden><summary></summary><p id="how-sure-why">On the trial model the three sample sites read %READ_RIGHT% of %READ_OF% test orders right, on all three price lists. This reading may be wrong all the same: code checks prices, times and licenses, not the reading. Compare it with the order.</p><p id="one-order"></p><ul id="read-sites"></ul><p id="read-count"></p><details id="systems" hidden></details><p id="own-list" hidden><a target="_blank" rel="noopener" aria-label="Read this order into a price list of your own (opens in a new tab)">Read this order into a price list of your own<span class="new-tab" aria-hidden="true">↗</span></a></p></details></div>
     <div class="row" data-row="tenant"><h3>Tenant's door</h3><div id="tenant-card"></div></div>
     <!-- With a visit picked or booked, folded: what a scene does not say itself. -->
     <div id="folds">
@@ -154,7 +160,7 @@
     </div>
     <!-- What the run is made of, folded: its summary is written by Board.drawAbout. With no model to run on, the panel that leads on to one stands over it, in sight. -->
     <details id="about-run"><summary></summary>
-      <p><b>Partner sandbox:</b> until real contractors connect their sites, %SAMPLE_CONTRACTORS% and a sample tenant page stand in, so you can run the whole path. The violations, the deadlines and the city's license register are real. <a href="about.html#for-contractors">How a contractor connects</a></p>
+      <p><b>Partner sandbox:</b> until real contractors connect their sites, %SAMPLE_CONTRACTORS% and a sample tenant page stand in, so you can run the whole path.%DEMO_IN_SANDBOX% The violations, the deadlines and the city's license register are real. <a href="about.html#for-contractors">How a contractor connects</a></p>
       <p class="board-how">You decide. Code writes each question and checks every answer.</p>
       <p class="steps-note">A step's request goes to the AI model first; a partner site gets it only after your Allow.</p>
       <p id="wm-order" hidden></p>

@@ -41,8 +41,8 @@ export class NoteWindow {
     const band = Object.assign(document.createElement("div"), { className: "sample-band", textContent: "Sample tenant page in the {{product}} partner sandbox — not a real household." });
     const main = Object.assign(document.createElement("main"), { className: "note-window" });
     const heading = Object.assign(document.createElement("h1"), { tabIndex: -1, textContent: "Sample tenant page" });
-    // Whoever is here was the owner a moment ago, on the site that asked.
-    const you = Object.assign(document.createElement("p"), { className: "you", textContent: "You are the tenant now." });
+    // Whoever is here was the owner a moment ago, on the site that asked, and answers for the tenant now.
+    const you = Object.assign(document.createElement("p"), { className: "you", textContent: "In this run you answer for the tenant." });
     NoteWindow.line = Object.assign(document.createElement("p"), { className: "asked" });
     NoteWindow.root = Object.assign(document.createElement("div"), { className: "door-note" });
     main.append(heading, you, NoteWindow.line, NoteWindow.root);

@@ -106,6 +106,7 @@ async function agree(dir, folders) {
     assert.deepEqual(signed.sort(), [...IDS].sort());
     const { stdout } = await node(dir, "kit/check.mjs", "receipt.json", board.receipt.sha256, ...signed.flatMap((id) => ["--party", `${id}=${sites[id].origin}`]));
     assert.match(stdout, /^The receipt checks out\./);
+    return board;
   } finally {
     for (const site of Object.values(sites)) await site.close();
   }
@@ -119,6 +120,77 @@ test("a fourth contractor on your computer, by the README: its offer wins, it bo
   assert.ok(stdout.includes(said), stdout);
   assert.match(await readFile(path.join(dir, "dist/site/public/index.html"), "utf8"), /four sample contractors and a sample tenant page/);
   await agree(dir, Object.fromEntries(IDS.map((id) => [id, path.join(dir, "dist/parties", id)])));
+});
+
+// Fernhill is made up; here it stands for a company that has agreed to be shown.
+test("a real company whose booking is a demo: every place that calls the others samples says so of it, and nothing changes for the samples", async () => {
+  const dir = await clone("demo");
+  const number = "2099999-DCWP";
+  const licence = { label: "Home improvement contractor license", number };
+  const site = await addFernhill(dir, { name: "Fernhill Repairs", sample: undefined, demoBooking: true, licence });
+  await json(path.join(dir, "parties/sample-register.json"), (register) => { register.licenses.at(-1).license_nbr = number; });
+  await shell(dir, blocks("shell")[1]);
+  const TAG = "real company, demo booking";
+  const read = (rel) => readFile(path.join(dir, "dist", rel), "utf8");
+  const text = (html) => html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+
+  // Its own page and its window.
+  const [own, window, file] = [await read("parties/fernhill/public/index.html"), await read("parties/fernhill/public/bridge/visit-window.js"), JSON.parse(await read("parties/fernhill/public/.well-known/accord-party.json"))];
+  assert.deepEqual([file.name, file.sample, file.demoBooking, file.licence.register], ["Fernhill Repairs", undefined, true, "DCWP register of home improvement contractors"]);
+  const BAND = `Fernhill Repairs: ${TAG}. Mendby runs this page for it; nothing is sent to the company, and nobody comes.`;
+  assert.ok(own.includes(`<title>Fernhill Repairs (${TAG})</title>`) && own.includes(`<div class="sample-band">${BAND}</div>`) && own.includes(`<p class="licence">License <code>${number}</code></p>`), own);
+  assert.ok(own.includes("Fernhill Repairs is a real company, and a booking here is a demo: Mendby runs this page and holds its key, so the company itself has signed nothing and gets nothing.</dd>") && own.includes('class="sides"'), own);
+  for (const line of [`textContent: "${BAND}"`, '(demo booking)`', `, "")} · ${TAG}\`;`, "Demo booking: Fernhill Repairs is a real company and does not get it. Your details and the address are not stored.",
+    '"This is a demo booking: nothing is sent to Fernhill Repairs, nobody comes, and the same hour can be booked twice."', "textContent = `${offer.licence}`;"]) assert.ok(window.includes(line), line);
+  for (const said of [own, window]) assert.doesNotMatch(said, /not a real company|no real contractor|[Ss]ample (?:contractor|site|license)|\(sample\)`;|\{\{/);
+
+  // The main site: the first page, the list of the sides, the about page.
+  const [index, about] = [await read("site/public/index.html"), await read("site/public/about.html")];
+  const side = /<a class="side" href="http:\/\/localhost:18085\/#from-main"[^]*?<\/a>/.exec(index)[0];
+  assert.ok(side.includes(`title="A real company. Mendby runs this page for it, and a booking is not sent to it">${TAG}</span>`), side);
+  for (const line of [`The AI assistants of three sample contractors and Fernhill Repairs (${TAG}) match it to their price lists, a sample tenant says when, you book.`,
+    `The visit itself is a demo: with sample contractors, and with Fernhill Repairs (${TAG}), who is sent nothing.`,
+    `three sample contractors and a sample tenant page stand in, so you can run the whole path. Fernhill Repairs: ${TAG}. Mendby runs that page, and nothing is sent to the company.`,
+    `Made up: the three sample contractors with their prices and licenses, and the sample tenant. Fernhill Repairs: ${TAG}; Mendby runs that page, and nothing is sent to the company.`]) assert.ok(text(index).includes(line), line);
+  assert.ok(text(about).includes("Real company, demo booking: Fernhill Repairs is a real company. The name, the license number and the price list are the company's. Mendby runs the page that answers for it and holds that page's key, "
+    + "so the company itself has signed nothing. A booking there is a demo: nothing is sent to the company, and nobody comes."), about);
+
+  // The board, on a booking with it, and the receipt check.
+  const board = await agree(dir, Object.fromEntries(IDS.map((id) => [id, path.join(dir, "dist/parties", id)])));
+  const built = (rel) => import(pathToFileURL(path.join(dir, "dist/site/public", rel)).href);
+  const { consentWords, sandboxTail, sceneOf } = await built("js/board-words.js");
+  const { DEMO_TAG, PARTNERS } = await built("js/site-config.js");
+  assert.equal(DEMO_TAG, TAG);
+  assert.deepEqual(PARTNERS.filter((p) => p.demoBooking).map((p) => [p.id, p.sample]), [["fernhill", undefined]]);
+  assert.equal(sandboxTail(board, board.visit()), "Demo booking: Fernhill Repairs is a real company and was sent nothing, so no one is coming; the tenant's page is a sample, and nobody at this address was asked. This site runs the page that booked it.");
+  board.booking = null;
+  const request = board.requestTo("fernhill", 3);
+  assert.equal(consentWords(board, 3, "fernhill", request).gets.at(-1), "You confirm the visit in a window that this site runs for it. Real company, demo booking: the company itself is sent nothing.");
+  const scene = (booked) => sceneOf({ planned: true, slowSites: [], live: true, door: true, picked: { when: "Sat", name: "Fernhill Repairs", usd: 285 }, booked: { code: "FHB-000000", signed: true, sampleDoor: true, ...booked } }).booked;
+  assert.deepEqual([scene({ demo: true }).sample, scene({ demo: true }).reference], ["Real company, demo booking: it was sent nothing, and nobody is coming, and nobody at this address was asked.", "FHB-000000 · signed by its demo page"]);
+  assert.deepEqual([scene({ sample: true }).sample, scene({ sample: true }).reference], ["Sample booking: nobody is coming, and nobody at this address was asked.", "FHB-000000 · signed by its site"]);
+  const { checkReceipt } = await built("verify/check.js");
+  const { checkWords } = await built("verify/words.js");
+  const receipt = await readFile(path.join(dir, "receipt.json"), "utf8");
+  const { lines, more } = checkWords(await checkReceipt(receipt, "", undefined, { keysFor: async () => null }), receipt, { fromLink: false, records: null });
+  assert.ok(lines.includes(`Fernhill Repairs: ${TAG}. Mendby runs the page that answered for it and holds that page's key: the company itself has signed nothing and was sent nothing, and no one is coming.`), lines.join("\n"));
+  assert.ok([...lines, ...more].some((line) => line.includes(`a visit by Fernhill Repairs (${TAG}) on `)), more.join("\n"));
+
+  // What the board draws next to the name goes by the field, and by nothing else.
+  const code = await readFile(path.join(ROOT, "site/public/js/board.js"), "utf8");
+  for (const part of ['for (const p of repair.contractors) if (p.demoBooking) $(`#board [data-party="${p.id}"] .party-name`).append(demoTag());', "p.demoBooking ? [\" \", demoTag()] : []", 'partner?.demoBooking ? " (demo)" : ""']) assert.ok(code.includes(part), part);
+
+  // The samples are built as without it, byte for byte; and the field is for nobody else.
+  const plain = await clone("samples");
+  await node(plain, "parties/build.mjs");
+  for (const id of ["larkspur", "tamarack", "thriftwell"]) {
+    for (const rel of ["public/index.html", "public/bridge/visit-window.js", "public/.well-known/accord-party.json"]) assert.equal(await read(`parties/${id}/${rel}`), await readFile(path.join(plain, "dist/parties", id, rel), "utf8"), `${id} ${rel}`);
+  }
+  const party = await json(path.join(site, "party.json"));
+  for (const [over, reason] of [[{ sample: true }, /demoBooking is for a real company/], [{ name: "Sample Fernhill Repairs" }, /demoBooking is for a real company/], [{ licence: { ...licence, number: "SAMPLE-HIC-4004" } }, /demoBooking is for a real company/], [{ demoBooking: "yes" }, /demoBooking is true, for a contractor, or left out/]]) {
+    await writeFile(path.join(site, "party.json"), JSON.stringify({ ...party, ...over }));
+    await assert.rejects(node(dir, "parties/build.mjs", "--out", "dist/refused"), reason);
+  }
 });
 
 test("a contractor that runs its own site: the main site's side builds with its party file, address and public key alone", async () => {
@@ -216,6 +288,8 @@ test("slips that a browser would show only as a contractor that never answers st
   for (const caller of ["https://mendby.example/", "mendby.example"]) await stops(/--callers: .* is not an origin/, { args: ["--callers", caller] });
   for (const hours of [{ Mon: ["9:00"] }, { Mon: ["24:00"] }, { Monday: ["09:00"] }]) await stops(/hours are lists of times/, { calendar: { hours } });
   await stops(/closed is a list of days/, { calendar: { closed: undefined } });
+  // The sites go by the day alone: a time of the day of the request could be over.
+  for (const leadDays of [0, 1.5, "1", undefined]) await stops(/fernhill: terms\.json: leadDays, the first day offered, must be a whole number from 1 \(the next day\) to 99/, { calendar: { leadDays } });
   await stops(/boroughs are BROOKLYN/, { profile: { boroughs: ["Brooklyn"] } });
   await stops(/letters, digits and hyphens only/, { profile: { licence: { label: "License", number: "HIC 2107973" } } });
   await stops(/have the same key/, { profile: { knownKeys: (await json(path.join(dir, "parties/sites/larkspur/party.json"))).knownKeys } });

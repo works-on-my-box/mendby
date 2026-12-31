@@ -6,7 +6,7 @@ import { inApartment, namesFloor, NO_STREET, notListed, NycCopy, placeLabel, who
 
 export const MAX_ROWS = 25;
 
-export const OPEN_VIOLATIONS_DESCRIPTION = "Read the open housing code violations at one New York City address, or of one apartment there, from the site's dated copy of NYC Open Data: for each, its class, apartment, text, correct-by date and days left or overdue, the last day for the owner to report the correction to the city (reportBy), the status as the city writes it, the kind of work, whether a repair visit can be planned, and what else the city's record says of the owner's report or the city's own check. At most 25, the nearest deadlines first, with the totals. Also says when the address is outside the city, not found or not an address, and where a tenant can turn. Changes nothing.";
+export const OPEN_VIOLATIONS_DESCRIPTION = "Read the open housing code violations at one New York City address, or of one apartment there, from the site's dated copy of NYC Open Data: for each, its class, apartment, text, correct-by date and days left or overdue, the last day for the owner to report the correction to the city (reportBy), the status as the city writes it, the kind of work, whether a repair visit can be planned, and what else the city's record says of the owner's report or the city's own check. At most 25, the deadlines still ahead first, the nearest at the top, then those that have passed, the oldest first, with the totals. Also says when the address is outside the city, not found or not an address, and where a tenant can turn. Changes nothing.";
 
 export const OPEN_VIOLATIONS_SCHEMA = {
   type: "object",
@@ -51,7 +51,8 @@ export async function openViolations(copy, { address, apartment: asked = "" }) {
     answer: r.kind === "no-street" ? NO_STREET : notListed(copy.meta, copy.today()) };
   const b = r.building;
   const of = apartment ? b.violations.filter(inApartment(apartment)) : b.violations;
-  const rows = [...of].sort((x, y) => (x.correctBy < y.correctBy ? -1 : x.correctBy > y.correctBy ? 1 : 0));
+  // The deadlines ahead come first: with more records than the answer has room for, none of them is left out for one long past.
+  const rows = [...of].sort((x, y) => (x.daysLeft < 0) - (y.daysLeft < 0) || x.daysLeft - y.daysLeft);
   const count = (test) => rows.filter(test).length;
   return {
     ...base,

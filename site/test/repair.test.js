@@ -1856,7 +1856,7 @@ test("the consent card says what a partner gets only for the exact request the c
     const id = partners.find((p) => p.tool === q.tool).id;
     const words = consentWords(r, 1, id, q.request);
     assert.match(words.title, /^Ask (Larkspur|Tamarack|Thriftwell) Repairs for a sealed offer\?$/, "the name without Sample: the tag next to it says so");
-    assert.deepEqual(words.gets, [`Gets: the city's order without your address or apartment, the borough (Brooklyn), the deadline (${day(correctBy, { today })}).`, "Does not get: your address, your limit, your name."]);
+    assert.deepEqual(words.gets, [`Gets: the city's order without your address or apartment, the borough (Brooklyn), the deadline (${day(correctBy, { today })}).`, "Not sent: your address, your limit, your name. City orders are public, so the building can be found by this one."]);
     assert.equal(words.leaves, "the order, Brooklyn, the deadline", "and in the list of what has left the page, the same in a few words");
     // One character changed, more text, an empty card, a space around it, the same text on another step or with no step running: not the step's request.
     assert.equal(consentWords(r, 1, id, q.request.replace("BROOKLYN", "QUEENS")), null);
@@ -1872,7 +1872,7 @@ test("the consent card says what a partner gets only for the exact request the c
   const w2 = consentWords(r, 2, "tenant-door", q2);
   assert.equal(w2.title, "Ask the tenant's page about the door?");
   assert.ok(r.askedWindows.length > 1);
-  assert.deepEqual(w2.gets, [`Gets: ${r.askedWindows.length} visit times and the contractors' signed lists of them.`, "Does not get: the address, the apartment, the prices."]);
+  assert.deepEqual(w2.gets, [`Gets: ${r.askedWindows.length} visit times and the contractors' signed lists of them.`, "Not sent: the address, the apartment, the prices."]);
   assert.equal(w2.leaves, `${r.askedWindows.length} visit times, the contractors' signed lists`);
   assert.equal(consentWords(r, 2, "tenant-door", q2.replace("the apartment door", "the door of apt 11E")), null);
   assert.equal(consentWords(r, 2, "larkspur", q2), null);
@@ -1886,7 +1886,7 @@ test("the consent card says what a partner gets only for the exact request the c
   // What it says goes with the request is what the code sends (bookingArgs): the address, the place in the building,
   // the text, and the tenant's signature, which stands under all its answers at once.
   const goes = (place, answers) => [`Gets: your address, ${place}the city's number and text of the violation, the visit time${answers}.`,
-    "Does not get: your limit, the other offers.", "You confirm the visit in its own window."];
+    "Not sent: your limit, the other offers.", "You confirm the visit in its own window."];
   assert.deepEqual(w3.gets, goes("apartment 11E, ", ", the tenant's signed answers"));
   assert.equal(w3.leaves, "your address, apartment 11E, the city's number and text, the visit time, the tenant's signed answers");
   const card = async (apartment, times = 99) => {
@@ -1975,6 +1975,9 @@ test("no visit fits: a contractor that did not answer comes first, and with no o
   await r.acceptOffers([await lineOf("larkspur")]);
   assert.match(outcomeWords(r.outcome, r, ["Thriftwell Repairs"]), /^Thriftwell Repairs did not answer\. No visit fits yet\. Raise your limit by \$\d+ and an offer fits\.$/);
   assert.match(outcomeWords(r.outcome, r), /^No visit fits yet\. Raise your limit by /);
+  // One that has answered, with something else than a price, did answer.
+  assert.match(outcomeWords(r.outcome, r, [], ["Tamarack Repairs"]), /^No price from Tamarack Repairs\. No visit fits yet\. Raise your limit by \$\d+ and an offer fits\.$/);
+  assert.match(outcomeWords(r.outcome, r, ["Thriftwell Repairs"], ["Tamarack Repairs"]), /^Thriftwell Repairs did not answer\. No price from Tamarack Repairs\. No visit fits yet\. /);
   const none = fresh();
   await none.acceptOffers([(await lineOf("larkspur")).replace(/usd=\d+/, "usd=1")]);
   assert.equal(none.offers.size, 0);
@@ -2411,7 +2414,7 @@ test("the late visit taken, and the tenant's page says no to the late times too:
   await expired.takeAnswer("thriftwell", "", { step: 1, returned: [await offerWith("thriftwell", {}, { hours: ["13:00"], by: addDays(today, 1) })] });
   await expired.takeLate();
   await doorSays(expired, () => false);
-  assert.match(outcomeWords(expired.outcome, expired), /later offered time either\. .+ then\. Thriftwell Repairs: its license expired on [A-Z][a-z]{2} \d{1,2}\.$/);
+  assert.match(outcomeWords(expired.outcome, expired), /later offered time either\. .+ then\. Thriftwell Repairs: its license expired on [A-Z][a-z]{2} \d{1,2}(?:, \d{4})?\.$/); // yesterday: with its year on January 1
   // The next day has new times to ask about.
   const next = await dueIn(1, offers);
   await next.takeLate();
@@ -2484,7 +2487,7 @@ test("what is no refusal of the late times keeps its own words: a yes for shorte
   const short = await dueIn(1, [["larkspur", { hours: 4 }, "09:00"], ["thriftwell", { hours: 4 }, "13:00"]]);
   await short.takeLate();
   await doorSays(short, (w) => w.endsWith("09:00"), 2);
-  assert.equal(outcomeWords(short.outcome, short), "No visit fits yet. The tenant's page said yes only to visits of up to 2 hours, and the visits offered at those times take longer.");
+  assert.equal(outcomeWords(short.outcome, short), "No visit fits yet. The tenant's page said yes only to visits of up to 2 hours, and the visits offered at those times take longer. Ask the tenant's page again if a longer visit is all right.");
   for (const days of [9, -2]) {
     const r = await dueIn(days, [["larkspur", {}, "09:00"]]);
     await doorSays(r, () => false);
@@ -2797,7 +2800,7 @@ test("the tenant's yes for shorter visits than the offered ones is no visit, and
   const line = answerLine([[first, "no"], ...rest.map((w) => [w, "yes"])], "tenant-door", 1);
   const got = await r.takeAnswer("tenant-door", line, { step: 2, returned: await given(line) });
   assert.deepEqual([got.ok, got.agreed, r.receipt, r.step, r.doorMaxHours], [true, false, null, 2, 1]);
-  assert.equal(outcomeWords(r.outcome, r), "No visit fits yet. The tenant's page said yes only to visits of up to 1 hour, and the visits offered at those times take longer.");
+  assert.equal(outcomeWords(r.outcome, r), "No visit fits yet. The tenant's page said yes only to visits of up to 1 hour, and the visits offered at those times take longer. Ask the tenant's page again if a longer visit is all right.");
   assert.equal(r.view().outcome, "No agreement. tenant-door said yes only for slots of up to 1 hour; every offer at those slots takes longer.");
   // Up to four hours is enough for this visit of four.
   const enough = answerLine([[first, "no"], ...rest.map((w) => [w, "yes"])], "tenant-door", 4);
@@ -2935,6 +2938,7 @@ test("BLDG and ENTIRE mean the whole building; floor words are shown in words, a
   }
   for (const [apartment, label, tenant] of [["2NDFLO", "2nd floor", "Tenant on the 2nd floor"], ["1STFLO", "1st floor", "Tenant on the 1st floor"],
     ["BASEME", "Basement", "Tenant in the basement"], ["BSMT", "Basement", "Tenant in the basement"], ["11E", "Apartment 11E", "Tenant of apartment 11E"],
+    ["HIDDEN", "Apartment (number hidden)", "Tenant in the apartment (number hidden)"],
     ...["PVT", "PRIVAT", "PVTHOU", "HOUSE"].map((word) => [word, "Private house", "Tenant in the private house"])]) {
     assert.deepEqual([placeOf(apartment).label, placeOf(apartment).tenant], [label, tenant]);
     assert.equal(placeWords(apartment), label[0].toLowerCase() + label.slice(1));

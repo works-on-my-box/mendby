@@ -98,6 +98,20 @@ test("the city has the violation in the place the receipt says: the verdict stay
   }
 });
 
+test("a receipt of the example has no apartment's number: it checks out, the check page says that the number is left out and says it nowhere; the whole building passed off so is red", async () => {
+  const good = await receiptOf(BUILDINGS.many, "1005", "HIDDEN");
+  const { withoutNumber } = await import(pathToFileURL(path.join(OUT, "public/js/nyc-copy.js")).href);
+  // The receipt has the city's text as the example has it, too.
+  const example = await good.edited((r) => { r.subject.violation.text = withoutNumber({ apartment: "3A", text: r.subject.violation.text }).text; });
+  const said = await page(example);
+  assert.deepEqual([said.verdict, said.tone], [GOOD, "yes"]);
+  assert.deepEqual(about(said, PLACE), [`The city's record, by this site's copy of Dec 23, 2026, has violation 1005 at ${ADDRESS[BUILDINGS.many]}, in an apartment. The receipt leaves out the number of that apartment, as this site's example does.`]);
+  assert.ok(said.shown.some((l) => l.startsWith(`For: ${ADDRESS[BUILDINGS.many]} · apartment (number hidden) · violation 1005, as in the city's record`)), said.lines.join("\n"));
+  assert.doesNotMatch(JSON.stringify([said, await lookUp(example.text)]), /\b3-?A\b/);
+  const hall = await page(await receiptOf(EXAMPLES.hall, "4001", "HIDDEN"));
+  assert.deepEqual([hall.tone, hall.verdict], ["no", "This receipt does not match the city's record: the city has violation 4001 for the whole building, and the receipt says the apartment (number hidden)."]);
+});
+
 test("the same house written another way, or by another number of the building or none, is the same place; the line has both spellings", async () => {
   const same = `The city's record, by this site's copy of Dec 23, 2026, has violation 1005 in the same place: ${ADDRESS[BUILDINGS.many]}, apartment 3A.`;
   for (const address of ["1 Sample St, Bronx", "1 (1–5) SAMPLE STREET, Bronx 10451", "1 SAMPLE STREET, Bronx 10499"]) {

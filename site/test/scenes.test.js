@@ -66,6 +66,15 @@ describe("the words of every scene", () => {
     assert.equal(words.sceneOf(state(both)).also, undefined, "all of them have answered: nobody is left to ask");
   });
 
+  // js/guide.js presses step 2 within a fifth of a second: the scene of an offer that fits would be gone before it is read, and on a phone all under it moves twice.
+  test("while the page leads, an offer that fits goes straight on to the tenant's door, in the words that stand there once step 2 is pressed", () => {
+    const pressed = words.sceneOf(state({ ...fits, led: true, ...asking(2, ["tenant-door"]) }));
+    for (const more of [{}, { live: false, ready: false }, { running: true }]) assert.deepEqual(words.sceneOf(state({ ...fits, led: true, ...more })), { ...pressed, timed: false }, JSON.stringify(more));
+    assert.deepEqual([pressed.scene, pressed.title, pressed.line, pressed.act], ["door", "Preparing one request…", "To the tenant's page. It has got nothing yet.", undefined]);
+    // Nothing is pressed yet, or at all: the visitor sees where it stands.
+    for (const more of [{ led: false }, { led: true, ready: false }, { led: true, trouble: "busy" }, { led: true, model: { state: "needed" } }]) assert.equal(words.sceneOf(state({ ...fits, ...more })).scene, "fits", JSON.stringify(more));
+  });
+
   // The visitor declines a card, or a site is silent: the desk had a button there, and neither a title nor a line over it.
   test("an offer that fits has its scene, too, when a site was declined or did not answer, and the board keeps the button that asks it", () => {
     const one = { ...fits, quiet: false, declined: [], offers: [fits.offers[1]], answered: "1 answered: 1 usable, $185." };
@@ -225,7 +234,7 @@ describe("no scene, and the board says it all in its own lines", () => {
     assert.deepEqual(said(state({ ...others, run: true })), said(state(visit)));
     for (const s of [others, { ...others, run: true, picked: { ...others.picked, taken: true } }, { ...others, run: true, picked: { ...others.picked, late: true } }]) assert.equal(words.sceneOf(state(s)), null);
     assert.deepEqual(words.sceneOf(state({ ...others, run: true, ...asking(3, ["tamarack"]), ...card(3) })), { scene: "card", card: 3 });
-    assert.match(board, /FITS : OVER\) : null, licence, alsoFits\.get\(p\.id\)\)/, "the row of that contractor has the line and the button");
+    assert.match(board, /FITS : overLimitWords\(requests\.some\(\(q\) => q\.party === p\.id && !q\.step\)\)\) : null, licence, alsoFits\.get\(p\.id\)\)/, "the row of that contractor has the line and the button");
   });
 
   test("“No visit fits” stands only where no offer does, and does not call the button's price the lowest when a cheaper offer cannot be used", () => {
@@ -245,6 +254,13 @@ describe("where each warning is", () => {
     assert.match(board, /words\.gets\.map\(\(line\) => `<p class="consent-gets">/);
     assert.match(board, /for \(const p of repair\.contractors\) if \(isSample\(p\.name\)\) \$\(`#board \[data-party="\$\{p\.id\}"\] \.party-name`\)\.append\(sampleTag\(p\.role\)\)/);
     assert.match(words.sceneOf(state(booking)).booked.sample, /nobody is coming, and nobody at this address was asked/);
+  });
+
+  test("agreement to several requests at once: the card asks about all of them, by their number, and says what each site gets, in the words of a card for one", () => {
+    assert.equal(words.askAllWords(3), "Ask 3 contractors for a price?");
+    assert.match(board, /const all = group && askAllWords\(rest\.length\);/);
+    assert.match(board, /\$\{words \? `\$\{words\.gets\.map\(/, "the lines of both cards are the same ones");
+    assert.match(board, /for \(const id of decision === "decline" && group \? rest : \[partner\.id\]\)/, "Decline there is a no to each of them");
   });
 
   test("agreement to a booking: under Book this visit all that a card for it says, and to whom; only a press of the visitor's own is a yes, to the text that stood there and to no other", () => {
@@ -269,7 +285,8 @@ describe("where each warning is", () => {
 
   test("an offer that is refused for more than its price keeps its whole reason on the sheet; over the limit and declined are said in short there, and in whole in the fold", () => {
     assert.match(board, /problems\.some\(\(problem\) => problem\.kind !== "price"\) \? node\("span", "verdict", why\)/);
-    assert.deepEqual([words.FITS, words.OVER, words.NO_LINE], ["fits your limit", "over your limit", "no line for this job"]);
+    assert.deepEqual([words.FITS, words.overLimitWords(false), words.NO_LINE], ["fits your limit", "over your limit · that site was not told your limit", "no line for this job"]);
+    assert.equal(words.overLimitWords(true), "over your limit", "with a text of the visitor's own that has gone there the page does not say what it does not know");
     assert.deepEqual([1, 2, 3].map(words.howRead), ["How the site read it", "How the two sites read it", "How the three sites read it"]);
     assert.equal(words.offerWhy([{ kind: "declined" }], { today: "2026-12-27" }), "Declined: its assistant read the city's order, and this site does not do this kind of work.");
   });

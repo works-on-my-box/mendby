@@ -2,7 +2,7 @@
 // violation comes onto the board from today's copy with a limit typed, and goes to a booking (run-it-live-1280, -390); when the city's
 // list has it no more, an example of the day stands in for it, and nothing about it is silent (run-it-live-fallback). And the board it comes
 // to: the contractors' price lists on their sheets and the three yeses (price-sheets-1280, -390).
-import { byHand, idle, plain, raiseLimit } from "./by-hand.mjs";
+import { byHand, idle, LIVE_USD, oneByOne, plain, raiseLimit } from "./by-hand.mjs";
 
 const live = (page) => page.evaluate(() => { document.dispatchEvent(new CustomEvent("mendby:live")); });
 const LINE = "You can change it.";
@@ -28,13 +28,13 @@ export function liveCases(h) {
     for (const key of ["why", "note", "address", "message"]) seen[key] = plain(seen[key]);
     return seen;
   };
-  const onBoard = async (page, limit = usd) => {
+  const onBoard = async (page, limit = LIVE_USD) => {
     await page.waitForFunction((n) => document.querySelector("#board:not([hidden])") && document.querySelector("#owner-limit").value === (n === null ? "" : String(n)), limit, { timeout: 15_000 });
     await idle(page);
     await page.waitForTimeout(300);
     return look(page);
   };
-  const ready = (s, id = recorded.id) => s.id === id && s.plan === id && s.limit === usd && s.field === String(usd) && s.why === `Example limit: $${usd}. ${LINE}` && s.focus === "1" && s.enabled && s.inSight && s.example === "" && s.hash === "" && s.sideways <= 0;
+  const ready = (s, id = recorded.id) => s.id === id && s.plan === id && s.limit === LIVE_USD && s.field === String(LIVE_USD) && s.why === `Example limit: $${LIVE_USD}. ${LINE}` && s.focus === "1" && s.enabled && s.inSight && s.example === "" && s.hash === "" && s.sideways <= 0;
 
   // The copy as it is once the city has changed the recorded violation: change gets the rows of its building, and their fields.
   const cityHas = (change) => (c) => c.route("**/copy/violations/*.json", async (route) => {
@@ -66,14 +66,12 @@ export function liveCases(h) {
       await page.dispatchEvent("#owner-limit", "change");
       await page.waitForFunction(() => document.querySelector("#owner-limit-why").textContent === "", null, { timeout: 5000 });
       const changed = await look(page);
-      await page.fill("#owner-limit", String(usd));
+      await page.fill("#owner-limit", String(LIVE_USD));
       await page.dispatchEvent("#owner-limit", "change");
       await idle(page);
       await step(page, 1, { answer: "all" });
       const result = () => page.evaluate(() => window.boardSays()).then(plain);
       const offers = await result();
-      await raiseLimit(page);
-      await idle(page);
       await step(page, 2);
       const picked = await result();
       await step(page, 3);
@@ -87,8 +85,8 @@ export function liveCases(h) {
       return [
         [`the recorded violation is on the board, live, with a limit typed and the keyboard on step 1: ${JSON.stringify(typed)}`, ready(typed) && typed.note === "" && typed.panel === "trial"],
         [`a limit of the visitor's own takes the line away (${changed.limit}: “${changed.why}”)`, changed.limit === 160 && changed.why === ""],
-        [`step 1: ${offers}`, offers.startsWith(`No visit fits your limit of $${usd}. The lowest offer is $`) && /Set limit to \$\d+$/.test(offers)],
-        [`the limit raised by the board's button, the tenant's door: ${picked.slice(0, 120)}`, picked.startsWith("Visit picked: ")],
+        [`step 1, within the limit that was there beforehand: ${offers}`, /^3 answered: 2 usable, \$\d+–\$\d+; 1 declined\. (?:Larkspur Repairs and Tamarack|Tamarack Repairs and Larkspur) Repairs fit\. Next, the tenant's door/.test(offers)],
+        [`the tenant's door: ${picked.slice(0, 120)}`, picked.startsWith("Visit picked: ")],
         [`booked: ${booked.slice(0, 160)}`, /^Booked\. .+ (LK|TM)B-[0-9A-F]{6} · signed by its site /.test(booked)],
         [`and pressed again it opens the booking: ${again.why}`, again.id === recorded.id && again.why === "This visit is booked, so the limit and the choice stay as they are." && again.note === ""],
       ];
@@ -121,7 +119,7 @@ export function liveCases(h) {
       await page.waitForFunction(() => document.body.dataset.example !== "on", null, { timeout: 15_000 });
       const seen = await onBoard(page);
       // The run goes on led by the page (js/guide.js), which presses step 1.
-      out.push([`from the bar of the example run: ${JSON.stringify(seen)}`, seen.id === first.violation && seen.plan === first.violation && seen.limit === usd && seen.example === "" && seen.note === said("cabinet")]);
+      out.push([`from the bar of the example run: ${JSON.stringify(seen)}`, seen.id === first.violation && seen.plan === first.violation && seen.limit === LIVE_USD && seen.example === "" && seen.note === said("cabinet")]);
     }
     {
       const { page } = await open(null, { own: false, width: 390, height: 844, device: phone, routes: async (c) => { await gone(c); await noCabinet(c); } });
@@ -134,8 +132,8 @@ export function liveCases(h) {
       // Without the recording there is nothing to say of its order.
       const { page } = await open(null, { own: false, width: 1280, height: 800, routes: (c) => c.route("**/data/example-run.json", (route) => route.abort()) });
       await live(page);
-      const seen = await onBoard(page, 150);
-      out.push([`the recording did not load: ${JSON.stringify(seen)}`, seen.id === first.violation && seen.limit === 150 && seen.note === ""]);
+      const seen = await onBoard(page);
+      out.push([`the recording did not load: ${JSON.stringify(seen)}`, seen.id === first.violation && seen.limit === LIVE_USD && seen.note === ""]);
     }
     return out;
   }, { site: "trial" });
@@ -165,6 +163,7 @@ export function liveCases(h) {
       const early = [...asked];
       // The first card allowed, the second not answered yet: only the first contractor's price list has been read.
       await page.click('[data-step="1"]');
+      await oneByOne(page);
       await page.locator("#board .consent [data-d='allow']").first().click({ timeout: 20_000 });
       await page.waitForSelector('#board [data-party="larkspur"][data-asking]', { timeout: 10_000 });
       const first = await sheets(page);

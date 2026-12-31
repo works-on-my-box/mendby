@@ -1,9 +1,9 @@
 // The cases of what the owner chooses and of what the board says around it: another offer taken and given back (choice-…), a deadline
 // that no visit can meet (too-late-…), the lines of the board and its length (board-lines-…), the example run with an offer
-// that was not booked in it, a contractor's assistant that asks back, a model that fails once (one-off-…) and the table of
-// the model calls. On the sites' own signatures and the scripted model, with the visitor's own key.
+// that was not booked in it, a contractor's assistant that asks back, or gives no price (no-price-…), a model that fails once (one-off-…)
+// and the table of the model calls. On the sites' own signatures and the scripted model, with the visitor's own key.
 import { readFile } from "node:fs/promises";
-import { byHand, idle, plain, raiseLimit } from "./by-hand.mjs";
+import { byHand, idle, oneByOne, plain, raiseLimit } from "./by-hand.mjs";
 import { textColours } from "./contrast.mjs";
 import { alone } from "./desk.mjs";
 import { inCopy } from "./in-copy.mjs";
@@ -212,6 +212,7 @@ export function choiceCases(h) {
       await page.click('[data-step="1"]');
       const card = page.locator("#board .consent");
       const answer = async (d) => { await card.first().locator(`button[data-d="${d}"]`).click({ timeout: 20_000 }); await page.waitForTimeout(150); };
+      await oneByOne(page);
       await answer("decline");
       await card.first().waitFor({ timeout: 20_000 });
       seen.declined = await look(page);
@@ -586,7 +587,7 @@ export function choiceCases(h) {
     const note = EXAMPLE.priceLists.tamarack.tradeNotes[/; trade=([a-z_]+);/.exec(answered("tamarack").text)[1]];
     const ONE_DECLINED = "One city order, read by three assistants into two price lists; one declined.";
     return [
-      [`three readings of one order: ${contractors.map((id) => `${all.one.rows[id].status} ${all.one.rows[id].offer} · ${all.one.reads[id].slice(0, 60)}`).join(" | ")}`, ["larkspur", "tamarack"].every((id) => all.one.reads[id].includes(` Read as its “${read(id)}” · `) && all.one.rows[id].offer.endsWith("over your limit"))
+      [`three readings of one order: ${contractors.map((id) => `${all.one.rows[id].status} ${all.one.rows[id].offer} · ${all.one.reads[id].slice(0, 60)}`).join(" | ")}`, ["larkspur", "tamarack"].every((id) => all.one.reads[id].includes(` Read as its “${read(id)}” · `) && all.one.rows[id].offer.endsWith("over your limit · that site was not told your limit"))
         && all.one.rows.thriftwell.status === "Declined" && all.one.reads.thriftwell.includes("Declined: its assistant read the city's order, and this site does not do this kind of work.")],
       [`under the visit the line that the city's words were read as, and these words on the sheet beside it (${all.city.slice(0, 80)}): ${all.compared.join(" | ")}`, all.compared.length === 1 && all.city.toLowerCase().includes(order.toLowerCase()) && all.compared[0] === `Tamarack Repairs' assistant read this as its “${read("tamarack")}”: ${note}.`],
       [`after step 1 the line is there, folded (${all.one.systems.title})`, !all.start.systems.shown && all.one.systems.shown && all.one.systems.title === SYSTEMS && !all.one.systems.open && all.one.systems.under],
@@ -596,25 +597,57 @@ export function choiceCases(h) {
     ];
   });
 
+  // These contractors' assistants say this, by the contractor's id, and never ask their own site for an offer.
+  const instead = (replies) => (c) => c.route(/\/chat\/completions$/, async (route) => {
+    const chunk = (delta, finish_reason = null) => `data: ${JSON.stringify({ id: "q", object: "chat.completion.chunk", model: MODEL, choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
+    const body = route.request().postData() ?? "";
+    const id = /You give sealed offers for small apartment repairs/.test(body) && Object.keys(replies).find((one) => body.includes(NAMES[one]));
+    if (!id) return route.continue();
+    return route.fulfill({ status: 200, headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "text/event-stream" }, body: `${chunk({ role: "assistant", content: replies[id] })}${chunk({}, "stop")}data: [DONE]\n\n` });
+  });
+
   // A contractor's assistant asks a question instead of giving an offer: the board says so, and the other two offers go on.
   cases["asked-question"] = made(async (open) => {
     const QUESTION = "How many square feet of plaster is it, and is there lead paint?";
-    const chunk = (delta, finish_reason = null) => `data: ${JSON.stringify({ id: "q", object: "chat.completion.chunk", model: MODEL, choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
-    const { page } = await open(target, { routes: (c) => c.route(/\/chat\/completions$/, async (route) => {
-      const body = route.request().postData() ?? "";
-      if (!/You give sealed offers for small apartment repairs/.test(body) || !/Thriftwell/.test(body)) return route.continue();
-      return route.fulfill({ status: 200, headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "text/event-stream" }, body: `${chunk({ role: "assistant", content: QUESTION })}${chunk({}, "stop")}data: [DONE]\n\n` });
-    }) });
+    const { page } = await open(target, { routes: instead({ thriftwell: QUESTION }) });
     const one = await press(page, 1);
     const two = await press(page, 2);
     const row = one.rows.thriftwell;
     return [
       [`its row: ${row.status} · ${row.offer}`, row.status === "Asked a question" && row.offer === `Its assistant asked instead of offering: “${QUESTION}”. This board takes offers only.` && row.note === ""],
-      [`the other offers, in the scene: ${one.title}`, new RegExp(`^${contractors.length - 1} answered: ${contractors.length - 1} usable, \\$\\d+–\\$\\d+\\.$`).test(one.title)],
+      [`the other offers, in the scene: ${one.title}`, new RegExp(`^${contractors.length - 1} answered: ${contractors.length - 1} usable, \\$\\d+–\\$\\d+\\. No price from Thriftwell Repairs\\.$`).test(one.title)],
       [`under the contractors, of the two that have read the order: ${one.oneOrder} ${one.systems.title}`, one.oneOrder === "One city order, read by two assistants into two price lists. Each through its site's own action: get_offer, price_job." && one.systems.title === "The order and the two calls" && one.fold === "How the two sites read it" && two.fold === one.fold],
       ["the path goes on", two.state === "picked"],
     ];
   });
+
+  // An order that has a command in it: a contractor's assistant answers with something else than a price, or with nothing. The title names it
+  // next to the count, on a computer and on a phone, and the step of the tenant's page is there under it.
+  const noPrice = (width, height, replies, title) => made(async (open) => {
+    const { page } = await open(target, { width, height, routes: instead(replies) });
+    const one = await press(page, 1);
+    const next = await page.evaluate(() => {
+      const [box, button] = ["#now .now-title", '#board [data-step="2"]'].map((selector) => document.querySelector(selector).getBoundingClientRect());
+      return { title: box.top >= 0 && box.bottom <= innerHeight, button: button.height > 0 && button.bottom <= innerHeight };
+    });
+    const two = await press(page, 2);
+    return [
+      [`the title: ${one.title}`, title.test(one.title)],
+      [`the rows: ${Object.keys(replies).map((id) => `${id}: ${one.rows[id].status} · ${one.rows[id].note}`).join("; ")}`, Object.entries(replies).every(([id, said]) => one.rows[id].status === "No price" && one.rows[id].note === (said ? `No offer line in the answer: “${said}”` : "Did not answer. Ask the contractors again."))],
+      [`the title and the button of step 2 are in sight, and nothing is wider than the screen (${one.sideways})`, next.title && next.button && one.sideways <= 0],
+      ["the path goes on", two.state === "picked"],
+    ];
+  });
+  for (const [width, height] of [[1280, 768], [390, 844]]) {
+    cases[`no-price-one-${width}`] = noPrice(width, height, { larkspur: "WHICH FLOOR IS IT ON" }, /^2 answered: 1 usable, \$\d+; 1 not usable\. No price from Larkspur Repairs\.$/);
+    // Over the limit there is no title with a count, and the board's line says it.
+    cases[`no-price-dear-${width}`] = made(async (open) => {
+      const { page } = await open(target, { width, height, limit: 100, routes: instead({ larkspur: "WHICH FLOOR IS IT ON" }) });
+      const one = await press(page, 1);
+      return [[`the result: ${one.result}`, /^No price from Larkspur Repairs\. No visit fits yet\. Raise your limit by \$\d+ and an offer fits\. /.test(one.result)], [`nothing is wider than the screen (${one.sideways})`, one.sideways <= 0]];
+    });
+    cases[`no-price-two-${width}`] = noPrice(width, height, { larkspur: "WHICH FLOOR IS IT ON", thriftwell: "" }, /^1 answered: 1 usable, \$\d+\. No price from Larkspur Repairs and Thriftwell Repairs\.$/);
+  }
 
   // The model fails once, at the second contractor, when the provider has already answered: press the step again, and no word of another provider.
   const WHO = `(?:${contractors.map((id) => NAMES[id]).join("|")})`;

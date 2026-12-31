@@ -70,7 +70,10 @@ export const KINDS = {
   maxPrice: {
     passes: (term, c) => c.usd <= term.usd,
     gap: (term, cands) => {
-      const raiseUsd = cents(Math.min(...cands.map((c) => c.usd)) - term.usd);
+      const lowest = Math.min(...cands.map((c) => c.usd));
+      let raiseUsd = cents(lowest - term.usd);
+      // A price or a limit with a part of a cent: one cent more. Below 1e-9 it is the rounding of the sum itself.
+      if (lowest - (term.usd + raiseUsd) > 1e-9) raiseUsd = cents(raiseUsd + 0.01);
       return { raiseUsd, text: `Raise the limit by $${raiseUsd}.` };
     },
     // The lowest limit that still allows the chosen price.

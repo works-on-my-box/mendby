@@ -3,7 +3,8 @@
 // Changed again in this repository, on top of the file of its commit 287d599: agentic-web #365 (an
 // older OpenAI key is known by the mark inside it) and #360 (Delete setup also stops this page from
 // using the setup's key), neither merged there yet; and what the panel says of OpenRouter, whose
-// model this site chose (openrouter-connect.js), not proposed there.
+// model this site chose (openrouter-connect.js), and the models that a pasted Google or OpenAI key
+// starts with, not proposed there.
 //
 // Renders three surfaces from the trace bus: a chat pane, a live network/origin
 // graph, and a chronological execution log. Businesses restyle via CSS variables
@@ -67,7 +68,7 @@ export const API_KEY_PROVIDERS = [
     name: "Google AI Studio",
     keyUrl: "https://aistudio.google.com/apikey",
     router: "https://generativelanguage.googleapis.com/v1beta/openai",
-    model: "models/gemini-3.8-flash",
+    model: "models/gemini-3.1-flash-lite",
     // AI Studio now creates "AQ." keys; keys made earlier start with "AIza".
     keyPrefixes: ["AIza", "AQ."],
     accessNote: "Free tier",
@@ -94,7 +95,7 @@ export const API_KEY_PROVIDERS = [
     name: "OpenAI",
     keyUrl: "https://platform.openai.com/api-keys",
     router: "https://api.openai.com/v1",
-    model: "gpt-5.5",
+    model: "gpt-6-luna",
     keyPrefixes: ["sk-proj-", "sk-svcacct-"],
     // Older OpenAI keys start with only "sk-", and so do the keys of some other providers
     // and gateways. The mark after the first 20 characters tells OpenAI's keys apart.

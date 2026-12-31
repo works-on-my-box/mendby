@@ -11,11 +11,12 @@ import { Journal } from "./journal.js";
 const AGAIN = "1 again"; // among the steps that have been pressed
 
 // Whether the page still leads: it presses steps 1 and 2, and their buttons are not to be seen. No more once a visit is picked, or when the
-// run went another way than the example's: then the board says why, and has all of its buttons.
-export function leadsOn(s) {
+// run went another way than the example's: then the board says why, and has all of its buttons. pressed: as for pressOf; a step 2 that is
+// next again, once the contractors have been asked again after it, the page does not press a second time.
+export function leadsOn(s, { pressed = new Set() } = {}) {
   if (!s.planned) return true;
   if (s.booked || s.picked || (s.waitingCard && ![1, 2].includes(s.waitingCard.step))) return false;
-  return sceneOf({ ...s, led: true }) !== null;
+  return sceneOf({ ...s, led: true }) !== null && !(pressed.has(2) && !s.running && !s.asking && sceneOf({ ...s, led: false })?.scene === "fits");
 }
 
 // What waits for the visitor now: "card", "window", "limit" or "confirm" (Book this visit); "" for nothing. open: the steps whose button
@@ -204,7 +205,7 @@ if (typeof document !== "undefined") {
     const mine = goesOn(s);
     if (!run) return null;
     opening(mine ? "" : OPENING[run.mode]);
-    lead(!mine || leadsOn(s));
+    lead(!mine || leadsOn(s, run));
     put("press", mine ? waitsFor(s, { open: [1, 2, 3].filter((n) => stepButton(n)?.disabled === false) }) : "");
     return mine ? s : null;
   }

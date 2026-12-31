@@ -33,4 +33,11 @@ That something is only imaginable is no reason.
 
 ## Form
 
-Every order gets an answer for every price list, never an empty one. The same words get the same answer. The key is marked twice, each time from these rules alone; where the two markings differ, the answers of both are right, and the share of such places is written in the key.
+Every order gets an answer for every price list, never an empty one. The same words get the same answer. The key is marked twice, each time from these rules alone; where the two markings differ, the answers of both are right, and the share of such places is written in the key. Three more blind passes re-labelled all 300 orders; at least two of the three agree with the key on 860 of the 900 labels. Scored against any one of them instead of the key, the result is 274 to 276 of 300.
+
+## Two things these rules do not say
+
+This part was added on December 30, 2026, after the key and the run. It says how the key was marked where the rules above leave a question. It changed no answer in the key and no count.
+
+- **An order that names a property and not the material.** Twelve orders of the sample are for "fire retardant material" at a wall or a ceiling, some in another spelling, and name neither plaster nor drywall. The key reads them strictly: the material of a wall or a ceiling that a contractor can repair "with similar material" is its plaster or drywall, so only the line for that is right, and `decline` is wrong. By a softer reading of rule 6 `decline` is right as well where a complete note names the material and this is not it, which is so on the lists of Larkspur ("plaster or drywall") and Tamarack ("plaster, drywall and tiles"), and not on Thriftwell's ("patching walls and ceilings"). Counted so, the assistants would be right for 282 of the 300 orders, and not for 278. The count that is given out is the strict one.
+- **A part that a complete note does not name.** Rule 3 puts a part with the thing it belongs to, and rule 6 takes what a note does not name off its line. The key goes by rule 3: the knob of a door and the plexiglass in it are on the line for doors, though no note names them.

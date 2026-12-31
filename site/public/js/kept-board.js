@@ -196,6 +196,6 @@ async function workOut(kept, page, { building, violation }) {
     for (const window of Object.keys(repair.answers ?? {})) noteTimes[doorBy ? "add" : "delete"](window);
   }
   if ((repair.receipt?.sha256 ?? null) !== kept.receipt) return null;
-  repair.today = page.today;
+  Object.assign(repair, { today: page.today, clock: page.clock });
   return { repair, booked, ran: callsIn(kept.log), doorBy, noteTimes };
 }

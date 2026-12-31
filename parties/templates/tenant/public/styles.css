@@ -81,14 +81,13 @@ body:target .came { display: block; }
 .about .door-note .note { margin-top: 12px; font-size: 15px; }
 .about .door-note .note + .note, .door-note .note + .note { margin-top: 6px; padding: 0; border: 0; background: none; }
 .about .door-note .sheet + .note { padding: 0; border: 0; background: none; }
-/* How long a visit may take, and what is said over the button that goes on while no length is chosen. */
+/* How long a visit may take, and what is said under the button that goes on while no length is chosen. */
 .door-note fieldset { min-width: 0; margin: 14px 0 0; padding: 0; border: 0; }
 .door-note legend { padding: 0; font-size: 19px; font-weight: 800; line-height: 1.25; }
 .door-note fieldset .samples { margin-top: 8px; }
 .door-note fieldset .sample span { white-space: nowrap; }
 .door-note button.sample[aria-pressed="true"]:is(fieldset *) { background: var(--light); }
-.door-note .choose, .about .door-note .choose { margin-top: 12px; font-size: 16px; font-weight: 700; line-height: 1.35; }
-.door-note .choose:not([hidden]) + .acts { margin-top: 8px; }
+.door-note .choose, .about .door-note .choose { margin-top: 8px; font-size: 16px; font-weight: 700; line-height: 1.35; }
 .door-note .problem, .about .door-note .problem, .about .door-note .kept, .door-note .kept { margin-top: 12px; padding: 10px 12px 7px; border: 0; border-left: 5px solid var(--party); background: var(--soft); font-size: 16px; font-weight: 600; line-height: 1.35; }
 .door-note ul { margin: 0; padding: 0; list-style: none; }
 .door-note li { position: relative; padding: 9px 0 6px 34px; border-top: 1px solid var(--line); font-size: 17px; line-height: 1.35; overflow-wrap: anywhere; }

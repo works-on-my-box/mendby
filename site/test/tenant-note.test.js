@@ -30,10 +30,10 @@ const answered = { answers: ["no", "yes", "yes"], step: 3, picked: tamarack, ask
 const said = (s) => { const scene = words.sceneOf(state(s)); return scene && [scene.scene, scene.title, scene.line]; };
 
 describe("the card of the tenant's window", () => {
-  test("speaks to the tenant, says where the words stay, and has the way without a window", () => {
+  test("says whose side comes now and that the visitor answers for the tenant, where the words stay, and has the way without a window", () => {
     assert.deepEqual(words.TENANT_CARD, {
-      title: "You are the tenant now.",
-      lines: ["The repair needs your door open. Say when, on your own page: an example note is there, or write yours.", "Your words stay there. The owner gets yes or no, and how long a visit may take."],
+      title: "Now the tenant's side.", who: "In this run you answer for the tenant.",
+      lines: ["The repair needs the door open. Say when, on the tenant's own page: an example note is there, or write yours.", "Your words stay there. The owner gets yes or no, and how long a visit may take."],
       open: "Open the tenant's page", sample: "Answer by the sample hours",
       blocked: "Your browser blocked the window. Allow pop-ups for this page and press again, or answer by the sample hours.",
     });
@@ -50,7 +50,7 @@ describe("the card of the tenant's window", () => {
 
 describe("the scenes after it", () => {
   test("while the window is open it is there that the visitor goes on, and the way without it stands here", () => {
-    assert.deepEqual(said({ opened: true }), ["door", "You are the tenant now.", "Answer in the window that has opened: press “Read my note” there, then “That's right”."]);
+    assert.deepEqual(said({ opened: true }), ["door", "Now the tenant's side.", "In this run you answer for the tenant. Go on in the window that has opened: press “Read my note” there, choose how long a visit may take, then press “That's right”."]);
     assert.equal(words.sceneOf(state({ opened: true })).act, "sample");
     assert.equal(guide.waitsFor(state({ opened: true })), "");
     assert.deepEqual(said({}), ["door", "The tenant's page is answering.", "It got three visit times. No address, no price."]);
@@ -115,7 +115,7 @@ describe("what is told of it afterwards", () => {
   });
 
   test("and to the assistant of the chat, only of a note", () => {
-    const repair = { violation: {}, apartment: "21F", plans: 1, doorNeeded: true, partners: [{ id: "tenant-door", role: "tenant", name: "Sample tenant page" }], asked: new Map(), offers: new Map(), rejected: new Map() };
+    const repair = { violation: {}, apartment: "4D", plans: 1, doorNeeded: true, partners: [{ id: "tenant-door", role: "tenant", name: "Sample tenant page" }], asked: new Map(), offers: new Map(), rejected: new Map() };
     const line = (by) => words.gotLines(repair, [{ party: "tenant-door", step: 2, plan: 1, text: "Is it?", back: "answers", answers: { "2027-01-02T09:00": "yes" }, by }])[0].replaceAll("\u00a0", " ");
     assert.ok(line("note").endsWith("It answered yes to Sat, Jan 2, 9 AM. The tenant's words stayed on its site: this page got yes or no, and how long a visit may take."));
     for (const by of ["sample", "closed", undefined]) assert.ok(line(by).endsWith("It answered yes to Sat, Jan 2, 9 AM."));

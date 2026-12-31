@@ -203,6 +203,9 @@ async function check(text, expected, accord, { fromLink = false, keysFor = null,
   // The work goes on after the slot: what was agreed, and what a yes was given for, is the slot alone.
   const later = r.choiceFollows && parties.flatMap((p) => p.terms).find((t) => t.kind === "offer" && t.id === d.offer).finishDays;
   if (later) lines.push(`By that offer the work is finished ${later} day${later === 1 ? "" : "s"} after the day of that slot. No later visit is on this receipt: a yes on it is for the slot it names only.`);
+  for (const { party, date } of r.choiceFollows ? d.deadlines.filter((x) => x.overdueDays) : []) {
+    lines.push(`The date of ${party}, ${date}, was past on the day of the receipt: it cut nothing off, and the earliest finish was taken.`);
+  }
   if (r.recomputed && !r.choiceFollows) {
     const c = r.recomputed;
     lines.push(`The solver picks: ${c.party}, offer ${c.offer}, ${c.window}, $${c.usd}.`);

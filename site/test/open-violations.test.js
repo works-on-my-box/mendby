@@ -40,6 +40,34 @@ test("one apartment: only its records, with their own counts, in any spelling of
   }
 });
 
+// The invented building with these dates to correct, one record for each, in this order; no owner's report in any of them.
+async function due(...dates) {
+  const copy = await open();
+  await copy.find(ADDRESS);
+  const file = copy.files.get("2-10451"), building = file.buildings[900001];
+  const [id, by] = ["violationid", "originalcorrectbydate"].map((name) => file.violation_fields.indexOf(name));
+  const plain = building.violations.find((row) => row[0] === "1006");
+  building.violations = dates.map((date, i) => plain.map((value, at) => (at === id ? String(5001 + i) : at === by ? date : value)));
+  return openViolations(copy, { address: ADDRESS });
+}
+const inDays = (n) => new Date(Date.parse(`${TODAY}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+test("the deadlines still ahead come first, the nearest at the top, then those that have passed, the oldest first: none ahead is left out for an overdue one", async () => {
+  const past = Array.from({ length: 30 }, (_, i) => inDays(-31 + i)), ahead = [inDays(58), inDays(21), inDays(0), inDays(12)];
+  const long = await due(...past.slice(0, 20), ...ahead, ...past.slice(20));
+  assert.deepEqual(long.violations.map((v) => v.correctBy), [inDays(0), inDays(12), inDays(21), inDays(58), ...past.slice(0, 21)]);
+  assert.deepEqual([long.found, long.shown, long.counts.total, long.counts.overdue], [true, 25, 34, 30], "the counts are the whole building's");
+  // None ahead, and a short list.
+  assert.deepEqual((await due(...past.toReversed())).violations.map((v) => v.correctBy), past.slice(0, 25));
+  assert.deepEqual((await due(inDays(-2), inDays(9), inDays(-20), inDays(3))).violations.map((v) => v.correctBy), [inDays(3), inDays(9), inDays(-20), inDays(-2)]);
+  // More ahead than there is room for: the nearest of them.
+  assert.deepEqual((await due(inDays(-1), ...Array.from({ length: 27 }, (_, i) => inDays(27 - i)))).violations.map((v) => v.correctBy), Array.from({ length: 25 }, (_, i) => inDays(i + 1)));
+  // It is said in the action's description and in the kit's README.
+  const order = "the deadlines still ahead first, the nearest at the top, then those that have passed, the oldest first";
+  assert.ok(OPEN_VIOLATIONS_DESCRIPTION.includes(`At most 25, ${order}, with the totals.`));
+  assert.ok(readFileSync(new URL("../../kit/README.md", import.meta.url), "utf8").includes(`up to 25 \`violations\`, ${order}.`));
+});
+
 test("an address with the apartment in it is the building's: the apartment's records, as when it is named apart", async () => {
   const apart = await ask({ apartment: "6C" });
   for (const address of ["1 Sample St Apt 6C, Bronx", "1 Sample St #6C, Bronx, NY 10451", "1 Sample Street 6C"]) {

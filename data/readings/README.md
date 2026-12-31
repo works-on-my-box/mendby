@@ -12,7 +12,7 @@ OPENROUTER_API_KEY=... node scenario/readings.mjs       # the assistants too: 90
 | Word matching | **215** of 300 | 269 | 259 | 229 |
 | The three assistants, on `qwen/qwen3.8-flash` | **278** of 300 | 287 | 295 | 290 |
 
-One run, each question asked once. The assistants alone got 73 orders right, word matching alone got 10. Of the 22 orders the assistants got wrong, 8 are about fire-retardant material on a wall or a ceiling: the key counts it as plaster or drywall, and at least one assistant turned it down. 254 of the 300 orders differ in their words; counted once each, it is 171 against 233.
+One run, each question asked once. The assistants alone got 73 orders right, word matching alone got 10. Of the 22 orders the assistants got wrong, 8 are about fire-retardant material on a wall or a ceiling: the key counts it as plaster or drywall, and at least one assistant turned it down. That is the strict reading of an order that names a property and not the material, on which the rules are silent; by the softer one, under which a contractor whose note names plaster and drywall may turn it down, it would be 282 of 300 ([what the rules do not say](rules.md#two-things-these-rules-do-not-say)). 254 of the 300 orders differ in their words; counted once each, it is 171 against 233.
 
 | File | What it is |
 |---|---|

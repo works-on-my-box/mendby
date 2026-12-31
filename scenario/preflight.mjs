@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { startSite } from "../parties/serve.mjs";
-import { raiseLimit } from "./by-hand.mjs";
+import { oneByOne, raiseLimit } from "./by-hand.mjs";
 import { MODEL, startRouter } from "./scripted-router.mjs";
 
 const playwright = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || "playwright-core");
@@ -146,6 +146,7 @@ try {
       if (step === 2) await raiseLimit(page);
       // What the tenant's note has changed stands at the door for a moment before the visit and its button.
       if (step === 3) await page.locator(`[data-step="${step}"]`).click({ timeout: 12_000 });
+      if (step === 1) await oneByOne(page);
       for (const partner of partners) {
         try {
           await page.locator(`.consent[data-asks="${partner}"] [data-d="allow"]`).click();
@@ -225,6 +226,7 @@ try {
     await giveLimit();
     assert.deepEqual(await approvals(), { runtime: [], page: false });
     await ask("localhost:18082");
+    await card.locator('[data-d="each"]').press("Enter"); // an Allow for one of them
     await card.locator('[data-d="allow"]').press("Enter");
     assert.equal(await decision(), "allow");
     await ask("localhost:18082");
@@ -259,8 +261,7 @@ try {
     releaseRecording();
     await (await response).finished();
     assert.equal(await active(), null);
-    await first.locator('[data-d="decline"]').press("Enter");
-    for (const id of ["tamarack", "thriftwell"]) await page.locator(`.consent[data-asks="${id}"] [data-d="decline"]`).press("Enter");
+    await first.locator('[data-d="decline"]').press("Enter"); // a no to all three
     await shown();
     assert.equal(await page.locator(".ns-inputbar").getAttribute("data-turn-active"), "false");
     assert.ok(router.calls().length > beforeStep);
@@ -461,7 +462,7 @@ try {
     const messages = () => page.locator(".ns-msg.user").count();
     const warnings = () => page.evaluate(() => [...document.querySelectorAll(".ns-msg.bot")].filter(m => m.textContent.trim().startsWith("⚠")).length);
     const declineStep1 = async () => {
-      for (const id of ["larkspur", "tamarack", "thriftwell"]) await page.locator(`.consent[data-asks="${id}"] [data-d="decline"]`).press("Enter");
+      await page.locator('.consent[data-asks="larkspur"] [data-d="decline"]').press("Enter");
       await page.locator(".ns-inputbar[data-turn-active=false]").waitFor({ state: "attached" });
     };
     const stepOnPlan = async () => {

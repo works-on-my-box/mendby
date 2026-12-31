@@ -240,13 +240,17 @@ body[data-scene="booked"] .now-note { margin-top: 20px; padding: 0; border: 0; }
 body[data-plan="on"] #dock :is(.consent, .window-card) { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: 0 10px; margin: 0; }
 #dock :is(.consent, .window-card) > * { box-sizing: border-box; flex: 1 1 100%; }
 #dock :is(.consent, .window-card) > button { flex: none; }
+/* Of a card about several contractors whose sites they are: a line for each, with room for the whole address. */
+#dock .consent-whom { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 14px; margin: 12px 0 0; padding: 0; font-size: 16px; line-height: 1.3; }
+#dock .consent-whom li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
+#dock .consent-whom span { font: 14px/20px var(--sans); }
 /* What the site gets and what it does not, side by side. */
 #dock .consent-gets { align-self: flex-start; margin: 15px 0 0; font-size: 16px; line-height: 1.4; }
-#dock [data-words="summary"] :is(.consent-title + .consent-gets, .consent-title + .consent-gets + .consent-gets) { position: relative; flex: 1 1 calc(63% - 10px); padding: 0 8px 0 28px; }
-#dock [data-words="summary"] .consent-title + .consent-gets + .consent-gets { flex: 1 1 37%; padding-right: 0; }
+#dock [data-words="summary"] :is(:is(.consent-title, .consent-whom) + .consent-gets, :is(.consent-title, .consent-whom) + .consent-gets + .consent-gets) { position: relative; flex: 1 1 calc(63% - 10px); padding: 0 8px 0 28px; }
+#dock [data-words="summary"] :is(.consent-title, .consent-whom) + .consent-gets + .consent-gets { flex: 1 1 37%; padding-right: 0; }
 #dock [data-words="summary"] .consent-gets > b { display: block; }
-#dock [data-words="summary"] :is(.consent-title + .consent-gets, .consent-title + .consent-gets + .consent-gets)::before { content: ""; position: absolute; left: 0; top: 0; width: 19px; height: 19px; border-radius: 50%; background: var(--yes) center / 11px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2 6.4 2.8 2.8L10 3.4' fill='none' stroke='%23fff' stroke-width='2.2'/%3E%3C/svg%3E"); }
-#dock [data-words="summary"] .consent-title + .consent-gets + .consent-gets::before { background: var(--no) center / 11px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2.5 2.5 7 7m0-7-7 7' fill='none' stroke='%23fff' stroke-width='2.2'/%3E%3C/svg%3E"); }
+#dock [data-words="summary"] :is(:is(.consent-title, .consent-whom) + .consent-gets, :is(.consent-title, .consent-whom) + .consent-gets + .consent-gets)::before { content: ""; position: absolute; left: 0; top: 0; width: 19px; height: 19px; border-radius: 50%; background: var(--yes) center / 11px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2 6.4 2.8 2.8L10 3.4' fill='none' stroke='%23fff' stroke-width='2.2'/%3E%3C/svg%3E"); }
+#dock [data-words="summary"] :is(.consent-title, .consent-whom) + .consent-gets + .consent-gets::before { background: var(--no) center / 11px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2.5 2.5 7 7m0-7-7 7' fill='none' stroke='%23fff' stroke-width='2.2'/%3E%3C/svg%3E"); }
 #dock .consent-host { margin: 12px 0 0; line-height: 20px; overflow-wrap: anywhere; color: var(--ink); }
 #dock .consent-exact { margin: 6px 0 0; font-size: 14px; line-height: 22px; }
 #dock .consent-exact .consent-request { font-size: 14px; line-height: 1.4; }
@@ -322,6 +326,7 @@ body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet[data-
 body[data-plan="on"] #board .party[data-untouched] .party-status { font-size: 0; }
 body[data-plan="on"] .party[data-untouched] .party-status::after { content: "not asked yet"; font-size: 15px; }
 /* Under the sheets, in as few lines as it takes. */
+#how-sure { margin: 10px 0 0; font-size: 14px; line-height: 1.45; color: var(--muted); }
 body[data-plan="on"] #how-read { margin: 2px 0 0; font-size: 14px; line-height: 1.45; }
 body[data-plan="on"] #board:not([data-folded], [data-order="door"]) #how-read { margin-top: 10px; }
 #how-read:not([hidden]) { display: block; }
@@ -402,6 +407,8 @@ body[data-run] #assistant { grid-column: 1 / -1; }
   body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .party-head { display: contents; }
   body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .party-name { order: 1; }
   body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .party-name .party-tag { position: absolute; right: 9px; top: -10px; margin: 0; padding: 2px 7px 0; border: 1px solid rgb(20 32 27 / 0.6); background: #fff; color: var(--ink); font-size: 14px; font-weight: 600; line-height: 1.25; transform: rotate(2deg); }
+  /* The longer tag of a real company stands under its name, and not over the edge of its sheet. */
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .party-name .demo-tag { position: static; display: block; width: fit-content; margin-top: 4px; white-space: normal; transform: none; }
   body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .party-head a { order: 2; flex: none; margin-top: 3px; }
   body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .s-lines { order: 3; flex: none; display: block; margin-top: 9px; font-size: 15px; line-height: 1.2; }
   body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet .s-reading { order: 5; margin-top: 8px; }
@@ -452,13 +459,14 @@ body[data-run] #assistant { grid-column: 1 / -1; }
   body[data-plan="on"] #journal { grid-column: 2; grid-row: 12; align-self: start; margin-top: 22px; }
   body[data-plan="on"] #board #now:not([hidden]), body[data-plan="on"] #dock :is(.consent, .window-card, .example-window) { margin-bottom: 18px; }
   /* From the requests to the answers this place is as high as the card that comes in it: the sheets under it stay where they are. */
-  body[data-plan="on"]:is([data-scene="prep"], [data-scene="read"], [data-scene="nofit"], [data-scene="fits"], [data-card="contractors"]) #board #now:not([hidden]), body[data-plan="on"][data-card="contractors"] #dock .consent { min-height: var(--now-high, 270px); }
+  body[data-plan="on"]:is([data-scene="prep"], [data-scene="read"], [data-scene="nofit"], [data-scene="fits"], [data-card="contractors"]) #board #now:not([hidden]), body[data-plan="on"][data-card="contractors"] #dock .consent { min-height: var(--now-high, 316px); }
   body[data-plan="on"][data-scene="door"] #board #now:not([hidden]), body[data-plan="on"][data-card="tenant"] #dock .consent { min-height: 242px; }
   body[data-plan="on"][data-scene="window"] #board #now:not([hidden]), body[data-plan="on"] #dock .window-card { align-content: center; min-height: 290px; }
   body[data-plan="on"]:is([data-scene="prep"], [data-scene="read"], [data-scene="nofit"], [data-scene="fits"], [data-scene="door"], [data-scene="window"]) #board #now { justify-content: center; }
   /* Whose site it is and the exact text stand at the end of the buttons' line. */
   #dock [data-words="summary"] .consent-host { position: absolute; right: 30px; bottom: 56px; width: 203px; margin: 0; font: 14px/20px var(--sans); white-space: nowrap; }
   #dock [data-words="summary"] .consent-exact:not([open]) { position: absolute; right: 30px; bottom: 28px; width: 203px; margin: 0; }
+  #dock [data-group] .consent-exact:not([open]) { bottom: 41px; width: auto; }
   /* A row of which the greater part is in sight is not brought there: nothing on the desk is to move for it. */
   body[data-plan="on"] .party { scroll-margin-bottom: -260px; }
   body[data-plan="on"] #board:not([data-next="2"], [data-next="3"]) > .steps { scroll-margin-bottom: -900px; }
@@ -483,7 +491,7 @@ body[data-run] #assistant { grid-column: 1 / -1; }
 }
 /* A low window: the same desk, closer together. */
 @media (min-width: 1024px) and (max-height: 720px) {
-  body[data-plan="on"] { --now-high: 238px; }
+  body[data-plan="on"] { --now-high: 304px; }
   body[data-plan="on"] .layout { padding-top: 16px; }
   #board #now, body[data-plan="on"] #dock :is(.consent, .window-card, .example-window) { padding-top: 20px; padding-bottom: 20px; }
 }
@@ -521,7 +529,7 @@ body[data-run] #assistant { grid-column: 1 / -1; }
   #board #now, body[data-plan="on"] #dock :is(.consent, .window-card, .example-window), body[data-plan="on"] #board > #board-result:not(:empty) { padding: 20px 18px 20px; }
   /* The picture stands under the words, and the sheet is as high as the card that comes in its place, or has just left it: of a recording
      that plays by itself nobody presses anything, and what is under the card is to stay where it is. --more: the card's line in a recording. */
-  body[data-plan="on"] { --card-high: 439px; --more: 0px; }
+  body[data-plan="on"] { --card-high: 455px; --more: 0px; }
   body[data-plan="on"]:is([data-run="recording"], [data-example]) { --more: 48px; }
   body[data-plan="on"][data-scene="door"] { --card-high: 417px; }
   body[data-plan="on"][data-scene="window"] { --card-high: 497px; }
@@ -541,7 +549,9 @@ body[data-run] #assistant { grid-column: 1 / -1; }
   body[data-scene="booked"] .now-line { font-size: 19px; }
   .now-yeses { display: grid; }
   #dock .consent-title { font-size: 21px; }
-  #dock :is(.consent, .window-card) > :not(button), #dock [data-words="summary"] :is(.consent-title + .consent-gets, .consent-title + .consent-gets + .consent-gets) { flex-basis: 100%; }
+  #dock :is(.consent, .window-card) > :not(button), #dock [data-words="summary"] :is(:is(.consent-title, .consent-whom) + .consent-gets, :is(.consent-title, .consent-whom) + .consent-gets + .consent-gets) { flex-basis: 100%; }
+  #dock .consent-whom { grid-template-columns: 1fr; gap: 0; margin-top: 10px; }
+  #dock .consent-whom li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
   #dock .consent-gets { margin-top: 11px; }
   #dock .consent-exact { margin-top: 4px; }
   body[data-plan="on"] #dock :is(.consent, .window-card) > button { justify-content: center; }

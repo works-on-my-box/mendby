@@ -3,7 +3,7 @@
 // the ones serve_site.mjs of the agentic-web repository sends.
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -31,6 +31,24 @@ test("a missing path answers 404 with the site's own page, never the first scree
     assert.match(text, /<h1>Not found<\/h1>/, pathname);
     assert.ok(text.includes(`>${built.name}</a>`) && !text.includes("%NAME%"), pathname);
   }
+});
+
+// Pages follows a redirect also where the site has a file of that path. The local server follows none: that the redirect works is for the
+// address online.
+test("the address that other sites know this one by leads a person to the first screen, and no redirect touches a file of the site", async () => {
+  const rules = (await readFile(`${out}public/_redirects`, "utf8")).split("\n").filter((line) => line && !line.startsWith("#")).map((line) => line.split(" "));
+  assert.deepEqual(rules, [[`/${built.network}`, "/", "302"], [`/${built.network}/`, "/", "302"]]);
+  const files = (await readdir(`${out}public`, { recursive: true })).map((file) => `/${file}`);
+  for (const file of [`/${built.network}.network.json`, "/agent-manifest.json", "/bridge/action-bridge.html", "/bridge/bridge-actions.js", "/js/open-violations.js"]) assert.ok(files.includes(file), file);
+  // A page is asked for without its ending, too, and a folder by its name.
+  const paths = new Set(files.flatMap((file) => [file, `${file}/`, file.replace(/(?:\/index)?\.html$/, "")]));
+  for (const [from] of rules) assert.ok(!paths.has(from) && !/[*:]/.test(from), from);
+  // What a caller reads by this address: the manifest and the network's file next to it, as before.
+  const net = await fetch(`${site.origin}/${built.network}.network.json`);
+  assert.deepEqual([net.status, net.headers.get("access-control-allow-origin"), (await net.json()).tools.length > 0], [200, "*", true]);
+  const manifest = await (await fetch(`${site.origin}/agent-manifest.json`)).json();
+  assert.deepEqual([manifest.networks[0].name, manifest.networks[0].hocon, manifest.actions.bridge], [built.network, `./${built.network}.network.json`, "./bridge/action-bridge.html"]);
+  assert.equal((await fetch(`${site.origin}/_redirects`)).status, 404);
 });
 
 test("the local server closes with a connection on it that a browser has opened ahead and sent nothing on", async () => {
