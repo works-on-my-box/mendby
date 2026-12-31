@@ -601,14 +601,7 @@ const FLOWS = {
       await page.keyboard.press("Enter");
       await page.waitForSelector("#recorded-run:not([hidden])");
       for (const [n, cards] of [[1, 1], [2, 1], [3, 0]]) { // the first card is about all the contractors
-        // The page leads through the recording and presses steps 1 and 2 itself (js/guide.js). Every price is over the limit that the
-        // run began with: the button of the one that helps comes before step 2.
-        if (n === 2) {
-          await page.waitForFunction(() => document.body.dataset.press === "limit", null, { timeout: 10_000 });
-          await page.waitForTimeout(200);
-          if (!(await note("the offers")).text.startsWith("Set limit to $")) await tabTo((at) => at.text.startsWith("Set limit to $"), 15);
-          await page.keyboard.press("Enter");
-        }
+        // The page leads through the recording and presses steps 1 and 2 itself (js/guide.js).
         if (n === 3) {
           if ((await note("before step 3")).name !== "step 3") await tabTo((at) => at.name === "step 3", 15);
           await page.keyboard.press("Enter");

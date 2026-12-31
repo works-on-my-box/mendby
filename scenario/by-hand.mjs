@@ -27,23 +27,11 @@ export async function oneByOne(page, { wait = true } = {}) {
   await each.click();
   return true;
 }
-// Every offer is over the owner's limit, as at the start of the example run: the board has said which limit helps, and its
-// button gives that one. Then the tenant's door can be asked about. A live run begins with a limit that two offers fit: nothing to raise.
+// Every offer is over the owner's limit: the board has said which limit helps, and its button gives that one. Then the tenant's door can be
+// asked about. A live run and the example run begin with a limit that two offers fit: nothing to raise.
 export async function raiseLimit(page) {
-  if (await page.evaluate(() => document.body.dataset.run === "live" || !document.querySelector('#board [data-step="2"]').disabled)) return;
+  if (await page.evaluate(() => ["live", "recording"].includes(document.body.dataset.run) || !document.querySelector('#board [data-step="2"]').disabled)) return;
   await page.locator("#board .choice", { hasText: "Set limit to $" }).first().click();
-  await page.waitForFunction(() => !document.querySelector('#board [data-step="2"]').disabled, null, { timeout: 15_000 });
-}
-// The same in the run that is recorded for the example, which is planned by hand: the limit that the board of the example has its button for,
-// where two offers fit (Board.limitForTwo), and with one the lowest price.
-export async function raiseForTwo(page) {
-  const limit = await page.evaluate(async () => {
-    const { repair } = await import("/js/page.js");
-    const [low, next] = [...repair.offers.values()].filter((o) => repair.timesOf(o, { limit: Infinity }).length).map((o) => o.usd).sort((a, b) => a - b);
-    return next ? Math.ceil(next / 10) * 10 : low;
-  });
-  await page.fill("#owner-limit", String(limit));
-  await page.dispatchEvent("#owner-limit", "change");
   await page.waitForFunction(() => !document.querySelector('#board [data-step="2"]').disabled, null, { timeout: 15_000 });
 }
 // What stands folded under the visit: about the booking, after the visit, the receipt.
@@ -118,7 +106,8 @@ export function byHand({ MAIN, MODEL, router, browser, watchPolicy }) {
     let began = false;
     const from = Date.now();
     while (Date.now() < from + 45_000) {
-      const card = page.locator(CARD).first();
+      // In a run that the page leads the tenant's card comes by itself after the contractors' answers: it is of step 2.
+      const card = page.locator(n === 1 ? '#board :is(.consent, .window-card):not([data-asks="tenant-door"])' : CARD).first();
       if (await card.count()) {
         if (answer !== "all" && await oneByOne(page, { wait: false })) continue;
         await page.waitForTimeout(120);

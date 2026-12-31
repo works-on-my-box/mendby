@@ -7,6 +7,7 @@
 //   node site/build.mjs [--out dist/site] [--copy dist/copy] [--copy-url copy/]
 //                       [--runtime runtime] [--partners id=origin,id=origin,...]
 //                       [--site-model https://<this site>/api/model]
+//                       [--outside-sample https://<a contractor's site that is not on the list>]
 //
 // --copy places a copy built by copy/build_copy.py next to the page as copy/ (for a local
 // run); online the copy has its own address, given as --copy-url (a page on this computer
@@ -23,6 +24,11 @@
 // and used (functions/api/visits.js); without the database nothing is counted. Without --site-model the
 // site runs only on the visitor's own AI provider and counts nothing.
 //
+// any-site.html asks a site that is not on the list for a price (public/js/any-site-ask.js). It has an agent network and a manifest of
+// its own in outside/, a policy of its own, and with --site-model a trial model of its own next to the first one, the functions in
+// functions/api/outside-model/ with the key in OUTSIDE_MODEL_KEY. --outside-sample is the site that the page offers for a first try
+// (default: OUTSIDE_SAMPLE below; parties/outside/ has its files).
+//
 // The result is laid out like the party sites: <out>/public is the site and, with
 // --site-model, <out>/functions and <out>/lib are its functions; serve it with
 //   node parties/serve.mjs <out> --port 18080 [--env SITE_MODEL_KEY,SITE_MODEL_UPSTREAM]
@@ -34,12 +40,13 @@ import { DEMO_TAG, isOrigin } from "../parties/build.mjs";
 import { MAX_ORDER } from "../parties/lib/offer-line.js";
 import { MAX_WINDOWS } from "../parties/lib/tenant.js";
 import { network as contractorNetwork, offerAction } from "../parties/templates/contractor/network.mjs";
-import { DAY_CALLS, MINUTE_CALLS } from "./lib/counts.js";
+import { DAY_CALLS, MINUTE_CALLS, OUTSIDE_LIMITS } from "./lib/counts.js";
 import { day } from "../parties/lib/when.js";
 import { filmOf, stageHtml } from "./lib/film.mjs";
 import { inShortHtml } from "./lib/in-short.mjs";
 import { MODEL_LABEL } from "./lib/site-model.js";
 import { network } from "./network.mjs";
+import { OUTSIDE_NETWORK, outsideNetwork } from "./outside-network.mjs";
 import { MAX_ROWS } from "./public/js/open-violations.js";
 import { partyOf } from "./public/js/price-list-party.js";
 
@@ -51,13 +58,15 @@ export const LOCAL_PARTNERS = {
   tamarack: "http://localhost:18084",
   "tenant-door": "http://[::1]:18083",
 };
+// A contractor's site of the public template that is on no list of this site (parties/outside/).
+const OUTSIDE_SAMPLE = "https://sample-fernhill.pages.dev";
 // The runtime asks at most this many other sites in one message, and step 1 asks every contractor.
 const MAX_CONTRACTORS = 4;
 const COUNTS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven"];
 // A full run: this site's assistant sends each of the three steps' requests in one model call, and the
 // assistant of each contractor in step 1, of the tenant's page in step 2 and of the chosen contractor
 // in step 3 reads its request in one. Some models take up to two calls more to send them: one asks the
-// contractors one by one, another reads the page's data first.
+// contractors one by one, another asks a site first that the step does not name.
 const SENDING_CALLS = [3, 5];
 const readingCalls = (contractors) => contractors + 2;
 const range = (from, to) => `${COUNTS[from]} to ${COUNTS[to]}`;
@@ -66,19 +75,22 @@ const demoHint = (name) => `A real company. ${name} runs this page for it, and a
 const namesOf = (names) => names.map((name, i, all) => (!i ? name : `${i === all.length - 1 ? " and " : ", "}${name}`)).join("");
 // What the tenant's page calls itself at its top (parties/templates/tenant/public/index.html).
 const TENANT_PAGE = "Door times";
-const AGENT_TOOLS = ["open_violations", "get_case", "get_request", "get_receipt"];
+const AGENT_TOOLS = ["open_violations", "get_case"];
 const PROTOCOL = "nsdeploy";
 // The pages whose visits are counted (lib/counts.js), and where the script that tells of them is from there.
 const COUNTED_PAGES = { "index.html": "js/visits.js", "verify/index.html": "../js/visits.js" };
 // The contractor of a visitor's own price list (price-list.html), before there is a line on it.
 const VISITOR = partyOf([]).party;
 
-export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime = null, partnerOrigins = LOCAL_PARTNERS, siteModel = null }) {
+export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime = null, partnerOrigins = LOCAL_PARTNERS, siteModel = null, outsideSample = OUTSIDE_SAMPLE }) {
   const { name, repoUrl, contact, email } = checkConfig(JSON.parse(await readFile(path.join(ROOT, "site.config.json"), "utf8")));
   const modelUrl = siteModel ? siteModel.replace(/\/+$/, "") : null;
   if (modelUrl && !/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\/)[^"<>&\\`$\s]+$/.test(modelUrl)) {
     throw new Error("--site-model must be an https: address (or http: on this computer), such as https://<this site>/api/model");
   }
+  if (!isOrigin(outsideSample)) throw new Error(`--outside-sample must be https://<host>, or http:// on this computer, with no path: ${outsideSample}`);
+  // api/outside-model, next to api/model.
+  const outsideUrl = modelUrl && new URL("outside-model", modelUrl).href;
   // A build without the trial model must not keep the functions of an earlier build with it.
   if (!modelUrl && await stat(path.join(out, "functions")).then(() => true, () => false)) {
     throw new Error(`${out} has functions/ from an earlier build with --site-model. Remove functions/ and lib/ and build again.`);
@@ -139,7 +151,7 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
 
   await mkdir(pub, { recursive: true });
   await cp(path.join(HERE, "public"), pub, { recursive: true });
-  for (const file of ["index.html", "about.html", "price-list.html", "404.html", "verify/index.html", "_headers", "_redirects"]) {
+  for (const file of ["index.html", "about.html", "price-list.html", "any-site.html", "404.html", "verify/index.html", "_headers", "_redirects"]) {
     let text = (await readFile(path.join(pub, file), "utf8")).replaceAll("%TOPBAR%", () => topbar(file)).replaceAll("%NAME%", name).replaceAll("%NETWORK%", networkName);
     for (const [mark, html] of Object.entries(links)) text = text.replaceAll(mark, () => html);
     // The count of visits needs the functions.
@@ -174,10 +186,13 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
   if (copy) await cp(path.resolve(copy), path.join(pub, "copy"), { recursive: true });
   if (runtime) await cp(path.resolve(runtime), path.join(pub, "runtime"), { recursive: true });
 
-  await put("_headers", (await readFile(path.join(pub, "_headers"), "utf8")).replaceAll("%PAGE_CSP%", pagePolicy(partners)));
+  await put("_headers", (await readFile(path.join(pub, "_headers"), "utf8")).replaceAll("%PAGE_CSP%", pagePolicy(partners)).replaceAll("%ANY_SITE_CSP%", anySitePolicy(partners)));
   await put("js/site-config.js", "// Written by site/build.mjs: where the copy is and which party sites this site asks.\n"
     + `export const DEMO_TAG = ${JSON.stringify(DEMO_TAG)}; // of a real company whose booking here is a demo: demoBooking of PARTNERS\nexport const SITE_NAME = ${JSON.stringify(name)};\nexport const COPY_BASE = ${JSON.stringify(copyUrl)};\nexport const PARTNERS = ${JSON.stringify(partners, null, 2)};\n`
-    + `export const SITE_MODEL = ${JSON.stringify(modelUrl ? { label: MODEL_LABEL, status: `${modelUrl}/status` } : null)};\n`);
+    + `export const SITE_MODEL = ${JSON.stringify(modelUrl ? { label: MODEL_LABEL, status: `${modelUrl}/status` } : null)};\n`
+    + "// For any-site.html: the trial model of other sites' assistants with one visitor's calls a day and a minute, and a site to try first.\n"
+    + `export const OUTSIDE_MODEL = ${JSON.stringify(outsideUrl ? { status: `${outsideUrl}/status`, day: OUTSIDE_LIMITS.day, minute: OUTSIDE_LIMITS.minute } : null)};\n`
+    + `export const OUTSIDE_SAMPLE = ${JSON.stringify(outsideSample)};\n`);
 
   const net = network({ name, networkName, partners });
   if (modelUrl) {
@@ -197,7 +212,7 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
       ? { base_url: modelUrl, mock: false, publisher_funded: true, byok_router: "https://api.otari.ai/api/v1" }
       : { base_url: "https://api.otari.ai/api/v1", mock: false, byok_router: "https://api.otari.ai/api/v1" },
     allowed_peers: [...new Set(partners.map((p) => new URL(p.url).origin))],
-    peer_policy: { mode: "closed", deny_origins: [], note: "Calls the partner sites in allowed_peers after the visitor agrees, plus page-local actions." },
+    peer_policy: { mode: "closed", deny_origins: [], note: "Calls the partner sites in allowed_peers after the visitor agrees, plus page-local actions; any other site is asked for a price on /any-site." },
     agent_mcp: { protocol: `${PROTOCOL}-agent-mcp/v1`, network: networkName, front_man: front, available: false,
       reason: "This is a static bundle; a public MCP facade requires an application host." },
     theme: { primary: "#0a3d2e" },
@@ -209,6 +224,18 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
     actions: { version: 1, module: "./site-actions.js", bridge: "./bridge/action-bridge.html", agentTools: AGENT_TOOLS },
   };
   await put("agent-manifest.json", json(manifest));
+  // The page any-site.html as a caller of its own: any site but this one and the ones on the list, which the board asks.
+  const desk = outsideNetwork({ name });
+  await put(`outside/${OUTSIDE_NETWORK}.network.json`, json(desk));
+  await put("outside/links.json", json({ version: 1, networks: { [OUTSIDE_NETWORK]: {} } }));
+  await put("outside/agent-manifest.json", json({
+    brand: `${name}, any contractor's site`,
+    networks: [{ name: OUTSIDE_NETWORK, front_man: desk.tools[0].name, hocon: `./${OUTSIDE_NETWORK}.network.json`, description: desk.metadata.description, sample_queries: desk.metadata.sample_queries }],
+    llm_router: { ...manifest.llm_router, ...(outsideUrl ? { base_url: outsideUrl } : {}) },
+    allowed_peers: [],
+    peer_policy: { mode: "open", deny_origins: [...(outsideUrl ? [new URL(outsideUrl).origin] : []), ...manifest.allowed_peers],
+      note: "Asks the one site whose address the visitor typed, after the visitor agrees: its read-only actions alone, and none of its own code or other servers." },
+  }));
   await put("links.json", json({ version: 1, networks: { [networkName]: {} } }));
   await put("agent-mcp.json", json(manifest.agent_mcp));
   await put(`.well-known/${PROTOCOL}.json`, json(manifest.linking));
@@ -280,7 +307,9 @@ function trialTexts(name, trial) {
   const sees = "      <li>In the three steps the AI provider sees the city's order, the borough, the deadline, the visit times, the offer number, the receipt code and the sites' answers. "
     + "The steps do not send it the address, the apartment or your limit. In the open chat it also sees what you type and what the assistant reads for you: "
     + `the address of the building on the page, up to ${MAX_ROWS} violations, and the repair on the board with your limit. `
-    + "What was said in the open chat goes along with your later messages, the steps' too, until you press New chat. The provider handles all of it under its own terms.</li>";
+    + "What was said in the open chat goes along with your later messages, the steps' too, until you press New chat. The provider handles all of it under its own terms.</li>\n"
+    + `      <li>Ask any contractor's site sends the request on its card to the site whose address you type, after your Allow. That site's assistant runs in your browser on your AI provider${trial
+      ? `, or on ${name}'s trial model for outside sites, the same way as below: up to ${OUTSIDE_LIMITS.day} calls a day and ${OUTSIDE_LIMITS.minute} a minute from one internet address, counted apart` : ""}. ${name} keeps nothing of the answer.</li>`;
   if (!trial) {
     return {
       "%MODEL_HOW%": `<p>The assistant runs on the AI provider you connect. ${name} has no AI model of its own.</p>`,
@@ -310,7 +339,7 @@ function receiptWords(name) {
   return "<li>A receipt holds the address, the violation, the offers within your limit, or no dearer than the one you took, the tenant's yes and no, and the picked visit — no names or phone numbers. "
     + "It leaves your limit out, but shows that the limit is at least the dearest price on it. "
     + `${name} does not store it. The contractor you book gets its hash, and of what is on it only what a booking sends. `
-    + "The assistant can read it, like the rest of the main page's data.</li>\n"
+    + "The assistant sees its hash and the picked visit, not the receipt itself.</li>\n"
     + "      <li>The booking that the contractor's site signs holds the visit, the price, the license number, the address, the apartment, the violation's number and the receipt's hash — no names or phone numbers. "
     + "Check this receipt opens the check page with the receipt and the booking in the part of its address that a browser does not send to any server.</li>";
 }
@@ -406,6 +435,9 @@ export function pagePolicy(partners) {
   ].join("; ");
 }
 
+// The same for any-site.html, whose frame is of the site that the visitor typed: any https: one, or one on this computer.
+export const anySitePolicy = (partners) => pagePolicy(partners).replace(/frame-src [^;]*/, "frame-src 'self' https: http://localhost:* http://127.0.0.1:*");
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const option = (flag, fallback) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : fallback);
@@ -418,6 +450,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     runtime: option("--runtime", null),
     partnerOrigins,
     siteModel: option("--site-model", null),
+    outsideSample: option("--outside-sample", undefined),
   });
   console.log(`${built.name}: ${built.out}${built.copy ? " (with the copy)" : ""}${built.runtime ? " (with the runtime)" : ""}`
     + `${built.siteModel ? ` (with the trial model at ${built.siteModel})` : ""}`);

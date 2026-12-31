@@ -317,9 +317,9 @@ export function keptCases(h) {
     const start = () => page.waitForFunction(() => document.body.dataset.example === "on" && document.querySelector("#recorded-run button"), null, { timeout: 20_000 });
     await page.evaluate(() => { location.hash = "#recorded-run"; });
     await start();
-    // The page presses step 1 itself (js/guide.js), and then waits for the visitor's limit.
+    // The page presses steps 1 and 2 itself (js/guide.js), and then waits for the answer to the tenant's card.
     for (const id of CONTRACTORS) await answer(page, id);
-    await page.waitForFunction(() => document.body.dataset.press === "limit", null, { timeout: 20_000 });
+    await page.waitForFunction(() => document.body.dataset.press === "card" && document.body.dataset.card === "tenant", null, { timeout: 20_000 });
     await h.slide(page, 100);
     out.during = await look(page);
     out.keptDuring = await kept(page);
@@ -461,7 +461,7 @@ export function keptCases(h) {
     },
     // The visitor confirms in the contractor's window, and the last answer of the contractor's assistant breaks off.
     "kept-cut-booking": {
-      run: { fail: { chat: { 3: "cut", 4: "cut" } }, steps: [1, 2], after: async (page) => {
+      run: { fail: { chat: { 4: "cut", 5: "cut", 6: "cut" } }, steps: [1, 2], after: async (page) => {
         await h.bookInChat("kept-cut-booking")(page);
         await ended(page);
         return { before: await look(page), after: await loaded(page) };

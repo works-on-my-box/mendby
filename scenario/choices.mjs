@@ -502,7 +502,7 @@ export function choiceCases(h) {
     const door = await ask("tenant-door", "/api/answer", { windows: [...new Set(asked.flatMap((o) => o.windows))].sort(), offered: asked.map((o) => o.times) });
     const { licenses } = JSON.parse(await readFile(new URL("../parties/sample-register.json", import.meta.url), "utf8"));
     const answer = (partner, { line, signed }) => ({ partner, text: line, returned: [{ line, signed }] });
-    const { startLimitUsd, priceLists, ...rest } = EXAMPLE;
+    const { priceLists, ...rest } = EXAMPLE;
     return { ...rest, asOf: TODAY, ownerLimitUsd: 400, building: target.building, violationId: target.violation.id, window: { ...EXAMPLE.window, partner: "larkspur", contractor: NAMES.larkspur },
       licences: Object.fromEntries(licenses.map((l) => [l.license_nbr, { number: l.license_nbr, status: l.license_status, expires: l.lic_expir_dd, register: "sample register, not the city register" }])),
       keys: Object.fromEntries(await Promise.all(Object.keys(ORIGINS).map(async (id) => [id, (await ask(id, "/.well-known/accord-party.json")).keys]))),
@@ -587,7 +587,7 @@ export function choiceCases(h) {
     const note = EXAMPLE.priceLists.tamarack.tradeNotes[/; trade=([a-z_]+);/.exec(answered("tamarack").text)[1]];
     const ONE_DECLINED = "One city order, read by three assistants into two price lists; one declined.";
     return [
-      [`three readings of one order: ${contractors.map((id) => `${all.one.rows[id].status} ${all.one.rows[id].offer} · ${all.one.reads[id].slice(0, 60)}`).join(" | ")}`, ["larkspur", "tamarack"].every((id) => all.one.reads[id].includes(` Read as its “${read(id)}” · `) && all.one.rows[id].offer.endsWith("over your limit · that site was not told your limit"))
+      [`three readings of one order: ${contractors.map((id) => `${all.one.rows[id].status} ${all.one.rows[id].offer} · ${all.one.reads[id].slice(0, 60)}`).join(" | ")}`, ["larkspur", "tamarack"].every((id) => all.one.reads[id].includes(` Read as its “${read(id)}” · `) && /^\$\d+fits your limitLicense active until /.test(all.one.rows[id].offer))
         && all.one.rows.thriftwell.status === "Declined" && all.one.reads.thriftwell.includes("Declined: its assistant read the city's order, and this site does not do this kind of work.")],
       [`under the visit the line that the city's words were read as, and these words on the sheet beside it (${all.city.slice(0, 80)}): ${all.compared.join(" | ")}`, all.compared.length === 1 && all.city.toLowerCase().includes(order.toLowerCase()) && all.compared[0] === `Tamarack Repairs' assistant read this as its “${read("tamarack")}”: ${note}.`],
       [`after step 1 the line is there, folded (${all.one.systems.title})`, !all.start.systems.shown && all.one.systems.shown && all.one.systems.title === SYSTEMS && !all.one.systems.open && all.one.systems.under],

@@ -32,6 +32,7 @@ const said = (s) => { const scene = words.sceneOf(state(s)); return scene && [sc
 describe("the card of the tenant's window", () => {
   test("says whose side comes now and that the visitor answers for the tenant, where the words stay, and has the way without a window", () => {
     assert.deepEqual(words.TENANT_CARD, {
+      next: "Next, you answer for the tenant.",
       title: "Now the tenant's side.", who: "In this run you answer for the tenant.",
       lines: ["The repair needs the door open. Say when, on the tenant's own page: an example note is there, or write yours.", "Your words stay there. The owner gets yes or no, and how long a visit may take."],
       open: "Open the tenant's page", sample: "Answer by the sample hours",
@@ -83,7 +84,7 @@ describe("what the note has changed", () => {
 
   test("says neither earliest of a time that is not, nor no of a yes for shorter visits", () => {
     assert.equal(lines({ first: false })[1], "Without the note: Tue Dec 29, 1 PM, Larkspur Repairs, $265. The note said no.");
-    assert.equal(lines({ no: false }, 1)[1], "Earliest offered: Tue Dec 29, 1 PM, Larkspur Repairs, $265. The note said yes only to visits of up to 1 hour.");
+    assert.equal(lines({ no: false }, 1)[1], "Earliest offered: Tue Dec 29, 1 PM, Larkspur Repairs, $265. The note said yes only to visits of up to 1 hour: the length chosen there, or less where the door shuts sooner.");
   });
 
   test("stands at the door, then with the picked visit, and in no other scene", () => {

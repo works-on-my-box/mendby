@@ -32,10 +32,12 @@ npm run scenario
 
 `npm test` skips the tests that read the city's data without `dist/copy`, and those of `copy/` without Python. `npm run scenario` plays the three steps and the cases around them in a headless Chromium against a scripted model. It needs `dist/copy`, `playwright-core` and a Chromium (see [site/README.md](../site/README.md), "Run locally"), and the five ports of [the local run](../README.md#run-it-in-five-minutes), so stop the servers first.
 
+`node scenario/any-site.mjs` plays the page that asks a site on no list against sites that mean harm: one tries to move the page or to open a window from its frame, one offers an action that orders something, others want their own code, another server or an endless run. It takes about a minute and ports of its own, and needs no `dist/copy`.
+
 The checks of the [agentic-web repository](https://github.com/cognizant-ai-labs/agentic-web) run against the running site. From a clone of it, with Node 22 or later and Chrome:
 
 ```shell
 node conformance/check_site.mjs http://127.0.0.1:18080/ --local-site --scripted-only
 ```
 
-Its `build_network.mjs --check`, on the built files, warns `No "cruse" block.` That is expected: the board draws the offers, the consent cards and the receipt, so the assistant generates no forms.
+Its `build_network.mjs --check`, on the built files, warns twice, and both are expected. `No "cruse" block.`: the board draws the offers, the consent cards and the receipt, so the assistant generates no forms. `partner_rules differs from templates/network.hocon.`: the template's agent reads a partner's link with an action of the page, while the two agents here that ask the partners have no such action, so that they cannot read the owner's limit; the links stand in their rules.

@@ -303,24 +303,26 @@ test("without --site-model the build is as before: the provider's router, the te
   assert.ok(about.includes("<p>The assistant runs on the AI provider you connect. Mendby has no AI model of its own.</p>"));
   assert.ok(about.includes("<li>The assistant runs in your browser on the AI provider you connect. Your key is kept in this browser and sent only to that provider.</li>\n"
     + "      <li>In the three steps the AI provider sees the city's order, "));
-  assert.ok(about.includes("The contractor you book gets its hash, and of what is on it only what a booking sends. The assistant can read it, like the rest of the main page's data.</li>"));
+  assert.ok(about.includes("The contractor you book gets its hash, and of what is on it only what a booking sends. The assistant sees its hash and the picked visit, not the receipt itself.</li>"));
   assert.doesNotMatch(about, /trial|%[A-Z_]+%/);
   assert.equal(plain.siteModel, null);
   assert.deepEqual(await readdir(path.join(OUT, "plain")).then((x) => x.sort()), ["package.json", "public"]);
-  assert.match(await readFile(path.join(OUT, "plain/public/js/site-config.js"), "utf8"), /\nexport const SITE_MODEL = null;\n$/);
+  assert.match(await readFile(path.join(OUT, "plain/public/js/site-config.js"), "utf8"), /\nexport const SITE_MODEL = null;\n[^]*\nexport const OUTSIDE_MODEL = null;\n/);
 });
 
 test("with --site-model: the manifest's default router is the site's, paid for by it; the functions, their code and the agents they answer are in the build", async () => {
   const manifest = JSON.parse(await readFile(path.join(OUT, "trial/public/agent-manifest.json"), "utf8"));
   assert.deepEqual(manifest.llm_router, { base_url: "http://127.0.0.1:18080/api/model", mock: false, publisher_funded: true, byok_router: "https://api.otari.ai/api/v1" });
   assert.equal(manifest.deployment.mode, "static");
-  assert.deepEqual(await files(path.join(OUT, "trial/functions")), ["api/model/chat/completions.js", "api/model/status.js", "api/visits.js"]);
+  assert.deepEqual(await files(path.join(OUT, "trial/functions")), ["api/model/chat/completions.js", "api/model/status.js", "api/outside-model/chat/completions.js", "api/outside-model/status.js", "api/visits.js"]);
   assert.deepEqual(await files(path.join(OUT, "trial/lib")), ["counts.js", "counts.sql", "site-model.js", "site-model.json"]);
   const { name, agents } = JSON.parse(await readFile(path.join(OUT, "trial/lib/site-model.json"), "utf8"));
   assert.equal(name, "Mendby");
   assert.deepEqual(agents, [
     "You are the assistant on the Mendby website.",
-    "You help the Mendby assistant read the text of one housing code violation.",
+    "You pass requests from the Mendby page on to the contractors' sites and bring back the answers.",
+    "You pass requests from the Mendby page on to the tenant's page and bring back the answers.",
+    "You help the Mendby assistant read the city's housing code violations.",
     "You are the assistant on the Your Repair Company website.",
     "You are the assistant on the Sample Larkspur Repairs website.",
     "You are the assistant on the Sample Tamarack Repairs website.",
@@ -328,7 +330,7 @@ test("with --site-model: the manifest's default router is the site's, paid for b
     "You are the assistant on the Sample Thriftwell Repairs website.",
   ]);
   assert.match(await readFile(path.join(OUT, "trial/public/js/site-config.js"), "utf8"),
-    /\nexport const SITE_MODEL = \{"label":"Qwen3.8 Flash","status":"http:\/\/127\.0\.0\.1:18080\/api\/model\/status"\};\n$/);
+    /\nexport const SITE_MODEL = \{"label":"Qwen3.8 Flash","status":"http:\/\/127\.0\.0\.1:18080\/api\/model\/status"\};\n[^]*\nexport const OUTSIDE_MODEL = \{"status":"http:\/\/127\.0\.0\.1:18080\/api\/outside-model\/status","day":12,"minute":6\};\n/);
   // The site itself is the same set of files.
   assert.deepEqual(await files(path.join(OUT, "trial/public")), await files(path.join(OUT, "plain/public")));
 });

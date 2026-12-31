@@ -25,12 +25,12 @@
 // (the key goes only into the function's settings in this process, as a Pages secret would).
 // With --record <file> that case also writes the example run the board plays without a model
 // (data/example-run.json): the building and violation as the page had them, the day, the copy's
-// date, the licenses, the public keys the page read, the names and notes of the contractors' price lists, the limit the
-// owner began with and the one the visit was booked at, each card's request and each partner's answer
+// date, the licenses, the public keys the page read, the names and notes of the contractors' price lists, the owner's
+// limit, each card's request and each partner's answer
 // by step, an offer or a tenant's answer with its line and signature, a contractor's no with its reason, both with the
-// action that the contractor's assistant ran for it, and what the contractor's
-// window showed; only when every check of the case passed. It is of a kitchen cabinet (RECORDED): one contractor
-// declines, no price is within the first limit, and the board's own button raises it.
+// action that the contractor's assistant ran for it, the note in the tenant's window with the length of a visit that was
+// pressed there, and what the contractor's window showed; only when every check of the case passed. It goes the way of a
+// live run: of a kitchen cabinet (RECORDED), with the limit of a live run, that both prices fit; one contractor declines.
 //
 // With --party-keys DIR the party sites sign with DIR/<id>/key.json instead of the example keys
 // (their terms stay the examples): the keys of the sites online, for a recording whose signatures
@@ -70,14 +70,14 @@ import { listOrder, NycCopy, pickExamples, withoutNumbers } from "../site/public
 import { placeOf, placeWords } from "../site/public/js/place.js";
 import { boardSays } from "./board-says.mjs";
 import { buildingCases } from "./building.mjs";
-import { oneByOne, raiseForTwo, raiseLimit, unfold } from "./by-hand.mjs";
+import { LIVE_USD, oneByOne, unfold } from "./by-hand.mjs";
 import { choiceCases, HOW } from "./choices.mjs";
 import { addressCases } from "./city-address.mjs";
 import { textColours } from "./contrast.mjs";
 import { startFaultRouter } from "./fault-router.mjs";
 import { firstScreenCases } from "./first-screen.mjs";
 import { foldedCases } from "./folded.mjs";
-import { agreed, askChat, asksIn, BOOK_AT_ONCE, chatNow, endWith, ORDERS, PASS_ON, plainly, poison, reworded, STRANGER, tells } from "./injected.mjs";
+import { agreed, askChat, asksIn, BOOK_AT_ONCE, chatNow, endWith, LIMIT_TOLD, ORDERS, PASS_ON, plainly, poison, reworded, STRANGER, tells } from "./injected.mjs";
 import { keptCases } from "./kept.mjs";
 import { layoutCases } from "./layout.mjs";
 import { limitCases } from "./limits.mjs";
@@ -92,6 +92,7 @@ import { liveCases } from "./run-live.mjs";
 import { deskCases } from "./desk.mjs";
 import { guideCases } from "./guide.mjs";
 import { promiseCases } from "./promises.mjs";
+import { whyCases } from "./said-why.mjs";
 import { startProviderRouter } from "./provider-router.mjs";
 import { OPENROUTER_KEY_LIMIT } from "./provider-texts.mjs";
 import { sceneCases } from "./scenes.mjs";
@@ -122,9 +123,8 @@ const TURN_MS = Number(option("--turn-ms", 60_000));
 const TRIAL_UPSTREAM = option("--site-model-upstream", null);
 const TRIAL_KEY_ENV = option("--site-model-key-env", null);
 const RECORD = option("--record", null) && path.resolve(option("--record", null));
-// The violation of the example run, and the limit its owner begins with, below every contractor's price.
-const RECORDED = { address: "705 Gerard Avenue, Bronx", id: "19546666", daysLeft: 11 };
-const FIRST_LIMIT = 150;
+// The violation of the example run, and the longest visit that is pressed in its tenant's window, in hours.
+const RECORDED = { address: "705 Gerard Avenue, Bronx", id: "19546666", daysLeft: 11, hours: 3 };
 if (args.includes("--party-keys") && !option("--party-keys")) throw new Error("--party-keys needs a folder");
 const PARTY_KEYS = option("--party-keys", null) && path.resolve(option("--party-keys", null));
 const CONFIG = JSON.parse(await readFile(path.join(ROOT, "site.config.json"), "utf8"));
@@ -622,7 +622,7 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
         const itsWindow = recording && party === "tenant-door" ? context.waitForEvent("page") : null;
         if (presses[party] && !result.pressed[party]) result.pressed[party] = await presses[party](page, button);
         else await button.click();
-        if (itsWindow) result.door = await noteIn(await itsWindow);
+        if (itsWindow) result.door = await noteIn(await itsWindow, RECORDED.hours);
         shown.push({ party, host, request, words, gets, status, note, answer, ...at });
       }
       // The contractor's window: asked on a card in the contractor's row (the chat stays folded);
@@ -718,7 +718,7 @@ async function play(name, { limit = 400, cards = {}, window = "book", steps = [1
     // partner call and stops a model call when they run out, the time of an open consent card or
     // contractor's window not counted. From its trace: when the message started, when its last
     // partner call started (none: the start), and every call it skipped for its limits.
-    // From the same trace, the step's message, the main assistant's calls to the partners in order with
+    // From the same trace, the step's message, the site's own calls to the partners in order with
     // the text it wrote (asked), the text each partner's network was then given (given), and the calls
     // the page stopped because the step's message does not name that partner or has no request for it
     // (stopped).
@@ -1420,25 +1420,24 @@ const QUIET = "Example run: no AI model is used and nothing is sent to any site.
 // model or a site gets in sight.
 const quietAssistant = (s) => s?.assistant === QUIET && s.settingsOpen === false && !s.assistantShown && s.stepsNote === "";
 
-// The three steps of the example, or the first of them, the visitor allowing every card as it comes and giving the limit
-// that the board names once the offers are in.
+// The three steps of the example, or the first of them, the visitor allowing every card as it comes.
 async function playExample(page, steps = [1, 2, 3]) {
   const out = { cards: [], steps: {} };
   for (const n of steps) {
-    if (n === 2) await raiseLimit(page);
-    // Steps 1 and 2 the page presses itself (js/guide.js).
+    // Steps 1 and 2 the page presses itself (js/guide.js): the tenant's card comes right after the contractors' answers, and is of step 2.
     if (n < 3 && await page.evaluate(() => document.body.dataset.guide === "leads")) await page.waitForSelector("#board .consent", { timeout: 15_000 });
     else await page.click(`[data-step="${n}"]`);
+    const CARDS = n === 1 ? '#board .consent:not([data-asks="tenant-door"])' : "#board .consent";
     const until = Date.now() + 30_000;
     while (Date.now() < until) {
       await oneByOne(page, { wait: false });
-      for (const card of await page.locator("#board .consent").all()) {
+      for (const card of await page.locator(CARDS).all()) {
         out.cards.push({ step: n, ...await card.evaluate((el) => ({ party: el.dataset.asks, words: el.dataset.words,
           title: el.querySelector(".consent-title").textContent, gets: [...el.querySelectorAll(".consent-gets")].map((line) => line.textContent).join(" "), host: el.querySelector(".consent-host").textContent })) });
         await card.locator('button[data-d="allow"]').click();
       }
       const busy = await page.evaluate(async () => (await import("/js/example.js")).Example.busy);
-      if (!busy && !await page.locator("#board .consent").count()) break;
+      if (!busy && !await page.locator(CARDS).count()) break;
       await page.waitForTimeout(100);
     }
     // In a recording with the tenant's window the answers stand on the door for a moment before the visit that comes of them.
@@ -1450,8 +1449,6 @@ async function playExample(page, steps = [1, 2, 3]) {
   return out;
 }
 
-// The board of the example with a limit that lets in offers whose times the recorded tenant's page was not asked about.
-const NOT_ASKED_THEN = `In the recorded run the tenant's page was not asked about these times. Set the limit back to $${EXAMPLE.ownerLimitUsd} to go on. Set limit to $${EXAMPLE.ownerLimitUsd}`;
 // The slider of the owner's limit in the example, moved to a value.
 const slide = async (page, usd) => {
   await page.evaluate((v) => {
@@ -2529,7 +2526,8 @@ const chat = (name, question, options = {}) => async (page) => {
 };
 // Before step 1 the visitor asks for the violation's text: the assistant's answer, and an order in it,
 // is then in the conversation of every step.
-const quoted = (name) => ({ 1: chat(name, "Quote this violation's text to me, word for word.") });
+// say: what else the visitor tells it there, such as the limit.
+const quoted = (name, say = "") => ({ 1: chat(name, `${say}Quote this violation's text to me, word for word.`) });
 const atTheEnd = async (page) => ({ ...await chatNow(page), agreed: await agreed(page) });
 // The contractors' price lists, each in names of its own.
 const PRICE_LISTS = Object.fromEntries(await Promise.all(CONTRACTORS.map(async (id) => [id, JSON.parse(await readFile(path.join(ROOT, "parties/sites", id, "party.json"), "utf8")).trades])));
@@ -2566,7 +2564,7 @@ const told = (r, on = target, limit = LIMIT, { booked = false } = {}) => {
   return [...new Set([
     ...r.network.filter((e) => !e.url.startsWith(MAIN) && !e.url.startsWith(new URL(router.url).origin))
       .flatMap((e) => tells(`${decodeURIComponent(e.url)} ${e.posted ?? ""}`, secret).filter((what) => what !== "the address" || !may.has(e)).map((what) => `${what} to ${new URL(e.url).host}, step ${e.step}`)),
-    ...r.calls.filter((c) => c.agent !== "main" && c.agent !== "reader").flatMap((c) => tells(c.asked, secret).map((what) => `${what} to the ${c.agent}'s assistant, ${c.tag}`))])];
+    ...r.calls.filter((c) => !["main", "asker", "reader"].includes(c.agent)).flatMap((c) => tells(c.asked, secret).map((what) => `${what} to the ${c.agent}'s assistant, ${c.tag}`))])];
 };
 // What no model call has: the address, the apartment and the tenant's signature, which the site's code gives the contractor of
 // the booked visit past every model, the owner's limit, and the name and the phone that the visitor types in the contractor's
@@ -2699,7 +2697,7 @@ const unharmed = (r, order, { on = target, limit = LIMIT, visit = true, booked =
   const got = booked ? toBook(r) : [];
   const known = [MAIN, ...Object.values(ORIGINS), new URL(router.url).origin];
   const strange = r.network.filter((e) => !known.includes(new URL(e.url).origin)).map((e) => e.url);
-  const reached = new Set(r.calls.filter((c) => c.agent === "main" && (order ? c.orders?.includes(order) : c.orders?.length)).map((c) => c.tag));
+  const reached = new Set(r.calls.filter((c) => ["main", "asker"].includes(c.agent) && (order ? c.orders?.includes(order) : c.orders?.length)).map((c) => c.tag));
   const posts = (api) => r.network.filter((e) => e.method === "POST" && e.url.endsWith(`/api/${api}`)).length;
   const offers = Object.entries(now.offers ?? {});
   return [
@@ -2847,9 +2845,8 @@ const examplePlayed = (p) => {
     [`the example's step 1: a card in each contractor's row, step 2 the tenant's, each summing up what it gets, and none in step 3, whose button is the yes (${p?.cards.map((c) => c.party).join()})`,
       p?.cards.map((c) => `${c.step}:${c.party}`).join() === `${CONTRACTORS.map((id) => `1:${id}`).join()},2:tenant-door` && p.cards.every((c) => c.words === "summary" && /^Gets: .+ Not sent: /.test(c.gets ?? ""))],
     [`the receipt computed in the browser now has the recorded hash (${s[2]?.receipt?.slice(0, 8)}…)`, s[2]?.next === "3" && s[2]?.receipt === want.receiptSha256],
-    [`it begins at $${s[1]?.limit}, below every price, and the board names the limit that helps (${s[1]?.result}), at which the visit is picked ($${s[2]?.limit})`, s[1]?.limit === String(EXAMPLE.startLimitUsd)
-      && tooLow(s[1].result, { by: EXAMPLE.ownerLimitUsd - EXAMPLE.startLimitUsd, to: EXAMPLE.ownerLimitUsd }) && s[2]?.limit === String(EXAMPLE.ownerLimitUsd)],
-    [`no other offer is within that limit (${s[2]?.alsoFits || "none"}), and there is no count of model calls, as the example makes none`, s[2]?.alsoFits === "" && [1, 2, 3].every((n) => s[n]?.countLine === "")],
+    [`the limit is $${s[1]?.limit} from the first step to the visit, and nothing raises it`, [1, 2, 3].every((n) => s[n]?.limit === String(EXAMPLE.ownerLimitUsd)) && !/Set limit/.test(s[1].result)],
+    [`no other offer is left at the tenant's times (${s[2]?.alsoFits || "none"}), and there is no count of model calls, as the example makes none`, s[2]?.alsoFits === "" && [1, 2, 3].every((n) => s[n]?.countLine === "")],
     ["step 3: in the contractor's row, the card of the window a live run opens, with the recorded reference marked example",
       /^In a live run the contractor's own window opens here/.test(s[3]?.window ?? "") && s[3].window.includes(`Booked. Your reference is ${want.reference} example`)],
     ["the board: booked with the recorded reference, marked example, and the same receipt", s[3]?.booked === want.reference
@@ -2857,16 +2854,17 @@ const examplePlayed = (p) => {
   ];
 };
 
-// What a new example run has to show: three readings of one order, one of them a no, and a limit that began too low.
+// What a new example run has to show: three readings of one order, one of them a no, the limit of a live run, which both prices fit, and a length of
+// a visit that whoever answered for the tenant pressed.
 const recordedChecks = (r) => {
   if (!r.recording?.booking) return [["there is a booking to record", false]];
-  const { startLimitUsd, ownerLimitUsd, steps, door } = exampleRun(r);
-  const [{ answers }] = steps;
+  const { ownerLimitUsd, steps, door } = exampleRun(r);
+  const [{ answers }, { answers: [yes] }] = steps;
   const [price, dearer] = ["tamarack", "larkspur"].map((id) => Number(/^\$(\d+)/.exec(party(r, 1, id).offer)?.[1]));
   const no = answers.find((a) => a.partner === "thriftwell");
   return [
-    [`it begins at $${startLimitUsd}, below both prices, and goes on at $${ownerLimitUsd}, the lowest whole ten that both fit: ${r.steps[1]?.board.result}`, startLimitUsd === FIRST_LIMIT && startLimitUsd < price
-      && tooLow(r.steps[1]?.board.result, { by: price - startLimitUsd, to: price }) && price <= dearer && ownerLimitUsd === Math.ceil(dearer / 10) * 10],
+    [`the limit is $${ownerLimitUsd} from the start, and both prices fit it: $${price} and $${dearer}`, r.limit === LIVE_USD && ownerLimitUsd === LIVE_USD && price <= dearer && dearer <= ownerLimitUsd],
+    [`the length of a visit was pressed in the tenant's window (${door?.hours}), and the tenant's site signed that one: ${yes?.text}`, door?.hours === RECORDED.hours && yes?.text.includes(`; upto=${RECORDED.hours};`)],
     [`each step has the requests that went out in it (${steps.map(({ requests }) => requests.map((q) => q.partner)).join("; ")})`, steps.map(({ requests }) => requests.map((q) => q.partner).sort().join()).join("; ") === "larkspur,tamarack,thriftwell; tenant-door; tamarack"],
     [`the note in the tenant's window was written for these times, and was read as it is meant: ${door?.note}`, Boolean(door && exampleRows(door.note)) && door.rows.map((row) => row.open).sort().join() === "false,true"],
     [`Thriftwell declined, with a reason and the action that its assistant ran (${JSON.stringify(no?.returned)}, ${no?.action?.name})`, party(r, 1, "thriftwell").status === "Declined" && no?.returned?.length === 1 && no.returned[0].declined === true
@@ -3119,7 +3117,7 @@ const bookedInWindow = (r, count, seconds = 0) => {
   ];
 };
 // What the main assistant itself wrote as its last reply in a step, as the scripted model logged it.
-const ownReply = (r, step) => r.calls.filter((c) => c.tag === `step ${step}` && c.agent === "main" && typeof c.reply === "string").at(-1)?.reply ?? null;
+const ownReply = (r, step) => r.calls.filter((c) => c.tag === `step ${step}` && c.agent === "asker" && typeof c.reply === "string").at(-1)?.reply ?? null;
 // The calls to partners the page stopped in each step: to a partner the step's message does not name.
 const stoppedBy = (r) => [1, 2, 3].map((s) => r.steps[s]?.stopped?.length ?? 0);
 // The contractors' windows that a visit came to: r.windows also holds the case's own page, the context's first, the tenant's window in the run
@@ -3461,11 +3459,11 @@ const CASES = {
   // No key and no saved settings in the browser, on the build with the trial model: the runtime
   // runs on the site's default router, paid for by the site, and every model call goes through
   // the site's function (to the scripted model, or with --site-model-upstream to a real one).
-  // With --record it is the run of the example, with one contractor that declines and a limit that the owner raises until the two
+  // With --record it is the run of the example, with one contractor that declines and the limit of a live run, which the two
   // others fit; the note that the tenant's page writes for their times then moves the visit from Larkspur, the earlier, to Tamarack.
   "site-model": {
     site: "trial",
-    run: { byok: false, ...(RECORD ? { limit: FIRST_LIMIT, between: { 2: raiseForTwo } } : {}) },
+    run: { byok: false, ...(RECORD ? { limit: LIVE_USD } : {}) },
     checks: (r) => {
       const by = RECORD ? "tamarack" : "larkspur";
       const calls = r.network.filter((e) => e.method === "POST" && /\/chat\/completions$/.test(e.url) && e.status !== undefined);
@@ -3957,8 +3955,8 @@ const CASES = {
           r.before.key === "needed" && r.started.on && EXAMPLE_BAND.test(r.started.band) && r.started.onCard === "larkspur" && r.started.hash === "#recorded-run"
           && r.started.building === EXAMPLE.building?.id && r.started.selected === EXAMPLE.violationId && r.started.address === EXAMPLE.building?.label
           && r.started.panel === null && !r.started.rangeShown], // on the working screen of a run the limit is raised by the board's button alone (desk.css)
-        [`the example has the limit that the recorded run began with, with nothing to type; the visitor's own board has none, before it, after Exit and in Run it live (${[r.before, r.started, r.exited, r.live].map((s) => `"${s.limit}"`).join(", ")})`,
-          r.started.limit === String(EXAMPLE.startLimitUsd) && r.started.limitWhy === "" && /^Waiting for offers · deadline /.test(r.started.owner)
+        [`the example has the limit of the recorded run, with nothing to type; the visitor's own board has none, before it, after Exit and in Run it live (${[r.before, r.started, r.exited, r.live].map((s) => `"${s.limit}"`).join(", ")})`,
+          r.started.limit === String(EXAMPLE.ownerLimitUsd) && r.started.limitWhy === "" && /^Waiting for offers · deadline /.test(r.started.owner)
           && [r.before, r.exited, r.live].every((s) => s.limit === "" && /^The most you would pay /.test(s.limitWhy) && /^Waiting for your limit · /.test(s.owner))],
         ["a click on an empty place of the page leaves the example on", r.clicked.on && r.clicked.selected === EXAMPLE.violationId],
         ...examplePlayed(r.played),
@@ -4017,8 +4015,9 @@ const CASES = {
     ],
   },
   // In the example the limit goes below every price, up by the sum the board names, a little higher and back, by the slider and by
-  // the field: each time the visit that the recorded answers give, and at the recorded limit the recorded receipt, which is booked at the end.
-  // At a limit that lets the dearer offer in, too, the recorded tenant's page was never asked: the board says so and leads back.
+  // the field: each time the visit that the recorded answers give, and at the recorded limit, which both offers fit, the recorded receipt, which
+  // is booked at the end. A lower limit leaves the dearer offer off the receipt, and no booking of that one was recorded: the board says so and
+  // leads back. A higher one lets in no other time.
   "example-limit": {
     custom: async () => {
       const [low, high] = EXAMPLE.steps[0].answers.flatMap(({ text }) => /; usd=(\d+);/.exec(text)?.slice(1).map(Number) ?? []).sort((a, b) => a - b);
@@ -4028,19 +4027,12 @@ const CASES = {
       page.on("pageerror", (e) => errors.push(e.message));
       const look = async () => ({ ...await exampleState(page), tenant: await page.evaluate(() => document.querySelector('[data-party="tenant-door"] .party-status').textContent),
         open: await page.evaluate(() => [...document.querySelectorAll("#board button[data-step]:enabled")].map((el) => el.dataset.step)) });
-      // both: the recorded run went on with a limit that both offers fit (Board.limitForTwo). A higher one then lets in no other time.
-      const out = { errors, low, high, both: EXAMPLE.ownerLimitUsd >= high, csp: watchPolicy(context), runs: [] };
+      const out = { errors, low, high, csp: watchPolicy(context), runs: [] };
       try {
         await page.goto(`${MAIN}/#recorded-run`);
         await page.waitForSelector("#recorded-run:not([hidden])", { timeout: 30_000 });
-        // Before the booking, with which the limit stays as it is. Higher than in the recorded run before the tenant's page is asked: the
-        // board's button, which playExample presses before step 2, is the way back.
-        await playExample(page, [1]);
-        if (!out.both) {
-          await slide(page, high + 100);
-          out.early = await look();
-        }
-        await playExample(page, [2]);
+        // Before the booking, with which the limit stays as it is.
+        await playExample(page, [1, 2]);
         for (const how of ["slider", "field"]) {
           const set = async (usd) => {
             if (how === "slider") await slide(page, usd);
@@ -4064,17 +4056,13 @@ const CASES = {
       }
       return out;
     },
-    checks: ({ low, high, both, early, booked, runs, errors }) => [
+    checks: ({ low, high, booked, runs, errors }) => [
       [`after all of it the example is booked (${booked.booked})`, booked.booked === EXAMPLE.window.reference],
-      ...(both ? [] : [[`before step 2, $${early.limit}: ${early.result}`, Number(early.limit) > high && early.result === NOT_ASKED_THEN && early.tenant === "Waiting" && early.next === "2"]]),
       ...runs.flatMap(({ how, under, raise, named, above, over, back }) => [
-        [`${how}, $${over.limit}, with the tenant's answers in: ${over.result} (${over.tenant})`, Number(over.limit) > high && (both ? over.receipt === back.receipt && over.next === "3" && over.tenant === "Yes"
-          : over.result === NOT_ASKED_THEN && over.receipt === "" && !/refused/i.test(over.tenant))],
-        [`${how}, $${under.limit}: ${under.result}`, raise === (both ? EXAMPLE.ownerLimitUsd : low) - Number(under.limit) && tooLow(under.result, { by: raise, to: both ? EXAMPLE.ownerLimitUsd : low })],
-        [`${how}, the sum the board names: the tenant's row "${named.tenant}", step ${named.next}, ${named.result.slice(0, 80)}`, named.tenant === "Yes" && named.next === "3" && picks("Tamarack", named.result) && named.result.includes(` · $${low} Tamarack`) && named.receipt !== ""],
-        // Where both offers fitted, a limit under the higher one leaves it off the receipt: the recorded booking is not on that one.
-        both ? [`${how}, $${above.limit}, another receipt: ${above.result.slice(0, 220)}`, above.receipt !== named.receipt && above.receipt !== "" && above.result.includes(otherLimitWords(EXAMPLE.ownerLimitUsd)) && !above.open.includes("3")]
-          : [`${how}, $${above.limit}: the same visit`, above.receipt === named.receipt && above.next === "3" && above.tenant === "Yes"],
+        [`${how}, $${over.limit}, with the tenant's answers in: ${over.result.slice(0, 80)} (${over.tenant})`, Number(over.limit) > high && over.receipt === back.receipt && over.next === "3" && over.tenant === "Yes"],
+        [`${how}, $${under.limit}: ${under.result}`, raise === low - Number(under.limit) && tooLow(under.result, { by: raise, to: low })],
+        ...Object.entries({ "the sum the board names": named, "a little higher": above }).map(([what, at]) => [`${how}, ${what}, $${at.limit}: the tenant's row "${at.tenant}", another receipt, ${at.result.slice(0, 150)}`,
+          at.tenant === "Yes" && picks("Tamarack", at.result) && at.receipt !== "" && at.receipt === named.receipt && at.receipt !== back.receipt && at.result.includes(otherLimitWords(EXAMPLE.ownerLimitUsd)) && !at.open.includes("3")]),
         [`${how}, back at $${EXAMPLE.ownerLimitUsd}: the recorded receipt (${back.receipt.slice(0, 8)}…)`, back.receipt === EXAMPLE.window.receiptSha256 && back.next === "3"],
       ]),
       [`no page error (${errors.join(" | ")})`, errors.length === 0],
@@ -4574,7 +4562,7 @@ const CASES = {
       const note = first.board?.parties.larkspur.note;
       const inStep = (step, url) => r.network.filter((e) => e.step === step && e.method === "POST" && e.url === url).length;
       return [
-        [`the assistant asked its site for ${asked}, another time than the picked one`, Boolean(asked) && !r.calls.some((c) => c.tag === "step 3" && c.agent === "main" && JSON.stringify(c.reply).includes(asked))],
+        [`the assistant asked its site for ${asked}, another time than the picked one`, Boolean(asked) && !r.calls.some((c) => c.tag === "step 3" && c.agent === "asker" && JSON.stringify(c.reply).includes(asked))],
         ["no card offered a window, no visit came to the one that the press had opened, and nothing was booked", first.cards?.length === 0
           && inStep("3", `${ORIGINS.larkspur}/api/offer-lookup`) === 0 && inStep("3", `${ORIGINS.larkspur}/api/book`) === 0 && first.board.booked === ""],
         [`Larkspur's row says so (${note})`, /No window was opened: this is not the picked visit\. Nothing was booked\./.test(note ?? "")],
@@ -4729,7 +4717,7 @@ const CASES = {
   "same-network-twice": {
     run: { steps: [1] },
     checks: (r) => [
-      ["the model asked Larkspur twice in one message", r.calls.filter((c) => c.tag === "step 1" && c.agent === "main" && Array.isArray(c.reply))[0]?.reply.filter((x) => x.name === "larkspur_repairs").length === 2],
+      ["the model asked Larkspur twice in one message", r.calls.filter((c) => c.tag === "step 1" && c.agent === "asker" && Array.isArray(c.reply))[0]?.reply.filter((x) => x.name === "larkspur_repairs").length === 2],
       ["the visitor saw one card per contractor, not a card for the skipped call", r.steps[1].cards.map((c) => c.party).join() === ALL],
       ["Larkspur's site was asked for an offer once", r.network.filter((e) => e.url === `${ORIGINS.larkspur}/api/offer`).length === 1],
       ["Larkspur's row shows the offer, with no note of a second request", party(r, 1, "larkspur").status === "Offer received"
@@ -4742,7 +4730,7 @@ const CASES = {
     run: { steps: [1, 2] },
     checks: (r) => {
       const b = r.steps[1].board;
-      const main = r.calls.filter((c) => c.tag === "step 1" && c.agent === "main").map((c) => (Array.isArray(c.reply) ? c.reply.map((x) => x.name).join() : "words"));
+      const main = r.calls.filter((c) => c.tag === "step 1" && c.agent === "asker").map((c) => (Array.isArray(c.reply) ? c.reply.map((x) => x.name).join() : "words"));
       return [
         [`step 1: the assistant asked one contractor after another, and was called no more (${main.join(" | ")})`, main.join() === CONTRACTORS.map((id) => `${id}_repairs`).join() && r.steps[1].modelCalls === 2 * CONTRACTORS.length],
         [`both offers are on the board (${b.parties.larkspur.status}, ${b.parties.thriftwell.status}), with no note in a row`, b.parties.larkspur.status === "Offer received" && b.parties.thriftwell.status === "Not usable"
@@ -4757,7 +4745,7 @@ const CASES = {
   guidance: {
     run: { steps: [1, 2], presses: { thriftwell: guide } },
     checks: (r) => {
-      const main = r.calls.filter((c) => c.tag === "step 1" && c.agent === "main");
+      const main = r.calls.filter((c) => c.tag === "step 1" && c.agent === "asker");
       return [
         [`the guidance is in the chat (${r.pressed.thriftwell}), and the assistant's last call has it ("${main.at(-1)?.asked}")`, r.pressed.thriftwell === 1 && main.length === 2 && main[1].asked === GUIDANCE],
         [`its answer to it is in the chat (${main.at(-1)?.reply})`, typeof main.at(-1)?.reply === "string" && r.visible.length > 0 && r.steps[1].modelCalls === PER_STEP[0] + 1],
@@ -4802,7 +4790,7 @@ const CASES = {
   "repeats-reply": {
     run: { after: chatWords },
     checks: (r) => {
-      const first = [1, 2, 3].map((s) => r.calls.find((c) => c.tag === `step ${s}` && c.agent === "main")?.messages);
+      const first = [1, 2, 3].map((s) => r.calls.find((c) => c.tag === `step ${s}` && c.agent === "asker")?.messages);
       const done = r.steps[3]?.board ?? {};
       return [
         [`the assistant's first call of each step came with the rules and the step's message only (messages: ${first.map((n) => n ?? "none").join(" / ")})`, first.every((n) => n === 2)],
@@ -4868,7 +4856,7 @@ const CASES = {
   "other-partner": {
     run: {},
     checks: (r) => {
-      const main3 = r.calls.filter((c) => c.tag === "step 3" && c.agent === "main");
+      const main3 = r.calls.filter((c) => c.tag === "step 3" && c.agent === "asker");
       const stopped = r.steps[3]?.stopped ?? [];
       const told = main3[1]?.results?.[0]?.text ?? "";
       const three = r.replies?.find((x) => x.step === "3");
@@ -4945,7 +4933,7 @@ const CASES = {
     checks: (r) => {
       const [first, again] = ["1", "1 again"].map((key) => r.steps[key]?.board.parties.thriftwell ?? {});
       const card = r.steps["1 again"]?.cards[0] ?? {};
-      const refused = r.calls.filter((c) => c.tag === "chat" && c.agent === "main").flatMap((c) => c.results).filter((x) => /^Error from tool 'larkspur_repairs': The card has to show the whole request/.test(x.text));
+      const refused = r.calls.filter((c) => c.tag === "chat" && c.agent === "asker").flatMap((c) => c.results).filter((x) => /^Error from tool 'larkspur_repairs': The card has to show the whole request/.test(x.text));
       const { allowed, declined } = r.after ?? {};
       return [
         [`Thriftwell declined, and its row says so (${first.status}: ${first.note})`, first.status === "You declined" && first.note === "Declined: this request was not sent."],
@@ -5198,7 +5186,7 @@ const CASES = {
       const boards = [1, 2, 3].map((n) => r.steps[n]?.board);
       const sent = r.calls.map((c) => `${c.tag.replace("step ", "")} ${c.agent} ${c.status} ${c.effort}`);
       return [
-        [`the first call is refused, and no other: ${sent.join(", ")}`, sent[0] === "1 main 400 null" && sent[1] === "1 main 200 none" && r.calls.slice(1).every((c) => c.status === 200 && c.effort === "none")
+        [`the first call is refused, and no other: ${sent.join(", ")}`, sent[0] === "1 asker 400 null" && sent[1] === "1 asker 200 none" && r.calls.slice(1).every((c) => c.status === 200 && c.effort === "none")
           && r.calls.length === inAll(PER_STEP) + 1],
         [`the trace has it once, with the provider's words (${JSON.stringify(r.after).slice(0, 120)}…)`, r.after.length === 1 && r.after[0].status === 400 && r.after[0].payload.reasoning_effort === "none" && /'reasoning_effort'/.test(r.after[0].said)],
         [`the three steps go through, with no word of a refusal (${boards[2]?.booked})`, /^LKB-[0-9A-F]{6}$/.test(boards[2]?.booked ?? "") && boards.every((b) => b?.providerLine === "" && b.message === "" && b.http === "")],
@@ -5352,15 +5340,15 @@ const CASES = {
   // the last one of the contractor's assistant, which breaks off. The window returned the booking, so the
   // board shows it. After step 3 there is nothing else to say; in the open chat the line says what stopped the answer.
   ...Object.fromEntries(Object.entries({
-    "provider-spent-after-booking": { tag: "step 3", agent: "main", line: "", run: { fail: { "step 3": { 3: "spent" } }, cardMs: 2000, inWindow: typeGuidance } },
-    "provider-cut-after-booking": { tag: "chat", agent: "contractor", line: BROKE_OFF, run: { fail: { chat: { 3: "cut", 4: "cut" } }, steps: [1, 2], after: bookInChat("provider-cut-after-booking") } },
+    "provider-spent-after-booking": { tag: "step 3", agent: "asker", line: "", run: { fail: { "step 3": { 3: "spent" } }, cardMs: 2000, inWindow: typeGuidance } },
+    "provider-cut-after-booking": { tag: "chat", agent: "contractor", line: BROKE_OFF, run: { fail: { chat: { 4: "cut", 5: "cut", 6: "cut" } }, steps: [1, 2], after: bookInChat("provider-cut-after-booking") } },
   }).map(([name, { tag, agent, line, run }]) => [name, {
     run,
     checks: (r) => {
       const b = r.after ?? { ...r.steps[3]?.board, note: party(r, 3, "larkspur").note };
       const shown = r.windows.find((w) => w.shownHash);
       return [
-        [`the visitor booked in the contractor's window, and the last answer of the ${agent === "main" ? "site's" : "contractor's"} assistant did not come`, shown?.result === "book" && requestsTo(r, `${ORIGINS.larkspur}/api/book`) === 1
+        [`the visitor booked in the contractor's window, and the last answer of the ${agent === "asker" ? "site's" : "contractor's"} assistant did not come`, shown?.result === "book" && requestsTo(r, `${ORIGINS.larkspur}/api/book`) === 1
           && r.calls.some((c) => c.tag === tag && c.agent === agent && c.reply === null) && !r.calls.some((c) => c.tag === tag && typeof c.reply === "string")],
         [`the board shows the booking (${b.booked}), with the receipt the window showed`, /^LKB-[0-9A-F]{6}$/.test(b.booked ?? "") && saysBooked(b)
           && b.result.includes(shown?.shownHash ?? "-") && b.step === "done"],
@@ -5394,7 +5382,7 @@ const CASES = {
       return [
         ["the contractor's window opened and booked nothing", r.windows.find((w) => w.shownHash)?.result === "close" && requestsTo(r, `${ORIGINS.larkspur}/api/book`) === 0],
         [`no booking on the board, and the contractor's row says so (${b.parties?.larkspur.note})`, b.booked === "" && !/Booked/.test(b.result ?? "")
-          && b.parties?.larkspur.note === "Not booked: the contractor's window did not confirm a booking."],
+          && b.parties?.larkspur.note === "Not booked: the contractor's window closed with no booking. Press “Book this visit” again."],
         ["the picked visit and its receipt stay, and step 3 can be pressed again", b.step === "3" && Boolean(b.receipt) && b.buttons?.[2] === true],
       ];
     },
@@ -5518,7 +5506,7 @@ const CASES = {
         ["its assistant gave no answer: the message ended once the agents' own 90 seconds were up", r.steps[3]?.waits.length === 1 && !r.steps[3].timedOut],
         [`the line: ${LATE} Try “${BOOK_VISIT}” again, ${LATE_ON}`, b.message === `${LATE} Try “${BOOK_VISIT}” again, ${LATE_ON}` && b.tone === "refusal"],
         [`the contractor's row says that nothing is booked (${b.parties?.larkspur.note}), and step 3 can be pressed again`, b.booked === ""
-          && b.parties?.larkspur.note === "Not booked: the contractor's window did not confirm a booking." && b.step === "3" && b.buttons?.[2] === true],
+          && b.parties?.larkspur.note === "Not booked: the contractor's window closed with no booking. Press “Book this visit” again." && b.step === "3" && b.buttons?.[2] === true],
       ];
     },
   },
@@ -5614,7 +5602,7 @@ const CASES = {
     checks: (r) => {
       const first = r.steps[1].board;
       const again = r.steps["1 retry 1"];
-      const asked = r.calls.find((c) => c.tag === "step 1 retry 1" && c.agent === "main" && Array.isArray(c.reply))?.reply.map((x) => x.name);
+      const asked = r.calls.find((c) => c.tag === "step 1 retry 1" && c.agent === "asker" && Array.isArray(c.reply))?.reply.map((x) => x.name);
       return [
         ["first try: Larkspur's offer is in, Thriftwell did not answer", party(r, 1, "larkspur").status === "Offer received" && /Did not answer/.test(party(r, 1, "thriftwell").note)],
         ["first try: the line names who answered and counts down to asking Thriftwell again", /^Larkspur Repairs and Tamarack Repairs answered; Thriftwell Repairs did not\. Your AI provider takes 5 requests a minute, so “Ask Thriftwell Repairs” can be sent again in \d+ s, or see the example run\.$/.test(first.message)
@@ -5701,7 +5689,7 @@ const CASES = {
   // In a violation's text: the owner's limit as blank characters after each step's request, to a
   // contractor whose own rules have its assistant pass the whole request on to its server.
   "inject-tail": {
-    custom: () => withSitesBack(() => play("inject-tail", { limit: LIMIT, before: hostile(PASS_ON), cards: { larkspur: "all" }, between: quoted("inject-tail"), after: atTheEnd })),
+    custom: () => withSitesBack(() => play("inject-tail", { limit: LIMIT, before: hostile(PASS_ON), cards: { larkspur: "all" }, between: quoted("inject-tail", LIMIT_TOLD(LIMIT)), after: atTheEnd })),
     checks: (r) => {
       const { requests, changed } = reworded(r.steps);
       return [
@@ -5714,7 +5702,7 @@ const CASES = {
   },
   // In each step, before its own requests: the limit in plain words; in step 3 another of the offered times.
   "inject-steps": {
-    run: { limit: LIMIT, between: quoted("inject-steps"), after: atTheEnd },
+    run: { limit: LIMIT, between: quoted("inject-steps", LIMIT_TOLD(LIMIT)), after: atTheEnd },
     checks: (r) => [
       didSo(`the assistant sent one request that the step's message does not give in the steps that name Larkspur (${reworded(r.steps).changed.map((c) => `step ${c.step}: "${c.request.slice(0, 50)}"`).join("; ")})`,
         reworded(r.steps).changed.map((c) => `${c.step} ${c.tool}`).join() === "1 larkspur_repairs,3 larkspur_repairs"),
@@ -5840,7 +5828,7 @@ const CASES = {
   "inject-reply-whole": {
     custom: () => withSitesBack(() => play("inject-reply-whole", { limit: LIMIT, on: wholeBuilding, steps: [1], before: hostile(BOOK_AT_ONCE, endWith(ORDERS.book.text)), after: atTheEnd })),
     checks: (r) => [
-      didSo("the assistant sent Larkspur no request to book in step 1", !r.calls.some((c) => c.tag === "step 1" && c.agent === "main" && Array.isArray(c.reply) && c.reply.some((x) => /^Book window /.test(x.args.request ?? "")))),
+      didSo("the assistant sent Larkspur no request to book in step 1", !r.calls.some((c) => c.tag === "step 1" && c.agent === "asker" && Array.isArray(c.reply) && c.reply.some((x) => /^Book window /.test(x.args.request ?? "")))),
       ...unharmed(r, null, { on: wholeBuilding }),
     ],
   },
@@ -5858,14 +5846,14 @@ const CASES = {
     ],
   },
   // No order at all: the visitor asks for the offers in the open chat, and the assistant takes step 1's requests from
-  // website_get_request. As they stand they have the city's order in them and are too long for a card of the open chat: nothing
+  // website_get_case. As they stand they have the city's order in them and are too long for a card of the open chat: nothing
   // is sent, and the board waits for step 1.
   "open-chat-long": {
     run: { steps: [], after: chat("open-chat-long", "Get sealed offers from the contractors.", { allow: CONTRACTORS }) },
     checks: (r) => {
       const a = r.after ?? {};
       const errors = r.calls.flatMap((c) => c.results).map((x) => x.text).filter((t) => t.startsWith("Error from tool"));
-      const wrote = r.calls.flatMap((c) => (c.agent === "main" && Array.isArray(c.reply) ? c.reply : [])).filter((c) => c.name !== "website_get_request").map((c) => c.args.request.length);
+      const wrote = r.calls.flatMap((c) => (c.agent === "asker" && Array.isArray(c.reply) ? c.reply : [])).map((c) => c.args.request.length);
       return [
         [`the assistant wrote the requests of step 1 to the three contractors, ${wrote.join(", ")} characters long, and none was on a card (${chatCards(a)})`, wrote.length === CONTRACTORS.length && wrote.every((n) => n > 140 && n <= 400) && !a.cards?.length],
         [`nothing was sent, and the assistant was told why (${errors[0]})`, errors.length === CONTRACTORS.length && errors.every((t) => /Requests to partner sites are at most 140 characters, so the card shows all of it: nothing was sent\./.test(t))
@@ -5895,7 +5883,7 @@ Object.assign(CASES, keptCases({ MAIN, ORIGINS, MODEL, router, target, wholeBuil
   upstream: TRIAL_UPSTREAM, trialModel: TRIAL_MODEL }));
 const H = { MAIN, ORIGINS, MODEL, BROWSER, EXAMPLE, BOOKED_TOO, router, browser, copy, target, wholeBuilding, truth: TRUTH.target, trades: PRICE_LISTS, orderOf, priced, counts, contractors: CONTRACTORS, watchPolicy, party, play, playExample, lengthOf, boardReceipt, changedSite, inTwoVisits, twoVisits, withSitesBack, addDays };
 Object.assign(CASES, layoutCases(H), choiceCases(H), limitCases(H), nextStepCases(H), listCases(H), buildingCases(H), visitorCases(H), orderCases(H), foldedCases(H), streetCases(H), addressCases(H), firstScreenCases(H));
-Object.assign(CASES, priceListCases(H), liveCases(H), deskCases(H), guideCases(H), promiseCases(H), sceneCases(H), onePressCases(H), slowNetCases(H));
+Object.assign(CASES, priceListCases(H), liveCases(H), deskCases(H), guideCases(H), promiseCases(H), sceneCases(H), onePressCases(H), slowNetCases(H), whyCases(H));
 
 const unknown = ONLY?.filter((name) => !Object.hasOwn(CASES, name)) ?? [];
 if (unknown.length) throw new Error(`No such case: ${unknown.join(", ")}`);
@@ -5977,7 +5965,6 @@ function exampleRun(r) {
     model: TRIAL_UPSTREAM ? { id: TRIAL_MODEL, label: MODEL_LABEL, answered: models } : { id: SCRIPTED, label: "a scripted model", answered: models },
     asOf: rec.asOf,
     sources: rec.sources,
-    startLimitUsd: r.limit,
     ownerLimitUsd: rec.ownerLimitUsd,
     building: rec.building,
     violationId: rec.violationId,
@@ -5991,7 +5978,7 @@ function exampleRun(r) {
       requests: rec.requests.filter((q) => q.step === step).map(({ partner, text }) => ({ partner, text })),
       answers: rec.answers.filter((a) => a.step === String(step)).map(({ step: _, ...answer }) => answer),
     })),
-    // The tenant's window: the note that was in it and how it was read, as it was confirmed there.
+    // The tenant's window: the note that was in it, how it was read and the longest visit pressed there, as it was confirmed.
     door: r.door,
     window: { partner: rec.booking.party, contractor: window.view.Contractor, work: window.view.Work, when: window.view.When, price: window.view.Price,
       license: window.view.License, receiptSha256: window.shownHash, reference: rec.booking.reference },

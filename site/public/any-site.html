@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask any contractor's site · %NAME%</title>
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/overpass-latin-wght-normal.woff2">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="face.css">
+<link rel="stylesheet" href="any-site.css">
+</head>
+<body>
+%TOPBAR%
+
+<main class="wrap price-list any-site">
+  <h1>Ask any contractor's site</h1>
+  <div class="lead">
+    <p>Any site that publishes an agent manifest can answer a city order here. No sign-up, no approval from %NAME%.</p>
+    <p>Its price is shown as it comes, marked “not checked by %NAME%”. %NAME% books a visit only with sites whose key and license it has checked.</p>
+  </div>
+  <form id="as-form" autocomplete="off" novalidate>
+    <div class="as-ask">
+      <fieldset id="as-site">
+        <label for="as-url">Site address</label>
+        <input id="as-url" type="url" inputmode="url" autocapitalize="none" spellcheck="false" maxlength="400" placeholder="https://">
+        <p class="as-sample"><button type="button" class="link" id="as-sample">Use the outside sample site</button> <small>Sample Fernhill Repairs: built from the public template. %NAME%'s list has never had it.</small></p>
+      </fieldset>
+      <button type="submit" id="as-ask">Ask this site</button>
+      <!-- What would go to the site, before anything does: js/any-site.js. -->
+      <section id="as-consent" aria-labelledby="as-to" hidden>
+        <h2 id="as-to" tabindex="-1"></h2>
+        <blockquote id="as-text"></blockquote>
+        <p id="as-gets"></p>
+        <p class="as-buttons"><button type="button" id="as-allow">Allow</button> <button type="button" id="as-cancel">Cancel</button></p>
+      </section>
+      <div id="as-answer" role="status"></div>
+    </div>
+    <fieldset id="as-orders">
+      <legend>A real city order</legend>
+      <p id="as-place"></p>
+      <div id="as-order-list"></div>
+      <p id="as-order-note" role="status"></p>
+    </fieldset>
+  </form>
+</main>
+
+<footer class="wrap site-foot">
+  <nav aria-label="About %NAME%"><a href="about.html">How it works</a> · <a href="about.html#real-and-sample">Real and sample</a> · <a href="about.html#your-home">Is this your home?</a> · <a href="about.html#privacy">Privacy</a> · <a href="about.html#for-contractors">For contractors and developers</a>%SOURCE_LINK%%CONTACT_LINK%</nav>
+  <p>%NAME% is not affiliated with the City of New York, HPD or DCWP. Nothing here is legal advice; check the official building page before acting.</p>
+</footer>
+
+<script type="module" src="js/any-site.js"></script>
+</body>
+</html>

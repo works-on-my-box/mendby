@@ -45,13 +45,16 @@ const OFFER_START = /offer=[A-Z0-9-]{4,24}; /;
 const REFERENCE_IN_TEXT = /\b[A-Z]{2,4}B-[0-9A-F]{6}\b/;
 const HASH_IN_TEXT = /\b[0-9a-f]{64}\b/;
 const WINDOW_IN_TEXT = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/g;
-// How much of a partner's own words its row quotes: its server's longest refusal fits whole. They
-// are quoted as one line; no character in them can turn it around (kit/plain.js), and no quotation
+// How much of a partner's own words its row quotes: its server's longest refusal fits whole, and a longer text ends
+// after a whole word. They are quoted as one line; no character in them can turn it around (kit/plain.js), and no quotation
 // mark in them ends the quotation.
 const QUOTE_MAX = 160;
+const LONG_WORD = 30;
 const oneLine = (words) => {
   const line = plain(words.replace(/\s+/g, " ").replace(/[“”„‟]/g, '"'));
-  return `${line.slice(0, QUOTE_MAX)}${line.length > QUOTE_MAX ? "…" : ""}`;
+  if (line.length <= QUOTE_MAX) return line;
+  const end = line.lastIndexOf(" ", QUOTE_MAX);
+  return `${line.slice(0, end > QUOTE_MAX - LONG_WORD ? end : QUOTE_MAX)}…`;
 };
 const quote = (words) => `“${oneLine(words)}”`;
 // Why the tenant's answer was refused, as the board shows it.
@@ -1052,10 +1055,22 @@ export class Repair {
     const solved = shut ?? result.gaps;
     const gaps = raise && !solved.some((g) => g.kind === "maxPrice" && g.raiseUsd <= raise.raiseUsd) ? [raise, ...solved.filter((g) => g.kind !== "maxPrice")]
       : solved.filter((g) => g.kind !== "maxPrice" || g.raiseUsd !== over?.raiseUsd);
+    const dear = shut || over || gaps.length ? null : this.dearLate();
     const lines = [...(over ? [`${this.nameOf(over.party)} has times by the deadline at $${over.usd}, $${over.raiseUsd} over the limit; the tenant has not been asked about them.`] : []),
+      ...(dear ? [`No offer that can be used is within the limit of $${this.ownerLimit}: the lowest is $${dear.usd}, and its earliest visit is ${dear.laterDays} day${dear.laterDays === 1 ? "" : "s"} after the deadline.`] : []),
       ...gaps.map((g) => g.text), ...result.facts.map(words)];
     return { agreed: false, gaps, facts: result.facts,
-      text: `No agreement. ${lines.length ? lines.join(" ") : "No offered window works."}`, late: this.lateVisit(), shut: Boolean(shut), over };
+      text: `No agreement. ${lines.length ? lines.join(" ") : "No offered window works."}`, late: this.lateVisit(), shut: Boolean(shut), over, dear };
+  }
+
+  // Two things are in the way, so the solver names no change that is enough by itself: every offer that can be used is over the owner's limit, and none of
+  // them has a time by the deadline. The limit comes first, for the owner can take a late visit once an offer is within it (lateVisit): the lowest
+  // price that brings one, { usd, laterDays }: how many days late the earliest visit at that price is. Null in any other state.
+  dearLate() {
+    if (this.late || !["offers", "unusable"].includes(this.lateReason())) return null;
+    const late = [...this.offers.values()].flatMap((o) => this.timesOf(o, { late: true, limit: o.usd }).filter((w) => this.opens(o, w)).map((w) => ({ usd: o.usd, day: finishDay(w, o.finishDays) })))
+      .sort((a, b) => a.usd - b.usd || (a.day < b.day ? -1 : 1));
+    return late.length && late[0].usd > this.ownerLimit ? { usd: late[0].usd, laterDays: daysBetween(this.violation.correctBy, late[0].day) } : null;
   }
 
   visit() {

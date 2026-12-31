@@ -28,29 +28,4 @@ export function registerActions(actions) {
       return { buildingOnThePage: globalThis.document?.querySelector("#answer [data-building]")?.textContent ?? null, whatEachSiteGot: gotLines(repair, requests, priceLists), ...repair.view() };
     },
   });
-  actions.register({
-    name: "get_request",
-    description: "Get the exact request for each partner in one step (1 sealed offers, 2 the tenant's door, 3 confirm), written by the site's code. Only for a message that names a step and gives no request. Send each one exactly as given. Changes nothing.",
-    effect: "read",
-    inputSchema: {
-      type: "object",
-      additionalProperties: false,
-      required: ["step"],
-      properties: { step: { type: "integer", minimum: 1, maximum: 3, description: "The step: 1, 2 or 3." } },
-    },
-    execute: async ({ step }) => {
-      await ready;
-      return repair.requests(step);
-    },
-  });
-  actions.register({
-    name: "get_receipt",
-    description: "Read the receipt of the picked visit: what was agreed and from what data, as canonical JSON, and its SHA-256 hash. The owner's limit is not on it. Changes nothing.",
-    effect: "read",
-    inputSchema: { type: "object", properties: {}, additionalProperties: false },
-    execute: async () => {
-      await ready;
-      return repair.receipt ? { ok: true, sha256: repair.receipt.sha256, receipt: repair.receipt.receipt } : { ok: false, reason: "No visit has been picked yet." };
-    },
-  });
 }

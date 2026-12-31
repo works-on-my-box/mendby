@@ -508,8 +508,6 @@ export function onePressCases(h) {
     context.on("request", (q) => { if (Object.values(ORIGINS).some((origin) => q.url().startsWith(`${origin}/`))) out.push(q.url()); });
     await page.evaluate(() => { location.hash = "#recorded-run"; });
     await page.locator(`${CARD} [data-d="all"]`).click();
-    await page.waitForSelector('body[data-press="limit"]');
-    await page.locator('#now [data-choice="limit"]').click();
     await page.locator(`${CARD}[data-asks="tenant-door"] [data-d="allow"]`).click();
     await page.waitForSelector('body[data-press="confirm"]');
     await page.waitForTimeout(1100);

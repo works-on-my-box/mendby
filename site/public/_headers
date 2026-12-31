@@ -39,3 +39,8 @@
   Content-Security-Policy: %PAGE_CSP%
 /verify/index.html
   Content-Security-Policy: %PAGE_CSP%
+# The one page that asks a site whose address the visitor types: the same policy, but its frames may be of any https: site.
+/any-site
+  Content-Security-Policy: %ANY_SITE_CSP%
+/any-site.html
+  Content-Security-Policy: %ANY_SITE_CSP%

@@ -6,6 +6,7 @@
 // but the window that is on the board. And what is pressed on the first screen before the page's scripts are there: its main button
 // (slow-press-1280, -390, -again), Show with an address typed (slow-show-…) and the recording that plays by itself (slow-watch-…); with scripts
 // that do not come, too (slow-press-lost, slow-show-lost).
+import { pickExamples } from "../site/public/js/nyc-copy.js";
 import { byHand, plain } from "./by-hand.mjs";
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -19,7 +20,7 @@ const keep = () => {
     const el = document.querySelector("#now:not([hidden])") ?? document.querySelector("#board-activity:not([hidden])");
     if (!el) return;
     const copy = el.cloneNode(true);
-    for (const time of copy.querySelectorAll(".now-time, .elapsed")) time.remove();
+    for (const time of copy.querySelectorAll(".elapsed")) time.remove();
     const text = [...copy.querySelectorAll("h3, p")].map((part) => part.textContent.trim()).filter(Boolean).join(" ").replaceAll("\u00a0", " ");
     if (text !== window.said.at(-1)?.text) window.said.push({ at: Date.now(), text });
   };
@@ -29,7 +30,7 @@ const SLOW = / (?:is|are) slow to answer\. Still waiting\./;
 const SLOWER_MS = 1500;
 
 export function slowNetCases(h) {
-  const { BROWSER, EXAMPLE, MAIN, ORIGINS, target, wholeBuilding } = h;
+  const { BROWSER, copy, EXAMPLE, MAIN, ORIGINS, target } = h;
   const { made, reload } = byHand(h);
   const phone = { hasTouch: true, ...(BROWSER === "firefox" ? {} : { isMobile: true }) };
   const cases = {};
@@ -333,8 +334,17 @@ export function slowNetCases(h) {
 
   // The scripts are there and the city's copy is not, on a page that has an address of its own: what was typed last is what is answered, and the
   // repair that the page's address names is on the board next to it.
+  // The repair on the board is of another building than the address that is typed: on some days the copy's repair of a whole building is not.
+  const elsewhere = async () => {
+    for (const example of pickExamples(copy.meta, copy.today(), 50)) {
+      const building = await copy.building(example);
+      const violation = building.id !== wanted && building.violations.find((v) => v.plan.offered);
+      if (violation) return { building, violation };
+    }
+    throw new Error(`Every example of the copy is of ${label}.`);
+  };
   cases["slow-show-other"] = made(async (open) => {
-    const { building, violation } = wholeBuilding;
+    const { building, violation } = await elsewhere();
     const { page } = await first(open, { width: 1280, height: 800, device: {}, late: 5000, ways: `/?q=${encodeURIComponent(building.label)}&plan=${violation.id}`, reach: (route) => route.continue() });
     await page.waitForFunction(() => document.body.dataset.key, null, { timeout: 20_000 });
     await page.fill("#q", label);

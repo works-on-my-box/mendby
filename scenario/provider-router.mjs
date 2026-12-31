@@ -20,7 +20,8 @@ import { readTurn } from "./scripted-router.mjs";
 
 const AGENTS = [
   ["main", /You are the assistant on the .+ website\. You help small building owners/],
-  ["reader", /You help the .+ assistant read the text of one housing code violation/],
+  ["asker", /You pass requests from the .+ page on to .+ and bring back the answers\./],
+  ["reader", /You help the .+ assistant read the city's housing code violations/],
   ["contractor", /You give sealed offers for small apartment repairs/],
   ["tenant", /You answer yes or no for proposed repair visit windows/],
 ];

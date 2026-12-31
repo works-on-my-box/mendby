@@ -8,6 +8,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Engine } from "../../runtime/engine.js";
+import { AgentNetwork } from "../../runtime/kernel.js";
 import { DeadlineClock } from "../../runtime/runner.js";
 import { GOOGLE_MINUTE, GROQ_STREAM_MINUTE } from "../../scenario/provider-texts.mjs";
 import { buildSite } from "../build.mjs";
@@ -180,12 +181,29 @@ test("the contractor's window is closed with no booking: its row says so at once
   assert.equal(Board.pressed, null);
 });
 
+const ownNetwork = async () => new AgentNetwork(JSON.parse(await readFile(`${out}public/mendby.network.json`, "utf8")), "mendby");
+
+test("a step's message starts at the agent that asks the step's sites, one contractor or all of them; a message of the chat at the front agent", async (t) => {
+  const { Board } = await page(t);
+  const network = await ownNetwork();
+  Board.startAtAsker(network);
+  const starts = (step, named) => { Object.assign(Board, { turnStep: step, named }); return network.findFrontMan(); };
+  const contractors = partners.filter((p) => p.role === "contractor").map((p) => p.id);
+  assert.equal(starts(null, null), "mendby_assistant");
+  assert.equal(starts(1, contractors), "contractor_asker");
+  for (const id of contractors) assert.equal(starts(1, [id]), "contractor_asker", `step 1 again, ${id} alone`);
+  assert.equal(starts(2, ["tenant-door"]), "tenant_asker");
+  for (const id of contractors) assert.equal(starts(3, [id]), "contractor_asker", `step 3 with ${id}`);
+  assert.equal(starts(null, null), "mendby_assistant", "the next message of the chat");
+  for (const p of partners) assert.equal(network.config.tools.filter((agent) => agent.tools?.includes(p.url)).length, 1, `one agent asks ${p.id}`);
+});
+
 test("in a step a partner's network is given the text its card showed, whatever the assistant's call says; the open chat and the partner's own calls keep theirs", async (t) => {
   const { Board } = await chatPage(t);
   const site = "https://site.example";
   const manifest = { allowed_peers: partners.map((p) => new URL(p.url).origin) };
   const engine = new Engine({ originUrl: site });
-  engine.top = { base: site, manifest };
+  engine.top = { base: site, manifest, network: await ownNetwork() };
   // Larkspur's network as the runtime keeps it for every later message; nothing may be written into it.
   const { url, network } = partners.find((p) => p.id === "larkspur");
   const folder = url.slice(0, url.lastIndexOf("/"));

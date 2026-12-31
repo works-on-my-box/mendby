@@ -1,0 +1,23 @@
+{
+  "note": "Private terms of Sample Fernhill Repairs, the ones of the example in parties/README.md: a sample site has no price to keep. Read only by its server functions; never served.",
+  "trades": {
+    "painting": { "list": 285, "floor": 241.3, "hours": 3 },
+    "doors": { "list": 205, "floor": 176.2 },
+    "odd_jobs": { "list": 130, "floor": 108.4, "hours": 1 }
+  },
+  "longLeadDays": 14,
+  "longLeadDiscount": 0.15,
+  "offerValidDays": 2,
+  "calendar": {
+    "leadDays": 1,
+    "horizonDays": 30,
+    "hours": {
+      "Mon": ["10:00", "14:00"],
+      "Tue": ["10:00", "14:00"],
+      "Wed": ["10:00", "14:00"],
+      "Thu": ["10:00", "14:00"],
+      "Fri": ["10:00"]
+    },
+    "closed": ["2026-12-24", "2026-12-25", "2026-12-31", "2027-01-01", "2027-01-18"]
+  }
+}

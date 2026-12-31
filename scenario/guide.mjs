@@ -12,17 +12,16 @@ import { byHand, idle, LIVE_USD, oneByOne, plain } from "./by-hand.mjs";
 const keep = () => {
   window.scenes = [];
   window.pressed = [];
-  window.waits = []; // the seconds after the title of a scene, each as it stood
+  window.waits = []; // seconds counted in the title of a scene, each as it stood: there are none
   const words = (el) => (el ? el.textContent.replaceAll("\u00a0", " ").replace(/\s+/g, " ").trim() : "");
   const look = () => {
     const now = document.querySelector("#now");
     if (!now || !document.body) return;
     const { run = "", press = "", guide = "", scene = "", card = "" } = document.body.dataset;
-    const time = words(now.querySelector(".now-time"));
+    const title = words(now.querySelector(".now-title"));
+    const time = /\d+ s$/.exec(title)?.[0];
     if (time && time !== window.waits.at(-1)) window.waits.push(time);
-    const title = now.querySelector(".now-title").cloneNode(true);
-    title.querySelector(".now-time")?.remove();
-    const said = document.querySelector("#board .consent-title") ? words(document.querySelector("#board .consent-title")) : now.hidden ? words(document.querySelector("#opening:not([hidden])")) : `${words(title)} ${words(now.querySelector(".now-line"))}`.trim();
+    const said = document.querySelector("#board .consent-title") ? words(document.querySelector("#board .consent-title")) : now.hidden ? words(document.querySelector("#opening:not([hidden])")) : `${title} ${words(now.querySelector(".now-line"))}`.trim();
     const last = window.scenes.at(-1);
     if (last && last.said === said && last.scene === scene) return;
     window.scenes.push({ scene, card, said, run, press, guide, at: Math.round(performance.now()) });
@@ -43,7 +42,6 @@ export function guideCases(h) {
   const { EXAMPLE, BROWSER, MAIN, ORIGINS, router, changedSite, withSitesBack } = h;
   const { made } = byHand(h);
   const recorded = EXAMPLE.building.violations.find((v) => v.id === EXAMPLE.violationId);
-  const usd = EXAMPLE.startLimitUsd;
   const phone = { hasTouch: true, ...(BROWSER === "firefox" ? {} : { isMobile: true }) };
   const cases = {};
 
@@ -117,22 +115,22 @@ export function guideCases(h) {
   const onlySteps = (pressed) => [`the page itself pressed ${pressed.join(", ") || "nothing"}`, pressed.every((p) => p === "step 1" || p === "step 2") && new Set(pressed).size === pressed.length];
   // A live run goes from the contractors' answers to the card of the tenant's page by itself: its limit is there beforehand, and two offers fit it.
   const doorCard = (page) => page.waitForFunction(() => document.body.dataset.card === "tenant" && document.body.dataset.press === "card", null, { timeout: 30_000 }).then(() => look(page));
-  // How the card that waits stands on the screen: its question and all of it under the bar, and how far its nearest button is from the last press
-  // on the board (kept by whereLast), at whatever time that was.
+  // How the card that waits stands on the screen: its question and all of it under the bar, and how far its nearest button, and the line that unfolds
+  // the message, are from the last press on the board (kept by whereLast), at whatever time that was.
   const whereLast = (page) => page.evaluate(() => addEventListener("click", (ev) => { if (ev.isTrusted && ev.target.closest("#board")) window.last = { x: ev.clientX, y: ev.clientY }; }, true));
   const stands = async (page) => {
     await page.waitForTimeout(400); // it slides in
     return page.evaluate(() => {
       const box = (el) => el.getBoundingClientRect();
       const card = document.querySelector("#board .consent"), at = window.last;
-      const off = [...card.querySelectorAll("button, summary")].map((el) => { const b = box(el); return Math.max(b.left - at.x, at.x - b.right, b.top - at.y, at.y - b.bottom); });
+      const off = (selector) => Math.round(Math.min(...[...card.querySelectorAll(selector)].map((el) => { const b = box(el); return Math.max(b.left - at.x, at.x - b.right, b.top - at.y, at.y - b.bottom); })));
       return { bar: Math.round(box(document.querySelector("#run-bar")).bottom), asks: Math.round(box(card.querySelector(".consent-title")).top), top: Math.round(box(card).top), bottom: Math.round(box(card).bottom),
-        last: Math.round(Math.max(...[...card.querySelectorAll("button")].map((el) => box(el).bottom))), height: innerHeight, off: Math.round(Math.min(...off)) };
+        last: Math.round(Math.max(...[...card.querySelectorAll("button")].map((el) => box(el).bottom))), main: Math.round(box(card.querySelector("[data-main]")).bottom), height: innerHeight, off: off("button"), line: off("summary") };
     });
   };
-  // low: in a low window the empty edge under its last button may be out of sight.
-  const standsWell = (what, s, { low = false } = {}) => [`${what}: the question from ${s.asks}, under the bar to ${s.bar}; the card ${s.top}–${s.bottom} of ${s.height}, its last button to ${s.last}; the nearest one ${s.off} px from the press`,
-    s.asks >= s.bar && s.top >= s.bar && (low ? s.last : s.bottom) <= s.height && s.off >= 24];
+  // to: what of the card is in sight, down to its own edge, to its last button in a low window, or to its main one on the lowest phone.
+  const standsWell = (what, s, { to = "bottom" } = {}) => [`${what}: the question from ${s.asks}, under the bar to ${s.bar}; the card ${s.top}–${s.bottom} of ${s.height}, its main button to ${s.main}, the last one to ${s.last}; the nearest button ${s.off} px from the press, the line of the message ${s.line}`,
+    s.asks >= s.bar && (to === "main" || s.top >= s.bar) && s[to] <= s.height && s.off >= 24 && s.line >= 16];
   const NOT_YET = "Not sent so far: your address, your apartment, your name. Not sent to any site: your limit.";
   const ASK_FIRST = "Ask 3 contractors for a price?";
   const PREPARING = "Preparing three requests… One to each contractor's site. No site has got anything yet.";
@@ -172,7 +170,7 @@ export function guideCases(h) {
         [`pressed again after the booking: ${again.said.slice(0, 40)}, pressed by the page: ${again.pressed.join() || "nothing"}`, again.run === "live" && again.state.booked?.code === booked.state.booked.code && !again.pressed.length],
         [`the first screen before the press: ${before.run || "no run"}, its picture there: ${before.stage}`, !before.run && before.hero && before.stage && !before.title],
         [`at once: ${at0.run}, “${plain(at0.screen)}”, the first screen gone, “${at0.opening || at0.said}”`, at0.run === "live" && !at0.hero && Boolean(at0.opening || at0.said) && /^Live /.test(at0.screen)],
-        [`until the requests are ready: ${waits.join(", ")}, after “${went.find((s) => s.startsWith("Preparing three")) ?? ""}”`, waits.includes("2 s") && went.includes(PREPARING)],
+        [`until the requests are ready the title says so and counts no seconds (${waits.join(", ")}): “${went.find((s) => s.startsWith("Preparing three")) ?? ""}”`, !waits.length && went.includes(PREPARING)],
         [`the first card: ${ask.said} ${ask.main}`, ask.said === ASK_FIRST && ask.scene === "card" && ask.card === "contractors" && ask.main.join() === "Allow all 3" && !ask.title && ask.count === "nothing yet" && ask.foot === ""],
         [`before the first Allow no request to any site (${early.join() || "none"})`, !early.length],
         [`the limit was there beforehand, two offers fit it and one site has declined: $${door.state.limit}, ${door.state.fits}, ${door.state.declined}`, ask.state.limit === LIVE_USD && door.state.limit === LIVE_USD && door.state.fits === 2 && door.state.declined.join() === "thriftwell" && door.yeses === "limit,contractor" && !door.trace && !door.limits.length && door.count === "3 requests"],
@@ -223,23 +221,23 @@ export function guideCases(h) {
     }, { site: "trial" });
     cases[`guide-dearer-${width}`] = { ...dearer, custom: () => withSitesBack(dearer.custom) };
 
-    // The recording by the visitor's hand: the card of the tenant's page comes by itself after Set limit, to where that button was. Its own buttons
-    // stand clear of the press, for a second one there would answer for the tenant, and its question is in sight all the same; in a low window too.
+    // Live and in the recording the card of the tenant's page comes by itself after Allow all 3, to where that button was. Its own buttons stand clear
+    // of the press, for a second one there would answer for the tenant, and its question and its main button are in sight all the same; in a low window too.
     cases[`guide-card-whole-${width}`] = made(async (open) => {
       const out = [];
-      for (const low of [height, width < 1000 ? 664 : 650]) out.push(...await Promise.all(["at the upper edge", "in the middle", "at the lower edge"].map(async (where, i) => {
-        const { page } = await start(open, { width, height: low, device, at: "#recorded-run" });
+      const sizes = width < 1000 ? [[width, height, "bottom"], [width, 664, "last"], [360, 612, "main"]] : [[width, height, "bottom"], [width, 650, "last"]];
+      for (const [wide, low, to] of sizes) for (const live of [false, true]) out.push(...await Promise.all(["at the upper edge", "in the middle", "at the lower edge"].map(async (where, i) => {
+        const { page } = await start(open, { width: wide, height: low, device, at: live ? "" : "#recorded-run" });
+        if (live) await page.click("#run-order");
         await waitsFor(page, "card");
-        await answer(page, "all");
-        await waitsFor(page, "limit");
-        const button = page.locator('#now [data-choice="limit"]');
+        const button = page.locator('#board .consent [data-d="all"]');
         await button.scrollIntoViewIfNeeded();
         const box = await button.boundingBox();
         await whereLast(page);
         const at = [box.x + box.width / 2, box.y + [3, box.height / 2, box.height - 3][i]];
         await (device.hasTouch ? page.touchscreen.tap(...at) : page.mouse.click(...at));
         await doorCard(page);
-        return standsWell(`${width}×${low}, Set limit pressed ${where}`, await stands(page), { low: low < height });
+        return standsWell(`${live ? "live" : "recording"}, ${wide}×${low}, Allow all 3 pressed ${where}`, await stands(page), { to });
       })));
       return out;
     }, { site: "trial" });
@@ -439,9 +437,7 @@ export function guideCases(h) {
     await page.waitForTimeout(3500);
     const still = await look(page);
     await answer(page, "all");
-    const nofit = await waitsFor(page, "limit");
-    await raise(page);
-    await waitsFor(page, "card");
+    const door = await doorCard(page);
     await answer(page, "allow");
     const picked = await waitsFor(page, "confirm");
     await page.click("#leave-example");
@@ -452,8 +448,8 @@ export function guideCases(h) {
       [`the button: ${plain(button)}`, plain(button) === "Watch the recorded run"],
       [`${card.run}, ${plain(card.screen)}: ${card.said}`, card.run === "recording" && /^Recording /.test(card.screen) && card.said === ASK_FIRST],
       ["a card of a recording that the visitor goes through waits for the visitor", still.press === "card" && still.count === "nothing yet"],
-      [`the list has no time: ${nofit.journal.map((j) => `${j.host} ${j.time}`)}`, nofit.journal.length === 3 && nofit.journal.every((j) => !j.time)],
-      [`nor has the trace of the limit: ${picked.trace}`, picked.trace === `Raised from $${usd} to $${EXAMPLE.ownerLimitUsd} in the recorded run.` && picked.limits.length === 1 && picked.limits[0].time === ""],
+      [`the list has no time: ${door.journal.map((j) => `${j.host} ${j.time}`)}`, door.journal.length === 3 && door.journal.every((j) => !j.time)],
+      [`the limit is the one of a live run, two offers fit it, and nobody raises it: $${door.state.limit}, ${door.state.fits}, ${picked.trace || "no trace"}`, door.state.limit === LIVE_USD && door.state.fits === 2 && !picked.trace && !picked.limits.length],
       onlySteps(picked.pressed),
       [`nothing went out (${out.map(({ url }) => url)})`, !out.length],
       [`left: the first screen (${JSON.stringify([left.run, left.stage, left.hash])})`, !left.run && left.stage && !left.hash && left.top === 0],
@@ -476,13 +472,13 @@ export function guideCases(h) {
     await page.locator("#board button", { hasText: "Switch to the recording" }).click();
     const card = await waitsFor(page, "card");
     await answer(page, "all");
-    const nofit = await waitsFor(page, "limit");
+    const door = await doorCard(page);
     const after = out.length;
     const left = await leave(page);
     return [
       [`the board: ${seen.message}`, wentAnotherWay(seen) && seen.run === "live" && seen.state.trouble === "used-up" && seen.state.model.state === "needed" && seen.message.length > 20],
       onlySteps(seen.pressed),
-      [`the recording at the visitor's press, from the start: ${plain(card.screen)} ${card.said}, ${nofit.said}`, card.run === "recording" && card.said === ASK_FIRST && card.count === "nothing yet" && nofit.scene === "nofit"],
+      [`the recording at the visitor's press, from the start: ${plain(card.screen)} ${card.said}, ${door.said}`, card.run === "recording" && card.said === ASK_FIRST && card.count === "nothing yet" && door.card === "tenant"],
       [`and nothing went out for it (${after - before})`, after === before],
       [`left: the first screen (${JSON.stringify([left.run, left.stage, left.search, left.hash])})`, !left.run && left.stage && !left.search && !left.hash],
     ];
@@ -510,17 +506,17 @@ export function guideCases(h) {
     const sentBy = [];
     linked.on("request", (q) => { if (/^https?:/.test(q.url()) && !q.url().startsWith(`${MAIN}/`)) sentBy.push(q.url()); });
     await linked.goto(`${MAIN}/#watch`);
-    await linked.waitForFunction(() => document.body?.dataset.press === "limit", null, { timeout: 30_000 });
+    await linked.waitForFunction(() => document.body?.dataset.press === "card", null, { timeout: 30_000 });
     const byLink = await look(linked);
     // The visitor takes it over: the next card waits.
-    await linked.click('#now [data-choice="limit"]');
-    await linked.waitForFunction(() => document.body.dataset.press === "card", null, { timeout: 15_000 });
+    await linked.click('#board .consent [data-d="all"]');
+    await linked.waitForFunction(() => document.body.dataset.card === "tenant" && document.body.dataset.press === "card", null, { timeout: 15_000 });
     await linked.waitForTimeout(3600);
     const taken = await look(linked);
     await linked.close();
     return [
       [`from the first moment: ${plain(at0.screen)}`, at0.run === "recording" && /^Recording /.test(at0.screen)],
-      [`to the booking in ${took.toFixed(1)} s: ${seen.map((s) => `${s.at} ${s.said.slice(0, 34)}`).join(" | ")}`, took >= 42 && took <= 56 && Boolean(end.state.booked) && end.state.booked.code === EXAMPLE.window.reference],
+      [`to the booking in ${took.toFixed(1)} s: ${seen.map((s) => `${s.at} ${s.said.slice(0, 34)}`).join(" | ")}`, took >= 33 && took <= 47 && Boolean(end.state.booked) && end.state.booked.code === EXAMPLE.window.reference],
       [`the list: ${end.journal.map((j) => j.back).join("; ")}`, end.journal.length === 5 && end.journal.at(-1).back === `booked, ${EXAMPLE.window.reference}`],
       [`nothing went out (${[...out.map(({ url }) => url), ...sentBy]})`, !out.length && !sentBy.length],
       [`no word of “live” on the screen (${/.{0,30}\blive\b.{0,30}/i.exec(words.replaceAll("Run it live", ""))?.[0] ?? "none"})`, !/\bLIVE\b|\bLive\b/.test(words.replaceAll("Run it live", ""))],
@@ -631,7 +627,7 @@ export function guideCases(h) {
     await answer(page, "all");
     const door = await doorCard(page);
     return [
-      [`${plain(card.screen)} / ${plain(live.screen)}`, card.run === "recording" && live.run === "live" && live.state.live && live.count === "nothing yet" && card.state.limit === usd && live.state.limit === LIVE_USD],
+      [`${plain(card.screen)} / ${plain(live.screen)}`, card.run === "recording" && live.run === "live" && live.state.live && live.count === "nothing yet" && card.state.limit === LIVE_USD && live.state.limit === LIVE_USD],
       [`the live list has its own three: ${door.journal.map((j) => j.time)}`, door.journal.length === 3 && door.journal.every((j) => j.time)],
       onlySteps(door.pressed),
     ];

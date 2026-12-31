@@ -11,10 +11,7 @@ export const boardSays = () => {
   window.boardSays = ({ shown = false } = {}) => {
     const now = document.querySelector("#now");
     const result = document.querySelector("#board-result");
-    // The seconds of a step that runs are not of its words.
-    const title = now?.querySelector(".now-title").cloneNode(true);
-    title?.querySelector(".now-time")?.remove();
-    const scene = now && !now.hidden ? [title, now.querySelector(".now-line"), ...now.querySelectorAll(".now-note > *, .now-act > .choice")].map(words) : [];
+    const scene = now && !now.hidden ? [now.querySelector(".now-title"), now.querySelector(".now-line"), ...now.querySelectorAll(".now-note > *, .now-act > .choice")].map(words) : [];
     return [...scene, result ? (shown ? plain(result.innerText) : words(result)) : "", ...(shown ? [] : [...document.querySelectorAll("#folds > details:not([hidden]) > div")].map(words))].filter(Boolean).join(" ");
   };
   window.boardReads = () => {

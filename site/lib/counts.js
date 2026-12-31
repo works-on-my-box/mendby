@@ -15,6 +15,10 @@
 export const DAY_CALLS = 150;
 // Five full runs within one minute, and some more: closer together than people press.
 export const MINUTE_CALLS = 60;
+// The calls of assistants of sites that are not on the list (OUTSIDE in site-model.js) are counted apart, in rows of their own: neither
+// share takes from the other. One request to such a site is one to three calls.
+export const OUTSIDE_LIMITS = { prefix: "outside ", day: 12, minute: 6 };
+const OWN_LIMITS = { prefix: "", day: DAY_CALLS, minute: MINUTE_CALLS };
 const WAIT_MS = 1500;
 
 // The main page opened, Plan the repair pressed, a visit booked, the receipt check opened: told by the
@@ -34,20 +38,21 @@ const COUNT_CALL = `INSERT INTO trial_calls (day, visitor, calls, minute, in_min
   RETURNING calls`;
 
 // Counts one call of the trial model: null when it may go on, or the visitor's limit it is over.
-export const overLimit = (request, env, now) => ask(env, async (db) => {
+export const overLimit = (request, env, now, limits = OWN_LIMITS) => ask(env, async (db) => {
   const day = dayOf(now);
-  const visitor = await visitorCode(request, env, db, day);
-  if (!visitor) return null;
-  const counted = await db.prepare(COUNT_CALL).bind(day, visitor, Math.floor(now / 60_000), DAY_CALLS, MINUTE_CALLS).first();
+  const code = await visitorCode(request, env, db, day);
+  if (!code) return null;
+  const visitor = limits.prefix + code;
+  const counted = await db.prepare(COUNT_CALL).bind(day, visitor, Math.floor(now / 60_000), limits.day, limits.minute).first();
   if (counted) return null;
-  return await callsOf(db, day, visitor) >= DAY_CALLS ? "visitor-day" : "visitor-minute";
+  return await callsOf(db, day, visitor) >= limits.day ? "visitor-day" : "visitor-minute";
 });
 
 // Whether the visitor has reached the limit of the day. Counts nothing.
-export const dayUsedUp = (request, env, now) => ask(env, async (db) => {
+export const dayUsedUp = (request, env, now, limits = OWN_LIMITS) => ask(env, async (db) => {
   const day = dayOf(now);
-  const visitor = await visitorCode(request, env, db, day);
-  return Boolean(visitor) && await callsOf(db, day, visitor) >= DAY_CALLS;
+  const code = await visitorCode(request, env, db, day);
+  return Boolean(code) && await callsOf(db, day, limits.prefix + code) >= limits.day;
 });
 
 // POST /api/visits?what=opened: one more of the day's number.

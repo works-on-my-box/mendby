@@ -49,6 +49,10 @@ const NOBODY_ASKED = "You declined every request, so no contractor was asked. Yo
 // had opened, and that the contractor's assistant never asked for.
 const NOT_OPENED = `Not booked: the contractor's window was not opened. ${againWords(3)}`;
 const NOTHING_CAME = `Not booked: no visit came to the contractor's window. ${againWords(3)}`;
+// And of one that was there, with the visit in it, and gave no answer: its time was over (the runtime gives an action three minutes, runtime/actions.js),
+// or the visitor has closed it. The board says so in its own words: those of the contractor's assistant can be long, and it knows no more of it.
+const TIME_OVER = `Not booked: the three minutes for the contractor's window ran out, and it closed. ${againWords(3)}`;
+const CLOSED = `Not booked: the contractor's window closed with no booking. ${againWords(3)}`;
 // On the card that opens that window, once the browser has given none.
 const WINDOW_BLOCKED = "Your browser blocked the window. Allow pop-ups for this page and press again.";
 const LIMIT_LOCKED = "Locked while a step runs.";
@@ -217,12 +221,16 @@ function cardIntoSight(card) {
 // or the finger is: a second press there would answer for the visitor, and Decline for the tenant. So they are moved off that
 // place, at, with the line over them that unfolds the message: up or down, to where all of the card is in sight under the bar, by as
 // little as it takes. The page scrolls for it; where it cannot be scrolled back that far, the card alone stands lower.
-// A phone gives a touch beside a button to that button: up to 15 px away in Safari, 12 px in Chrome.
-const CLEAR_PX = 24;
+// A phone gives a touch beside a button to that button: up to 15 px away in Safari, 12 px in Chrome. The line that unfolds the message answers
+// nothing, and stands just out of that reach: on a low phone the main button is in sight under it.
+const CLEAR_PX = 24, LINE_CLEAR_PX = 16;
 function moveOff(card, at) {
   const title = $(".consent-title", card);
   const slide = new DOMMatrixReadOnly(getComputedStyle(title).transform).m42; // what is on the card slides in by a little (desk.css)
-  const boxes = [...card.querySelectorAll("button, summary")].map((el) => el.getBoundingClientRect()).map(({ left, right, top, bottom }) => ({ left, right, top: top - slide, bottom: bottom - slide }));
+  const boxes = [...card.querySelectorAll("button, summary")].map((el) => {
+    const { left, right, top, bottom } = el.getBoundingClientRect(), nearer = el.matches("summary") ? CLEAR_PX - LINE_CLEAR_PX : 0;
+    return { left: left + nearer, right: right - nearer, top: top - slide + nearer, bottom: bottom - slide - nearer };
+  });
   if (!boxes.some((box) => at.x > box.left - CLEAR_PX && at.x < box.right + CLEAR_PX && at.y > box.top - CLEAR_PX && at.y < box.bottom + CLEAR_PX)) return;
   const [top, bottom] = [Math.min(...boxes.map((box) => box.top)), Math.max(...boxes.map((box) => box.bottom))];
   const [up, down] = [Math.ceil(bottom + CLEAR_PX - at.y), Math.ceil(at.y + CLEAR_PX - top)];
@@ -324,9 +332,7 @@ const Activity = {
   draw() {
     const el = $("#board-activity");
     if (!el || Press.holds("activity", () => this.draw())) return;
-    // In a scene #now says what goes on: the seconds stand there, and after a while that the model is slow.
-    const time = $("#now .now-time");
-    if (time) time.textContent = this.seconds() ? `${this.seconds()} s` : "";
+    // In a scene #now says what goes on, and after a while that the model is slow.
     if (this.slow !== this.wasSlow) {
       this.wasSlow = this.slow;
       if (Board.scene) Board.render();
@@ -427,6 +433,7 @@ export const Board = {
   bookOffer: null,          // the request of step 3 whose Gets: lines stand under Book this visit now: { plan, party, text } (drawBookGets)
   bookYes: null,            // the visitor's yes to it, by the press of that button: the same and { sent, spent } (allowBooking)
   bookWindow: null,         // the contractor's window that the page has opened for it: { party, address, there, blocked, given } (openContractor)
+  windowOver: "",           // why that window has booked nothing in the current message, once it has ended with no answer (windowEnded)
   booksAt: false,           // Book this visit is the button of the scene (clearBook)
   refusalText: (error) => fullRefusal(error),
 
@@ -525,6 +532,7 @@ export const Board = {
       // The limits that the board has a button for, when a higher limit is all that is wanting.
       limits: outcome?.agreed === false && !outcome.late && !outcome.shut && !outcome.over && outcome.gaps?.every((gap) => gap.kind === "maxPrice")
         && !outcome.facts?.some((fact) => fact.kind !== "credential") ? helpfulLimits(outcome, repair) : [],
+      dear: outcome?.dear ?? null,
       two: outcome?.agreed === false ? this.limitForTwo() : null,
       recordedWindow: Boolean(document.querySelector("#dock .example-window:not([data-door])")) && !booking, recordedDoor: Boolean(document.querySelector("#board .example-window[data-door]")),
       opened: live && ((asking?.step === 3 && this.windowOpened()) || (asking?.step === 2 && this.tenantOpen)), ahead: live && asking?.step === 3 && this.contractorOpen, told: (this.told?.plan === repair.plans && this.told.by) || "",
@@ -614,6 +622,7 @@ export const Board = {
     engine.trace.conversationOf = (origin) => this.conversationOf(origin);
     this.watchBridges(engine.actions);
     this.sendWritten(engine);
+    this.startAtAsker(engine.top.network);
     this.guardChat(engine);
     const bar = document.querySelector(".ns-inputbar");
     if (bar) {
@@ -629,6 +638,16 @@ export const Board = {
       watcher.observe($("#ns-input"), { attributes: true, attributeFilter: ["disabled"] });
     }
     this.render();
+  },
+
+  // A step's message goes straight to the agent that has the sites it asks among its tools (network.mjs), with no model call
+  // of the front agent before it. In the open chat the front agent answers.
+  startAtAsker(network) {
+    const front = network.findFrontMan.bind(network);
+    network.findFrontMan = () => {
+      const url = this.turnStep && repair.partners.find((p) => p.id === this.named?.[0])?.url;
+      return (url && network.config.tools.find((agent) => agent.tools?.includes(url))?.name) || front();
+    };
   },
 
   // In a step a partner's network is given the request that the site's code wrote and its card showed (written),
@@ -713,7 +732,7 @@ export const Board = {
             : asksDoor ? this.withOffered(args) : args;
         const run = () => (definition.effect === "read" ? this.fromSite(partner, execute(own, context)) : execute(own, context));
         const value = asksDoor && this.turnStep === 2 ? await this.tenantSays(own, run, context?.signal) : definition.effect === "read" ? await this.orLeaving(run()) : await this.inWindow(() => this.tillClosed(run), context?.signal).catch((error) => {
-          this.windowEnded(partner, returned);
+          this.windowEnded(partner, returned, { timeOver: Boolean(context?.signal?.aborted) || /timed out/.test(error.message) });
           throw error;
         });
         returned.set(partner.id, [...(returned.get(partner.id) ?? []), value]);
@@ -743,11 +762,12 @@ export const Board = {
   // The contractor's window in step 3 has ended with no booking and no answer: the visitor has closed it, or its time is over.
   // The step has nothing more to wait for, while the assistants still have their words to say: its row says so at once, and a
   // press of step 3 from now on is a new one. So is one from the moment before: the runtime looks every half a second whether
-  // the window is still open. returned: what the pages have returned in the message the window belongs to.
-  windowEnded(partner, returned) {
+  // the window is still open. returned: what the pages have returned in the message the window belongs to. timeOver: the runtime has given it up.
+  windowEnded(partner, returned, { timeOver }) {
     if (returned !== this.returned || this.turnStep !== 3 || this.turnPlan !== repair.plans) return;
     this.asking?.left.delete(partner.id);
-    this.notes.set(partner.id, NOT_CONFIRMED);
+    this.windowOver = !this.windowOpened() ? this.noWindowWords() : timeOver ? TIME_OVER : CLOSED;
+    this.notes.set(partner.id, this.windowOver);
     if (Date.now() - this.pressedOver < 1000) this.keepPress(3);
     this.render();
   },
@@ -1372,6 +1392,7 @@ export const Board = {
     this.returned = new Map();
     this.doorSaid = null;
     this.tenantTurn = null;
+    this.windowOver = "";
     this.answered = new Map();
     this.finished = new Set();
     this.noticed = new Set();
@@ -1488,7 +1509,10 @@ export const Board = {
     const { asking } = this;
     const returned = this.returned.get(partner.id) ?? [];
     const request = this.letOut.get(partner.id);
-    repair.takeAnswer(partner.id, words, { step: this.turnStep, returned, plan: this.turnPlan }).then((r) => {
+    const over = this.windowOver;
+    repair.takeAnswer(partner.id, words, { step: this.turnStep, returned, plan: this.turnPlan }).then((taken) => {
+      // Of a window that has ended with no answer the page knows why, and the assistant only that it did.
+      const r = over && !taken.ok && taken.reason ? { ...taken, reason: over } : taken;
       if (asking?.left.delete(partner.id)) Activity.answered(partner.id, asking.left);
       if (r.ok || r.declined || r.reason) this.cameBack(request, partner, r);
       if (r.ok || r.declined) {
@@ -1911,7 +1935,8 @@ export const Board = {
     // The button that goes on from there comes last, and so stays in sight, and what stands under Book this visit with it: its press is a yes to that.
     // A contractor's site that has not answered is named in the lines, and what has stopped the example, with the button to its recording: on a phone
     // the button that asks again is far under them, and they come last.
-    const why = !now && ((step === 1 && this.silent.size > 0) || (this.trouble && document.body.dataset.run)) ? lines : [];
+    // So does what a contractor's row says of a step 3 that has booked nothing: it names the button, which stands over it and stays in sight.
+    const why = now ? [] : (step === 1 && this.silent.size > 0) || (this.trouble && document.body.dataset.run) ? lines : step === 3 ? rows : [];
     for (const el of [...(now ? [now] : rows), ...lines, next, $("#book-gets"), ...why]) el?.scrollIntoView({ block: el.offsetHeight > innerHeight - 24 ? "start" : "nearest" });
     this.clearBook();
   },
@@ -2241,6 +2266,8 @@ export const Board = {
       // Whose sites get the request: of a card about several each by its name, right under the question.
       const whom = all && `<ul class="consent-whom">${rest.map((id) => repair.partners.find((p) => p.id === id)).map((p) => `<li><b>${esc(shownName(p.name))}</b> <span>${esc(new URL(p.url).host)}</span></li>`).join("")}</ul>`;
       const heading = all || title;
+      // Under the buttons, so that Allow stays where it is: Book this visit is not to come right in its place (clearBook).
+      const next = live && step === 2 && words ? TENANT_CARD.next : "";
       place.innerHTML = trustedHtml(`
         <div class="consent" role="group" aria-label="${esc(heading)}" data-asks="${esc(partner.id)}" data-words="${words ? "summary" : "exact"}"${all ? " data-group" : ""}>
           <p class="consent-title" tabindex="-1">${esc(heading).replace(esc(name), `<b>${esc(name)}</b>`)}</p>${whom || ""}
@@ -2248,8 +2275,8 @@ export const Board = {
             : `<p class="consent-gets">${esc(Called(partner))} gets exactly this text:</p>${whole}${host}${textTells(text, repair, partner.id).map((line) => `<p class="consent-tells">${esc(line)}</p>`).join("")}`}
           ${live ? "" : `<p class="consent-recording">${NOTHING_SENT}</p>`}
           ${all ? `<button type="button" data-d="all" data-main title="This step's request goes to ${every ? `all ${rest.length} contractors` : `the ${rest.length} contractors you have not answered for`}. The tenant's page always has a card of its own. A booking goes only when you press Book this visit.">Allow ${every || rest.length > 2 ? `all ${rest.length}` : "both"}</button>
-          <button type="button" data-d="each">One by one</button>` : '<button type="button" data-d="allow" data-main>Allow</button>'}
-          <button type="button" data-d="decline">Decline</button>
+          <button type="button" data-d="each">One by one</button>` : `<button type="button" data-d="allow" data-main${next ? ' aria-describedby="consent-next"' : ""}>Allow</button>`}
+          <button type="button" data-d="decline">Decline</button>${next ? `<p id="consent-next">${esc(next)}</p>` : ""}
         </div>`);
       card = $(".consent", place);
       $(".consent-request", card).textContent = `“${text}”`;
@@ -2465,8 +2492,8 @@ export const Board = {
     else delete dataset.scene;
     const now = $("#now");
     const focus = document.activeElement;
-    const { title = "", line = "", moved = null, note = [], act = null, timed = false, booked = null } = scene ?? {};
-    draw($(".now-title", now), title, ...(timed && this.running ? [" ", Object.assign(node("span", "now-time", ""), { ariaLive: "off" })] : []));
+    const { title = "", line = "", moved = null, note = [], act = null, booked = null } = scene ?? {};
+    draw($(".now-title", now), title);
     draw($(".now-line", now), line);
     draw($(".now-moved", now), ...(moved ?? []).map((text) => node("p", "", text)));
     const marks = booked && node("ul", "now-yeses", "");
@@ -2866,6 +2893,10 @@ export const Board = {
     const ownList = $("#own-list");
     ownList.hidden = !repair.order;
     ownList.firstChild.href = `price-list.html#order=${encodeURIComponent(repair.order ?? "")}`;
+    // The same job for a site that is not on the board, on the page that asks any: its price stays there.
+    const askAny = $("#ask-any");
+    askAny.hidden = $("#how-sure").hidden;
+    if (!askAny.hidden) askAny.firstChild.href = `any-site.html#order=${encodeURIComponent(repair.order)}&borough=${encodeURIComponent(repair.borough)}&by=${repair.violation.correctBy}`;
     calls.hidden = !all;
     // The one sentence of step 1: to those that it would ask now, when some have not answered.
     const sent = repair.contractors.map((p) => repair.requestTo(p.id, 1)).find(Boolean);
@@ -3022,7 +3053,7 @@ export const Board = {
       // it does not show (styles.css).
       const copyJob = v.outcome && declined.length === repair.contractors.length ? Object.assign(node("button", "choice", COPY_JOB), { type: "button" }) : null;
       if (copyJob) copyJob.dataset.job = repair.violation.id;
-      draw(result, v.outcome ? outcomeWords(repair.outcome, repair, silent, unpriced) : askAgain || (this.unopened ? "" : inWords(cannotStart, { today })),
+      draw(result, v.outcome ? outcomeWords(repair.outcome, repair, silent, unpriced, this.doorBy) : askAgain || (this.unopened ? "" : inWords(cannotStart, { today })),
         ...(late || limits.length ? [line("choices", ...limits, ...(late ? [choice("late", takeLateWords(late))] : []))] : []),
         ...(copyJob ? [line("choices", copyJob)] : []),
         ...(late ? [linked("late-cost", missedDateCost(repair.violation))] : []),

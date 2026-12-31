@@ -1,6 +1,6 @@
 // The cases layout-…: where the board stands on the screen, what of it is in sight at each step, where the focus is, and
 // what the list next to it shows. On the site with its trial model, as a first visitor has it.
-import { byHand, oneByOne, plain, raiseLimit } from "./by-hand.mjs";
+import { byHand, oneByOne, plain } from "./by-hand.mjs";
 import { pressExample } from "./press-plan.mjs";
 
 const SIZES = [[1440, 900], [1024, 768], [390, 844], [390, 664]];
@@ -21,7 +21,7 @@ const where = async (page) => {
     const text = (selector) => document.querySelector(selector)?.textContent ?? "";
     const boxes = { main: ".col-main", board: "#board", bar: "#plan-bar", limit: "#owner-limit", step1: '[data-step="1"]', contractors: '[data-row="contractors"]', tenant: '[data-row="tenant"]', step2: '[data-step="2"]',
       about: "#about-run", assistant: "#assistant", license: ".licence-check", result: "#board-result", answers: "#board-answers", log: "#ns-log", heading: "#board-heading",
-      notice: "#notice", now: "#now", raise: '#now [data-choice="limit"]', step3: '[data-step="3"]', gets: "#book-gets", journal: "#journal", bars: "#run-bar", steps: ".steps", leave: "#leave-example" };
+      notice: "#notice", now: "#now", step3: '[data-step="3"]', gets: "#book-gets", journal: "#journal", bars: "#run-bar", steps: ".steps", leave: "#leave-example" };
     return { plan: document.body.dataset.plan ?? null, height: innerHeight, width: innerWidth, page: document.documentElement.scrollWidth, scrollY: Math.round(scrollY),
       boxes: Object.fromEntries(Object.entries(boxes).map(([k, selector]) => [k, box(document.querySelector(selector))])),
       rows: [...document.querySelectorAll("#answer [data-violation]")].filter((el) => el.checkVisibility()).map((el) => ({ id: el.dataset.violation, box: box(el) })),
@@ -158,7 +158,7 @@ export function layoutCases(h) {
       [`after the first answer: ${mid.answers}`, mid.answers === left(contractors.length - 1)],
       ...(inExample ? lines.slice(2).map((g, i) => [`after ${i + 2} answers: ${g.answers}`, g.answers === left(contractors.length - 2 - i)]) : []),
       [`nothing red yet: "${mid.result}" (${mid.state}), the owner's row "${mid.owner}" (${mid.ownerState})`, mid.state !== "no" && !/No visit fits/.test(mid.result) && mid.ownerState !== "no"],
-      [`at the end: ${end.answers || end.title}`, inExample ? end.answers === "3 answered: 2 not usable; 1 declined." : LINE.test(end.title)],
+      [`at the end: ${end.answers || end.title}`, inExample ? /^3 answered: 2 usable, \$\d+–\$\d+; 1 declined\.$/.test(end.answers) : LINE.test(end.title)],
     ];
   });
   cases["layout-waiting"] = waiting(false);
@@ -238,7 +238,7 @@ export function layoutCases(h) {
     ];
   });
 
-  // The example run on a phone: that it is a recording, and each card, the limit that helps and step 3, in sight as they come.
+  // The example run on a phone: that it is a recording, and each card and step 3, in sight as they come.
   cases["layout-example-phone"] = layout(async (open) => {
     const { page } = await open(390, 664);
     await example(page);
@@ -246,17 +246,16 @@ export function layoutCases(h) {
     const cards = [];
     const ends = [];
     for (const n of [1, 2, 3]) {
-      if (n === 2) await raiseLimit(page);
       cards.push(...(await step(page, n)).cards);
       ends.push(await where(page));
     }
-    const [offers, picked, booked] = ends;
+    const [, picked, booked] = ends;
     return [
       [`its label (${span(label)}) is in sight from the start`, inSight(label, 664)],
       // None after Book this visit: its press is the yes.
       [`each card is in sight with its buttons: ${cards.map((c) => `${c.party} ${span(c.card)}`).join(", ")}`, cardsInSight(cards) && cards.length === 4],
-      [`in sight: the limit that helps (${span(offers.boxes.raise)}), step 3 (${span(picked.boxes.step3)}), the head of the booking (${span(booked.boxes.now)})`,
-        inSight(offers.boxes.raise, 664) && offers.state === "no" && inSight(picked.boxes.step3, 664) && picked.state === "picked" && booked.boxes.now?.top >= 0 && booked.boxes.now.top < 332 && booked.state === "booked"],
+      [`in sight: step 3 (${span(picked.boxes.step3)}), the head of the booking (${span(booked.boxes.now)})`,
+        inSight(picked.boxes.step3, 664) && picked.state === "picked" && booked.boxes.now?.top >= 0 && booked.boxes.now.top < 332 && booked.state === "booked"],
     ];
   });
 

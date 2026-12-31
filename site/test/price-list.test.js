@@ -225,8 +225,8 @@ test("the page is in the build: its name, its policy, its five orders, and no li
   const script = await readFile(path.join(OUT, "public/js/price-list.js"), "utf8");
   assert.doesNotMatch(script, /innerHTML|insertAdjacentHTML|outerHTML|document\.write|trustedHtml/);
   const { isOrder } = await import("../../parties/lib/offer-line.js");
-  const orders = JSON.parse(`[${/const ORDERS = \[([^\]]+?),?\s*\]/.exec(script)[1]}]`);
-  assert.equal(orders.length, 5);
-  assert.ok(orders.every(isOrder));
+  const { ORDERS } = await import("../public/js/city-orders.js");
+  assert.equal(ORDERS.length, 5);
+  assert.ok(ORDERS.every(isOrder));
   assert.equal(words.WHERE.own, "Nothing here is signed or sent to a contractor. The text goes to the AI provider you connected, as on the main page.");
 });

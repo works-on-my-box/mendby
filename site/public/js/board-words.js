@@ -322,8 +322,11 @@ const lateWords = ({ reason, date, finishedOn, laterDays }, over) => `${over ?? 
 // refused; null when it said yes to some, only for shorter visits, which has its own line.
 const overWords = ({ party, usd, raiseUsd, refused }, repair) => `${refused ? `The tenant's page said no to ${refused === 1 ? "the one time" : `all ${refused} times`} by the deadline within your limit. ` : ""}${
   shownName(repair.nameOf(party))} has times by the deadline at $${usd}, $${raiseUsd} over your limit; the tenant has not been asked about them.`;
+// Every offer that can be used is over the limit, and late as well (outcome.dear in repair.js): what the lowest one brings. one: it is the one offer
+// there is; limit: said next to the price where no title has said it.
+const dearWords = ({ usd, laterDays }, { one = false, limit = null } = {}) => `The ${one ? "one offer" : "lowest offer that can be used"} is $${usd}, ${limit === null ? "" : `over your limit of $${limit}, `}and its earliest visit is ${plural(laterDays, "day")} late.`;
 // The limits that the lines of outcomeWords tell of, a button each: the lowest one that lets each such offer in.
-export const helpfulLimits = (outcome, repair) => [...new Set([outcome.over?.usd, ...(outcome.gaps ?? []).filter((g) => g.kind === "maxPrice").map((g) => Math.round((repair.ownerLimit + g.raiseUsd) * 100) / 100)].filter(Boolean))];
+export const helpfulLimits = (outcome, repair) => [...new Set([outcome.over?.usd, outcome.dear?.usd, ...(outcome.gaps ?? []).filter((g) => g.kind === "maxPrice").map((g) => Math.round((repair.ownerLimit + g.raiseUsd) * 100) / 100)].filter(Boolean))];
 export const setLimitWords = (usd) => `Set limit to $${usd}`;
 export const takeLateWords = ({ laterDays }) => `Take the earliest visit, ${plural(laterDays, "day")} late`;
 // The tenant's page has said no to every later time too (outcome.shut). Asked again on the same day a contractor gives the same offer.
@@ -333,9 +336,13 @@ const NO_LATER = "The tenant's door is not open at any later offered time either
 const allDeclinedWords = (contractors) => `${contractors === 2 ? "Both" : `All ${inWord(contractors)}`} contractors declined this kind of work. Ask them again, or send the job to a contractor of your own.`;
 export const COPY_JOB = "Copy this job for your contractor";
 
+// What makes the longest visit of a note's yes as long as it is: whoever answers presses a length in the tenant's window, and a note that says when the door
+// shuts can leave less than that. One number goes with every yes, and this page does not get which of the two it was.
+const upToByNote = (hours) => `yes only to visits of up to ${hoursLong(hours)}: the length chosen there, or less where the door shuts sooner.`;
+
 // No visit fits: the contractors that did not answer (silent: their names) or answered with something else than a price (unpriced), what
-// would change it, and the refusals no change can fix.
-export function outcomeWords(outcome, repair, silent = [], unpriced = []) {
+// would change it, and the refusals no change can fix. by: who has given the tenant's answers, as doorBy has it.
+export function outcomeWords(outcome, repair, silent = [], unpriced = [], by = "") {
   const today = repair.today();
   const offerOf = (offerId) => [...repair.offers.values()].find((o) => o.offerId === offerId);
   const nameOf = (offerId) => shownName(offerOf(offerId)?.name ?? "A contractor");
@@ -343,7 +350,8 @@ export function outcomeWords(outcome, repair, silent = [], unpriced = []) {
   const allDeclined = repair.contractors?.every((p) => repair.refusals.get(p.id)?.kind === "declined");
   const over = outcome.over ? overWords(outcome.over, repair) : null;
   // Once the owner has taken the late visit, why none is by the deadline has been said.
-  const lines = late ? [lateWords(late, over)] : shut ? [...(repair.late ? [] : [over ?? noneBy(repair.lateReason(), repair.violation.correctBy)]), NO_LATER] : over ? [over] : [];
+  const lines = late ? [lateWords(late, over)] : shut ? [...(repair.late ? [] : [over ?? noneBy(repair.lateReason(), repair.violation.correctBy)]), NO_LATER] : over ? [over]
+    : outcome.dear ? [dearWords(outcome.dear, { one: repair.offers.size === 1, limit: repair.ownerLimit })] : [];
   for (const g of outcome.gaps ?? []) {
     if (g.kind === "maxPrice") lines.push(`Raise your limit by $${g.raiseUsd} and an offer fits.`);
     // Every later time is further ahead than the tenant's page answers: there is none to take.
@@ -354,7 +362,8 @@ export function outcomeWords(outcome, repair, silent = [], unpriced = []) {
     if (f.kind === "access" && !shut) {
       const short = f.reason === "too-long";
       const declined = short || over || late?.reason === "door" ? [] : f.windows.filter((w) => repair.answers?.[w] === "no");
-      if (short) lines.push(`The tenant's page said yes only to visits of up to ${hoursLong(f.maxHours)}, and the visits offered at those times take longer.`);
+      if (short) lines.push(by === "note" ? `The tenant's page said ${upToByNote(f.maxHours)} The visits offered then take longer.`
+        : `The tenant's page said yes only to visits of up to ${hoursLong(f.maxHours)}, and the visits offered at those times take longer.`);
       if (declined.length === 1) lines.push("The tenant's page said no to the one time we asked about.");
       if (declined.length > 1) lines.push(`The tenant's page said no to all ${declined.length} times we asked about.`);
       // The length is the tenant's own press: where nothing else can be asked about, that is what may change.
@@ -595,7 +604,9 @@ export function doorTerms(answers, maxHours, signed) {
 
 // The card that opens the tenant's own window where the owner's Allow has not (Board.tenantCard); the scene behind that window has its title and who.
 // It says whose side comes now, and that the visitor, whose yes before it was the owner's, answers for the tenant in the sandbox. sample: the way without a window. blocked: once the browser gave none.
+// next: the same on the card before it, under the owner's Allow, for that press opens the window.
 export const TENANT_CARD = {
+  next: "Next, you answer for the tenant.",
   title: "Now the tenant's side.", who: "In this run you answer for the tenant.",
   lines: ["The repair needs the door open. Say when, on the tenant's own page: an example note is there, or write yours.", "Your words stay there. The owner gets yes or no, and how long a visit may take."],
   open: "Open the tenant's page", sample: "Answer by the sample hours",
@@ -610,7 +621,7 @@ export const doorBy = (by) => ({ note: "The tenant's words stayed on its site.",
 export const NOTE_MOVED = "The tenant's note changed the visit.";
 export function movedWords({ was, picked, no, first }, longest) {
   const visit = ({ window, contractor, usd }) => `${time(window, { today: window })}, ${shownName(contractor)}, $${usd}`;
-  return [NOTE_MOVED, `${first ? "Earliest offered" : "Without the note"}: ${visit(was)}. The note said ${no ? "no" : `yes only to visits of up to ${hoursLong(longest)}`}.`, `Picked: ${visit(picked)}.`];
+  return [NOTE_MOVED, `${first ? "Earliest offered" : "Without the note"}: ${visit(was)}. The note said ${no ? "no." : upToByNote(longest)}`, `Picked: ${visit(picked)}.`];
 }
 // The tag of the tenant's line on the folded board: whose the answers are, by the same by.
 export const doorTag = (by) => (by === "note" ? "your note" : "sample answers");
@@ -677,9 +688,9 @@ export function yesesOn(repair, visit, scene) {
 }
 
 // The scene of the board (Board.drawNow), out of what the board says of itself (Board.state) and nothing else: { scene, title, line, note, act,
-// timed, booked, card, moved }. card: the step whose card waits. moved: the lines on what the tenant's note has changed (movedWords), under the line. title and line: what goes on, or what the visitor decides; note: paragraphs under them; act: the one button, "limit", a
-// step's number, "again" (another address) or "sample" (the tenant's page goes by its sample hours, which is no main button), null for none; also: a step whose button stays in its own place on the board; timed: the seconds
-// since the step began stand after the title; booked: what a booking has in the place of the note. A card that waits for the visitor says it all itself: { scene } alone. null: no scene, and
+// booked, card, moved }. card: the step whose card waits. moved: the lines on what the tenant's note has changed (movedWords), under the line. title and line: what goes on, or what the visitor decides; note: paragraphs under them; act: the one button, "limit", a
+// step's number, "again" (another address) or "sample" (the tenant's page goes by its sample hours, which is no main button), null for none; also: a step whose button stays in its own place on the board;
+// booked: what a booking has in the place of the note. A card that waits for the visitor says it all itself: { scene } alone. null: no scene, and
 // the board says where it stands in its own lines. So it does whenever something else than the plain way is to be told: a visit after
 // the deadline, a second one, another offer that fits, a model that does not answer, and a site that is silent, has refused or was declined,
 // unless an offer fits all the same and the tenant's page is next. In the example another offer that fits is no reason: its limit is for two of
@@ -704,7 +715,7 @@ export function sceneOf(s) {
     if (card) return { scene: "card", card };
     if (waits || s.recordedWindow) return { scene: "window" };
     // ahead: Book this visit has opened the window already, and the visit has not come there yet.
-    if (!asking.sent.length) return asking.left.length ? { scene: "window", title: "Preparing the booking request…", line: `${picked.name} does not have your address yet.${s.ahead ? " Its window waits for the visit." : ""}`, timed: true } : null;
+    if (!asking.sent.length) return asking.left.length ? { scene: "window", title: "Preparing the booking request…", line: `${picked.name} does not have your address yet.${s.ahead ? " Its window waits for the visit." : ""}` } : null;
     return { scene: "window", title: s.opened ? `Confirm the visit in ${whose(picked.name)} window.` : s.ahead ? `The visit is on its way to ${whose(picked.name)} window.` : "The contractor's own window comes next.", line: s.opened ? "What you confirm there comes back to this board." : "You confirm the visit there, on the contractor's own site.", note: site };
   }
   if (waits) return card ? { scene: "card", card } : null;
@@ -714,8 +725,8 @@ export function sceneOf(s) {
   // A step that the visitor has pressed while a message runs waits for its end, and that is said in every scene with its button.
   const kept = s.next ? { note: [s.next] } : {};
   const preparing = (names) => ({ scene: "prep", title: `Preparing ${inWord(names.length)} request${names.length === 1 ? "" : "s"}…`,
-    line: `${names.length === 1 ? `To ${whose(names[0])} site.` : "One to each contractor's site."}${nothing}`, timed: true, note: slow });
-  const toDoor = { scene: "door", title: "Preparing one request…", line: `To the tenant's page.${s.doorAsked ? "" : " It has got nothing yet."}`, timed: true, note: slow };
+    line: `${names.length === 1 ? `To ${whose(names[0])} site.` : "One to each contractor's site."}${nothing}`, note: slow });
+  const toDoor = { scene: "door", title: "Preparing one request…", line: `To the tenant's page.${s.doorAsked ? "" : " It has got nothing yet."}`, note: slow };
   if (asking) {
     const { step, left, sent } = asking;
     if (!left.length) {
@@ -756,19 +767,19 @@ export function sceneOf(s) {
     // A browser with no Ed25519 (Board.canCheck): no answer could be taken in it. The one button is the way to the recording.
     if (s.unsigned) return { scene: "stopped", title: "This browser cannot check the partner sites' signatures, so the three steps cannot run in it.", line: "Update the browser, or see the example run.", act: "recording" };
     if (!s.led) return { scene: "start", title: `${s.door ? "Three" : "Two"} yeses needed.`, line: s.limit === null ? "Type your limit, then ask the contractors." : `Your limit is $${s.limit}. Next, ask the contractors.`, act: 1, ...kept };
-    return stuck ? null : s.live && !s.ready ? { scene: "prep", title: "Connecting the assistant…", line: `Requests to the contractors' sites come next.${nothing}` } : { ...preparing(Object.values(s.names)), timed: false };
+    return stuck ? null : s.live && !s.ready ? { scene: "prep", title: "Connecting the assistant…", line: `Requests to the contractors' sites come next.${nothing}` } : preparing(Object.values(s.names));
   }
   if (s.answers || s.blocked) return null;
-  // A higher limit is all that is wanting (s.limits). An offer with something else against it, such as an expired license, says so on its
-  // sheet: the lowest price may be its.
+  // A higher limit is all that is wanting (s.limits), or what comes first, before a late visit can be taken (s.dear). An offer with something else against
+  // it, such as an expired license, says so on its sheet: the lowest price may be its.
   const [raise, ...more] = s.limits;
   if (raise && !more.length && s.offers.length && !s.offers.some((o) => o.fits)) {
     if (s.two) return { scene: "nofit", title: `No offer fits $${s.limit}.`, line: `At $${s.two.limit} ${inWord(s.two.fit)} offers fit. The offers are open to you; your limit is closed to them.`, act: "limit", limit: s.two.limit };
-    return { scene: "nofit", title: `No visit fits your limit of $${s.limit}.`, line: s.offers.length === 1 ? `The one offer is $${raise}. It is open to you; your limit is closed to its site.`
+    return { scene: "nofit", title: `No visit fits your limit of $${s.limit}.`, line: s.dear ? dearWords(s.dear, { one: s.offers.length === 1 }) : s.offers.length === 1 ? `The one offer is $${raise}. It is open to you; your limit is closed to its site.`
       : `The lowest offer ${s.offers.some((o) => o.usd < raise) ? "that can be used " : ""}is $${raise}. The offers are open to you; your limit is closed to them.`, act: "limit", limit: raise };
   }
   // The page that leads presses step 2 in a moment: it goes straight on to the door, and what would stand for a blink is not shown.
-  if (fits && s.led && !stuck && (s.ready || !s.live)) return { ...toDoor, timed: false };
+  if (fits && s.led && !stuck && (s.ready || !s.live)) return toDoor;
   return fits;
 }
 

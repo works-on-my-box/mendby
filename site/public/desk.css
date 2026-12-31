@@ -251,6 +251,8 @@ body[data-plan="on"] #dock :is(.consent, .window-card) { display: flex; flex-wra
 #dock [data-words="summary"] .consent-gets > b { display: block; }
 #dock [data-words="summary"] :is(:is(.consent-title, .consent-whom) + .consent-gets, :is(.consent-title, .consent-whom) + .consent-gets + .consent-gets)::before { content: ""; position: absolute; left: 0; top: 0; width: 19px; height: 19px; border-radius: 50%; background: var(--yes) center / 11px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2 6.4 2.8 2.8L10 3.4' fill='none' stroke='%23fff' stroke-width='2.2'/%3E%3C/svg%3E"); }
 #dock [data-words="summary"] :is(.consent-title, .consent-whom) + .consent-gets + .consent-gets::before { background: var(--no) center / 11px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2.5 2.5 7 7m0-7-7 7' fill='none' stroke='%23fff' stroke-width='2.2'/%3E%3C/svg%3E"); }
+/* Who the visitor is next: right under the owner's Allow. */
+#consent-next { margin: 14px 0 0; font-size: 16px; font-weight: 700; line-height: 1.4; }
 #dock .consent-host { margin: 12px 0 0; line-height: 20px; overflow-wrap: anywhere; color: var(--ink); }
 #dock .consent-exact { margin: 6px 0 0; font-size: 14px; line-height: 22px; }
 #dock .consent-exact .consent-request { font-size: 14px; line-height: 1.4; }
@@ -326,7 +328,7 @@ body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .sheet[data-
 body[data-plan="on"] #board .party[data-untouched] .party-status { font-size: 0; }
 body[data-plan="on"] .party[data-untouched] .party-status::after { content: "not asked yet"; font-size: 15px; }
 /* Under the sheets, in as few lines as it takes. */
-#how-sure { margin: 10px 0 0; font-size: 14px; line-height: 1.45; color: var(--muted); }
+:is(#how-sure, #ask-any) { margin: 10px 0 0; font-size: 14px; line-height: 1.45; color: var(--muted); }
 body[data-plan="on"] #how-read { margin: 2px 0 0; font-size: 14px; line-height: 1.45; }
 body[data-plan="on"] #board:not([data-folded], [data-order="door"]) #how-read { margin-top: 10px; }
 #how-read:not([hidden]) { display: block; }
@@ -554,8 +556,11 @@ body[data-run] #assistant { grid-column: 1 / -1; }
   #dock .consent-whom li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
   #dock .consent-gets { margin-top: 11px; }
   #dock .consent-exact { margin-top: 4px; }
+  /* That nothing is sent in a recording: under the buttons of the tenant's card, so that Allow stands where it does live, in sight in a low window. */
+  #dock .consent:not([data-group]) .consent-recording { order: 1; }
   body[data-plan="on"] #dock :is(.consent, .window-card) > button { justify-content: center; }
   body[data-plan="on"] #dock :is(.consent, .window-card) > button:is([data-main], [data-open-window]) { flex: 1 1 100%; margin-right: 0; }
+  @media (max-height: 640px) { body[data-plan="on"] #dock .consent > button[data-main] { margin-top: 14px; } }
   body[data-plan="on"] #dock .consent > button:not([data-main]) { flex: 1 1 40%; margin-top: 12px; }
   /* A price list is a strip: whose it is and its price, under that the line that was picked, and what else there is to say. */
   body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .party.sheet { margin: 9px 0 0; padding: 11px 14px 9px; box-shadow: 0 2px 6px rgb(0 0 0 / 0.16); }
@@ -608,6 +613,7 @@ body[data-plan="on"][data-scene="door"] #tenant-card :is(.detail, .s-took) { dis
 /* The recorded run shows what that window had. */
 body[data-plan="on"] #dock .example-window[data-door] { border-color: #5a3d6b; }
 .example-window[data-door] .ew-frame { border-color: #5a3d6b; font-size: 15px; }
+.ew-done .example-tag { font-size: 14px; }
 .ew-frame .ew-note { padding: 9px 12px 6px; border-left: 5px solid #5a3d6b; background: #ffe98a; font-size: 17px; font-weight: 600; line-height: 1.4; }
 .ew-note mark { background: linear-gradient(transparent 84%, #5a3d6b 84%); color: inherit; }
 .ew-rows { margin: 0 0 10px; padding: 0; list-style: none; font-size: 15px; line-height: 1.5; }

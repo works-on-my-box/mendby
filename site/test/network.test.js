@@ -5,37 +5,79 @@ import { readFileSync } from "node:fs";
 import { network } from "../network.mjs";
 import { missedDateCost } from "../public/js/nyc-copy.js";
 
-const net = network({ name: "Mendby", networkName: "mendby", partners: [
-  { id: "larkspur", role: "contractor", name: "Sample Larkspur Repairs", url: "https://larkspur.example/larkspur_repairs" },
-  { id: "tamarack", role: "contractor", name: "Sample Tamarack Repairs", url: "https://tamarack.example/tamarack_repairs" },
-  { id: "thriftwell", role: "contractor", name: "Sample Thriftwell Repairs", url: "https://thriftwell.example/thriftwell_repairs" },
-  { id: "tenant-door", role: "tenant", name: "Sample tenant page", url: "https://door.example/door_times" }] });
+const CONTRACTORS = ["Larkspur", "Tamarack", "Thriftwell"].map((name) => ({ id: name.toLowerCase(), role: "contractor", name: `Sample ${name} Repairs`,
+  url: `https://${name.toLowerCase()}.example/${name.toLowerCase()}_repairs`, page: `https://${name.toLowerCase()}.example/` }));
+const TENANT = { id: "tenant-door", role: "tenant", name: "Sample tenant page", url: "https://door.example/door_times", page: "https://door.example/" };
+const net = network({ name: "Mendby", networkName: "mendby", partners: [...CONTRACTORS, TENANT] });
 const strings = net.commondefs.replacement_strings;
 const [front] = net.tools;
-const rules = front.instructions.replace(/\{([A-Za-z0-9_]+)\}/g, (m, key) => strings[key] ?? m);
+const models = net.tools.filter((t) => t.instructions);
+const named = (name) => net.tools.find((t) => t.name === name);
+const [contractorAsker, tenantAsker, reader] = ["contractor_asker", "tenant_asker", "violation_reader"].map(named);
+const rulesOf = (agent) => agent.instructions.replace(/\{([A-Za-z0-9_]+)\}/g, (m, key) => strings[key] ?? m);
+const rules = rulesOf(front);
 
-test("the assistant's rules leave room under the 5,000 characters its builder allows", () => {
-  assert.doesNotMatch(rules, /\{[a-z_]+\}/);
-  assert.ok(rules.length < 4900, `${rules.length} characters`);
+test("every assistant's rules leave room under the 5,000 characters their builder allows", () => {
+  for (const agent of models) {
+    assert.doesNotMatch(rulesOf(agent), /\{[a-z_]+\}/);
+    assert.ok(rulesOf(agent).length < 4900, `${agent.name}: ${rulesOf(agent).length} characters`);
+  }
+});
+
+// A small model picks well among a few tools; and the build takes a fourth contractor (MAX_CONTRACTORS in build.mjs).
+test("no assistant has more than four tools, with a fourth contractor too, and each has a job of its own", () => {
+  assert.deepEqual(models.map((t) => [t.name, t.tools]), [
+    ["mendby_assistant", ["violation_reader", "contractor_asker", "tenant_asker", "website_get_case"]],
+    ["contractor_asker", CONTRACTORS.map((p) => p.url)],
+    ["tenant_asker", [TENANT.url]],
+    ["violation_reader", ["website_open_violations"]]]);
+  const four = network({ name: "Mendby", networkName: "mendby", partners: [...CONTRACTORS, { ...CONTRACTORS[0], id: "fourth", url: "https://fourth.example/fourth_repairs" }, TENANT] });
+  assert.equal(Math.max(...four.tools.map((t) => t.tools?.length ?? 0)), 4);
 });
 
 test("a date is given as a tool wrote it, and once", () => {
-  assert.ok(rules.split("\n").includes("Give a date only as a tool result writes it, once."), rules);
+  for (const agent of models) assert.ok(rulesOf(agent).split("\n").includes("Give a date only as a tool result writes it, once."), agent.name);
 });
 
-test("step 1 names every contractor, as a list is read", () => {
-  assert.match(rules, /- Step 1, sealed offers: ask larkspur_repairs, tamarack_repairs and thriftwell_repairs, or when the step is retried, /);
+test("step 1 names every contractor, as a list is read; steps 1 and 3 are the contractors' assistant's, step 2 the tenant's one's", () => {
+  assert.match(contractorAsker.instructions, /- Step 1, sealed offers: ask larkspur_repairs, tamarack_repairs and thriftwell_repairs, or when the step is retried, only the contractor the message names\. Step 3, confirm: ask the contractor the request names; /);
+  assert.match(tenantAsker.instructions, /- Step 2, the tenant's door: ask door_times\./);
+  assert.doesNotMatch(contractorAsker.instructions, /Step 2|door_times/);
+  assert.doesNotMatch(tenantAsker.instructions, /Step [13]|_repairs/);
 });
 
 // The partner rules of the shared template keep a request under 140 characters; step 1's has the city's order in it.
 test("a step's request goes out whole, however long", () => {
   assert.match(strings.partner_rules, /shows the first 140 characters of your request, so keep it shorter/);
-  assert.ok(front.instructions.includes("A step message gives each request as “Ask <partner>: <request>”: in your first reply, send every one of them, exactly as given, all at once, and nothing else; call no website tool. "
-    + "A step's request may be longer than other requests: still send it whole."), front.instructions);
+  for (const asker of [contractorAsker, tenantAsker]) {
+    assert.ok(rulesOf(asker).includes("A message that begins with “Step” is a step of the page's board and gives each request as “Ask <partner>: <request>”: in your first reply, send every one of them, exactly as given, all at once, and nothing else. "
+      + "A step's request may be longer than other requests: still send it whole."), asker.name);
+  }
+  // Every message of a step begins so.
+  assert.ok(readFileSync(new URL("../public/js/repair.js", import.meta.url), "utf8").includes('{ 1: "Step 1, sealed offers", 2: "Step 2, the tenant\'s door", 3: "Step 3, confirm" }[step]'));
+});
+
+// A real model answered a visitor's question with the line that ends a step, and the contractor's answer was lost.
+test("to a visitor's question the answer is the partner's own, not the line that ends a step", () => {
+  for (const asker of [contractorAsker, tenantAsker]) {
+    assert.ok(rulesOf(asker).trim().split("\n").at(-1).startsWith("A message that does not begin with “Step” is a visitor's question. Ask the partner it names, once, and reply with what that partner answered: "), asker.name);
+  }
+});
+
+// An answer about a building with 30 open violations, a line for each, was cut off at the trial model's length limit (MAX_TOKENS in lib/site-model.js).
+test("of a long list the reader gives eight violations at most, and the totals", () => {
+  assert.match(reader.instructions, /at most eight violations, the nearest deadlines ahead first, .+; how many there are in all and how many are overdue; /);
+});
+
+test("those who ask the partners cannot read what the page has, and know each site's link", () => {
+  for (const [asker, sites] of [[contractorAsker, CONTRACTORS], [tenantAsker, [TENANT]]]) {
+    assert.doesNotMatch(rulesOf(asker), /website_[a-z]/);
+    for (const { name, page } of sites) assert.ok(asker.instructions.includes(`[${name}](${page})`), name);
+  }
 });
 
 test("a question about prices in the open chat asks no contractor and names the board's button, in the words on it", () => {
-  assert.ok(front.instructions.includes("- A message that wants prices or offers but has no “Ask <partner>:” is not a step message, even if it says step 1: call no tool. "
+  assert.ok(front.instructions.includes("- A message that wants prices or offers is no question for a contractor's site, even if it says step 1: call no tool. "
     + "Reply: press Plan the repair, type a limit, then “Ask three contractors”."), front.instructions);
   // What the button says: stepName, tried in scenes.test.js.
   assert.ok(readFileSync(new URL("../public/js/board-words.js", import.meta.url), "utf8").includes("${inWord(asked.length)} contractors`"));
@@ -61,36 +103,33 @@ test("what a missed date can cost: the reader has the board's own line for every
   assert.doesNotMatch(rules, /says nothing about what the law/);
 });
 
-// Another site that asks this one runs the same rules with one of the actions, open_violations: a model
+// Another site that asks this one runs the same rules with one of the actions, open_violations, which the reader has: a model
 // that reads the names of the others looks for them and says that it has no tool.
-test("the rules name only the action every caller gets; the partner rules, word for word the shared template's, name one more", () => {
-  const own = `${front.instructions}\n${strings.grounding_rules}`;
-  assert.deepEqual([...new Set(own.match(/website_[a-z_]+\w/g))], ["website_open_violations"]);
-  assert.deepEqual(strings.partner_rules.match(/website_[a-z_]+\w/g), ["website_get_case"]);
-  assert.match(front.instructions, /When website_open_violations is your only website tool, another site's assistant is asking for its visitor: answer from it and ask no partner, because a repair visit is planned only on the \{site_name\} page itself\./);
+test("the rules name only the action every caller gets, in the reader that has it", () => {
+  assert.deepEqual([...new Set(models.map(rulesOf).join("\n").match(/website_[a-z_]+\w/g))], ["website_open_violations"]);
+  assert.doesNotMatch(rules, /website_open_violations/);
+  assert.match(reader.instructions, /call website_open_violations with the address, and with the apartment when the question is about one\./);
+  assert.match(front.instructions, /When you have no website_\* tool, another site's assistant is asking for its visitor: ask violation_reader and no one else, because a repair visit is planned only on the \{site_name\} page itself\./);
 });
 
 // The runtime gives a model the action's own description; a reader of the network file, and a checker of it, has only this one.
 test("every agent in the network file says what it does, the page's own actions too", () => {
   const missing = net.tools.filter((t) => !/^[A-Z].{20,}\.$/.test(t.function?.description ?? "")).map((t) => t.name);
   assert.deepEqual(missing, []);
-  assert.deepEqual(net.tools.slice(2).map((t) => [t.name, t.toolbox]), ["open_violations", "get_case", "get_request", "get_receipt"].map((n) => [`website_${n}`, `website_${n}`]));
-});
-
-test("what each of the page's own actions is for stands in its description", () => {
+  assert.deepEqual(net.tools.slice(models.length).map((t) => [t.name, t.toolbox]), ["open_violations", "get_case"].map((n) => [`website_${n}`, `website_${n}`]));
   const actions = readFileSync(new URL("../public/site-actions.js", import.meta.url), "utf8");
-  assert.match(actions, /name: "get_request",\s+description: "[^"]*Only for a message that names a step and gives no request\.[^"]*"/);
+  assert.deepEqual([...actions.matchAll(/actions\.register\(\{\s+name: "(\w+)"/g)].map(([, name]) => name), ["open_violations", "get_case"], "and the page has these two");
 });
 
 test("a tenant is told of 311 and of the section Is this your home?; the apartment goes into the read", () => {
   assert.ok(front.instructions.includes("- When someone says it is their home or asks where to complain, give the link [311](https://portal.311.nyc.gov/) and the section “Is this your home?” of the About page."), front.instructions);
-  assert.match(front.instructions, /call website_open_violations with the address, and with the apartment when the question is about one/);
+  assert.match(front.instructions, /give violation_reader the question with the address, and with the apartment when it is about one\./);
 });
 
 test("the two lines that end a step's message are the ones the board knows", () => {
   const board = readFileSync(new URL("../public/js/board.js", import.meta.url), "utf8");
   for (const line of ["The answers are in. The board shows the result.", "One site did not answer. The board shows which."]) {
-    assert.ok(front.instructions.includes(`"${line}"`), line);
+    for (const asker of [contractorAsker, tenantAsker]) assert.ok(rulesOf(asker).includes(`"${line}"`), line);
     assert.ok(board.includes(`"${line}"`), line);
   }
 });

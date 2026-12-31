@@ -13,6 +13,7 @@ import { shortDate, sourceLine } from "./nyc-copy.js";
 import { ready, repair } from "./page.js";
 import { Press } from "./press.js";
 import { trustedHtml } from "./trusted-html.js";
+import { hoursLong } from "./when.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -354,8 +355,8 @@ export const Example = {
   },
 
   // Step 2, of a run whose tenant's page answered by a note: where a live run opens the tenant's own window, a card with the note that was
-  // in it, each part that a row was read from marked, and the rows that were confirmed there. record.door: { note, lang, rows: [{ days, when,
-  // open, at: [from, to] }] }. null for a run recorded with no window.
+  // in it, each part that a row was read from marked, the rows that were confirmed there, and the longest visit that was pressed. record.door:
+  // { note, lang, hours, rows: [{ days, when, open, at: [from, to] }] }. null for a run recorded with no window.
   door(partner) {
     const { door } = this.record;
     if (!door) return null;
@@ -377,6 +378,7 @@ export const Example = {
           <p class="ew-note" lang="${esc(door.lang)}">${note.join("")}${esc(door.note.slice(from))}</p>
           <p class="ew-heading">Read as:</p>
           <ul class="ew-rows">${door.rows.map(({ days, when, at }) => `<li><b>${esc(days)}</b> · ${esc(when)} · <i>“${esc(door.note.slice(...at))}”</i></li>`).join("")}</ul>
+          ${door.hours ? `<p><b>How long may a visit take?</b> Up to ${hoursLong(door.hours)}</p>` : ""}
           <p class="ew-done">“That's right” <span class="example-tag">example</span></p>
         </div>
       </div>`);

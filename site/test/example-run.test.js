@@ -116,18 +116,16 @@ test("the recorded answers through the site's code: the receipt hash and the boo
   assert.deepEqual(await states(r.receipt, record), all(r, record.keys ? "signed" : "unsigned"));
 });
 
-test("a run that began with a lower limit begins with it on the board, too: no visit fits yet, and the limit that the board names is the one it was booked at", { skip: !record.startLimitUsd }, async () => {
-  const r = replay({ ...record, ownerLimitUsd: record.startLimitUsd });
+test("the record goes the way of a live run: its limit is there from the first step and two offers fit it, and the tenant's page signed the length of a visit that was pressed in its window", async () => {
+  const [, live] = /const LIVE_LIMIT_USD = (\d+);/.exec(await readFile(new URL("../public/main.js", import.meta.url), "utf8"));
+  assert.deepEqual([record.ownerLimitUsd, record.startLimitUsd], [Number(live), undefined]);
+  const r = replay();
   await step(r, 1);
-  assert.deepEqual([r.step, r.receipt], [1, null]);
-  assert.match(outcomeWords(r.outcome, r), /^No visit fits yet\. /);
-  // The lowest price, or the limit that the board of the example has its button for where two offers fit it (Board.limitForTwo).
-  const [low, next] = [...r.offers.values()].map((o) => o.usd).sort((a, b) => a - b);
-  assert.ok(helpfulLimits(r.outcome, r).includes(low));
-  assert.ok([low, Math.ceil(next / 10) * 10].includes(record.ownerLimitUsd), `$${record.ownerLimitUsd}`);
-  await r.setOwnerLimit(record.ownerLimitUsd);
+  assert.deepEqual([r.step, r.receipt], [2, null]);
+  assert.equal([...r.offers.values()].filter((o) => r.timesOf(o, { limit: r.ownerLimit }).length).length, 2);
   await step(r, 2);
-  assert.equal(r.receipt?.sha256, record.window.receiptSha256);
+  assert.ok(Number.isInteger(record.door.hours));
+  assert.equal(r.doorMaxHours, record.door.hours);
 });
 
 test("a record with the sites' signatures: they are checked with its keys and go onto the receipt; with another site's key the answer is refused", async () => {

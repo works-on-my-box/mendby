@@ -5,6 +5,7 @@
 //
 // price-list.html#order=<the city's order, percent-encoded> opens the page with that order: the board's own (repair.order), which
 // has neither an address nor an apartment in it.
+import { ORDERS } from "./city-orders.js";
 import { isOrder } from "./offer-line.js";
 import { MAX_COVERS, MAX_LINES, MAX_NAME, partyOf, readRows } from "./price-list-party.js";
 import { DECLINED, noAnswer, READING, readWords, runsOn, SETTINGS, UNCLEAR, WAIT_S, WHERE } from "./price-list-words.js";
@@ -17,15 +18,6 @@ const EXAMPLE = [
   { name: "Kitchens and baths", covers: "cabinets, counters, shelves, and the tiles around a tub or a sink", usd: "180" },
   { name: "Doors and windows", covers: "doors, their hinges and locks, window sashes and guards", usd: "140" },
   { name: "Walls and ceilings", covers: "plaster, drywall and paint", usd: "220" },
-];
-// Real orders of the city, as the board gives them to a contractor (orderOf in repair.js): of violations 19546666, 19505539,
-// 19441818, 19468064 and 19514567.
-export const ORDERS = [
-  "SECURE THE LOOSE UPPER CABINET AT EAST WALL IN THE KITCHEN",
-  "REPAIR THE BROKEN OR DEFECTIVE PLASTERED SURFACES AND PAINT IN A UNIFORM COLOR AT CEILING IN THE BATHROOM",
-  "REFIT ENTRANCE DOOR IN THE BATHROOM",
-  "REPAIR, REPLACE OR PROVIDE AN APPROVED AND OPERATIONAL SMOKE DETECTING DEVICE, INSTALLED IN ACCORDANCE WITH DEPARTMENT OF BUILDINGS RULES AND REGULATIONS MISSING IN THE ENTIRE APARTMENT",
-  "REPAIR THE ROOF SO THAT IT WILL NOT LEAK OVER CEILING IN THE KITCHEN",
 ];
 // The lines typed stay in this tab: the way to connect a provider goes over the main page and back.
 const KEPT = "mendby.price-list";

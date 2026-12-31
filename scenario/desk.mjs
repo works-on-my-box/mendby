@@ -25,7 +25,7 @@ export function deskCases(h) {
   const { made, step } = byHand(h);
   const recorded = EXAMPLE.building.violations.find((v) => v.id === EXAMPLE.violationId);
   const on = { building: EXAMPLE.building, violation: recorded };
-  const usd = EXAMPLE.startLimitUsd;
+  const usd = 150; // of the visitor's own repair here: below every price for that order
   const THAT_DAY = new Date(`${EXAMPLE.asOf}T00:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
   const PARTNERS = ["larkspur", "tamarack", "thriftwell", "tenant-door"];
   const cases = {};
@@ -101,7 +101,7 @@ export function deskCases(h) {
     const booked = await state(page);
     return [
       ...way(list, { live: false, booker: EXAMPLE.window.partner, place: "the apartment (number hidden)", times: EXAMPLE.steps[1].answers[0].text.match(/=(?:yes|no)\b/g).length }),
-      [`the state says that it is no live run: ${JSON.stringify([fresh.live, fresh.step, fresh.limit, booked.live, booked.booked])}`, fresh.live === false && fresh.step === 1 && fresh.limit === usd && booked.live === false && booked.booked.code === EXAMPLE.window.reference],
+      [`the state says that it is no live run: ${JSON.stringify([fresh.live, fresh.step, fresh.limit, booked.live, booked.booked])}`, fresh.live === false && fresh.step === 1 && fresh.limit === EXAMPLE.ownerLimitUsd && booked.live === false && booked.booked.code === EXAMPLE.window.reference],
     ];
   });
 
@@ -304,7 +304,7 @@ export function deskCases(h) {
     return [
       [`the line and the button: ${JSON.stringify(line)}`, line.buttons === 1 && line.text.endsWith("Switch to the recording") && line.example === "" && failed.trouble !== "" && failed.message !== "" && !failed.message.includes("Switch")],
       [`the page does not go over by itself (${still.live}, step ${still.step})`, still.live && still.step === 1],
-      [`pressed: the recording from its beginning: ${JSON.stringify([recording.live, recording.step, recording.limit, recording.offers.length, recording.message])}`, !recording.live && recording.step === 1 && recording.limit === usd && !recording.offers.length && recording.message === "" && cleared === 0],
+      [`pressed: the recording from its beginning: ${JSON.stringify([recording.live, recording.step, recording.limit, recording.offers.length, recording.message])}`, !recording.live && recording.step === 1 && recording.limit === EXAMPLE.ownerLimitUsd && !recording.offers.length && recording.message === "" && cleared === 0],
       [`on a repair of the visitor's own the line alone: ${JSON.stringify(mine)}`, mine.buttons === 0 && mine.text !== ""],
     ];
   }, { site: "trial" });
@@ -349,7 +349,7 @@ export function deskCases(h) {
       const plays = await state(mine.page);
       checks.push([`${width}: the reason at once, whole in sight, where the run would begin: ${JSON.stringify(first)}`, first.said === SAYS && first.inSight && first.moves === "none" && first.run === "live" && first.wide <= 0],
         ["one button, and nothing else on the board says it again, then or later", [first, later].every((s) => s.buttons.join() === "Switch to the recording" && s.message === "" && s.said === SAYS)],
-        [`it brings the recording, from its beginning (step ${recording.step}, limit $${recording.limit})`, !recording.live && recording.step === 1 && recording.limit === usd && !recording.offers.length],
+        [`it brings the recording, from its beginning (step ${recording.step}, limit $${recording.limit})`, !recording.live && recording.step === 1 && recording.limit === EXAMPLE.ownerLimitUsd && !recording.offers.length],
         [`a repair of one's own: ${JSON.stringify(own)}`, own.said === SAYS && own.buttons.includes("See an example run") && !own.buttons.includes("Ask three contractors") && own.way === 0 && own.wide <= 0 && !plays.live && plays.step === 1]);
     }
     // Such a browser knows no container queries either: the picture on the first screen then goes by the window's width (show.css).

@@ -316,7 +316,7 @@ export function foldedCases(h) {
     const left = await page.evaluate(() => document.querySelector("#board").hidden);
     return [
       [`folded, the row of the contractor that declined, too (${opened(two)}): ${told(two)}; ${two.order}`, two.folded && two.order === ORDER.replace(",about", "") && opened(two) === ""],
-      [`words: ${one.words}, ${two.words}`, one.words <= 184 && two.words <= 200],
+      [`words: ${one.words}, ${two.words}, eleven of them the way to ask a site that is not on the board`, one.words <= 184 && two.words <= 206],
       [`another limit, $50: ${low.result.slice(0, 50)}, ${low.gap} px under the owner's row; and back`, low.folded && /^No (?:visit fits your limit of|offer fits) \$50\. /.test(low.result) && low.gap <= 40 && back.result === two.result],
       [`booked: the window of the recorded run has gone under “About this booking” (${recordedWindow}), and no row opens (${opened(booked)})`, Boolean(booked.booked) && opened(booked) === "" && recordedWindow === "folded"],
       ["the way out leaves no board", left],

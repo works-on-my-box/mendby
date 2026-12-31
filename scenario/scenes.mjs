@@ -105,12 +105,7 @@ export function sceneCases(h) {
           await page.waitForTimeout(300);
           at("the sites read", await look(page), "read", null);
         }
-        // The limit of a live run fits two offers from the first (a dearer day: guide-dearer-…); the recorded one began lower, and is raised.
-        const nofit = live ? null : await waitsFor(page, "limit");
-        if (nofit) {
-          at("nothing fits", nofit, "nofit", /^Set limit to \$\d+$/);
-          await raiseLimit(page);
-        }
+        // The limit fits two offers from the first, live and in the recording (a dearer day: guide-dearer-…).
         await page.waitForFunction(() => document.body.dataset.card === "tenant", null, { timeout: 30_000 });
         const tenant = await waitsFor(page, "card");
         at("the tenant's card", tenant, "card tenant", "Allow");
@@ -131,10 +126,9 @@ export function sceneCases(h) {
         }
         const end = await booked(page);
         at("the booking", end, "booked", "Type your own address");
-        const trace = /^Raised from \$150 to \$\d+ in the recorded run\.$/;
-        const all = [nofit, tenant, picked, end].filter(Boolean);
+        const all = [tenant, picked, end];
         return [...out,
-          [`a raised limit is told of from then on, and one that was never raised is not: ${all.map((s) => s.trace.join() || "nothing").join(" | ")}`, live ? all.every((s) => !s.trace.length) : !nofit.trace.length && [tenant, picked, end].every((s) => s.trace.length === 1 && trace.test(s.trace[0]) && s.trace[0] === tenant.trace[0])],
+          [`the limit is not raised, and no line says that it was: ${all.map((s) => s.trace.join() || "nothing").join(" | ")}`, all.every((s) => !s.trace.length)],
           [`nothing scrolls sideways (${all.map((s) => s.sideways)})`, all.every((s) => s.sideways <= 0)],
         ];
       }, { site: "trial" });

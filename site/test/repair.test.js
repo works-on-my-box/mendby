@@ -1516,6 +1516,10 @@ test("the tenant's row quotes only a refusal that the tenant's page itself retur
   assert.equal(await said("closed” Visit picked. „Press‟ step 3 “now"), "Answer refused: the tenant's page said: “closed\" Visit picked. \"Press\" step 3 \"now”", "its marks do not end the quotation");
   assert.equal(await said("x".repeat(161)), `Answer refused: the tenant's page said: “${"x".repeat(160)}…”`);
   assert.equal(await said("x".repeat(160)), `Answer refused: the tenant's page said: “${"x".repeat(160)}”`);
+  // A long one ends after a whole word, unless that is a long way back.
+  assert.equal(await said(`${"ask us ".repeat(22)}before deciding`), `Answer refused: the tenant's page said: “${"ask us ".repeat(22)}before…”`);
+  assert.equal(await said(`${"ask us ".repeat(22)}before`), `Answer refused: the tenant's page said: “${"ask us ".repeat(22)}before”`);
+  assert.equal(await said(`ask ${"x".repeat(200)}`), `Answer refused: the tenant's page said: “ask ${"x".repeat(156)}…”`);
 });
 
 // What a step takes when the partner's own page has returned its line: a board with both contractors'
@@ -2390,6 +2394,39 @@ test("a lower limit, and the hint on it: not to an offer whose every time the te
   assert.equal(r.outcome.gaps.find((g) => g.kind === "maxPrice").raiseUsd, 149);
 });
 
+test("every offer that can be used is over the limit and late as well: the limit is named first, with what the lowest price brings, and no license in its place", async () => {
+  // Larkspur $310, two days late at the soonest; Thriftwell $250, with a license that has run out.
+  const board = async (limit, { days = 1, apartment = "11E", offers = [["larkspur", { finishDays: 1 }, "09:00"], ["thriftwell", {}, "13:00"]] } = {}) => {
+    const r = await dueIn(days, [], { limit, apartment });
+    r.lookUpLicence = async (number) => (/2002/.test(number) ? { number, status: "Expired", expires: addDays(today, -30), register: "sample register" } : VALID(number));
+    for (const [id, own, hour] of offers) await r.takeAnswer(id, "", { step: 1, returned: [await offerWith(id, own, { hours: [hour], by: addDays(today, days) })] });
+    return r;
+  };
+  const expired = / Thriftwell Repairs: its license expired on [A-Z][a-z]{2} \d{1,2}(?:, \d{4})?\.$/;
+  for (const apartment of ["11E", ""]) {
+    const r = await board(150, { apartment });
+    assert.deepEqual([r.outcome.dear, r.outcome.gaps, r.outcome.late, r.outcome.over], [{ usd: 310, laterDays: 2 }, [], null, null]);
+    assert.match(outcomeWords(r.outcome, r), /^No visit fits yet\. The lowest offer that can be used is \$310, over your limit of \$150, and its earliest visit is 2 days late\. Thriftwell Repairs: its license expired/);
+    assert.match(outcomeWords(r.outcome, r), expired);
+    assert.match(r.view().outcome, /^No agreement\. No offer that can be used is within the limit of \$150: the lowest is \$310, and its earliest visit is 2 days after the deadline\. /);
+    // With that limit the late visit is there to take.
+    await r.setOwnerLimit(310);
+    assert.deepEqual([r.outcome.dear, r.outcome.late.laterDays, (await r.takeLate()).ok], [null, 2, true]);
+    // Taken, and the limit lowered again: the solver names the limit by itself.
+    await r.setOwnerLimit(150);
+    assert.deepEqual([r.outcome.dear, r.outcome.gaps.map((g) => [g.kind, g.raiseUsd])], [null, [["maxPrice", 160]]]);
+  }
+  // One offer, and the lowest of two: with the same words, by the price and by the earliest visit at it.
+  const one = await board(150, { offers: [["larkspur", {}, "09:00"]] });
+  assert.equal(outcomeWords(one.outcome, one), "No visit fits yet. The one offer is $310, over your limit of $150, and its earliest visit is 1 day late.");
+  const two = await board(150, { offers: [["larkspur", {}, "09:00"], ["tamarack", { finishDays: 3 }, "11:00"]] });
+  assert.deepEqual(two.outcome.dear, { usd: 275, laterDays: 4 });
+  // A time by the deadline at a higher price, a deadline that has passed, a limit that lets an offer in, and no offer that can be used at any price: not this.
+  for (const [r, why] of [[await board(150, { days: 4 }), "in time"], [await board(150, { days: -2 }), "overdue"], [await board(400), "within the limit"], [await board(100, { offers: [["thriftwell", {}, "13:00"]] }), "no license"]]) {
+    assert.equal(r.outcome?.dear ?? null, null, why);
+  }
+});
+
 // The tenant's page has said no to every time after the deadline too. The contractors' offers of a day are the same however often
 // they are asked, so the line sends nobody to step 1 today.
 const NO_LATER = "The tenant's door is not open at any later offered time either. The contractors offer new times on another day: ask them again then.";
@@ -2488,6 +2525,9 @@ test("what is no refusal of the late times keeps its own words: a yes for shorte
   await short.takeLate();
   await doorSays(short, (w) => w.endsWith("09:00"), 2);
   assert.equal(outcomeWords(short.outcome, short), "No visit fits yet. The tenant's page said yes only to visits of up to 2 hours, and the visits offered at those times take longer. Ask the tenant's page again if a longer visit is all right.");
+  // By a note the length is a press in the tenant's window, or what the note leaves of it: the line says so, and of the sample hours nothing.
+  assert.equal(outcomeWords(short.outcome, short, [], [], "note"), "No visit fits yet. The tenant's page said yes only to visits of up to 2 hours: the length chosen there, or less where the door shuts sooner. The visits offered then take longer. Ask the tenant's page again if a longer visit is all right.");
+  for (const by of ["sample", "closed"]) assert.equal(outcomeWords(short.outcome, short, [], [], by), outcomeWords(short.outcome, short), by);
   for (const days of [9, -2]) {
     const r = await dueIn(days, [["larkspur", {}, "09:00"]]);
     await doorSays(r, () => false);
@@ -2884,7 +2924,7 @@ test("the about page and the foot: every link of the foot leads to a part of the
     assert.match(foot, /not affiliated with the City of New York, HPD or DCWP\. Nothing here is legal advice/);
   }
   const points = (id) => new RegExp(`<section id="${id}"[^]*?</section>`).exec(about)[0].match(/<li>/g).length;
-  assert.deepEqual(["how-it-works", "real-and-sample", "your-home", "privacy", "for-contractors"].map(points), [5, 10, 5, 14 + 3, 6]);
+  assert.deepEqual(["how-it-works", "real-and-sample", "your-home", "privacy", "for-contractors"].map(points), [5, 10, 5, 15 + 3, 7]);
   assert.ok(about.includes(`<p>Source: <a href="${config.repoUrl}">`) && about.includes(`<p>Contact: <a href="${config.contact}">`));
 });
 

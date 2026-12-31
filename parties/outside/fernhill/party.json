@@ -1,0 +1,24 @@
+{
+  "id": "fernhill",
+  "role": "contractor",
+  "name": "Sample Fernhill Repairs",
+  "sample": true,
+  "network": "fernhill_repairs",
+  "colour": "#1f4f63",
+  "offerPrefix": "FH",
+  "licence": { "label": "Home improvement contractor license", "number": "SAMPLE-HIC-4004" },
+  "trades": ["painting", "doors", "odd_jobs"],
+  "tradeNames": {
+    "painting": "Walls and painting",
+    "doors": "Doors",
+    "odd_jobs": "Odd jobs"
+  },
+  "tradeNotes": {
+    "painting": "repairing and painting walls and ceilings",
+    "doors": "doors with their frames, hinges and locks",
+    "odd_jobs": "detectors for smoke and carbon monoxide, window guards, cabinets and shelves; no floors"
+  },
+  "decline": "not_offered",
+  "boroughs": ["BROOKLYN", "QUEENS", "MANHATTAN", "BRONX", "STATEN ISLAND"],
+  "visitHours": 2
+}

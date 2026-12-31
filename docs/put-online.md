@@ -49,3 +49,14 @@ Six projects on Cloudflare Pages, on the free plan. The commands use [wrangler](
    ```
 
    `--site-model` is the trial model for visitors with no provider of their own. `SITE_MODEL_KEY` is an OpenRouter API key that pays for it: give that API key a daily limit of its own, which caps the spend. Leave out both, and the site runs on the visitor's own provider only. A limit for each visitor, and a count of visits, need a small database: see "The trial model" in [site/README.md](../site/README.md).
+
+5. **A site that is on no list**, for the page [Ask any contractor's site](https://mendby.pages.dev/any-site), and a second key for it. `parties/outside/build.mjs` makes the site from the contractor template, with a signing key of its own; keep that `key.json` (`<folder>/clone/parties/sites/fernhill/private/`) outside the repository and give its folder as `--key` in later builds:
+
+   ```shell
+   npx wrangler pages project create sample-fernhill --production-branch main --compatibility-date 2026-10-01
+   node parties/outside/build.mjs dist/outside --callers https://mendby.pages.dev --tenant https://sample-tenant-door.pages.dev
+   (cd dist/outside/fernhill && npx wrangler pages deploy public --project-name sample-fernhill --branch main)
+   npx wrangler pages secret put OUTSIDE_MODEL_KEY --project-name mendby
+   ```
+
+   `OUTSIDE_MODEL_KEY` is a second OpenRouter API key with a small daily limit of its own: it pays for the assistants of outside sites when a visitor has no provider, and never for the site's own. A secret works from the next deploy of the main site on. Without it that page asks visitors for their own provider. With another address of the sample, build the main site with `--outside-sample https://<address>`.

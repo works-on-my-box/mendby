@@ -92,7 +92,7 @@
     </ol>
     <p class="today"><b>Works today for every address here:</b> the city's order, its date, a message to your landlord, a job sheet for your own contractor. %RUNS_ON%</p>
     <p class="stake"><b>No contractor pays %NAME%.</b> It earns nothing from which offer you take. Of the visits that fit, code picks the one that is done first.</p>
-    <p class="ways"><a href="price-list.html">A contractor? Try your own price list</a> · For developers: <a href="%REPO%/blob/main/parties/README.md#connect-a-contractor">the template</a>, <a href="verify/">the receipt check</a>, <a href="%REPO%/tree/main/data/readings">the 300 orders</a></p>
+    <p class="ways"><a href="price-list.html">A contractor? Try your own price list</a> · <a href="any-site.html">Ask any contractor's site</a> · For developers: <a href="%REPO%/blob/main/parties/README.md#connect-a-contractor">the template</a>, <a href="verify/">the receipt check</a>, <a href="%REPO%/tree/main/data/readings">the 300 orders</a></p>
   </section>
 
   <!-- With a repair planned the board stands here, under the violation it is for (Board.place). -->
@@ -134,6 +134,7 @@
     <div class="row" data-row="contractors"><h3>Contractors</h3><p id="city-order" hidden></p><div id="contractor-cards"></div>
       <!-- How far the readings can be trusted, by the count of 300 orders: a line in sight once a visit is picked, the rest folded. -->
       <p id="how-sure" hidden>How sure? <a href="about.html#how-well">%READ_RIGHT% of %READ_OF%</a> test orders read right.</p>
+      <p id="ask-any" hidden><a target="_blank" rel="noopener">Not on this list? Ask any contractor's site for a price<span class="new-tab" aria-hidden="true">↗</span><span class="vh"> (opens in a new tab)</span></a></p>
       <details id="how-read" hidden><summary></summary><p id="how-sure-why">On the trial model the three sample sites read %READ_RIGHT% of %READ_OF% test orders right, on all three price lists. This reading may be wrong all the same: code checks prices, times and licenses, not the reading. Compare it with the order.</p><p id="one-order"></p><ul id="read-sites"></ul><p id="read-count"></p><details id="systems" hidden></details><p id="own-list" hidden><a target="_blank" rel="noopener" aria-label="Read this order into a price list of your own (opens in a new tab)">Read this order into a price list of your own<span class="new-tab" aria-hidden="true">↗</span></a></p></details></div>
     <div class="row" data-row="tenant"><h3>Tenant's door</h3><div id="tenant-card"></div></div>
     <!-- With a visit picked or booked, folded: what a scene does not say itself. -->
@@ -182,7 +183,7 @@
         <div data-ns-slot="settings"></div>
       </details>
       <details id="chat-panel" class="drawer">
-        <summary>Chat with the assistant</summary>
+        <summary>Ask the assistant a question</summary>
         <div data-ns-slot="header"></div>
         <div data-ns-slot="chat"></div>
         <div data-ns-slot="agents"></div>

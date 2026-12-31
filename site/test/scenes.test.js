@@ -69,7 +69,7 @@ describe("the words of every scene", () => {
   // js/guide.js presses step 2 within a fifth of a second: the scene of an offer that fits would be gone before it is read, and on a phone all under it moves twice.
   test("while the page leads, an offer that fits goes straight on to the tenant's door, in the words that stand there once step 2 is pressed", () => {
     const pressed = words.sceneOf(state({ ...fits, led: true, ...asking(2, ["tenant-door"]) }));
-    for (const more of [{}, { live: false, ready: false }, { running: true }]) assert.deepEqual(words.sceneOf(state({ ...fits, led: true, ...more })), { ...pressed, timed: false }, JSON.stringify(more));
+    for (const more of [{}, { live: false, ready: false }, { running: true }]) assert.deepEqual(words.sceneOf(state({ ...fits, led: true, ...more })), pressed, JSON.stringify(more));
     assert.deepEqual([pressed.scene, pressed.title, pressed.line, pressed.act], ["door", "Preparing one request…", "To the tenant's page. It has got nothing yet.", undefined]);
     // Nothing is pressed yet, or at all: the visitor sees where it stands.
     for (const more of [{ led: false }, { led: true, ready: false }, { led: true, trouble: "busy" }, { led: true, model: { state: "needed" } }]) assert.equal(words.sceneOf(state({ ...fits, ...more })).scene, "fits", JSON.stringify(more));
@@ -126,6 +126,10 @@ describe("the words of every scene", () => {
 
   test("by what the board has, in every number and in every kind of visit", () => {
     assert.equal(said(state({ ...nofit, offers: [over[1]] }))[2], "The one offer is $185. It is open to you; your limit is closed to its site.");
+    // No visit by the deadline at any price either: the limit stays in the title, and the line says what the lowest offer brings.
+    const dear = { ...nofit, dear: { usd: 185, laterDays: 1 } };
+    assert.deepEqual(said(state(dear)), ["nofit", "No visit fits your limit of $150.", "The lowest offer that can be used is $185, and its earliest visit is 1 day late."]);
+    assert.equal(said(state({ ...dear, offers: [over[1]], dear: { usd: 185, laterDays: 3 } }))[2], "The one offer is $185, and its earliest visit is 3 days late.");
     assert.equal(said(state({ ...fits, ...asking(2, ["tenant-door"], ["tenant-door"]), times: 1 }))[2], "It got one visit time. No address, no price.");
     assert.deepEqual([{ spareDays: 1 }, { spareDays: 0 }, { spareDays: 0, overdue: true }].map((more) => said(state({ ...visit, picked: { ...tamarack, ...more } }))[2]),
       ["Tamarack Repairs · 1 day before the deadline", "Tamarack Repairs · on the day of the deadline", "Tamarack Repairs · the earliest visit, after a deadline that has passed"]);

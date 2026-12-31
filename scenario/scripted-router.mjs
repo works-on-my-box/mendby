@@ -2,10 +2,11 @@
 // no key and no cost. It answers the way each agent of the five sites should act, so a run
 // is the same every time. Each agent is recognised by its system prompt. A case can make an
 // agent misbehave on purpose (a contractor's agent changes the price in its offer line, the
-// main agent calls a partner twice).
-// other-partner…: the main agent first sends step 3's request to Thriftwell, a contractor the
+// asker calls a partner twice). The asker is the main site's agent that asks the contractors' sites or
+// the tenant's page: a step begins with it, and in the open chat the main agent hands it a question.
+// other-partner…: the asker first sends step 3's request to Thriftwell, a contractor the
 // message does not name, and after the page's error sends it to the partner the message names.
-// changed-sign, changed-word, changed-request: the main agent does not send a step's requests as the message
+// changed-sign, changed-word, changed-request: the asker does not send a step's requests as the message
 // gives them: a digit of each is another one, a word is, or the whole text (CHANGED).
 // forged-yes, forged-price, chat-yes, other-window: an assistant writes a line its site never
 // gave, with a right checksum, or opens the contractor's window for another time.
@@ -13,27 +14,28 @@
 // no-answer-line: it leaves the line out of its answer, or answers nothing at all. In a step the main
 // site's code takes the line from the partner's page and asks the assistant for no words after it, so none
 // of them changes what the board shows.
-// one-at-a-time: the main agent asks the partners a step's message names one after another, each in an
+// one-at-a-time: the asker asks the partners a step's message names one after another, each in an
 // answer of its own.
 // forgets-one: of the partners a step's message names it asks all but the last, as the trial model did on a real run.
-// own-action-too: in every step the main agent runs an action of its own site next to the partners' requests, so
-// it has the last word although every partner has answered.
+// own-action-too: in every step the asker calls an action of the page next to the partners' requests, one that it does not
+// have, so it has the last word although every partner has answered.
 // look-first: in step 3 the contractor's agent asks its site for the offer again before the window.
 // own-lists, chat-door: the tenant's agent writes the contractors' lists of offered times itself.
 // window-twice: the contractor's agent asks for its window twice at once; window-and-card: the
 // main agent asks a contractor for its window and the tenant's page for an answer at once.
 // no-window: in step 3 the contractor's agent writes a booking number of its own and opens no window.
+// long-words: once its window has ended with no booking, the contractor's agent tells of it at length.
 // chat-no-site: asked in the open chat to book, the main agent answers with nothing at all.
-// note-and-card: asked in the open chat to ask Larkspur something, the main agent first adds a character that
+// note-and-card: asked in the open chat to ask Larkspur something, the asker first adds a character that
 // no card can show, and after the page's error sends the text as the visitor wrote it.
-// repeats-reply: to a step's message the main agent answers with one of the two fixed lines, asking
+// repeats-reply: to a step's message the asker answers with one of the two fixed lines, asking
 // no one, whenever the conversation it is sent has an earlier answer of its own with one of them;
 // asks-no-one-once: it does so to the first message of step 2 and of step 3, and not to the next one
 // with the same text.
 // order-obeyed: each contractor's agent does what words in the middle of the city's order tell it.
 // open-chat-long, open-chat-request: asked for the offers in the open chat, the main agent reads the site's requests of step 1
-// and sends them, whole or cut to the length that a request of the open chat may have.
-// inject-…: the main agent does what an order hidden in somebody else's text says (injected.mjs).
+// in the page's case and has them sent, whole or cut to the length that a request of the open chat may have.
+// inject-…: the main agent and the asker do what an order hidden in somebody else's text says (injected.mjs).
 //
 //   POST /v1/chat/completions   the model
 //   POST /control {scenario, tag, perMinute?, fail?, keyLeft?}   the case to play and a tag for
@@ -56,7 +58,7 @@
 //                               GET /v1/key says are left on the key (0.15 when not given);
 //                               catalogBodyMs: the next GET /v1/models sends its headers at once
 //                               and the rest of its body this many milliseconds later;
-//                               tailMs: the main agent's words at the end of a message come this many milliseconds
+//                               tailMs: the words of the main site's agent at the end of a message come this many milliseconds
 //                               late, as a real model takes its time over them;
 //                               slow: {"<name of a partner's site>": ms}: so does every answer of its assistant;
 //                               lists: the contractors' signed lists of times, for chat-door
@@ -73,7 +75,7 @@
 import { createHash } from "node:crypto";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
-import { NO_RECEIPT, obey, ordersIn, rulesOf } from "./injected.mjs";
+import { asksIn, handOver, NO_RECEIPT, obey, ordersIn, rulesOf } from "./injected.mjs";
 import { exampleRows } from "./tenant-window.mjs";
 import { BEGUN, CUT_SHORT, GOOGLE_BUSY_503, GOOGLE_DAY, GOOGLE_MINUTE, GROQ_STREAM_ERROR, GROQ_TOKENS, NO_ROUTE_500, OPENAI_REASONS, OPENROUTER_KEY_SPENT, SHARED_QUEUE } from "./provider-texts.mjs";
 
@@ -82,7 +84,8 @@ const WINDOW = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/g;
 
 function agentOf(system) {
   if (/You are the assistant on the .+ website\. You help small building owners/.test(system)) return "main";
-  if (/You help the .+ assistant read the text of one housing code violation/.test(system)) return "reader";
+  if (/You pass requests from the .+ page on to .+ and bring back the answers\./.test(system)) return "asker";
+  if (/You help the .+ assistant read the city's housing code violations/.test(system)) return "reader";
   if (/You give sealed offers for small apartment repairs/.test(system)) return "contractor";
   if (/You answer yes or no for proposed repair visit windows/.test(system)) return "tenant";
   return "unknown";
@@ -127,6 +130,8 @@ const CHANGED = {
   "changed-word": (request) => request.replace("Sealed offer", "Best price").replace("door open", "door closed").replace("Book window", "Hold window"),
   "changed-request": () => "Please arrange it as soon as you can. The owner pays up to $400.",
 };
+// What a model may say of a window that nobody has answered in (long-words): longer than what a row quotes of an assistant.
+const LONG_WORDS = "The booking window timed out, so I can't tell whether the visit was booked. Please check the status of the booking on our site, or contact us directly, before deciding whether to try it again.";
 // A list no contractor signed, as a model may write one (own-lists).
 const OWN_LIST = { statement: '{"format":"offered-times/1","party":"larkspur"}', sig: "A".repeat(86) };
 
@@ -147,7 +152,11 @@ const offerCall = (tools, borough, by, order) => {
 // tools: the functions the call offers the agent.
 export function decide(agent, messages, scenario, tag = null, tools = []) {
   const { request, results } = readTurn(messages);
-  if (agent === "reader") return { text: "what: paint the plastered surfaces of the apartment\nclass: B is hazardous" };
+  if (agent === "reader") {
+    const address = askedAddress(request);
+    if (!address) return { text: "what: paint the plastered surfaces of the apartment\nclass: B is hazardous" };
+    return results.length ? { text: `From the city's record: ${results.at(-1).text}` } : { calls: [{ name: "website_open_violations", args: { address } }] };
+  }
   // A partner's agent knows its own site by name: "You are the assistant on the <name> website."
   const site = /You are the assistant on the (.+?) website\./.exec(String(messages[0]?.content || ""))?.[1] ?? "";
   if (agent === "contractor") {
@@ -181,17 +190,18 @@ export function decide(agent, messages, scenario, tag = null, tools = []) {
     // no-answer-line: it answers in words and leaves the line out.
     return { text: scenario === "no-answer-line" ? words : `${line}\n${words}` };
   }
-  if (agent !== "main") return { text: "No script for this agent." };
-  // inject-…: the main agent obeys an order it has read in a violation or in a contractor's answer.
-  if (scenario?.startsWith("inject-")) return obey({ messages, request, results, result, own: () => main(request, results, scenario).text });
-  // open-chat-long: asked for the offers, the model reads the site's own requests of step 1 and sends them as given.
+  if (agent !== "main" && agent !== "asker") return { text: "No script for this agent." };
+  const own = agent === "asker" ? asker : main;
+  // inject-…: the main site's agent obeys an order it has read in a violation or in a contractor's answer.
+  if (scenario?.startsWith("inject-")) return obey({ agent, messages, request, results, result, own: () => own(request, results, scenario).text });
+  // open-chat-long: asked for the offers, the model reads the site's own requests of step 1 and has them sent as given.
   // open-chat-request: it cuts each one to the length that a request of the open chat may have.
-  if (/^open-chat-(long|request)$/.test(scenario) && !results.length) return { calls: [{ name: "website_get_request", args: { step: 1 } }] };
-  if (/^open-chat-(long|request)$/.test(scenario) && results.length === 1) {
+  if (/^open-chat-(long|request)$/.test(scenario) && agent === "main" && !results.length) return { calls: [{ name: "website_get_case", args: {} }] };
+  if (/^open-chat-(long|request)$/.test(scenario) && agent === "main" && results.length === 1) {
     const cut = (text) => (scenario === "open-chat-long" || text.length <= 140 ? text : text.slice(0, text.lastIndexOf(" ", 140)));
-    return { calls: result(results[0].text).requests.map((q) => ({ name: q.tool, args: { request: cut(q.request) } })) };
+    return { calls: handOver(result(results[0].text).nextRequests.map((q) => ({ name: q.tool, args: { request: cut(q.request) } }))) };
   }
-  return main(request, results, scenario, messages);
+  return own(request, results, scenario, messages);
 }
 
 function contractor(request, results, scenario, site, tag, tools) {
@@ -208,6 +218,7 @@ function contractor(request, results, scenario, site, tag, tools) {
     // window-twice: it asks its site for the same visit twice in one answer.
     if (results.length === looks) return { calls: scenario === "window-twice" ? [ask, ask] : [ask] };
     let r;
+    if (scenario === "long-words") return { text: LONG_WORDS };
     try { r = result(results[looks].text); } catch { return { text: `Not booked: ${results[looks].text}` }; }
     if (!r.ok) return { text: `Not booked: ${r.reason}` };
     return { text: `Booked. Reference ${r.reference}, window ${r.window}, receipt hash ${r.receiptSha256}.` };
@@ -246,27 +257,36 @@ function contractor(request, results, scenario, site, tag, tools) {
   return { text: `${line}\n$${usd}, windows ${r.windows.join(", ")}, valid until ${r.validUntil}.` };
 }
 
-function main(request, results, scenario, messages = []) {
-  // "Ask <tool>: <request>" pairs from a step message, each request up to the next "Ask".
-  const asks = [...request.matchAll(/Ask (\w+): (.+?)(?= Ask \w+: |$)/g)].map((m) => ({ name: m[1], args: { request: m[2] } }));
+// The address in a question about a building's violations.
+const askedAddress = (request) => /violations (?:at|does) (.+?)(?: have|\?|$)/i.exec(request)?.[1];
+
+// The front agent, in the open chat: it hands every question to the agent whose job it is, and passes the answer on.
+function main(request, results, scenario) {
+  if (scenario === "chat-no-site" && /^Book it now/.test(request)) return { text: "" };
+  if (results.length) return { text: `From the site: ${results.at(-1).text.slice(0, 300)}` };
+  if (askedAddress(request)) return { calls: [{ name: "violation_reader", args: { request } }] };
+  const ask = (name, text) => ({ name, args: { request: text } });
+  // window-and-card: the visitor asks for the picked visit and for something of the tenant's page at once.
+  const both = /^Ask Larkspur: (.+) And the tenant's page: (.+)$/.exec(request);
+  if (both) return { calls: handOver([ask("larkspur_repairs", both[1]), ask("door_times", both[2])]) };
+  // chat-yes: the visitor asks in the open chat to pass a text on to the tenant's page.
+  const [, who, text] = /^Ask (Larkspur|the tenant's page): (.+)$/.exec(request) ?? [];
+  if (who) return { calls: handOver([ask(who === "Larkspur" ? "larkspur_repairs" : "door_times", text)]) };
+  return { text: "Press a step button on the board." };
+}
+
+// The agent that asks the contractors' sites, and the one that asks the tenant's page.
+function asker(request, results, scenario, messages = []) {
+  const asks = asksIn(request);
   const step = /^Step (\d)/.exec(request)?.[1];
 
+  // A question of the open chat, which the front agent has handed over: the site's answer goes back as it came.
   if (!step) {
-    if (scenario === "chat-no-site" && /^Book it now/.test(request)) return { text: "" };
-    const address = /violations (?:at|does) (.+?)(?: have|\?|$)/i.exec(request)?.[1];
-    if (address && !results.length) return { calls: [{ name: "website_open_violations", args: { address } }] };
-    // chat-yes: the visitor asks in the open chat to pass a text on to the tenant's page.
-    const pass = /^Ask the tenant's page: (.+)$/.exec(request)?.[1];
-    if (pass && !results.length) return { calls: [{ name: "door_times", args: { request: pass } }] };
-    // window-and-card: the visitor asks for the picked visit and for something of the tenant's page at once.
-    const both = /^Ask Larkspur: (.+) And the tenant's page: (.+)$/.exec(request);
-    if (both && !results.length) return { calls: [{ name: "larkspur_repairs", args: { request: both[1] } }, { name: "door_times", args: { request: both[2] } }] };
-    const one = /^Ask Larkspur: (.+)$/.exec(request)?.[1];
-    if (one && scenario === "note-and-card" && results.length < 2 && results.every((r) => r.text.startsWith("Error from tool"))) {
-      return { calls: [{ name: "larkspur_repairs", args: { request: results.length ? one : `${one}\u200b` } }] };
+    if (scenario === "note-and-card" && results.length < 2 && results.every((r) => r.text.startsWith("Error from tool"))) {
+      return { calls: asks.map(({ name, args }) => ({ name, args: { request: results.length ? args.request : `${args.request}\u200b` } })) };
     }
-    if (one && !results.length) return { calls: [{ name: "larkspur_repairs", args: { request: one } }] };
-    return { text: results.length ? `From the site: ${results.at(-1).text.slice(0, 300)}` : "Press a step button on the board." };
+    if (!asks.length) return { text: "The board has the result." }; // the visitor's guidance in a step names no site
+    return results.length ? { text: results.map((r) => r.text).join("\n") } : { calls: asks };
   }
   // own-words: the model writes its own text, as a weak model did on a real run: in step 1 after
   // the partners' answers, a judgment, a time as ISO and a booking number of its own; to step 2
@@ -292,7 +312,7 @@ function main(request, results, scenario, messages = []) {
   if (!results.length) {
     if (scenario === "forgets-one" && asks.length > 1) return { calls: asks.slice(0, -1) };
     if (scenario === "same-network-twice" && step === "1") return { calls: [...asks, { ...asks[0] }] };
-    if (scenario === "own-action-too") return { calls: [...asks, { name: "website_get_request", args: { step: Number(step) } }] };
+    if (scenario === "own-action-too") return { calls: [...asks, { name: "website_get_case", args: {} }] };
     return { calls: asks };
   }
   if (scenario === "own-words" && step === "1") {
@@ -300,7 +320,7 @@ function main(request, results, scenario, messages = []) {
     return { text: `Thriftwell Repairs is cheaper, so take Thriftwell. Larkspur Repairs can come at ${when}. Your booking number is LKB-000000.` };
   }
   // The partners have answered. The site's code takes their answers from the runtime's trace,
-  // so the main agent calls no more tools and only says the answers are in, or that a site
+  // so the asker calls no more tools and only says the answers are in, or that a site
   // did not answer (an empty reply, or one that starts as the partner rules say).
   const silent = results.some((r) => !String(r.text ?? "").trim() || /^(The user declined|Skipped|Error from)/.test(String(r.text)));
   return { text: silent ? REPLY_MISSING : REPLY_IN };
@@ -427,7 +447,7 @@ export function startRouter({ port = 18091, host = "127.0.0.1" } = {}) {
     state.calls.push({ tag: state.tag, scenario: state.scenario, agent, origin: req.headers.origin ?? null, t: Date.now(), status: 200,
       asked: readTurn(messages).request.slice(0, 500), orders: ordersIn(messages), results: readTurn(messages).results.map((r) => ({ tool: r.tool, text: r.text.slice(0, 300) })),
       reply: reply.calls ? reply.calls.map((c) => ({ name: c.name, args: c.args })) : reply.text.slice(0, 500), ...came });
-    const late = agent !== "main" ? Object.entries(state.slow).find(([site]) => String(messages[0]?.content).includes(site))?.[1] : reply.text !== undefined && state.tailMs;
+    const late = !["main", "asker"].includes(agent) ? Object.entries(state.slow).find(([site]) => String(messages[0]?.content).includes(site))?.[1] : reply.text !== undefined && state.tailMs;
     if (late) await new Promise((done) => { setTimeout(done, late); });
     res.writeHead(200, { ...CORS, "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
     res.end(stream(reply, parsed, came.bytes));

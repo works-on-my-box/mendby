@@ -11,7 +11,7 @@ export function liveCases(h) {
   const { EXAMPLE, BROWSER, copy } = h;
   const { made, step } = byHand(h);
   const recorded = EXAMPLE.building.violations.find((v) => v.id === EXAMPLE.violationId);
-  const usd = EXAMPLE.startLimitUsd;
+  const usd = 150; // below every price for that order
   const cases = {};
 
   // The board as Run it live leaves it.
