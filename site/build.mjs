@@ -46,7 +46,7 @@ import { filmOf, stageHtml } from "./lib/film.mjs";
 import { inShortHtml } from "./lib/in-short.mjs";
 import { MODEL_LABEL } from "./lib/site-model.js";
 import { network } from "./network.mjs";
-import { OUTSIDE_NETWORK, outsideNetwork } from "./outside-network.mjs";
+import { CHECKER, OUTSIDE_NETWORK, outsideNetwork } from "./outside-network.mjs";
 import { MAX_ROWS } from "./public/js/open-violations.js";
 import { partyOf } from "./public/js/price-list-party.js";
 
@@ -82,7 +82,7 @@ const COUNTED_PAGES = { "index.html": "js/visits.js", "verify/index.html": "../j
 // The contractor of a visitor's own price list (price-list.html), before there is a line on it.
 const VISITOR = partyOf([]).party;
 
-export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime = null, partnerOrigins = LOCAL_PARTNERS, siteModel = null, outsideSample = OUTSIDE_SAMPLE }) {
+export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime = null, partnerOrigins = LOCAL_PARTNERS, siteModel = null, outsideSample = OUTSIDE_SAMPLE, checker = CHECKER }) {
   const { name, repoUrl, contact, email } = checkConfig(JSON.parse(await readFile(path.join(ROOT, "site.config.json"), "utf8")));
   const modelUrl = siteModel ? siteModel.replace(/\/+$/, "") : null;
   if (modelUrl && !/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\/)[^"<>&\\`$\s]+$/.test(modelUrl)) {
@@ -132,6 +132,7 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
     "%SOURCE_LINK%": ` · <a href="${repoUrl}">Source</a>`,
     "%CONTACT_LINK%": ` · <a href="${contact}">Contact</a>`,
     "%MAX_WINDOWS%": String(MAX_WINDOWS),
+    "%CHECKER%": checker.name,
     "%REPO%": repoUrl,
     "%CONTACT%": contact,
     "%EMAIL%": email,
@@ -192,7 +193,8 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
     + `export const SITE_MODEL = ${JSON.stringify(modelUrl ? { label: MODEL_LABEL, status: `${modelUrl}/status` } : null)};\n`
     + "// For any-site.html: the trial model of other sites' assistants with one visitor's calls a day and a minute, and a site to try first.\n"
     + `export const OUTSIDE_MODEL = ${JSON.stringify(outsideUrl ? { status: `${outsideUrl}/status`, day: OUTSIDE_LIMITS.day, minute: OUTSIDE_LIMITS.minute } : null)};\n`
-    + `export const OUTSIDE_SAMPLE = ${JSON.stringify(outsideSample)};\n`);
+    + `export const OUTSIDE_SAMPLE = ${JSON.stringify(outsideSample)};\n`
+    + `export const CHECKER = ${JSON.stringify(checker)}; // whom that page asks about a site, before the site is asked\n`);
 
   const net = network({ name, networkName, partners });
   if (modelUrl) {
@@ -204,6 +206,8 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
   await put(`${networkName}.network.json`, json(net));
   await put(`${networkName}.hocon`, `# ${name} assistant. Written by site/build.mjs from site/network.mjs; JSON is valid HOCON.\n${json(net)}`);
   const front = net.tools[0].name;
+  const peers = [...new Set(partners.map((p) => new URL(p.url).origin))];
+  const checkerOrigin = new URL(checker.page).origin;
   const manifest = {
     brand: `${name} Assistant`,
     networks: [{ name: networkName, front_man: front, hocon: `./${networkName}.network.json`,
@@ -211,8 +215,8 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
     llm_router: modelUrl
       ? { base_url: modelUrl, mock: false, publisher_funded: true, byok_router: "https://api.otari.ai/api/v1" }
       : { base_url: "https://api.otari.ai/api/v1", mock: false, byok_router: "https://api.otari.ai/api/v1" },
-    allowed_peers: [...new Set(partners.map((p) => new URL(p.url).origin))],
-    peer_policy: { mode: "closed", deny_origins: [], note: "Calls the partner sites in allowed_peers after the visitor agrees, plus page-local actions; any other site is asked for a price on /any-site." },
+    allowed_peers: [...peers, checkerOrigin],
+    peer_policy: { mode: "closed", deny_origins: [], note: `Calls the partner sites in allowed_peers after the visitor agrees, plus page-local actions. On /any-site, and after the visitor agrees there too, ${checker.name} checks a site's agent files, and any other site is asked for a price.` },
     agent_mcp: { protocol: `${PROTOCOL}-agent-mcp/v1`, network: networkName, front_man: front, available: false,
       reason: "This is a static bundle; a public MCP facade requires an application host." },
     theme: { primary: "#0a3d2e" },
@@ -225,16 +229,16 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
   };
   await put("agent-manifest.json", json(manifest));
   // The page any-site.html as a caller of its own: any site but this one and the ones on the list, which the board asks.
-  const desk = outsideNetwork({ name });
+  const desk = outsideNetwork({ name, checker });
   await put(`outside/${OUTSIDE_NETWORK}.network.json`, json(desk));
   await put("outside/links.json", json({ version: 1, networks: { [OUTSIDE_NETWORK]: {} } }));
   await put("outside/agent-manifest.json", json({
     brand: `${name}, any contractor's site`,
     networks: [{ name: OUTSIDE_NETWORK, front_man: desk.tools[0].name, hocon: `./${OUTSIDE_NETWORK}.network.json`, description: desk.metadata.description, sample_queries: desk.metadata.sample_queries }],
     llm_router: { ...manifest.llm_router, ...(outsideUrl ? { base_url: outsideUrl } : {}) },
-    allowed_peers: [],
-    peer_policy: { mode: "open", deny_origins: [...(outsideUrl ? [new URL(outsideUrl).origin] : []), ...manifest.allowed_peers],
-      note: "Asks the one site whose address the visitor typed, after the visitor agrees: its read-only actions alone, and none of its own code or other servers." },
+    allowed_peers: [checkerOrigin],
+    peer_policy: { mode: "open", deny_origins: [...(outsideUrl ? [new URL(outsideUrl).origin] : []), ...peers],
+      note: `Asks the one site whose address the visitor typed, after the visitor agrees: its read-only actions alone, and none of its own code or other servers. ${checker.name} gets that address to check, and nothing else, after the visitor agrees to that.` },
   }));
   await put("links.json", json({ version: 1, networks: { [networkName]: {} } }));
   await put("agent-mcp.json", json(manifest.agent_mcp));

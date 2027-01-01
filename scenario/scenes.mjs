@@ -142,7 +142,7 @@ export function sceneCases(h) {
       const at = (what, s, scene, button) => out.push([`${what}: the scene is “${s.scene}”${s.card ? `, ${s.card}` : ""}`, `${s.scene} ${s.card}`.trim() === scene], ...warned(what, s, { button, own: true, live: true, narrow }));
       const start = await look(page);
       at("before the first step", start, "start", "Ask three contractors");
-      out.push([`what is to be done: ${start.title} ${start.line}`, start.title === "Three yeses needed." && start.line === "Type your limit, then ask the contractors."]);
+      out.push([`what is to be done: ${start.title} ${start.line}`, start.title === "Three sides have to agree." && start.line === "Type your limit, then ask the contractors."]);
       await page.fill("#owner-limit", "200");
       await page.dispatchEvent("#owner-limit", "change");
       await page.click('#now [data-step="1"]');

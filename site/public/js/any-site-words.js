@@ -10,7 +10,7 @@ const SAID_MAX = 400;
 const NAMES_MAX = 8;
 
 // Marks that turn a line around, control characters and line breaks are a space.
-const clean = (text, max) => {
+export const clean = (text, max) => {
   const line = String(text ?? "").replace(/[\p{C}\p{Z}]+/gu, " ").trim();
   return line.length > max ? `${line.slice(0, max).trimEnd()}…` : line;
 };
@@ -27,6 +27,23 @@ export const trialModel = (site) => `${site}'s trial model`;
 // ---- while it is asked ----
 export const reading = (host) => `Reading ${host}'s agent files…`;
 export const answering = (host) => `${host}'s assistant is answering…`;
+
+// ---- the check before it: another team's site reads the agent files of this one ----
+export const FRAME_S = 20; // for the checker's hidden frame to open: thirty files, which take a slow phone eight seconds
+export const CHECK_S = 30; // for all of its answer
+export const sendAddress = (checker) => `Send this address to ${checker}?`;
+export const getsAddress = (checker, host, site) => `${checker} is another team's site, not ${site}'s. It gets this address and nothing else, and then reads ${host}'s public agent files from your browser. No AI model is asked.`;
+export const checking = (checker, host) => `${checker} is reading ${host}'s agent files…`;
+export const CHECKED_BY = (checker, site) => `checked by ${checker}, not by ${site}`;
+export const verdictLine = (checker, title) => `${checker} says: ${title}`;
+export const NO_PROMISE = (checker, host) => `${checker} has read ${host}'s public agent files by its own rules. That is no promise that the site is safe, or that its price or license is right.`;
+export const FULL_REPORT = (checker) => `Full report at ${checker}`;
+export const notOpened = (checker, host) => `${checker} did not open within ${FRAME_S} seconds. The address was not sent, and ${host} is not checked.`;
+export const noVerdict = (checker, host) => `No verdict from ${checker} in ${CHECK_S} seconds: ${host} is not checked.`;
+export const unread = (checker, host) => `${checker} answered, but not with a verdict this page can read: ${host} is not checked.`;
+export const notChecked = (checker, host) => `${checker} did not check ${host}. Its words:`;
+export const noSite = (checker, host, origin) => `${checker} gives no verdict: at this address it cannot read ${host} as one site with an assistant. `
+  + (origin ? `Try the site's own address, ${origin}.` : "The site may publish none, or not let other sites read it.");
 
 // ---- its answer ----
 export const NOT_CHECKED = (site) => `not checked by ${site}`;

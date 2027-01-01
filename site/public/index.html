@@ -18,7 +18,7 @@
 <!-- The whole of it in one text, for a reader without the page's scripts; with them it is not shown (js/first.js, face.css). -->
 %IN_SHORT%
 <!-- The bar of the working screen (desk.css), in the place of the site's bar while a repair is planned: whether the answers come
-     now or out of the recording, and the three yeses. body[data-run] is "live" or "recording" while the example runs (js/guide.js).
+     now or out of the recording, and what the visit needs. body[data-run] is "live" or "recording" while the example runs (js/guide.js).
      .mode-more: read out, and seen where the bar has room for it. -->
 <header id="run-bar" class="run-bar" tabindex="-1">
   <div class="wrap run-bar-in">
@@ -26,8 +26,8 @@
     <p class="mode" data-mode="live"><b>Live</b> <span class="mode-words"><span data-for="trial">%MODEL_LABEL% <span class="mode-more">answers now, on each site. No API key needed.</span></span><span data-for="set">Your AI provider <span class="mode-more">answers now, on each site.</span></span></span></p>
     <p class="mode" data-mode="recording"><b>Recording</b> <span class="mode-words">of %RECORDED_ON%<span class="mode-more">. No model is asked, nothing is sent.</span></span></p>
     <p class="mode" data-mode="none"><span class="mode-words">No AI model connected yet.</span></p>
-    <!-- The three yeses of the visit that is being planned: li[data-on] once a yes is there (board.js). -->
-    <ul id="yeses" aria-label="The yeses this visit needs"><li data-yes="limit">Your limit</li><li data-yes="contractor">A licensed contractor</li><li data-yes="door">The tenant's door</li></ul>
+    <!-- What the visit that is being planned needs, a yes from each side: li[data-on] once it is there (board.js). -->
+    <ul id="yeses" aria-label="What this visit needs"><li data-yes="limit">Your limit</li><li data-yes="contractor">A licensed contractor</li><li data-yes="door">The tenant's door</li></ul>
     <span class="run-bar-end"><button type="button" id="run-live">Run it live</button><button type="button" id="run-settings">AI model settings</button><button type="button" id="leave-example">Leave the example</button></span>
   </div>
 </header>
@@ -39,13 +39,15 @@
   %TOPBAR%
   <div class="wrap hero-in">
     <section class="hero-text" aria-labelledby="intro-heading">
-      <h1 id="intro-heading">The city ordered the repair. Three yeses book the visit.</h1>
+      <h1 id="intro-heading">The city ordered a repair in your building. Book it.</h1>
       <p class="hero-sub when-open">The AI assistants of %WHO_PRICES% match it to their price lists, a sample tenant says when, you book. City orders are real.</p>
-      <!-- One button: a live run, or, with no model to run on, the recording, and then why (body[data-key], body[data-trial]). Pressed before
-           the page is ready, itself or the recording under it, it says so, and that the page has not loaded (html[data-waits], js/first.js). -->
+      <!-- One button: a live run, with whose part the visitor has in it, or, with no model to run on, the recording, and then why
+           (body[data-key], body[data-trial]). Pressed before the page is ready, itself or the recording under it, it says so, and that the page
+           has not loaded (html[data-waits], js/first.js). -->
       <div class="hero-cta when-open">
         <button type="button" id="run-order"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3.5v13l11-6.5z" fill="currentColor"/></svg><span class="cta-live">Run this order live</span><span class="cta-recorded">Watch the recorded run</span><span class="cta-waits">Starting…</span><span class="cta-lost">Load the page again</span></button>
         <p class="cta-note"><span class="cta-live">about two minutes · no API key, no account</span><span class="cta-recorded"><span class="cta-used-up">Today's share of the trial model is used up. </span><span class="cta-no-model">No AI model is connected. </span>Connect your own AI provider to run it live.</span><span class="cta-waits">Still loading. The run starts by itself.</span><span class="cta-lost">Part of the page did not load.</span></p>
+        <p class="cta-role cta-live">You play both: owner, then sample tenant.</p>
         <button type="button" id="watch-recording" class="cta-live">or watch the recording play by itself</button>
       </div>
       <div class="address">
@@ -84,7 +86,7 @@
     <p><b>The tenant's page, too.</b> 120 notes in six languages, written for this test: the door answers were right for 595 of 600 times. They are not from real tenants.</p>
   </section>
   <section class="yeses when-empty" aria-labelledby="yeses-heading">
-    <h2 id="yeses-heading">How a visit gets its three yeses</h2>
+    <h2 id="yeses-heading">Who has to agree before a visit is booked</h2>
     <ol>
       <li><b>The owner's limit</b><span>You type the most you would pay. No contractor and no tenant's page gets it.</span></li>
       <li><b>A licensed contractor</b><span>Each contractor's site answers with a sealed, signed offer. Code checks the price, the times and the license.</span></li>

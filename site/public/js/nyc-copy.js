@@ -101,10 +101,10 @@ export const countsWords = ({ total, planable, overdue, ownerReported }) => [
 ];
 
 // The examples of the day are three ways to a repair visit, one violation of each kind:
-//   cabinet  a kitchen cabinet in an apartment, with time before the deadline: three yeses, and an order that the
+//   cabinet  a kitchen cabinet in an apartment, with time before the deadline: a tenant to ask, and an order that the
 //            contractors' price lists name in different ways or not at all. Class B or C: the build of the copy lists
 //            those of class A, non-hazardous, after all the others, for a day when there is no other
-//   hall     a public hall, with no tenant's door to ask about: two yeses
+//   hall     a public hall, with no tenant's door to ask about
 //   overdue  an apartment, the deadline has passed: the earliest visit
 // and in place of the cabinet, on a day when the copy has none or was built before there was such a kind:
 //   door     plaster or paint in an apartment, class B or C, with time before the deadline

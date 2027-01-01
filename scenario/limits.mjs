@@ -53,9 +53,8 @@ export function limitCases(h) {
   };
   const cases = {};
 
-  // Allow all 3 answers for the three contractors, for step 1 and for this plan: step 2 has its card, and step 3 too when the assistant has
-  // changed the request that its button is the yes to. Nothing with the address goes to a site while that card stands or after a Decline on
-  // it, and the next plan asks again.
+  // Allow all 3 answers for the three contractors, for step 1 and for this plan: step 2 has its card, and step 3 too when it was not the visitor
+  // who pressed its button. Nothing with the address goes to a site while that card stands or after a Decline on it, and the next plan asks again.
   cases["allow-all-3"] = made(async (open) => {
     const { context, page } = await open(target);
     const sent = sentTo(context);
@@ -65,9 +64,7 @@ export function limitCases(h) {
     await press(page, 2, { onCard: note(2) });
     const before = sent.length;
     const windows = context.pages().length;
-    await h.router.control({ scenario: "changed-word", tag: null });
-    const declined = await press(page, 3, { answer: "decline", onCard: note(3) });
-    await h.router.control({ scenario: "allow-all-3", tag: null });
+    const declined = await press(page, 3, { how: "page", answer: "decline", onCard: note(3) });
     const opened = context.pages().length - windows;
     const street = target.building.label.split(",")[0];
     const told = sent.filter((q) => q.includes(street) || q.includes(target.violation.id));
@@ -93,10 +90,10 @@ export function limitCases(h) {
       [`one card for all three (${cards[1].map((c) => c.party)}): ${first.buttons.join(", ")}`, cards[1].length === 1 && first.buttons.join() === "Allow all 3,One by one,Decline" && contractors.every((id) => /\$\d+/.test(one.rows[id]))],
       [`what it says: ${first.gets.join(" | ")}`, first.gets.length === 2 && /^Gets: the city's order without your address or apartment, the borough \(.+\), the deadline \(.+\)\.$/.test(first.gets[0]) && first.gets[1] === "Not sent: your address, your limit, your name. City orders are public, so the building can be found by this one."],
       [`step 2 asks all the same: ${second?.gets.join(" | ")}`, cards[2].length === 1 && second.buttons.join() === "Allow,Decline" && /^Gets: \d+ visit times? and the contractors' signed lists of (them|it)\.$/.test(second.gets[0]) && second.gets[1] === "Not sent: the address, the apartment, the prices."],
-      [`and so does step 3 when its request was changed, with the address named: ${third?.gets.join(" | ")}`, cards[3].length === 1 && third.buttons.join() === "Allow,Decline"
+      [`and so does step 3 when the page has pressed it, with the address named: ${third?.gets.join(" | ")}`, cards[3].length === 1 && third.buttons.join() === "Allow,Decline"
         && third.gets.join("|") === `Gets: your address, apartment ${target.violation.apartment.trim()}, the city's number and text of the violation, the visit time, the tenant's signed answers.|Not sent: your limit, the other offers.|You confirm the visit in its own window.`],
       [`while that card stands and after Decline no site was asked for anything (${asks(third?.sent)}), no request has the address in it (${told.length}), no window is left (${opened})`, asks(third?.sent) === 0 && !told.length && !opened && !declined.booked],
-      [`pressed again, with the request as it stood under the button, it is booked with no card (${booked.booked})`, /^LKB-/.test(booked.booked)],
+      [`pressed by the visitor, it is booked with no card (${booked.booked})`, /^LKB-/.test(booked.booked)],
       [`the next repair has cards again (${cards[4].map((c) => `${c.party}: ${c.buttons.join(", ")}`).join("; ")}): One by one brings a card for each, and a no to the first is no answer for the others`, cards[4].map((c) => c.party).join() === contractors.join()
         && cards[4].every((c) => c.buttons.join() === "Allow,Decline")],
       [`whose no it was: ${statuses.join(", ")}; ${other.rows[contractors[1]]}`, statuses[0] === "You declined" && statuses[1] === "Picked"],

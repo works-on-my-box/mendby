@@ -202,9 +202,9 @@ const cases = {
       assert.equal(await page.locator(".assistant-start").textContent(), "Ask about an address, for example “Which violations are open at 12 Sample Ave, Brooklyn?”");
       await shot(page, `examples-${width}${copy && "-old-copy"}`);
       for (const [i, [building, violation, address, sub, due, door]] of [
-        ["900003", "3002", "12 Sample Ave, Brooklyn", "Three yeses needed: your limit, a licensed contractor, the tenant's door.", "correct by Jan 14, 2027 · 21 days left", "Waiting"],
-        ["900004", "4001", "40-12 Sample Rd, Queens", "Two yeses needed: your limit and a licensed contractor.", "correct by Jan 6, 2027 · 13 days left", "Not needed"],
-        ["900005", "5002", "7 E 109th St, Manhattan", "Three yeses needed: your limit, a licensed contractor, the tenant's door.", "overdue 12 days · was due Dec 12", "Waiting"]].entries()) {
+        ["900003", "3002", "12 Sample Ave, Brooklyn", "Needed for a visit: your limit, a licensed contractor, the tenant's door.", "correct by Jan 14, 2027 · 21 days left", "Waiting"],
+        ["900004", "4001", "40-12 Sample Rd, Queens", "Needed for a visit: your limit and a licensed contractor.", "correct by Jan 6, 2027 · 13 days left", "Not needed"],
+        ["900005", "5002", "7 E 109th St, Manhattan", "Needed for a visit: your limit, a licensed contractor, the tenant's door.", "overdue 12 days · was due Dec 12", "Waiting"]].entries()) {
         await pressExample(page, i);
         await page.waitForSelector(`[data-building="${building}"]`);
         assert.equal(await page.inputValue("#q"), address);

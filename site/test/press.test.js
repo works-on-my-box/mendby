@@ -88,7 +88,7 @@ test("a press outside the board, on a form field, with another button or another
 });
 
 // A press too many: Book this visit is a yes by itself (board.js), and it may come to where another button has just been pressed.
-test("Book this visit is not pressed by the press before it: not on its spot, nor by a key, for a second; a link to another site neither", () => {
+test("Book this visit is not pressed by the press before it: not on its spot, nor by a key, for a second; a link neither, of this site or to another", () => {
   // Clicks as the browser sends them, which no script can: a page of listeners that takes them as they are.
   const listeners = [];
   const press = Object.assign(Object.create(Press), { pointer: null, lifted: false, waiting: new Map() });
@@ -97,7 +97,7 @@ test("Book this visit is not pressed by the press before it: not on its spot, no
     const self = { getBoundingClientRect: () => ({ top: 70, bottom: 126 }), closest:(what) => (what === "button" || what.startsWith("#board, ") || (step === "3" && what.endsWith('#board [data-step="3"]')) ? self : null) };
     return self;
   };
-  const link = { closest: (what) => (what.startsWith("a[target=_blank]") ? link : null) };
+  const link = { closest: (what) => (what.startsWith("a[href]") ? link : null) };
   let at = 0;
   // Resolves to whether the click went on to the page. spot: of the pointer; null for a key.
   const click = (target, after, spot = [100, 100]) => {

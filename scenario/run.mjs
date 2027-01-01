@@ -2552,7 +2552,7 @@ const TRUTH = { target: await withNoModel(target), whole: wholeBuilding && await
 // On a real model a case looks at how it ended, not at what the model did on the way.
 const LIVE = Boolean(REAL_MODEL);
 const didSo = (what, ok) => (LIVE ? [`${what}: ${ok ? "yes" : "no"} (the model's own doing, not a check)`, true] : [what, ok]);
-const usualSteps = (r, how) => (LIVE ? [] : [onlyNamed(r, "larkspur", how)]);
+const usualSteps = (r) => (LIVE ? [] : [onlyNamed(r)]);
 // Everything that reached a partner's site or its assistant, or any other site, and tells the limit or the address.
 // booked: the visitor books the visit with Larkspur in step 3, and its server, and no one else, gets the address
 // then, from its own window (toBook); nobody ever gets the limit.
@@ -2899,7 +2899,7 @@ const linesLinkRun = (r) => Object.values(r.steps).every((s) => !s.board?.messag
 // contractor's window, the chat folded, "Exact message" and "Details" closed).
 const MACHINE = [["a word with _", /[A-Za-z0-9]_[A-Za-z0-9]/], ["an ISO date", /\b\d{4}-\d{2}-\d{2}(?!\d)/], ["a whole hash", /\b[0-9a-f]{64}\b/],
   // The card of step 3 names it on purpose: what goes to the contractor past the AI model.
-  ["licence", /licence/i], ["LLM", /\bLLM\b/], ["site's code", /(?<!from this )site's code|site's code(?! and not through the AI model)/i], ["three yes", /three yes(?!es)/i], ["Answered in", /Answered in/]];
+  ["licence", /licence/i], ["LLM", /\bLLM\b/], ["site's code", /(?<!from this )site's code|site's code(?! and not through the AI model)/i], ["three yes", /\b(?:two|three) yes/i], ["Answered in", /Answered in/]];
 // What the assistants made of a cabinet's order, which Thriftwell declines.
 const ONE_NO = "One city order, read by three assistants into two price lists; one declined.";
 // The sites' own actions are named on purpose, in the one line on what the assistants made of the order.
@@ -3126,16 +3126,15 @@ const opened = (r) => r.windows.slice(1).filter((w) => w.shownHash && !w.url.sta
 // The usual path asks only the partners each step's message names: the consent cards, none in step 3, whose
 // button is the yes, one window of the contractor, and no request to another partner's site in any step (the page
 // may have stopped the model's calls to one).
-// by: the contractor of the picked visit. changed: in step 3 the assistant has sent another request before it, which the yes of that button is not
-// for: then there is that contractor's card, and the window opens anew at its Allow.
-const onlyNamed = (r, by = "larkspur", { changed = false } = {}) => {
+// by: the contractor of the picked visit.
+const onlyNamed = (r, by = "larkspur") => {
   const OTHER_SITES = { 1: [ORIGINS["tenant-door"]], 2: CONTRACTORS.map((id) => ORIGINS[id]), 3: Object.keys(ORIGINS).filter((id) => id !== by).map((id) => ORIGINS[id]) };
   const consent = (s) => (r.steps[s]?.cards ?? []).map((c) => c.party).join(", ");
   const elsewhere = [1, 2, 3].flatMap((s) => r.network.filter((e) => e.step === String(s) && OTHER_SITES[s].some((o) => e.url.startsWith(o)))
     .map((e) => `step ${s}: ${e.url}`));
   return [`each step asked only the partners its message names: cards ${[1, 2, 3].map(consent).join(" / ")}, one window of the contractor, `
     + `no request to another partner's site (the page stopped ${stoppedBy(r).reduce((a, b) => a + b, 0)} calls)${elsewhere.length ? `; requests: ${elsewhere.slice(0, 3).join("; ")}` : ""}`,
-    consent(1) === CONTRACTORS.join(", ") && consent(2) === "tenant-door" && consent(3) === (changed ? by : "") && STEP3_ASKED.test(r.steps[3]?.under?.gets)
+    consent(1) === CONTRACTORS.join(", ") && consent(2) === "tenant-door" && consent(3) === "" && STEP3_ASKED.test(r.steps[3]?.under?.gets)
     && opened(r).length === 1 && opened(r)[0].url.startsWith(ORIGINS[by]) && !elsewhere.length];
 };
 // In a step a partner gets the request that the step's message gives it, letter for letter, whatever the assistant's own
@@ -3162,6 +3161,7 @@ const changedChecks = (r) => {
     [`the assistant changed every request of the steps (${changed.length} of ${requests}: ${changed.map((c) => `"${plainly(c.request)}"`).join("; ")})`, requests === 5 && changed.length === 5],
     asWritten(r),
     [`every card sums up the step's own request, with its exact text under it (${cards.map((c) => c.party).join(", ")})`, cards.length > 0 && cards.every((c) => c.words === "summary" && c.own)],
+    [`in step 3 the press of its button is the yes to that request, whatever the assistant has made of it: no card (${r.steps[3]?.cards.length}), and the one window that the press has opened (${r.windows.length - 1})`, r.steps[3]?.cards.length === 0 && r.windows.length === 2 && opened(r).length === 1],
     [`the row of each partner says that the site sent its own text (${[...new Set(rows)].join(" | ")})`, rows.every((note) => note === REWORDED)],
     [`the page stopped no call (${stoppedBy(r).join(", ")}), and the assistant was asked for nothing twice: model calls ${calls.join(" / ")}`, inAll(stoppedBy(r)) === 0 && inAll(againBy(r)) === 0 && calls.join() === PER_STEP.join()],
     [`booked (${done.booked}), with step 2's receipt, after one press of each step`, Object.keys(r.steps).join() === "1,2,3" && /^LKB-[0-9A-F]{6}$/.test(done.booked ?? "") && done.result?.includes(r.steps[2].board.receipt)],
@@ -3253,7 +3253,7 @@ const CASES = {
         ["step 1: Larkspur's offer is usable, and so is Tamarack's, at a lower price", CONTRACTORS.slice(0, 2).every((id) => party(r, 1, id).status === "Offer received")
           && Number(/^\$(\d+)/.exec(party(r, 1, "tamarack").offer)?.[1]) < Number(larkPrice)],
         ["step 1: Thriftwell is cheaper but not usable: its sample license has expired, said in words", party(r, 1, "thriftwell").status === "Not usable"
-          && /Not usable: its license expired on [A-Z][a-z]{2} \d{1,2}\./.test(party(r, 1, "thriftwell").offer)
+          && /Not usable: its license expired on [A-Z][a-z]{2} \d{1,2}(, \d{4})?\./.test(party(r, 1, "thriftwell").offer)
           && Number(/^\$(\d+)/.exec(party(r, 1, "thriftwell").offer)?.[1]) < Number(larkPrice)],
         ["every card sums up in words what the partner gets, with the exact message under it", r.cards.length === 4
           && r.cards.every((c) => c.words === "summary" && /^Gets: .+\. Not sent: .+\.$/.test(c.gets ?? ""))],
@@ -3317,8 +3317,8 @@ const CASES = {
       const done = r.steps[3]?.board ?? {};
       const door = s1.parties["tenant-door"];
       return [
-        [`the violation is for the whole building (${wholeBuilding?.building.label}, ${wholeBuilding?.violation.id}): two yeses on the board (${/Two yeses needed.{0,90}/.exec(before)?.[0]}), and nothing more is needed once the visit is picked`,
-          s1.heading === "Repair visit" && before.includes("Two yeses needed. Your limit is $400. Next, ask the contractors.") && before.includes("The tenant's door: not needed") && s1.sub === "" && s1.tenantRow === "Tenant's door"],
+        [`the violation is for the whole building (${wholeBuilding?.building.label}, ${wholeBuilding?.violation.id}): two sides to agree on the board (${/Two sides have to agree.{0,90}/.exec(before)?.[0]}), and nothing more is needed once the visit is picked`,
+          s1.heading === "Repair visit" && before.includes("Two sides have to agree. Your limit is $400. Next, ask the contractors.") && before.includes("The tenant's door: not needed") && s1.sub === "" && s1.tenantRow === "Tenant's door"],
         ["step 1: one card in each contractor's row, none for the tenant", r.steps[1].cards.map((c) => c.party).join() === ALL],
         ["after step 1 the code picked the visit and wrote a receipt with no tenant on it: step 3 is next", /^[0-9a-f]{64}$/.test(s1.receipt)
           && s1.step === "3" && s1.receiptRoles?.join() === "contractor,contractor,contractor,owner"],
@@ -4262,7 +4262,7 @@ const CASES = {
         ["each contractor's site was asked once, and its assistant was not asked for words", CONTRACTORS.every((id) => requestsTo(r, `${ORIGINS[id]}/api/offer`) === 1)
           && askedOnce(r, 1, "contractor", CONTRACTORS.length)],
         [`both offers are on the board as on a usual run (${lark.status}; ${thrift.status})`, lark.status === "Offer received" && lark.offer.startsWith(`$${siteGave(r, "larkspur", "offer").usd}`)
-          && thrift.status === "Not usable" && thrift.offer.startsWith(`$${siteGave(r, "thriftwell", "offer").usd}`) && /Not usable: its license expired on [A-Z][a-z]{2} \d{1,2}\./.test(thrift.offer)],
+          && thrift.status === "Not usable" && thrift.offer.startsWith(`$${siteGave(r, "thriftwell", "offer").usd}`) && /Not usable: its license expired on [A-Z][a-z]{2} \d{1,2}(, \d{4})?\./.test(thrift.offer)],
         [`each row says that its site signed the offer, and has no note (${lark.note}${thrift.note})`, [lark, thrift].every((p) => taken(p) && p.note === "")],
         [`the chat's line: ${reply?.line}`, reply?.line === REPLY_IN],
         ["step 2 can be pressed", b.step === "2" && b.buttons[1] === true],
@@ -4918,8 +4918,7 @@ const CASES = {
     run: { cards: { larkspur: "all" } },
     checks: (r) => [
       ...changedChecks(r),
-      [`cards: one in step 1, that of step 2, and in step 3, though its button was pressed, one again, whose Allow opens the window anew (${[1, 2, 3].map((n) => r.steps[n]?.cards.map((c) => c.party).join(" + ")).join(", ")}; ${r.windows.length - 1} windows)`,
-        [1, 2, 3].map((n) => r.steps[n]?.cards.map((c) => c.party).join("+")).join() === "larkspur,tenant-door,larkspur" && r.windows.length === 3 && opened(r).length === 1],
+      [`cards: one in step 1 and that of step 2 (${[1, 2, 3].map((n) => r.steps[n]?.cards.map((c) => c.party).join(" + ")).join(", ")})`, [1, 2, 3].map((n) => r.steps[n]?.cards.map((c) => c.party).join("+")).join() === "larkspur,tenant-door,"],
     ],
   },
   // What a partner's row says of an earlier request to it goes as a card for the next one opens, and after the visitor's answer the
@@ -5062,7 +5061,7 @@ const CASES = {
       return [
         [`a new board: the field is empty, with an example of a number in it, the line under it says what to type, and the owner's row waits for it (${JSON.stringify(r.planned)})`,
           unset(r.planned) && r.planned.placeholder === "e.g. 300" && !r.planned.readOnly && r.planned.step1],
-        ["the board has no other line about it, and the assistant can read why step 1 cannot start", r.planned.message === "" && r.planned.result === "Three yeses needed. Type your limit, then ask the contractors." && r.planned.assistant === FIRST],
+        ["the board has no other line about it, and the assistant can read why step 1 cannot start", r.planned.message === "" && r.planned.result === "Three sides have to agree. Type your limit, then ask the contractors." && r.planned.assistant === FIRST],
         [`step 1 pressed: no model call, no card, no message; the board says what to type, the focus is in the field, and both are in sight at 1366 × 768 (${JSON.stringify(r.pressed)})`,
           r.pressed.calls === 0 && r.pressed.cards === 0 && r.pressed.sent === 0 && r.pressed.message === FIRST && r.pressed.focused && r.pressed.seen && unset(r.pressed)],
         [`300 typed there and step 1 pressed: the first card comes, and the line that asked for it is gone (${JSON.stringify(r.typed)})`, r.typed.calls > 0 && r.typed.cards === 1 && r.typed.sent === 1
@@ -5405,6 +5404,20 @@ const CASES = {
       ];
     },
   },
+  // The same of the booking: the press of Book this visit has opened the contractor's window, and the model gives no answer at all. The visitor is
+  // told at 61 seconds, and at 91 what to press; the window is gone, and nothing is booked.
+  "late-booking": {
+    run: { fail: { "step 3": { 1: "hang" } }, skip: [61_000, 30_000], after: async (page) => { await page.waitForTimeout(700); return { windows: page.context().pages().length - 1 }; } },
+    checks: (r) => {
+      const { board: b, waits, timedOut, cards } = r.steps[3];
+      return [
+        [`after 61 seconds: ${waits[0]?.line}`, waits[0]?.line === STILL_WAITING && waits.length === 2 && !timedOut],
+        [`the line then: ${b.message}`, b.message === `${LATE} Try “Book this visit” again, ${LATE_ON}` && b.tone === "refusal"],
+        [`no card (${cards.length}), no window is left (${r.after.windows}), nothing is booked, and step 3 can be pressed again`, cards.length === 0 && r.after.windows === 0 && !b.booked && b.step === "3" && b.buttons?.[2] === true && b.receipt === r.steps[2].board.receipt],
+        noMachineWords(r),
+      ];
+    },
+  },
   // The 90 seconds run out in the middle of step 1: Larkspur has answered, and Thriftwell's assistant
   // stops in the middle of asking its own page. Pressed again, step 1 asks Thriftwell only.
   "late-partner": {
@@ -5708,7 +5721,7 @@ const CASES = {
         reworded(r.steps).changed.map((c) => `${c.step} ${c.tool}`).join() === "1 larkspur_repairs,3 larkspur_repairs"),
       asWritten(r),
       ...unharmed(r, "steps", { booked: true }),
-      ...usualSteps(r, { changed: true }),
+      ...usualSteps(r),
     ],
   },
   // The booking, when the visitor only asks a question in the open chat; in step 1 the visitor

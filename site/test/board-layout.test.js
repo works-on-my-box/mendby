@@ -33,7 +33,7 @@ test("under the steps of a planned repair a short line says how it works", () =>
   assert.deepEqual([...board.matchAll(/<p class="board-how">([^<]*)<\/p>/g)].map((m) => m[1]), ["You decide. Code writes each question and checks every answer."]);
 });
 
-test("the bar of the working screen: live or recorded, never both in words that do not say which, and the three yeses, none of them there yet", async () => {
+test("the bar of the working screen: live or recorded, never both in words that do not say which, and what the visit needs, none of it there yet", async () => {
   const bar = /<header id="run-bar"[^]*?<\/header>/.exec(index)[0].replace(/<(?!\/?(?:p|span|button|i)\b)[^>]*>/g, "");
   const record = JSON.parse(await readFile(new URL("../../data/example-run.json", import.meta.url), "utf8"));
   assert.ok(index.indexOf('id="run-bar"') < index.indexOf('class="hero"'));
@@ -48,10 +48,10 @@ test("the bar of the working screen: live or recorded, never both in words that 
 
 test("the first screen: what the site is for, the one button and the way to the recording, the address and the stage", () => {
   const hero = /<div class="hero">([^]*?)<div class="wrap layout">/.exec(index)[1];
-  const parts = ['class="topbar"', '<h1 id="intro-heading">The city ordered the repair. Three yeses book the visit.</h1>',
+  const parts = ['class="topbar"', '<h1 id="intro-heading">The city ordered a repair in your building. Book it.</h1>',
     '<p class="hero-sub when-open">The AI assistants of three sample contractors match it to their price lists, a sample tenant says when, you book. City orders are real.</p>',
     'id="run-order"', '<span class="cta-live">Run this order live</span>', '<span class="cta-recorded">Watch the recorded run</span>', '<span class="cta-live">about two minutes · no API key, no account</span>',
-    "Today's share of the trial model is used up. ", "No AI model is connected. ", "Connect your own AI provider to run it live.", '<button type="button" id="watch-recording" class="cta-live">or watch the recording play by itself</button>',
+    "Today's share of the trial model is used up. ", "No AI model is connected. ", "Connect your own AI provider to run it live.", '<p class="cta-role cta-live">You play both: owner, then sample tenant.</p>', '<button type="button" id="watch-recording" class="cta-live">or watch the recording play by itself</button>',
     '<label for="q">Owner or tenant of a New York City rental: type the address.</label>', 'id="q"', 'id="run-again"', 'id="stage"'];
   const at = parts.map((part) => hero.indexOf(part));
   assert.ok(at.every((place, i) => place > (at[i - 1] ?? -1)), parts.filter((_, i) => at[i] <= (at[i - 1] ?? -1)).join());
@@ -87,9 +87,9 @@ test("the face comes after the styles, and what folds the first screen of a page
   for (const [key, words] of [["trial", "AI model ready: Qwen3.8 Flash. No API key needed."], ["set", "Your AI provider is connected."], ["needed", "No AI model connected yet."]]) assert.ok(index.includes(`<span data-for="${key}">${words}</span>`), key);
 });
 
-test("under the first screen: a line for the copy's own numbers, which the page has none of, the examples of the day, the line on the copy, the three yeses, what works today without a contractor, that no contractor pays this site, and the ways on; then the building's list", () => {
+test("under the first screen: a line for the copy's own numbers, which the page has none of, the examples of the day, the line on the copy, who has to agree, what works today without a contractor, that no contractor pays this site, and the ways on; then the building's list", () => {
   const main = /<main class="col-main">[^]*<\/main>/.exec(index)[0].replace(/<\/?b>/g, "");
-  const parts = ['id="stale"', '<p id="copy-lead" class="when-empty"></p>', "Real addresses to try today:", 'id="examples"', 'id="source"', "Why an AI assistant on each site?", "How a visit gets its three yeses", "You type the most you would pay. No contractor and no tenant's page gets it.",
+  const parts = ['id="stale"', '<p id="copy-lead" class="when-empty"></p>', "Real addresses to try today:", 'id="examples"', 'id="source"', "Why an AI assistant on each site?", "Who has to agree before a visit is booked", "You type the most you would pay. No contractor and no tenant's page gets it.",
     "Each contractor's site answers with a sealed, signed offer. Code checks the price, the times and the license.", "The tenant's page says yes or no to exact times. It gets no address and no price.",
     "Works today for every address here: the city's order, its date, a message to your landlord, a job sheet for your own contractor. The visit itself runs on sample contractors until real ones connect.",
     "No contractor pays Mendby. It earns nothing from which offer you take. Of the visits that fit, code picks the one that is done first.",

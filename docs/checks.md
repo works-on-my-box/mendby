@@ -32,7 +32,7 @@ npm run scenario
 
 `npm test` skips the tests that read the city's data without `dist/copy`, and those of `copy/` without Python. `npm run scenario` plays the three steps and the cases around them in a headless Chromium against a scripted model. It needs `dist/copy`, `playwright-core` and a Chromium (see [site/README.md](../site/README.md), "Run locally"), and the five ports of [the local run](../README.md#run-it-in-five-minutes), so stop the servers first.
 
-`node scenario/any-site.mjs` plays the page that asks a site on no list against sites that mean harm: one tries to move the page or to open a window from its frame, one offers an action that orders something, others want their own code, another server or an endless run. It takes about a minute and ports of its own, and needs no `dist/copy`.
+`node scenario/any-site.mjs` plays the page that asks a site on no list against sites that mean harm: one tries to move the page or to open a window from its frame, one offers an action that orders something, others want their own code, another server or an endless run. Its last cases are of the check that the page offers before a request, with a stand-in for Agent Customs: nothing goes out before Allow, the address goes alone, and an answer that is late, long, HTML or no verdict at all is text or a line that says so. It takes about a minute and ports of its own, and needs no `dist/copy`.
 
 The checks of the [agentic-web repository](https://github.com/cognizant-ai-labs/agentic-web) run against the running site. From a clone of it, with Node 22 or later and Chrome:
 

@@ -766,7 +766,7 @@ export function sceneOf(s) {
   if (s.fresh) {
     // A browser with no Ed25519 (Board.canCheck): no answer could be taken in it. The one button is the way to the recording.
     if (s.unsigned) return { scene: "stopped", title: "This browser cannot check the partner sites' signatures, so the three steps cannot run in it.", line: "Update the browser, or see the example run.", act: "recording" };
-    if (!s.led) return { scene: "start", title: `${s.door ? "Three" : "Two"} yeses needed.`, line: s.limit === null ? "Type your limit, then ask the contractors." : `Your limit is $${s.limit}. Next, ask the contractors.`, act: 1, ...kept };
+    if (!s.led) return { scene: "start", title: `${s.door ? "Three" : "Two"} sides have to agree.`, line: s.limit === null ? "Type your limit, then ask the contractors." : `Your limit is $${s.limit}. Next, ask the contractors.`, act: 1, ...kept };
     return stuck ? null : s.live && !s.ready ? { scene: "prep", title: "Connecting the assistant…", line: `Requests to the contractors' sites come next.${nothing}` } : preparing(Object.values(s.names));
   }
   if (s.answers || s.blocked) return null;

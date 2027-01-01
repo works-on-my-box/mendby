@@ -7,7 +7,8 @@ import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { formatOfferLine } from "../../parties/lib/offer-line.js";
-import { AgentNetwork } from "../../runtime/kernel.js";
+import { manifestAllowsPeer } from "../../runtime/engine.js";
+import { AgentNetwork, validateNetwork } from "../../runtime/kernel.js";
 import { anySitePolicy, buildSite, pagePolicy } from "../build.mjs";
 import { chat, NOTICE_MODEL, OUTSIDE, status } from "../lib/site-model.js";
 import { NO_SQLITE, openD1 } from "./d1.js";
@@ -15,10 +16,13 @@ import { NO_SQLITE, openD1 } from "./d1.js";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const OUT = path.join(ROOT, "dist/test-any-site");
 const SITE = "https://mendby.example";
+const CHECKER_ORIGIN = "https://montbaga.github.io";
+const CHECKER_NETWORK = `${CHECKER_ORIGIN}/agent-customs/agent_customs`;
 const built = await buildSite({ out: OUT, runtime: path.join(ROOT, "runtime"), siteModel: `${SITE}/api/model` });
 const read = (file) => readFile(path.join(OUT, "public", file), "utf8");
 const module = (file) => import(pathToFileURL(path.join(OUT, "public/js", file)));
 const { networkIn, offerIn, readAddress, refused } = await module("any-site-ask.js");
+const { readVerdict } = await module("any-site-check.js");
 const words = await module("any-site-words.js");
 
 test("only this page may frame any https: site; the main page and every other one keep their own policy", async () => {
@@ -43,17 +47,48 @@ test("only this page may frame any https: site; the main page and every other on
 test("the main site's assistant still asks its own partners alone, and the page has terms of its own", async () => {
   const main = JSON.parse(await read("agent-manifest.json"));
   assert.equal(main.peer_policy.mode, "closed");
-  assert.deepEqual(main.allowed_peers, [...new Set(built.partners.map((p) => new URL(p.url).origin))]);
-  assert.match(main.peer_policy.note, /; any other site is asked for a price on \/any-site\.$/);
+  const sites = [...new Set(built.partners.map((p) => new URL(p.url).origin))];
+  assert.deepEqual(main.allowed_peers, [...sites, CHECKER_ORIGIN]);
+  assert.match(main.peer_policy.note, /On \/any-site, and after the visitor agrees there too, Agent Customs checks a site's agent files, and any other site is asked for a price\.$/);
+  // Declared there, and for that page alone: no assistant of the site has it among its tools, and the board has no such partner.
+  assert.doesNotMatch(await read("mendby.network.json"), /agent-customs/);
+  assert.ok(!built.partners.some((p) => p.url.startsWith(CHECKER_ORIGIN)));
   const manifest = JSON.parse(await read("outside/agent-manifest.json"));
   assert.deepEqual(manifest.peer_policy.mode, "open");
-  assert.deepEqual(manifest.peer_policy.deny_origins, [SITE, ...main.allowed_peers]);
+  assert.deepEqual(manifest.peer_policy.deny_origins, [SITE, ...sites]);
+  assert.deepEqual(manifest.allowed_peers, [CHECKER_ORIGIN]);
+  assert.ok(manifestAllowsPeer(CHECKER_NETWORK, manifest), "the page's own terms do not refuse it");
   assert.equal(manifest.llm_router.base_url, `${SITE}/api/outside-model`);
   assert.equal(manifest.llm_router.publisher_funded, true);
   assert.equal(manifest.actions, undefined, "it has no action that another site's assistant could name");
   const net = JSON.parse(await read("outside/outside.network.json"));
   assert.equal(net.max_steps, words.STEPS);
-  assert.deepEqual(net.tools.map((t) => t.tools), [[]]);
+  assert.deepEqual(net.tools.map((t) => t.tools), [[CHECKER_NETWORK]]);
+  assert.deepEqual(net.link_labels, { [CHECKER_NETWORK]: "Agent Customs" });
+  assert.deepEqual(validateNetwork(new AgentNetwork(net, "outside")).errors, []);
+});
+
+test("the answer of Agent Customs: its verdict in its words, or why there is none", () => {
+  const site = { host: "repairs.example", origin: "https://repairs.example", path: "/" };
+  const report = (more) => ({ ok: true, report: { verdict: "CLEARED", verdictTitle: "Cleared for entry", summary: "No issues found. Pin the fingerprint so you notice if it changes.", fingerprint: "e83b1a05b64c", ...more } });
+  assert.deepEqual(readVerdict(report(), site), { title: "Cleared for entry", said: "No issues found.", bad: false });
+  assert.deepEqual(readVerdict(report({ verdict: "DENIED", verdictTitle: "Entry denied", summary: "1 critical problem(s): asks for passwords, codes or card details." }), site),
+    { title: "Entry denied", said: "1 critical problem(s): asks for passwords, codes or card details.", bad: true });
+  for (const [verdict, bad] of Object.entries({ CONDITIONS: false, HOLD: true, INVALID: true, RECALLED: true })) assert.equal(readVerdict(report({ verdict }), site).bad, bad, verdict);
+  // With no fingerprint it has read no network: its verdict is not one on the site.
+  const none = { verdict: "INVALID", verdictTitle: "Papers not in order", fingerprint: "" };
+  assert.deepEqual(readVerdict(report({ ...none, choices: ["https://repairs.example/shop/prices", "https://repairs.example/shop/visits", "https://evil.example/x", 7] }), site),
+    { words: "repairs.example publishes 2 assistants: prices, visits. Add one to the address, such as https://repairs.example/shop/prices." });
+  const noSite = "Agent Customs gives no verdict: at this address it cannot read repairs.example as one site with an assistant.";
+  assert.deepEqual(readVerdict(report(none), { ...site, path: "/about" }), { words: `${noSite} Try the site's own address, https://repairs.example.` });
+  assert.deepEqual(readVerdict(report({ ...none, verdict: "UNREADABLE", choices: ["https://evil.example/x"] }), site), { words: `${noSite} The site may publish none, or not let other sites read it.` });
+  assert.deepEqual(readVerdict({ ok: false, reason: "Local addresses cannot be inspected from the public bridge." }, site),
+    { words: "Agent Customs did not check repairs.example. Its words:", said: "Local addresses cannot be inspected from the public bridge." });
+  for (const odd of [undefined, null, "CLEARED", 1, [], {}, { ok: true }, { ok: true, report: "CLEARED" }, report({ verdict: "SAFE" }), report({ verdict: "constructor" }), report({ verdictTitle: "" }), report({ verdictTitle: {} }), { ...report(), ok: false }, { ok: false, reason: { a: 1 } }]) {
+    assert.deepEqual(readVerdict(odd, site), { words: "Agent Customs answered, but not with a verdict this page can read: repairs.example is not checked." }, JSON.stringify(odd));
+  }
+  const long = readVerdict(report({ verdictTitle: `Cleared\u202e\n${"x".repeat(100_000)}`, summary: "<b>y</b>".repeat(20_000) }), site);
+  assert.ok(long.title.length === 81 && long.title.startsWith("Cleared x") && long.said.length === 401 && long.said.startsWith("<b>y</b>"));
 });
 
 test("the page: its lines, its links, and no text of a site as HTML", async () => {
@@ -61,8 +96,9 @@ test("the page: its lines, its links, and no text of a site as HTML", async () =
   assert.doesNotMatch(html, /%[A-Z_]+%|<script(?![^>]*\bsrc=)/);
   for (const line of ["<h1>Ask any contractor's site</h1>", "A site with an agent manifest can answer a city order here, with no approval from Mendby, when its assistant needs only that site's own read-only actions.",
     "Its price is shown as it comes, marked “not checked by Mendby”. Mendby books a visit only with sites whose key and license it has checked.", ">Ask this site</button>", ">Allow</button>", ">Cancel</button>",
-    ">Use the outside sample site</button>", "Sample Fernhill Repairs: built from the public template. Mendby's list has never had it."]) assert.ok(html.includes(line), line);
-  for (const file of ["js/any-site.js", "js/any-site-ask.js", "js/any-site-words.js"]) {
+    ">Use the outside sample site</button>", ">Check this site first</button>", "The check is by Agent Customs, another team's site: it looks in a site's agent files for hidden instructions and for requests for passwords or card numbers.",
+    ">See a site that fails it</button> <small>Shady Pizza, Agent Customs' own test site: made bad on purpose, not a real business.</small>", "Sample Fernhill Repairs: built from the public template. Mendby's list has never had it."]) assert.ok(html.includes(line), line);
+  for (const file of ["js/any-site.js", "js/any-site-ask.js", "js/any-site-check.js", "js/any-site-words.js"]) {
     const script = await read(file);
     assert.doesNotMatch(script, /innerHTML|insertAdjacentHTML|outerHTML|document\.write|trustedHtml|localStorage|sessionStorage|window\.open/, file);
   }

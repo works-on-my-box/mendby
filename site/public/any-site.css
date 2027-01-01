@@ -11,8 +11,13 @@
 .as-sample { margin: 8px 0 0; }
 .as-sample button { min-height: 44px; color: var(--ink); font-weight: 600; text-align: left; }
 .as-sample small { display: block; font-size: 14px; line-height: 1.4; color: var(--ink); }
-#as-ask { width: 100%; min-height: 52px; margin: 14px 0 0; padding: 9px 16px 6px; border: 2px solid var(--green-800); border-radius: 6px; background: var(--green-800); color: #fff; font-size: 17px; font-weight: 800; }
-#as-ask[aria-disabled="true"] { background: var(--wait-bg); border-color: var(--line); color: var(--muted); cursor: default; }
+.as-press { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 0; }
+.as-press button { flex: 1 1 220px; min-height: 52px; padding: 9px 16px 6px; border: 2px solid var(--green-800); border-radius: 6px; font-size: 17px; font-weight: 800; }
+#as-check { background: var(--surface); color: var(--green-800); }
+#as-ask { background: var(--green-800); color: #fff; }
+.as-press button[aria-disabled="true"] { background: var(--wait-bg); border-color: var(--line); color: var(--muted); cursor: default; }
+.as-checker { margin: 14px 0 0; }
+.as-checker button { color: var(--green-800); }
 /* Allow stands well below the press that opened the card. */
 #as-consent { margin: 14px 0 0; padding: 16px; border: 2px solid var(--green-800); border-radius: 6px; background: var(--surface); }
 #as-consent h2 { margin: 0; font-size: 21px; line-height: 1.25; overflow-wrap: anywhere; }
@@ -29,7 +34,7 @@
 #as-answer[data-tone="refusal"] { background: var(--no-bg); color: var(--no); }
 #as-answer[data-tone="refusal"] a { color: inherit; }
 #as-answer[data-tone="answer"] { border: 1px solid var(--line); background: var(--surface); }
-.as-mark { display: inline-block; padding: 3px 8px 1px; border: 1px solid var(--no); border-radius: 4px; color: var(--no); font-size: 14px; font-weight: 700; white-space: nowrap; }
+.as-mark { display: inline-block; padding: 3px 8px 1px; border: 1px solid var(--no); border-radius: 4px; color: var(--no); font-size: 14px; font-weight: 700; }
 .as-price { font-size: 20px; font-weight: 800; line-height: 1.35; }
 .as-under { color: var(--muted); font-size: 14.5px; }
 #as-place { margin: 0 0 8px; font-size: 15px; }

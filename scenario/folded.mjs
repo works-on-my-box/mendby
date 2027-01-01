@@ -151,8 +151,8 @@ export function foldedCases(h) {
     ];
   });
 
-  // The card of step 3, which comes when the assistant has changed the request: its row opens by itself, also when the visitor has closed it; a press of its
-  // line does not hide the card; a Decline leaves the row open with what came of it, until the visitor closes it.
+  // The card of step 3, which comes when it was not the visitor who pressed its button: its row opens by itself, also when the visitor has closed it; a press
+  // of its line does not hide the card; a Decline leaves the row open with what came of it, until the visitor closes it.
   cases["fold-card"] = made(async (open) => {
     const { page } = await open(target, phone);
     await step(page, 1);
@@ -161,8 +161,7 @@ export function foldedCases(h) {
     await line(page, "larkspur").tap();
     const before = await look(page);
     const cards = [];
-    await router.control({ scenario: "changed-word", tag: null });
-    const declined = await press(page, 3, { answer: "decline", onCard: async (seen) => {
+    const declined = await press(page, 3, { how: "page", answer: "decline", onCard: async (seen) => {
       const at = await look(page);
       await line(page, "larkspur").tap();
       const after = await look(page);
@@ -172,7 +171,7 @@ export function foldedCases(h) {
     const closed = await look(page);
     await give(page, 401);
     const stays = await look(page);
-    const again = await press(page, 3, { onCard: async (seen) => cards.push({ seen, at: await look(page) }) });
+    const again = await press(page, 3, { how: "page", onCard: async (seen) => cards.push({ seen, at: await look(page) }) });
     const [first, second] = cards;
     return [
       [`closed by the visitor (${opened(before)})`, opened(before) === ""],

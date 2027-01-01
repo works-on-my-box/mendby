@@ -75,7 +75,7 @@ export const Press = {
     // The browser's own click, once every listener of the page has had it.
     page.addEventListener("click", (ev) => { if (ev.isTrusted) this.end(); });
     for (const over of ["pointercancel", "dragstart", "contextmenu", "blur"]) page.addEventListener(over, () => this.end());
-    // A button that has done its work may be gone, and in its place stands a link to another site, or Book this visit, whose press is a yes by
+    // A button that has done its work may be gone, and in its place stands a link, or Book this visit, whose press is a yes by
     // itself (Board.allowBooking): a press too many on that spot opens nothing and decides nothing. Nor does one of a key, which has no spot but the
     // focus, that has gone on to that button: also of a key that is held down.
     let last = null; // { at, x, y, button, key }
@@ -83,7 +83,7 @@ export const Press = {
       if (!ev.isTrusted) return;
       const key = !ev.detail;
       const button = ev.target.closest?.("button");
-      const other = button !== last?.button && ev.target.closest?.(key ? BOOK : `a[target=_blank], ${BOOK}`);
+      const other = button !== last?.button && ev.target.closest?.(key ? BOOK : `a[href], ${BOOK}`);
       if (last && (ev.timeStamp - last.at >= AGAIN_MS || key !== last.key || Math.hypot(ev.clientX - last.x, ev.clientY - last.y) >= AGAIN_PX)) last = null; // a press of something else
       if (last && other) {
         ev.preventDefault();

@@ -26,7 +26,10 @@
         <input id="as-url" type="url" inputmode="url" autocapitalize="none" spellcheck="false" maxlength="400" placeholder="https://">
         <p class="as-sample"><button type="button" class="link" id="as-sample">Use the outside sample site</button> <small>Sample Fernhill Repairs: built from the public template. %NAME%'s list has never had it.</small></p>
       </fieldset>
-      <button type="submit" id="as-ask">Ask this site</button>
+      <div class="as-press">
+        <button type="button" id="as-check">Check this site first</button>
+        <button type="submit" id="as-ask">Ask this site</button>
+      </div>
       <!-- What would go to the site, before anything does: js/any-site.js. -->
       <section id="as-consent" aria-labelledby="as-to" hidden>
         <h2 id="as-to" tabindex="-1"></h2>
@@ -35,6 +38,8 @@
         <p class="as-buttons"><button type="button" id="as-allow">Allow</button> <button type="button" id="as-cancel">Cancel</button></p>
       </section>
       <div id="as-answer" role="status"></div>
+      <p class="as-sample as-checker"><small>The check is by %CHECKER%, another team's site: it looks in a site's agent files for hidden instructions and for requests for passwords or card numbers.</small>
+        <button type="button" class="link" id="as-bad">See a site that fails it</button> <small>Shady Pizza, %CHECKER%' own test site: made bad on purpose, not a real business.</small></p>
     </div>
     <fieldset id="as-orders">
       <legend>A real city order</legend>

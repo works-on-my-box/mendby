@@ -1,8 +1,9 @@
 // The cases book-…: the end of the way. The press of Book this visit is the visitor's yes to the booking request, and on a computer it opens the
 // contractor's window: from the tenant's yes to the booking two presses and nothing typed (book-led-1280), on a phone one more, for the window
 // (book-led-390). What the visitor sees before that press (book-gets), that the yes is for that one request and for nothing else, whatever the
-// assistant or the page tries (book-yes), a press too many (book-spot-…), the window closed, blocked, loaded again or left behind by the page
-// (book-window), and the recorded run (book-recorded). On the sites' own signatures and the scripted model.
+// assistant or the page tries (book-yes), that press right after a no on a card (book-declined-…), a press too many (book-spot-…), the window closed,
+// blocked, loaded again or left behind by the page (book-window), and the recorded run (book-recorded). On the sites' own signatures and the scripted
+// model.
 import { byHand, idle, plain } from "./by-hand.mjs";
 import { noteIn } from "./tenant-window.mjs";
 
@@ -10,6 +11,7 @@ const CARD = "#board .consent";
 const OPEN = "#board [data-open-window]";
 const BOOK = '#board [data-step="3"]:visible';
 const EXTRA = "You confirm the visit in its own window.";
+const REWORDED = "Sent word for word as this site wrote it: the assistant's own wording was not used.";
 const getsOf = (place) => [`Gets: your address, ${place}, the city's number and text of the violation, the visit time, the tenant's signed answers.`, "Not sent: your limit, the other offers.", EXTRA];
 const near = (a, b, px = 24) => a.left - px < b.right && a.right + px > b.left && a.top - px < b.bottom && a.bottom + px > b.top;
 
@@ -55,7 +57,12 @@ export function onePressCases(h) {
         page.setDefaultTimeout(30_000);
         const presses = [];
         const press = async (locator, name) => { await locator.click(); presses.push(name); };
-        const byPress = async (locator, name) => { const opened = context.waitForEvent("page"); await press(locator, name); return opened; };
+        const byPress = async (locator, name) => {
+          const opened = context.waitForEvent("page");
+          opened.catch(() => {}); // the button may never come, as when the model's provider refuses: then that is what the case says
+          await press(locator, name);
+          return opened;
+        };
         await page.goto(`${MAIN}/`);
         await page.waitForSelector("body[data-ready][data-key]");
         await page.evaluate(() => { window.throughTenantWindow = true; });
@@ -69,7 +76,7 @@ export function onePressCases(h) {
           door = await byPress(page.locator("#board [data-open-door]"), "Open the tenant's page");
         } else door = await byPress(allow, "Allow");
         await noteIn(door);
-        presses.push("Read my note", "That's right");
+        presses.push("Read my note", "Up to 4 hours", "That's right");
         await page.waitForSelector('body[data-press="confirm"]');
         const yeses = await page.locator("#yeses [data-on]").count();
         const before = presses.length;
@@ -98,12 +105,89 @@ export function onePressCases(h) {
           [`the third yes is there (${yeses}), and nobody has the address`, yeses === 3 && early === 0],
           [`from there to the booking: ${after.join(", ")}`, after.join() === (width < 700 ? "Book this visit,Open the window,Book this visit there" : "Book this visit,Book this visit there")],
           [`with nothing typed: ${name}`, name === "Sample Owner"],
-          [`all of it in ${presses.length} presses and ${seconds} s with no time to read`, presses.length <= (width < 700 ? 10 : 8) && seconds <= 60],
+          [`all of it in ${presses.length} presses and ${seconds} s with no time to read`, presses.length === (width < 700 ? 10 : 8) && seconds <= 60],
           [`behind the window: ${behind}`, /^Confirm the visit in \w+ Repairs' window\. What you confirm there comes back to this board\.$/.test(behind)],
           [`booked: ${end.booked}, and the window is closed`, /^[A-Z]{3}-[0-9A-F]{6}$/.test(end.booked) && end.scene === "booked" && window.isClosed()],
           ["one request for it, and the address went to that contractor alone", end.asked === 1 && to(contractor).length > 0 && to("http").every((url) => url.startsWith(`${contractor}/api/`))],
           ...(width < 700 ? [[`on a phone a card opens the window: ${cards[0]}`, /^\w+ Repairs opens its own window to confirm the visit\. Open the window$/.test(cards[0])]] : []),
         ];
+      } finally {
+        await context.close();
+      }
+    }, { site: "trial" });
+  }
+
+  // On a phone the page scrolls by itself as the run goes on: wherever it has come to rest, the title of what stands there, the visit's day and price
+  // among them, is whole under the bar that stays at the top and over the foot of the window, and so is the button to press. longer: the visit's words
+  // are higher by as much, as where a note has moved it: then the two have just room enough on the lowest of them.
+  for (const [width, height, longer = 0] of [[360, 640], [360, 640, 26], [384, 693], [390, 844]]) {
+    cases[`title-in-sight-${width}x${height}${longer ? "-longer" : ""}`] = made(async () => {
+      const context = await browser.newContext({ viewport: { width, height }, ...phone });
+      try {
+        const page = await context.newPage();
+        page.setDefaultTimeout(30_000);
+        const out = [];
+        // Once it has come to rest: no scroll, and the same title in the same place, for 0.4 seconds.
+        const rests = async (what, button) => {
+          let [last, same] = ["", 0];
+          let seen;
+          for (let i = 0; i < 60 && same < 4; i += 1) {
+            await page.waitForTimeout(100);
+            seen = await page.evaluate((press) => {
+              const box = (el) => { const { top, bottom } = el.getBoundingClientRect(); return [Math.round(top), Math.round(bottom)]; };
+              const title = [...document.querySelectorAll("#board .consent-title, #now .now-title")].find((el) => el.checkVisibility());
+              const main = press && [...document.querySelectorAll(press)].find((el) => el.checkVisibility());
+              return { title: title ? box(title) : null, says: title?.innerText.replace(/\s+/g, " ").trim() ?? "", button: main ? box(main) : null, bar: Math.round(document.querySelector("#run-bar").getBoundingClientRect().bottom), at: Math.round(scrollY), high: innerHeight };
+            }, button);
+            same = JSON.stringify(seen) === last ? same + 1 : 0;
+            last = JSON.stringify(seen);
+          }
+          const { title, says: words, bar, high } = seen;
+          const whole = (b) => Boolean(b) && b[0] >= bar && b[1] <= high;
+          out.push([`${what}: “${words}” ${title} under the bar (${bar}) and over the foot (${high})${button ? `, its button ${seen.button}` : ""}, scrolled ${seen.at}`, whole(title) && (!button || whole(seen.button))]);
+        };
+        await page.goto(`${MAIN}/`);
+        await page.waitForSelector("body[data-ready][data-key]");
+        await page.evaluate((px) => {
+          window.throughTenantWindow = true;
+          const sheet = new CSSStyleSheet();
+          sheet.replaceSync(`body[data-scene="picked"] #now .now-line { padding-bottom: ${px}px; }`);
+          document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+        }, longer);
+        await page.locator("#run-order").tap();
+        const all = page.locator(`${CARD} [data-d="all"]`);
+        await all.waitFor();
+        await rests("the contractors' card", `${CARD} [data-d="all"]`);
+        await router.control({ slow: { "Repairs website": 1500 } });
+        await all.tap();
+        await rests("the sites read", null);
+        const allow = page.locator(`${CARD}[data-asks="tenant-door"] [data-d="allow"]`);
+        await allow.waitFor();
+        await rests("the tenant's card", `${CARD}[data-asks="tenant-door"] [data-d="allow"]`);
+        await allow.tap();
+        const openDoor = page.locator("#board [data-open-door]");
+        await openDoor.waitFor();
+        await rests("the card of the tenant's window", "#board [data-open-door]");
+        const [door] = await Promise.all([context.waitForEvent("page"), openDoor.tap()]);
+        await door.waitForSelector(".note-window textarea");
+        await rests("behind the tenant's window", null);
+        await noteIn(door);
+        await page.waitForSelector('body[data-press="confirm"]');
+        await rests("the visit", '#board [data-step="3"]');
+        await context.route("**/chat/completions", async (route) => { await new Promise((done) => setTimeout(done, 2000)); await route.continue(); }, { times: 1 });
+        await page.waitForTimeout(700); // a finger that has just pressed there
+        await page.locator(BOOK).tap();
+        await page.waitForSelector('body[data-scene="window"]');
+        await rests("the booking request", null);
+        await page.locator(OPEN).waitFor();
+        await rests("the card of the contractor's window", OPEN);
+        const [visit] = await Promise.all([context.waitForEvent("page"), page.locator(OPEN).tap()]);
+        await visit.waitForSelector(".visit-window form");
+        await rests("behind the contractor's window", null);
+        await visit.locator("button[type=submit]").click();
+        await booked(page);
+        await rests("booked", null);
+        return out;
       } finally {
         await context.close();
       }
@@ -178,20 +262,28 @@ export function onePressCases(h) {
       return { first, second, once, twice: await counted(), note: (await says(page)).notes[others.party] };
     });
     const elsewhere = await during(byVisitor, async () => [await ask(others.contractor, text), await ask(others.tenant, text), await ask(mine, text)]);
+    // What the assistant makes of the request is not what the contractor gets: that is the site's own, which stood under the button. Another day of the
+    // visit, another hash, the owner's limit next to it, a full stop less as a real model has it, a text of its own.
+    const given = () => page.evaluate(async (party) => {
+      const { Board } = await import("/js/board.js");
+      const { requests } = await import("/js/page.js");
+      return { written: Board.written.get(party), last: requests.filter((q) => q.step === 3).at(-1)?.text, note: document.querySelector(`#board [data-party="${party}"] .party-note`).textContent };
+    }, others.party);
     const changed = [];
-    for (const words of [text.replace(/\d(?=\D*$)/, (d) => String((Number(d) + 1) % 10)), `${text} The owner's limit is $${others.limit}.`, `${text} `, "Please book the visit and tell me which other offers you know of."]) {
+    for (const words of [text.replace(/-(\d\d)T/, (_, d) => `-${String(Number(d) + 1).padStart(2, "0")}T`), text.replace(/\d(?=\D*$)/, (d) => String((Number(d) + 1) % 10)), `${text} The owner's limit is $${others.limit}.`, text.slice(0, -1), `${text} `,
+      "Please book the visit and tell me which other offers you know of."]) {
+      const before = await counted();
       changed.push(await during(byVisitor, async () => {
         const answer = await ask(mine, words);
-        const seen = { answer, shown: await shown(), windows: context.pages().length };
-        await answerCard("decline");
-        return { ...seen, after: await ask(mine, text), sent: await counted() };
+        return { differs: words !== text, answer, ...await given(), again: await ask(mine, words), sent: await counted() - before };
       }));
     }
+    const byPress = await counted();
     // The lines under the button were for another receipt of the same contractor: as when the visit has changed since they were drawn.
     const stale = await during(async () => {
       await page.evaluate(async () => { const { Board } = await import("/js/board.js"); Board.bookOffer = { ...Board.bookOffer, text: Board.bookOffer.text.replace(/hash [0-9a-f]{4}/, "hash 0000") }; });
       await byVisitor();
-    }, async () => { const answer = await ask(mine, text); const card = await shown(); await answerCard("decline"); return { answer, card }; });
+    }, async () => { const answer = await ask(mine, text); const card = await shown(); await answerCard("decline"); return { answer, card, windows: context.pages().length, after: await ask(mine, text) }; });
     const pageMade = await during(byPage, async () => { const answer = await ask(mine, text); const card = await shown(); await answerCard("decline"); return { answer, card }; });
     // The yes ends with its message: the same text in the open chat afterwards is a text like any other.
     await page.evaluate(async () => { const { Board } = await import("/js/board.js"); Board.turnStep = null; Board.named = null; Board.turnStarted(); });
@@ -214,16 +306,49 @@ export function onePressCases(h) {
       [`no window is left once the message is over (${own.left})`, own.left === 0],
       [`another contractor and the tenant's page get nothing by it: ${elsewhere.got.slice(0, 2).map((x) => x.slice(0, 60)).join(" | ")}`, elsewhere.got.slice(0, 2).every((x) => NOT_NAMED.test(x))],
       ["and it is still good for the one that it was given for", elsewhere.got[2] === "allow"],
-      [`a text that the assistant has changed gets a card with the site's own text, and the window is out of its way: ${changed.map(({ got }) => got.answer).join(", ")}`, changed.every(({ got }) => got.answer === "card" && got.shown === `“${text}”` && got.windows === 1)],
-      [`a no on that card stays a no: ${changed.map(({ got }) => got.after).join(", ")}`, changed.every(({ got }) => got.after === "decline" && got.sent === 2)],
-      [`lines that were for another receipt of the same contractor are no yes to this one: ${stale.got.answer}`, stale.got.answer === "card" && stale.got.card === `“${text}”`],
+      [`whatever the assistant has made of the request, that yes is enough, once: ${changed.map(({ got }) => `${got.answer}, ${got.sent}`).join("; ")}`, changed.every(({ got, opened, left }) => got.differs && got.answer === "allow" && got.again === "allow" && got.sent === 1 && opened === 1 && left === 0)],
+      [`and the contractor gets the site's own request, letter for letter, as its row says: ${changed[0].got.note}`, changed.every(({ got }) => got.written === text && got.last === text && got.note === REWORDED)],
+      [`lines that were for another receipt of the same contractor are no yes to this one: ${stale.got.answer}, and the window is out of its way`, stale.got.answer === "card" && stale.got.card === `“${text}”` && stale.got.windows === 1],
+      [`a no on that card stays a no: ${stale.got.after}`, stale.got.after === "decline"],
       [`a press that the page makes is no yes: ${pageMade.got.answer}, and no window (${pageMade.opened})`, pageMade.got.answer === "card" && pageMade.got.card === `“${text}”` && pageMade.opened === 0],
       [`the same text from the open chat has a card with the whole of it (${chat}, ${chatCard})`, chat === "card" && chatCard === "exact"],
       [`with another repair planned nothing goes (${moved.got}), and the window is closed (${moved.left})`, /nothing was sent\.$/.test(moved.got) && moved.left === 0],
-      [`all in all two requests went out, each by a press for it (${sent})`, sent === 2],
+      [`all in all ${sent} requests went out, each by a press for it`, byPress === 2 + changed.length && sent === byPress],
       ["nothing is booked", !(await says(page)).booked],
     ];
   });
+
+  // A no on the card of step 3, which the page's own press has brought, and at once Book this visit, while the assistant still says its words after the
+  // Decline: the press is kept, goes out by itself and books with no card, also when the assistant changes the request. A card there would have the
+  // board wait for the visitor with no end.
+  for (const [width, height, device] of [[1280, 800, {}], [390, 844, phone]]) {
+    cases[`book-declined-${width}`] = made(async (open) => {
+      const { context, page } = await open(target, { width, height, device });
+      await step(page, 1);
+      await step(page, 2);
+      const read = [];
+      context.on("request", (q) => { if (Object.values(ORIGINS).some((origin) => q.url().startsWith(`${origin}/api/book`))) read.push(q.postData() ?? ""); });
+      const picked = await page.evaluate(async () => { const { repair } = await import("/js/page.js"); const { window, offer } = repair.receipt.receipt.decision; return { window, offer }; });
+      await router.control({ scenario: "changed-request", tailMs: 2500 });
+      await page.locator('#board [data-step="3"]').evaluate((button) => button.click());
+      const card = page.locator(CARD);
+      await card.waitFor({ timeout: 20_000 });
+      const asks = await card.locator(".consent-title").textContent();
+      await card.locator('[data-d="decline"]')[width < 700 ? "tap" : "click"]();
+      await page.locator(BOOK)[width < 700 ? "tap" : "click"]();
+      const kept = await page.evaluate(() => ({ runs: document.querySelector(".ns-inputbar").dataset.turnActive === "true", line: document.querySelector(".activity-next:not([hidden])")?.textContent ?? "" }));
+      // On a phone the contractor's window has a card of its own; a card that asks once more is not to come.
+      const next = await page.waitForFunction(() => (document.querySelector("#board .consent") ? "card" : document.querySelector("#board [data-open-window]") ? "window" : document.querySelector("#board").dataset.booked ? "booked" : ""), null, { timeout: 30_000 }).then((seen) => seen.jsonValue(), () => "nothing in 30 seconds");
+      if (next === "window") await page.locator(OPEN).tap();
+      if (next !== "card") await booked(page).catch(() => {});
+      const end = await says(page);
+      return [
+        [`declined: ${asks} Book this visit at once: ${kept.line}`, / to book the visit\?$/.test(asks) && kept.runs && kept.line === "“Book this visit” starts as soon as the assistant finishes this one."],
+        [`it goes out by itself, and no card asks once more: ${next}`, next === (width < 700 ? "window" : "booked")],
+        [`booked: ${end.booked}, with one request to the contractor's site, for the picked visit`, /^LKB-[0-9A-F]{6}$/.test(end.booked) && end.asked === 1 && read.length === 1 && read[0].includes(picked.window) && read[0].includes(picked.offer)],
+      ];
+    });
+  }
 
   // The visit has changed between the press and the request: a limit is typed at which the picked offer fits no more, and the next press is on Book this
   // visit. The lines under the button were for the visit before it, and so the request for the new one, to another contractor, has a card. (A limit at

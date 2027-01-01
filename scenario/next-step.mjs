@@ -144,7 +144,8 @@ export function nextStepCases(h) {
     cases[`next-declined-${width}`] = made(async (open) => {
       const { context, page } = await open(target, device);
       const how = { touch: width === 390 };
-      const press = (n) => button(page, n)[how.touch ? "tap" : "click"]();
+      // The visitor's own press of step 3 is a yes, and brings no card to decline (book-declined-…): here the page presses it.
+      const press = (n) => (n === 3 ? button(page, n).evaluate((b) => b.click()) : button(page, n)[how.touch ? "tap" : "click"]());
       const sent = asked(context);
       await router.control({ tailMs: TAIL_MS });
       const out = [];
@@ -168,8 +169,7 @@ export function nextStepCases(h) {
       await again(2, "the tenant's page");
       await answer(page, "allow", how);
       const picked = await ended(page);
-      // The press of step 3 is a yes to the site's own request: a card to decline comes when the assistant has changed it.
-      await router.control({ scenario: "changed-word", tailMs: TAIL_MS });
+      await router.control({ scenario: "changed-word", tailMs: TAIL_MS }); // a card of the site's own request, whatever the assistant makes of it
       await press(3);
       const party = await answer(page, "decline", how);
       await again(3, party);
@@ -368,11 +368,12 @@ export function nextStepCases(h) {
       await idle(page);
     }
     const before = await look(page);
-    // The assistant changes the request: only then step 3 has a card, on which the visitor can say no.
-    await router.control({ scenario: "changed-word", tailMs: TAIL_MS });
-    await button(page, 3).click();
+    // The page presses step 3: only then it has a card, on which the visitor can say no.
+    await router.control({ tailMs: TAIL_MS });
+    const press = () => button(page, 3).evaluate((b) => b.click());
+    await press();
     const first = await answer(page, "decline");
-    await button(page, 3).click();
+    await press();
     const tried = await page.evaluate(() => {
       const [field, range] = ["#owner-limit", "#owner-limit-range"].map((id) => document.querySelector(id));
       const choices = [...document.querySelectorAll("#board [data-choice]")];

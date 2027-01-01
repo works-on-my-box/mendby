@@ -56,9 +56,9 @@ describe("the words of every scene", () => {
   });
 
   test("a repair of one's own: before the first step, and once an offer fits", () => {
-    assert.deepEqual(said(state({ limit: null })), ["start", "Three yeses needed.", "Type your limit, then ask the contractors."]);
-    assert.deepEqual(said(state({ limit: 300 })), ["start", "Three yeses needed.", "Your limit is $300. Next, ask the contractors."]);
-    assert.equal(said(state({ door: false }))[1], "Two yeses needed.");
+    assert.deepEqual(said(state({ limit: null })), ["start", "Three sides have to agree.", "Type your limit, then ask the contractors."]);
+    assert.deepEqual(said(state({ limit: 300 })), ["start", "Three sides have to agree.", "Your limit is $300. Next, ask the contractors."]);
+    assert.equal(said(state({ door: false }))[1], "Two sides have to agree.");
     const NEXT = "Next, the tenant's door: its page gets the visit times, no address and no price.";
     assert.deepEqual(said(state(fits)), ["fits", "3 answered: 1 usable, $185; 1 not usable; 1 declined.", `Tamarack Repairs fits. ${NEXT}`]);
     const both = { ...fits, limit: 210, fits: 2, offers: over.map((o) => ({ ...o, fits: true, over: false })), answered: "3 answered: 2 usable, $185–$204; 1 declined." };
@@ -274,7 +274,7 @@ describe("where each warning is", () => {
     assert.match(draws, /this\.bookOffer = words \? \{ plan: repair\.plans, party, text \} : null;/);
     assert.match(board, /if \(step\.dataset\.step === "3" && ev\.isTrusted\) Board\.allowBooking\(\);/);
     assert.equal(board.match(/allowBooking\(\)/g).length, 2, "from there alone");
-    assert.match(board, /yes\.plan !== repair\.plans \|\| yes\.party !== partner\.id \|\| yes\.text !== text \|\| asked !== text\) return false;/);
+    assert.match(board, /yes\.plan !== repair\.plans \|\| yes\.party !== partner\.id \|\| yes\.text !== text\) return false;/, "for the same plan, contractor and words, whatever the assistant has made of them");
     assert.match(board, /The tenant's page always has a card of its own\. A booking goes only when you press Book this visit\./);
   });
 

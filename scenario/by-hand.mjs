@@ -93,7 +93,8 @@ export function byHand({ MAIN, MODEL, router, browser, watchPolicy }) {
   };
 
   // A step from its press to its end, live or in the example, each card answered as it comes; how it stood on the screen is kept.
-  // how: "enter" presses Enter in the limit's field; onCard(seen): before the answer. Any answer but "all" is to one contractor: One by one.
+  // how: "enter" presses Enter in the limit's field; "page" has the page press the step's button itself: in step 3 that is no yes of the visitor's,
+  // so the request has a card. onCard(seen): before the answer. Any answer but "all" is to one contractor: One by one.
   async function step(page, n, { how = "click", onCard = null, answer = "allow" } = {}) {
     await page.evaluate(() => { window.inChat = []; });
     // In the example run the page presses steps 1 and 2 itself (js/guide.js), and their buttons are not there.
@@ -101,7 +102,8 @@ export function byHand({ MAIN, MODEL, router, browser, watchPolicy }) {
     if (how === "enter") {
       await page.focus("#owner-limit");
       await page.keyboard.press("Enter");
-    } else if (!led) await page.click(`[data-step="${n}"]`);
+    } else if (how === "page") await page.locator(`#board [data-step="${n}"]`).evaluate((button) => button.click());
+    else if (!led) await page.click(`[data-step="${n}"]`);
     const cards = [];
     let began = false;
     const from = Date.now();

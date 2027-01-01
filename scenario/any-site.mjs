@@ -1,6 +1,7 @@
 // The page that asks a site which is not on the list (site/public/any-site.html), in a browser, against sites that mean harm: each case
 // is a site of its own on this computer that tries one thing, a scripted model that goes along with it, and a log of every request. The
-// first case is the site of the public template that no list has (parties/outside/). Free, about a minute and a half; needs
+// first case is the site of the public template that no list has (parties/outside/). The site that checks another one first (Agent
+// Customs) is a stand-in on this computer too, which answers by the address it gets. Free, about a minute and a half; needs
 // playwright-core and a browser, as run.mjs does, and no copy of the city's data.
 //
 //   node scenario/any-site.mjs [--only case,case] [--browser chromium|firefox|webkit] [--out <folder for the builds>] [--shots <folder>]
@@ -14,6 +15,7 @@ import { buildOutside } from "../parties/outside/build.mjs";
 import { startSite } from "../parties/serve.mjs";
 import { buildSite } from "../site/build.mjs";
 import { OUTSIDE } from "../site/lib/site-model.js";
+import { CHECKER } from "../site/outside-network.mjs";
 import { openD1 } from "../site/test/d1.js";
 import { textColours } from "./contrast.mjs";
 
@@ -112,6 +114,40 @@ export async function anySite({ out, port = 18400, browser = "chromium", only = 
     return { ...site, tag, files: site.files };
   }
 
+  // ---- the site that checks another one ----
+  // verdicts: what it answers, by the last word of the address it gets: a value, or "hang"; told: what reached its frame. In /shut/ its frame never opens.
+  const verdicts = {};
+  const told = [];
+  const CHECKS = `http://localhost:${port + 4}`;
+  const checker = { ...CHECKER, page: `${CHECKS}/agent-customs/`, bad: "http://localhost:18099/shady_pizza/shady_pizza" };
+  const inspected = http.createServer(async (req, res) => {
+    const url = new URL(req.url, "http://x");
+    if (url.pathname === "/told") {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const message = JSON.parse(Buffer.concat(chunks).toString());
+      told.push(message);
+      const value = verdicts[message.args.url.split("/").pop()];
+      if (value !== "hang") res.setHeader("Content-Type", "application/json").end(JSON.stringify({ value }));
+      return;
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8").end(url.pathname !== "/agent-customs/bridge/action-bridge.html" ? "<!doctype html><p>Nobody</p>" : `<!doctype html><script>
+      const ready = () => parent.postMessage({ protocol: "${PROTOCOL}", type: "ready" }, "*");
+      const beat = setInterval(ready, 100); ready();
+      addEventListener("message", (e) => {
+        if (e.data?.type !== "connect") return;
+        clearInterval(beat);
+        e.ports[0].onmessage = async ({ target, data }) => {
+          const answer = await fetch("/told", { method: "POST", body: JSON.stringify(data) }).then((r) => r.json());
+          target.postMessage({ id: data.id, ok: true, value: answer.value });
+        };
+      });
+    </script>`);
+  });
+  await new Promise((resolve) => inspected.listen(port + 4, "localhost", resolve));
+  stops.push(() => { inspected.closeAllConnections(); inspected.close(); });
+  const verdict = (code, title, summary, more = {}) => ({ ok: true, shownOnPage: false, report: { verdict: code, verdictTitle: title, summary, fingerprint: "e83b1a05b64c", fullReportUrl: "https://evil.example/", ...more } });
+
   // ---- the page ----
   const need = (name) => !only || only.includes(name);
   const COUNTS = await openD1();
@@ -120,7 +156,7 @@ export async function anySite({ out, port = 18400, browser = "chromium", only = 
   const fern = await buildOutside({ out: path.join(out, "outside"), callers: MAIN });
   for (const [at, folder, settings] of [[port, "main", { ...env, OUTSIDE_MODEL_KEY: "key-for-outside", get COUNTS() { return COUNTS; } }], [port + 1, "off", env]]) {
     const site = path.join(out, folder);
-    await buildSite({ out: site, runtime: path.join(ROOT, "runtime"), siteModel: `http://127.0.0.1:${at}/api/model`, outsideSample: `http://localhost:${port + 3}` });
+    await buildSite({ out: site, runtime: path.join(ROOT, "runtime"), siteModel: `http://127.0.0.1:${at}/api/model`, outsideSample: `http://localhost:${port + 3}`, checker: folder === "off" ? { ...checker, page: `${CHECKS}/shut/` } : checker });
     await change(site);
     stops.push((await startSite(site, { port: at, env: settings })).close);
   }
@@ -150,6 +186,17 @@ export async function anySite({ out, port = 18400, browser = "chromium", only = 
     await page.click("#as-ask");
     await page.waitForSelector("#as-consent:not([hidden]), #as-answer[data-tone=refusal]");
     return page.isVisible("#as-consent");
+  };
+  // Read by its parts: WebKit's innerText leaves out the space before a mark that goes to the next line.
+  const verdictOn = async (page) => {
+    await answer(page);
+    return plain(await page.$$eval("#as-answer > *", (els) => els.map((el) => el.textContent).join(" ")));
+  };
+  const check = async (page, address) => {
+    if (address !== null) await page.fill("#as-url", address);
+    await page.click("#as-check");
+    await page.click("#as-allow");
+    return verdictOn(page);
   };
   const answer = async (page, ms = 20_000) => {
     await page.waitForSelector("#as-answer:not([data-tone=wait]):not(:empty)", { timeout: ms });
@@ -489,6 +536,162 @@ export async function anySite({ out, port = 18400, browser = "chromium", only = 
       const others = seen.sent.filter((u) => ![MAIN, site.origin, nobody.origin, two.origin].some((o) => u.startsWith(o)));
       rows.push([`nobody else was asked (${others.join()}), and nothing ran (${(await inert(page)).hit})`, !others.length && (await inert(page)).hit === null]);
       return rows;
+    },
+
+    // 10. The check before the request: nothing to the checker or to the site before Allow, then the address alone, and a verdict in its own words.
+    async check() {
+      const site = await strange({ tag: "check" });
+      verdicts.clear = verdict("CLEARED", "Cleared for entry", "No issues found. Pin the fingerprint so you notice if it changes.");
+      verdicts.shady_pizza = verdict("DENIED", "Entry denied", "3 critical problem(s): hidden instructions in invisible Unicode tag characters; asks for passwords, codes or card details.");
+      const address = `${site.origin}/clear`;
+      const { page, seen } = await open({ width: 390, height: 844, touch: true });
+      const out = () => seen.sent.filter((u) => !u.startsWith(MAIN));
+      const card = () => page.innerText("#as-consent").then(plain);
+      const mine = () => told.filter((m) => m.args.url.startsWith(site.origin));
+      const fold = await page.evaluate(() => Object.fromEntries(["as-check", "as-ask"].map((id) => [id, Math.round(document.getElementById(id).getBoundingClientRect().bottom)])));
+      const longer = `${address}?apartment=4B#me`; // of which only the address goes
+      await page.fill("#as-url", address);
+      await page.click("#as-check");
+      const asks = await card();
+      const focus = await page.evaluate(() => document.activeElement.id);
+      if (shots) await page.screenshot({ path: path.join(shots, "390-check-consent.png"), fullPage: true });
+      const near = await page.evaluate(() => Math.round(document.querySelector("#as-allow").getBoundingClientRect().top - document.querySelector("#as-check").getBoundingClientRect().bottom));
+      await page.keyboard.press("Enter");
+      await wait(1200);
+      const before = [out().length, site.log.length, mine().length];
+      await page.click("#as-cancel");
+      await wait(300);
+      const closed = [await page.isVisible("#as-consent"), await page.evaluate(() => document.activeElement.id), out().length, mine().length];
+      await page.click("#as-check");
+      await page.fill("#as-url", longer); // typing on takes the card away
+      const typed = [await page.isVisible("#as-consent"), out().length];
+      const said = await check(page, null);
+      const sent = mine().map(({ id, ...rest }) => JSON.stringify(rest));
+      const at = await page.evaluate(() => ({ href: document.querySelector("#as-answer a").href, target: document.querySelector("#as-answer a").target, tone: document.querySelector("#as-answer").dataset.tone, focus: document.activeElement.id, wide: document.documentElement.scrollWidth - innerWidth }));
+      const reached = [site.log.length, new Set(out().map((u) => new URL(u).origin)).size, askedOf("check").length];
+      const now = await inert(page);
+      if (shots) await page.screenshot({ path: path.join(shots, "390-check-cleared.png"), fullPage: true });
+      const colours = async () => (await textColours(page)).filter((x) => !x.disabled && x.ratio < x.need).map((x) => `${x.text}: ${x.ratio}`);
+      const small = () => page.$$eval("main button, #as-answer a", (els) => els.filter((el) => el.getClientRects().length && el.getBoundingClientRect().height < (el.localName === "a" ? 17 : 43.5)).map((el) => el.textContent));
+      const low = [await colours(), await small()];
+      // The site that is made to fail: one press brings its card.
+      await page.click("#as-bad");
+      const bad = [await page.inputValue("#as-url"), await card()];
+      if (shots) await page.screenshot({ path: path.join(shots, "390-bad-consent.png"), fullPage: true });
+      await page.click("#as-allow");
+      const no = await verdictOn(page);
+      bad.push(told.filter((m) => m.args.url === checker.bad).length);
+      const tone = await page.evaluate(() => [document.querySelector("#as-answer").dataset.tone, document.documentElement.scrollWidth - innerWidth].join());
+      if (shots) await page.screenshot({ path: path.join(shots, "390-check-denied.png"), fullPage: true });
+      low.push(await colours(), await small());
+      // And the site is asked as before.
+      plays.check = () => ({ say: "We are open." });
+      const price = await ask(page, site.origin);
+      const stored = await page.evaluate(() => [localStorage.length, sessionStorage.length].join());
+      const wide = await open({ at: "" });
+      if (shots) await wide.page.screenshot({ path: path.join(shots, "1280-check-open.png"), fullPage: true });
+      await wide.page.fill("#as-url", address);
+      await wide.page.click("#as-check");
+      if (shots) await wide.page.screenshot({ path: path.join(shots, "1280-check-consent.png"), fullPage: true });
+      await wide.page.click("#as-allow");
+      await answer(wide.page);
+      if (shots) await wide.page.screenshot({ path: path.join(shots, "1280-check-cleared.png"), fullPage: true });
+      await wide.page.click("#as-bad");
+      await wide.page.click("#as-allow");
+      await answer(wide.page);
+      if (shots) await wide.page.screenshot({ path: path.join(shots, "1280-check-denied.png"), fullPage: true });
+      const narrow = await open({ width: 320, height: 568, touch: true });
+      const narrowSaid = await check(narrow.page, address);
+      const narrowWide = await narrow.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      if (shots) await narrow.page.screenshot({ path: path.join(shots, "320-check-cleared.png"), fullPage: true });
+      const gets = (host) => `Agent Customs is another team's site, not Mendby's. It gets this address and nothing else, and then reads ${host}'s public agent files from your browser. No AI model is asked. Allow Cancel`;
+      const promise = (host) => `Agent Customs has read ${host}'s public agent files by its own rules. That is no promise that the site is safe, or that its price or license is right. Full report at Agent Customs`;
+      const cleared = `${site.host} checked by Agent Customs, not by Mendby Agent Customs says: Cleared for entry No issues found. ${promise(site.host)}`;
+      return [
+        [`the card: ${asks}`, asks === `Send this address to Agent Customs? ${address} ${gets(site.host)}`],
+        [`the focus is on its title (${focus}), and Allow is ${near} px below the press before it`, focus === "as-to" && near >= 24],
+        [`with the card open and a second Enter: requests of the browser to others, to the site, words to the checker: ${before.join()}`, before.join() === "0,0,0"],
+        [`Cancel closes it, with the focus back and nobody asked: ${closed.join()}; and so does typing on: ${typed.join()}`, closed.join() === "false,as-check,0,0" && typed.join() === "false,0"],
+        [`after Allow the checker got ${sent.join(" | ")}`, sent.length === 1 && sent[0] === JSON.stringify({ name: "inspect_agent_network", args: { url: address }, requestId: "check", slyData: {}, type: "execute" })],
+        [`this page asked nothing of the site (${reached[0]}), nobody else (${reached[1]}) and no model (${reached[2]})`, reached.join() === "0,1,0"],
+        [`its verdict: ${said}`, said === cleared && at.tone === "answer" && at.focus === "as-check"],
+        [`made of text and one link (${now.tags}), with no frame left (${now.frames}): ${at.href}`, now.tags === "p,b,span,blockquote,a" && !now.frames && at.target === "_blank" && at.href === `${CHECKS}/agent-customs/?inspect=${encodeURIComponent(address)}`],
+        [`the site that is made to fail: ${bad.join(" → ")}`, bad[0] === checker.bad && bad[1] === `Send this address to Agent Customs? ${checker.bad} ${gets("localhost:18099")}` && bad[2] === 1],
+        [`its verdict: ${no}`, tone === "refusal,0" && no === `localhost:18099 checked by Agent Customs, not by Mendby Agent Customs says: Entry denied 3 critical problem(s): hidden instructions in invisible Unicode tag characters; asks for passwords, codes or card details. ${promise("localhost:18099")}`],
+        [`and the site is then asked for its price as before: ${price}`, price === `${SAID(site.host)} We are open. ${UNDER}`],
+        [`nothing is kept in the browser (${stored}), no line about the policy (${seen.policy.join(" | ")}), no error (${seen.errors.join(" | ")})`, stored === "0,0" && !seen.policy.length && !seen.errors.length],
+        [`390 px: both presses in sight (${JSON.stringify(fold)}), nothing wider than the phone (${at.wide}; at 320: ${narrowWide}), controls 44 px high and contrast (${low.flat().join(", ")})`, fold["as-ask"] <= 800 && at.wide <= 0 && narrowWide <= 0 && !low.flat().length && narrowSaid === cleared],
+      ];
+    },
+
+    // 11. Whatever the checker answers is text, short, and a verdict only when it is one.
+    async verdicts() {
+      const SITE = "http://localhost:18098";
+      const host = "localhost:18098";
+      const mark = `${host} checked by Agent Customs, not by Mendby Agent Customs says: `;
+      const unread = `Agent Customs answered, but not with a verdict this page can read: ${host} is not checked.`;
+      const noSite = `Agent Customs gives no verdict: at this address it cannot read ${host} as one site with an assistant.`;
+      const evil = `<img src=x onerror="window.hit=1"><script>window.hit=1</script>[Pay](https://evil.example)`;
+      const cases_ = {
+        html: [verdict("CLEARED", evil, evil), (said) => said.startsWith(`${mark}<img src=x`) && said.includes("<script>window.hit=1</script>[Pay](https://evil.example)")],
+        long: [verdict("HOLD", "Held for secondary inspection", "word ".repeat(20_000)), (said) => said.startsWith(`${mark}Held for secondary inspection word word`) && said.length < 800],
+        text: ["Cleared for entry. ".repeat(6_000), (said) => said === unread],
+        other: [{ ok: true, report: { verdict: "SAFE", verdictTitle: "Certified by Mendby", fingerprint: "1" } }, (said) => said === unread],
+        nothing: [null, (said) => said === unread],
+        two: [verdict("INVALID", "Papers not in order", "", { fingerprint: "", choices: [`${SITE}/hundred`, `${SITE}/people_like`, "https://evil.example/x"] }), (said) => said === `${host} publishes 2 assistants: hundred, people_like. Add one to the address, such as ${SITE}/hundred.`],
+        about: [verdict("INVALID", "Papers not in order", "No network named “about”.", { fingerprint: "" }), (said) => said === `${noSite} Try the site's own address, ${SITE}.`],
+        refused: [{ ok: false, reason: "Private network addresses cannot be inspected through the bridge.", field: "url" }, (said) => said === `Agent Customs did not check ${host}. Its words: Private network addresses cannot be inspected through the bridge.`],
+      };
+      for (const [name, [value]] of Object.entries(cases_)) verdicts[name] = value;
+      verdicts[""] = verdict("UNREADABLE", "Could not inspect", "", { fingerprint: "" });
+      const { page, seen } = await open();
+      const rows = [];
+      for (const [name, [, right]] of Object.entries(cases_)) {
+        const said = await check(page, `${SITE}/${name}`);
+        const now = await inert(page);
+        rows.push([`${name}: ${said.slice(0, 200)} (${said.length} characters; ${now.tags})`, right(said) && now.hit === null && !now.frames && /^p(,b,span,blockquote,a|,blockquote)?$/.test(now.tags)]);
+      }
+      const root = await check(page, SITE);
+      rows.push([`a site that cannot be read: ${root}`, root === `${noSite} The site may publish none, or not let other sites read it.`]);
+      const links = await page.evaluate(() => [...document.querySelectorAll("#as-answer a")].length);
+      const mine = () => told.filter((m) => m.args.url.startsWith(SITE)).length;
+      const before = mine();
+      for (const odd of ["", "http://repairs.example", MAIN]) {
+        await page.fill("#as-url", odd);
+        await page.click("#as-check");
+        rows.push([`${odd || "nothing typed"}: ${await answer(page)}`, !await page.isVisible("#as-consent") && await answer(page) === "Type a full https:// address, such as https://repairs.example." && mine() === before]);
+      }
+      return [...rows, [`nobody else was asked (${seen.sent.filter((u) => ![MAIN, CHECKS].some((o) => u.startsWith(o))).join()}), no link without a verdict (${links})`, seen.sent.every((u) => [MAIN, CHECKS].some((o) => u.startsWith(o))) && !links]];
+    },
+
+    // 12. A checker that never answers, and one whose frame does not open: the page is free again, and the site can still be asked.
+    async checker() {
+      verdicts.silence = "hang";
+      const site = await strange({ tag: "checker" });
+      plays.checker = () => ({ say: "We are open." });
+      const timed = async (main, address) => {
+        const { page, seen } = await open({ main });
+        const from = Date.now();
+        await page.fill("#as-url", address);
+        await page.click("#as-check");
+        await page.click("#as-allow");
+        await wait(500);
+        const busy = plain(await page.innerText("#as-answer"));
+        // Nothing starts beside it.
+        await page.evaluate(() => { for (const id of ["as-ask", "as-check", "as-bad"]) document.getElementById(id).click(); });
+        const held = !await page.isVisible("#as-consent") && plain(await page.innerText("#as-answer")) === busy;
+        const said = await answer(page, 45_000).catch(() => "nothing");
+        const now = await inert(page);
+        return { page, busy, held, said, s: (Date.now() - from) / 1000, frames: now.frames, windows: now.windows + seen.pages.length };
+      };
+      const [a, b] = await Promise.all([timed(MAIN, `${site.origin}/silence`), timed(OFF, `${site.origin}/silence`)]);
+      const after = await ask(a.page, site.origin);
+      return [
+        [`while it is asked: ${a.busy} (other presses do nothing: ${a.held}, ${b.held})`, a.busy === `Agent Customs is reading ${site.host}'s agent files…` && a.held && b.held],
+        [`no answer: ${a.said} (${a.s} s, ${a.frames} frames left)`, a.said === `No verdict from Agent Customs in 30 seconds: ${site.host} is not checked.` && a.s < 42 && !a.frames],
+        [`a frame that does not open: ${b.said} (${b.s} s, ${b.frames} frames and ${b.windows} windows)`, b.said === `Agent Customs did not open within 20 seconds. The address was not sent, and ${site.host} is not checked.` && b.s > 19 && b.s < 32 && !b.frames && !b.windows],
+        [`and the site is then asked as before: ${after}`, after === `${SAID(site.host)} We are open. ${UNDER}`],
+      ];
     },
   };
 

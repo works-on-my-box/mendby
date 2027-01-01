@@ -168,8 +168,8 @@ const pageWords = (v) => (typeof v?.line === "string" ? v.line
 // step's line says then, and the chat's line in place of the first answer.
 const ASKING_AGAIN = "No site was asked. Sending the step again.";
 const REPLY_AGAIN = "No site was asked, so the step was sent again.";
-const THREE_YESES = "Three yeses needed: your limit, a licensed contractor, the tenant's door.";
-const TWO_YESES = "Two yeses needed: your limit and a licensed contractor.";
+const THREE_YESES = "Needed for a visit: your limit, a licensed contractor, the tenant's door.";
+const TWO_YESES = "Needed for a visit: your limit and a licensed contractor.";
 const node =(tag, className, text) => Object.assign(document.createElement(tag), { className, textContent: text });
 // The colours of the contractors' sheets, and what stands on one while its site's assistant is at it.
 const TINTS = ["canary", "pink", "sky"];
@@ -224,6 +224,7 @@ function cardIntoSight(card) {
 // A phone gives a touch beside a button to that button: up to 15 px away in Safari, 12 px in Chrome. The line that unfolds the message answers
 // nothing, and stands just out of that reach: on a low phone the main button is in sight under it.
 const CLEAR_PX = 24, LINE_CLEAR_PX = 16;
+const TITLE_GAP_PX = 6; // between the bar and the title of a scene under it (titleInSight)
 function moveOff(card, at) {
   const title = $(".consent-title", card);
   const slide = new DOMMatrixReadOnly(getComputedStyle(title).transform).m42; // what is on the card slides in by a little (desk.css)
@@ -935,11 +936,12 @@ export const Board = {
     this.openContractor(offer.party);
   },
 
-  // Whether that yes is for this request: of the message that the press has sent, to that contractor, in the words that stood under the button and
-  // that the assistant has not changed. Taken once.
-  saidYes(partner, text, asked) {
+  // Whether that yes is for this request (text: the one that the site's code wrote): of the message that the press has sent, to that contractor, in
+  // the words that stood under the button. Taken once. What the assistant has made of those words does not matter: they go in the place of its own
+  // (sendWritten), and the contractor's row says so. A real model now and then leaves out a full stop or adds a word.
+  saidYes(partner, text) {
     const yes = this.bookYes;
-    if (!yes?.sent || yes.spent || yes.plan !== repair.plans || yes.party !== partner.id || yes.text !== text || asked !== text) return false;
+    if (!yes?.sent || yes.spent || yes.plan !== repair.plans || yes.party !== partner.id || yes.text !== text) return false;
     yes.spent = true;
     return true;
   },
@@ -1318,7 +1320,10 @@ export const Board = {
     if (answers) this.say(booked ? notOpened(booked.reference) : !back ? NOT_BACK : opened ? "" : BACK);
     this.render();
     // The line is under the steps, below the edge of a low screen: it comes into sight, with what the steps ended with where it fits.
-    if (answers) Press.after("back", () => { for (const el of [$("#now"), $("#board-result"), $("#board-message"), this.toPress(), $("#book-gets")]) el?.scrollIntoView({ block: "nearest" }); });
+    if (answers) Press.after("back", () => {
+      for (const el of [$("#now"), $("#board-result"), $("#board-message"), this.toPress(), $("#book-gets")]) el?.scrollIntoView({ block: "nearest" });
+      this.titleInSight();
+    });
   },
 
   // The board's line that asked for a limit, or said that the page was loaded again or a booked visit opened, is over: a
@@ -1938,6 +1943,7 @@ export const Board = {
     // So does what a contractor's row says of a step 3 that has booked nothing: it names the button, which stands over it and stays in sight.
     const why = now ? [] : (step === 1 && this.silent.size > 0) || (this.trouble && document.body.dataset.run) ? lines : step === 3 ? rows : [];
     for (const el of [...(now ? [now] : rows), ...lines, next, $("#book-gets"), ...why]) el?.scrollIntoView({ block: el.offsetHeight > innerHeight - 24 ? "start" : "nearest" });
+    if (now) this.titleInSight();
     this.clearBook();
   },
 
@@ -2165,8 +2171,8 @@ export const Board = {
   // tenant's page with the request, and its card says so; with a text of the open chat none goes (withOffered).
   // In step 3 the address and the tenant's signed answer go to the picked contractor once its window
   // is open, and the lines under Book this visit say so: the press of that button is the visitor's yes to that request, which then
-  // has no card (allowBooking). Its card comes when there was no such press, or when the assistant has changed its text. They go
-  // with a text of the open chat too, when it books the picked visit, and its card says so.
+  // has no card (allowBooking). Its card comes when there was no such press, or when the press was for another visit than the one on the
+  // board now. They go with a text of the open chat too, when it books the picked visit, and its card says so.
   // A step's message asks only the partners it names, each with the request the code wrote. A
   // call to any other partner gets no card and never reaches that partner's site, and the model gets
   // the reason as the tool's error, with whom to ask. A call to a named partner with another text
@@ -2240,7 +2246,7 @@ export const Board = {
     const plan = this.turnPlan;
     const offers = step === 1 && Boolean(words) && partner.role === "contractor";
     // Book this visit has said yes to the booking request already: the same as Allow, too.
-    const booking = live && step === 3 && Boolean(words) && this.saidYes(partner, text, asked);
+    const booking = live && step === 3 && Boolean(words) && this.saidYes(partner, text);
     const remembered = booking || (live && offers && this.allowAll?.plan === repair.plans && this.allowAll.ids.includes(partner.id));
     // A card that comes in step 3 all the same is not to stand behind the contractor's window: its own Allow opens that again.
     if (live && !remembered) this.closeContractor();
@@ -2420,6 +2426,7 @@ export const Board = {
     this.named = repair.requests(step).requests.map((q) => repair.partnerByTool(q.tool)?.id).filter(Boolean);
     this.askedFrom(step, this.named);
     this.render();
+    if (step === 3 && this.scene) Press.after("title", () => this.titleInSight()); // what the press has brought stands where the visit stood
     this.sent = { step, text: message.text.trim() };
     // The assistant reads this message with no step before it (withoutSteps in board-words.js).
     this.stepTexts.add(this.sent.text);
@@ -2530,9 +2537,24 @@ export const Board = {
       requestAnimationFrame(() => {
         // What the tenant has said has stood in this place before the visit: nothing else scrolls for the button, which on a low phone ends under the edge.
         if (dataset.plan === "on") for (const el of [$("#book-gets"), $('#now [data-step="3"]')]) el?.scrollIntoView({ block: "nearest" });
+        this.titleInSight();
         this.clearBook();
       });
     }
+  },
+
+  // On a low phone the visit, with its button and what stands under that, is higher than the window under the bar: bringing the foot of it into sight
+  // takes its title, the day and the price, up under the bar. So the page goes back until the title is whole again, as far as the button stays in sight:
+  // the lines under it come last. Called where the page has just scrolled to a scene by itself, and where a press in it has put another in its place.
+  titleInSight() {
+    const [title, bar] = [$(".now-title"), $("#run-bar")];
+    if (document.body.dataset.plan !== "on" || !title.checkVisibility() || !bar.checkVisibility()) return;
+    const slide = (el) => new DOMMatrixReadOnly(getComputedStyle(el.parentElement).transform).m42; // a scene slides in by a little
+    const under = bar.getBoundingClientRect().height + (parseFloat(getComputedStyle(bar).top) || 0) + TITLE_GAP_PX;
+    const button = [...document.querySelectorAll("#now .now-act button")].find((el) => el.checkVisibility());
+    const room = button ? Math.floor(innerHeight - button.getBoundingClientRect().bottom + slide(button)) : Infinity;
+    const back = Math.min(Math.ceil(under - title.getBoundingClientRect().top + slide(title)), Math.max(0, room), scrollY);
+    if (back > 0) scrollBy({ top: -back, behavior: "instant" });
   },
 
   // Book this visit comes to where another button has just been pressed, Allow of the tenant's card or the limit's. The sheet is as high as it takes for
@@ -2728,7 +2750,7 @@ export const Board = {
     // Nothing is needed any more once a visit is picked. The way to the example run stands there until step 1 is on its way;
     // with no model the panel for that has its own, and so has the scene of a browser in which no step can run.
     const fresh = v.step === 1 && !repair.offers.size && !repair.rejected.size && !this.running && !this.unopened && !this.example?.on && Access.state !== "needed" && this.canCheck !== false;
-    // A violation of the whole building needs two yeses: the owner's limit and a contractor. For the eye they are in the bar.
+    // A violation of the whole building has no tenant to ask: it needs the owner's limit and a contractor. For the eye they are in the bar.
     draw($("#board-sub"), v.visit || this.unopened ? "" : node("span", "vh", repair.doorNeeded ? THREE_YESES : TWO_YESES), ...(fresh ? [" ", Object.assign(node("a", "", "See an example run"), { href: "#recorded-run" })] : []));
     this.drawYeses(v.visit, scene);
     const trace = $("#limit-trace");
@@ -3133,7 +3155,10 @@ if (typeof document !== "undefined") {
     if (innerWidth === width) return;
     width = innerWidth;
     // The card goes to its place in the new width after this (moveCard).
-    if (wasSeen) setTimeout(() => { for (const el of [$("#now"), $("#book-gets"), waiting()]) el?.scrollIntoView({ block: "nearest" }); }, 60);
+    if (wasSeen) setTimeout(() => {
+      for (const el of [$("#now"), $("#book-gets"), waiting()]) el?.scrollIntoView({ block: "nearest" });
+      Board.titleInSight();
+    }, 60);
   });
   new MutationObserver(() => Board.place()).observe(document.body, { attributes: true, attributeFilter: ["data-plan"] });
   new MutationObserver(() => Board.runChanged()).observe(document.body, { attributes: true, attributeFilter: ["data-run"] });

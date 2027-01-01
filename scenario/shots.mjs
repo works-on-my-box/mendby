@@ -245,6 +245,7 @@ async function exampleStep(page, n, onCard = null) {
   } else await page.waitForSelector("#board .consent", { timeout: 15_000 });
   const until = Date.now() + 30_000;
   while (Date.now() < until) {
+    if (n === 1 && await page.locator('#board .consent[data-asks="tenant-door"]').count()) break; // the page has gone on: that card is of step 2
     for (const card of await page.locator("#board .consent").all()) {
       if (onCard) { await onCard(); onCard = null; }
       await oneByOne(page, { wait: false });

@@ -5,12 +5,13 @@
 // any-site.html#order=<the city's order>&borough=<BROOKLYN>&by=<2026-12-31>, each percent-encoded, opens the page with the order of the
 // board (repair.js). An address of a site is never taken from the link: a link must not send the visitor's browser to a site.
 import { askSite, fence, offerIn, readAddress } from "./any-site-ask.js";
+import { checkSite } from "./any-site-check.js";
 import * as words from "./any-site-words.js";
 import { ORDERS } from "./city-orders.js";
 import { isOrder } from "./offer-line.js";
 import { NOT_REACHED, noAnswer, SETTINGS } from "./price-list-words.js";
 import { keepRefusals } from "./provider-refusal.js";
-import { OUTSIDE_MODEL, OUTSIDE_SAMPLE, PARTNERS, SITE_MODEL, SITE_NAME } from "./site-config.js";
+import { CHECKER, OUTSIDE_MODEL, OUTSIDE_SAMPLE, PARTNERS, SITE_MODEL, SITE_NAME } from "./site-config.js";
 import { day } from "./when.js";
 
 const HOME = new URL("../", import.meta.url).href;
@@ -29,7 +30,7 @@ const refusals = keepRefusals(window);
 fence(window, HOME, OUTSIDE_MODEL?.status);
 const today = new Date().toISOString().slice(0, 10);
 let running = false;
-let asking = null; // what Allow would send: { site, job, setup }
+let asking = null; // what Allow would send: { site, job, setup }, or { site, check: true }: the address of the site, to the checker
 
 // ---- the order ----
 
@@ -80,6 +81,17 @@ function showWords(host, text) {
   const other = words.otherWords(host, text);
   say("answer", node("p", { textContent: other.words }), ...(other.said ? [node("blockquote", { textContent: other.said })] : []), node("p", { className: "as-under", textContent: words.UNDER(SITE_NAME) }));
 }
+// The checker's words as text; the way to its full report is made here, and not by its answer.
+function showVerdict({ host, origin, path }, { title, said, bad, words: none }) {
+  const quote = said ? [node("blockquote", { textContent: said })] : [];
+  if (none) return say("refusal", node("p", { textContent: none }), ...quote);
+  const report = node("a", { href: `${CHECKER.page}?inspect=${encodeURIComponent(origin + path)}`, target: "_blank", rel: "noopener", textContent: words.FULL_REPORT(CHECKER.name) });
+  say(bad ? "refusal" : "answer",
+    node("p", { className: "as-from" }, node("b", { textContent: host }), " ", node("span", { className: "as-mark", textContent: words.CHECKED_BY(CHECKER.name, SITE_NAME) })),
+    node("p", { className: "as-price", textContent: words.verdictLine(CHECKER.name, title) }),
+    ...quote,
+    node("p", { className: "as-under" }, words.NO_PROMISE(CHECKER.name, host), " ", report));
+}
 
 // ---- the model ----
 
@@ -104,28 +116,42 @@ const limits = { site: SITE_NAME, day: OUTSIDE_MODEL?.day, minute: OUTSIDE_MODEL
 
 // ---- the two presses ----
 
+// The address in the field, once it is one to ask; else the page says what is wrong with it.
+function typedSite() {
+  close();
+  const site = readAddress($("as-url").value, { own: location.origin, board: BOARD });
+  if (!site.words) return site;
+  refuse(site.words);
+  $("as-url").setAttribute("aria-invalid", "true");
+  $("as-url").focus();
+  return null;
+}
+// The card: to whom, what goes, and what becomes of it, with Allow and Cancel.
+function card(what, to, text, gets) {
+  asking = what;
+  $("as-to").textContent = to;
+  $("as-text").textContent = text;
+  $("as-gets").textContent = gets;
+  $("as-consent").hidden = false;
+  $("as-to").focus(); // and not Allow: a second Enter must not press it
+  $("as-consent").scrollIntoView({ block: "nearest" });
+}
+// Check this site first: nothing goes to the checker or to the site. It needs no model.
+function proposeCheck() {
+  if (running) return;
+  const site = typedSite();
+  if (site) card({ site, check: true }, words.sendAddress(CHECKER.name), site.origin + site.path, words.getsAddress(CHECKER.name, site.host, SITE_NAME));
+}
 // Ask this site: nothing goes to it. What it would get is shown, with Allow and Cancel.
 async function propose() {
   if (running) return;
-  close();
-  const site = readAddress($("as-url").value, { own: location.origin, board: BOARD });
-  if (site.words) {
-    refuse(site.words);
-    $("as-url").setAttribute("aria-invalid", "true");
-    $("as-url").focus();
-    return;
-  }
+  const site = typedSite();
+  if (!site) return;
   hold(true);
   try {
     const now = await connection();
     if (now.words) return refuse(now.words);
-    asking = { site, job: job(), ...now };
-    $("as-to").textContent = words.sendTo(site.host);
-    $("as-text").textContent = requestOf(asking.job);
-    $("as-gets").textContent = words.gets(now.own ? words.YOUR_PROVIDER : words.trialModel(SITE_NAME));
-    $("as-consent").hidden = false;
-    $("as-to").focus(); // and not Allow: a second Enter must not press it
-    $("as-consent").scrollIntoView({ block: "nearest" });
+    card({ site, job: job(), ...now }, words.sendTo(site.host), requestOf(job()), words.gets(now.own ? words.YOUR_PROVIDER : words.trialModel(SITE_NAME)));
   } catch (error) {
     refuse("The assistant could not load. Reload the page.");
     console.error("The assistant could not load", error);
@@ -142,12 +168,13 @@ function close() {
 
 async function allow() {
   if (running || !asking) return;
-  const { site, job: asked, own, setup } = asking;
+  const { site, check, job: asked, own, setup } = asking;
   close();
   hold(true);
-  $("as-ask").focus();
-  say("wait", node("p", { textContent: words.reading(site.host) }));
+  $(check ? "as-check" : "as-ask").focus();
+  say("wait", node("p", { textContent: check ? words.checking(CHECKER.name, site.host) : words.reading(site.host) }));
   try {
+    if (check) return showVerdict(site, await checkSite(site));
     const result = await askSite({ site, home: HOME, request: requestOf(asked), setup, now: () => say("wait", node("p", { textContent: words.answering(site.host) })) });
     if (result.words) return refuse(result.words);
     if (result.notice) return refuse(words.trialNotice(result.notice, limits));
@@ -156,7 +183,7 @@ async function allow() {
     if (offer) showOffer(site.host, offer);
     else showWords(site.host, result.text);
   } catch (error) {
-    refuse(NOT_REACHED);
+    refuse(check ? words.notOpened(CHECKER.name, site.host) : NOT_REACHED);
     console.error("The site could not be asked", error);
   } finally {
     hold(false);
@@ -166,7 +193,7 @@ async function allow() {
 function hold(on) {
   running = on;
   for (const id of ["as-orders", "as-site"]) $(id).disabled = on;
-  $("as-ask").setAttribute("aria-disabled", String(on));
+  for (const id of ["as-check", "as-ask"]) $(id).setAttribute("aria-disabled", String(on));
 }
 
 drawOrders();
@@ -178,7 +205,13 @@ $("as-sample").addEventListener("click", () => {
   close();
   $("as-ask").focus();
 });
+$("as-check").addEventListener("click", proposeCheck);
+$("as-bad").addEventListener("click", () => {
+  if (running) return;
+  $("as-url").value = CHECKER.bad;
+  proposeCheck();
+});
 $("as-allow").addEventListener("click", allow);
-$("as-cancel").addEventListener("click", () => { close(); $("as-ask").focus(); });
+$("as-cancel").addEventListener("click", () => { const press = asking?.check ? "as-check" : "as-ask"; close(); $(press).focus(); });
 addEventListener("hashchange", () => { drawOrders(); close(); });
 document.body.dataset.ready = "";

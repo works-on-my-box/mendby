@@ -28,11 +28,11 @@ export function firstScreenCases(h) {
   });
   const unfolded = (g) => Boolean(g.h1 && g.lead && g.run && g.form && g.stage && g.why && g.yeses) && !g.again && !g.desk;
   const folded = (g, height) => Boolean(g.form && g.again) && ![g.h1, g.lead, g.run, g.watch, g.stage, g.try, g.why, g.yeses].some(Boolean) && g.hero[1] - g.hero[0] < height;
-  // What the button of the first screen and the line next to it say.
-  const offer = (page) => page.evaluate(() => ["#run-order", ".cta-note", "#watch-recording"].map((selector) => { const el = document.querySelector(selector); return el.checkVisibility() ? el.innerText.replace(/\s+/g, " ").trim() : ""; }));
-  const LIVE = ["Run this order live", "about two minutes · no API key, no account", "or watch the recording play by itself"];
-  const NO_MODEL = ["Watch the recorded run", "No AI model is connected. Connect your own AI provider to run it live.", ""];
-  const USED_UP = ["Watch the recorded run", "Today's share of the trial model is used up. Connect your own AI provider to run it live.", ""];
+  // What the button of the first screen and the lines next to it and under it say: for a live run also whose part the visitor has in it.
+  const offer = (page) => page.evaluate(() => ["#run-order", ".cta-note", ".cta-role", "#watch-recording"].map((selector) => { const el = document.querySelector(selector); return el.checkVisibility() ? el.innerText.replace(/\s+/g, " ").trim() : ""; }));
+  const LIVE = ["Run this order live", "about two minutes · no API key, no account", "You play both: owner, then sample tenant.", "or watch the recording play by itself"];
+  const NO_MODEL = ["Watch the recorded run", "No AI model is connected. Connect your own AI provider to run it live.", "", ""];
+  const USED_UP = ["Watch the recorded run", "Today's share of the trial model is used up. Connect your own AI provider to run it live.", "", ""];
 
   for (const [width, height, device] of [[1280, 800, {}], [390, 844, phone]]) {
     cases[`first-screen-${width}`] = made(async (open) => {

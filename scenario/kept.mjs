@@ -33,12 +33,14 @@ const look = (page) => page.evaluate(() => {
 const kept = (page) => page.evaluate((item) => sessionStorage.getItem(item), ITEM);
 // The rows, the visit, its receipt and its booking, for comparing two looks at the board.
 const deal = ({ address, city, limit, next, receipt, booked, rows, result, check }) => JSON.stringify({ address, city, limit, next, receipt, booked, rows, result, check });
-const same = (a, b) => Boolean(a && b) && deal(a) === deal(b);
+// The page says the year of a day that is not of this one: a board of December 31 is the same on January 1, with the year said.
+const yearless = (text) => text.replace(/(?<=\b[A-Z][a-z]{2} \d{1,2}), \d{4}\b/g, "");
+const same = (a, b) => Boolean(a && b) && yearless(deal(a)) === yearless(deal(b));
 // A board as it is right after Plan the repair.
 // A row's status and price: the rest of a sheet is longer where the board has no scene, as with one contractor still to be asked.
 const priced = (row) => /^[^:]+: (?:\$\d+)?/.exec(row)?.[0];
 // A board on which nobody has been asked says what to do first, and nothing else.
-const START = "Three yeses needed. Type your limit, then ask the contractors.";
+const START = "Three sides have to agree. Type your limit, then ask the contractors.";
 const clean = (s) => s.shown && s.limit === "" && !s.locked && s.next === "1" && s.receipt === "" && s.booked === "" && s.result === START && s.steps.join() === "true,false,false"
   && s.notes === "" && Object.values(s.rows).every((row) => row === "Waiting: ") && s.inList === "Plan the repair";
 

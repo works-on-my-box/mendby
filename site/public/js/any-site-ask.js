@@ -113,7 +113,7 @@ export async function offerIn(text, { borough, by }) {
 // ---- one site ----
 
 const no = (words) => ({ words });
-const late = (ms, promise) => {
+export const late = (ms, promise) => {
   let timer;
   return Promise.race([promise, new Promise((resolve) => { timer = setTimeout(resolve, ms, "late"); })]).finally(() => clearTimeout(timer));
 };
