@@ -40,7 +40,8 @@ export function foldedCases(h) {
       const own = board.querySelector('[data-row="owner"]').getBoundingClientRect();
       const beside = own.right <= board.querySelector("#contractor-cards").getBoundingClientRect().left;
       const place = ([k, el]) => (beside && ["limit", "owner"].includes(k) ? -1e6 : 0) + box(el).top;
-      return { order: shown.toSorted((a, b) => place(a) - place(b)).map(([k]) => k).join(), dom: read.toSorted(([, a], [, b]) => (a.compareDocumentPosition(b) & 4 ? -1 : 1)).map(([k]) => k).join(),
+      const samples = board.querySelector("#samples");
+      return { samples: samples.checkVisibility() ? samples.textContent : "", order: shown.toSorted((a, b) => place(a) - place(b)).map(([k]) => k).join(), dom: read.toSorted(([, a], [, b]) => (a.compareDocumentPosition(b) & 4 ? -1 : 1)).map(([k]) => k).join(),
         folded: board.hasAttribute("data-folded"), next: board.dataset.next, booked: board.dataset.booked ?? "", result: window.boardSays(), owner: document.querySelector("#owner-status").textContent,
         message: document.querySelector("#board-message").innerText, activity: document.querySelector("#board-activity").innerText, pressed: [...board.querySelectorAll('[data-step][aria-pressed="true"]')].map((b) => b.dataset.step).join(),
         gap: Math.round(at.result.getBoundingClientRect().top - (beside ? own.top : own.bottom)), words: ["#dock", "#journal", "#notice", "#book-gets"].reduce((n, beside) => n - count(board.querySelector(beside)), count(board)), sideways: document.documentElement.scrollWidth - innerWidth, step2: board.querySelector('[data-step="2"]').checkVisibility(),
@@ -89,7 +90,7 @@ export function foldedCases(h) {
         [`after step 2 from the top: ${two.order}; read out: ${two.dom}`, two.order === ORDER && two.dom === READ],
         [`the visit is right under the owner's side, or level with its top next to it (${two.gap} px)`, two.gap >= 0 && two.gap <= 40],
         [`the lines: ${told(two)}`, /^\$\d+ · picked$/.test(after(two, "larkspur")) && /^\$\d+ · also fits$/.test(after(two, "tamarack")) && /^not usable: license expired [A-Z][a-z]{2} \d{1,2}(, \d{4})?$/.test(after(two, "thriftwell")) && /^yes to \d+ of \d+ times$/.test(words(two, "tenant-door"))],
-        ["a sample is called one in every line", contractors.every((id) => two.rows[id].line.startsWith(`${NAMES[id]} sample · `)) && two.rows["tenant-door"].line.startsWith("Tenant's door sample answers · ")],
+        [`over the lines that all of them are samples (${two.samples}), and in none of them but the door's, whose answers these are`, two.samples === "Sample contractors and tenant" && contractors.every((id) => two.rows[id].line.startsWith(`${NAMES[id]} · `)) && two.rows["tenant-door"].line.startsWith("Tenant's door sample answers · ")],
         [`all of them closed (${opened(two)}), a button each with aria-expanded, ${Object.values(two.rows).map((r) => r.height)} px high`, opened(two) === "" && Object.values(two.rows).every((r) => r.tag === "BUTTON" && r.expanded === "false" && r.height >= (w === 390 ? 44 : 40))],
         [`the done step 2 is not there (${two.step2}); words: ${one.words}, ${two.words}`, !two.step2 && one.words <= 184 && two.words <= 250],
         [`a press opens one row: ${row.rows.tamarack.body.slice(0, 90)}`, opened(row) === "tamarack" && row.rows.tamarack.expanded === "true" && row.rows.tamarack.body.includes(`Read as its “${lineName("walls_ceilings")}” · one visit, `) && /License active until/.test(row.rows.tamarack.body)],
@@ -315,7 +316,7 @@ export function foldedCases(h) {
     const left = await page.evaluate(() => document.querySelector("#board").hidden);
     return [
       [`folded, the row of the contractor that declined, too (${opened(two)}): ${told(two)}; ${two.order}`, two.folded && two.order === ORDER.replace(",about", "") && opened(two) === ""],
-      [`words: ${one.words}, ${two.words}, eleven of them the way to ask a site that is not on the board`, one.words <= 184 && two.words <= 206],
+      [`words: ${one.words}, ${two.words}, eleven of them the way to ask a site that is not on the board, four the line that the sides are samples`, one.words <= 184 && two.words <= 207],
       [`another limit, $50: ${low.result.slice(0, 50)}, ${low.gap} px under the owner's row; and back`, low.folded && /^No (?:visit fits your limit of|offer fits) \$50\. /.test(low.result) && low.gap <= 40 && back.result === two.result],
       [`booked: the window of the recorded run has gone under “About this booking” (${recordedWindow}), and no row opens (${opened(booked)})`, Boolean(booked.booked) && opened(booked) === "" && recordedWindow === "folded"],
       ["the way out leaves no board", left],

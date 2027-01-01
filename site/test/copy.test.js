@@ -146,6 +146,12 @@ test("four different answers when nothing is found", { skip }, async (t) => {
   const outside = await c.find("1 Infinite Loop, Cupertino, CA 95014");
   assert.equal(outside.kind, "outside");
   assert.equal((await c.find("10 Downing St, London, UK")).kind, "outside");
+  // so is a town next to the city, though a street of that name is in it; a building of a street that is named like such a town is found
+  for (const town of ["Yonkers", "Jersey City", "White Plains"]) assert.deepEqual([(await c.find(`123 Main St, ${town}, NY`)).kind, (await c.find(`123 Main St ${town}`)).kind], ["outside", "outside"], town);
+  const like = c.list.filter((x) => /^(WHITE PLAINS|HEMPSTEAD|NEWARK|JERSEY|ROCHELLE|ALBANY|BUFFALO) /.test(c.streetNames[x.street]) && /^[\d-]+$/.test(x.hn));
+  assert.ok(like.some((x) => /^WHITE PLAINS/.test(c.streetNames[x.street])) && like.some((x) => /^HEMPSTEAD/.test(c.streetNames[x.street])));
+  for (const x of like) for (const text of [c.label(x), `${x.hn} ${c.streetNames[x.street]}`]) assert.equal((await c.find(text)).kind, "found", text);
+  for (const x of c.list) assert.equal(c.read(c.label(x)).outside, null, c.label(x));
   const none = await c.find("350 5th Ave, New York, NY 10118");
   assert.equal(none.kind, "none");
   assert.equal((await c.find("1 Nosuch Street, Brooklyn, NY 11201")).kind, "no-street");

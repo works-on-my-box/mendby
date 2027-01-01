@@ -31,6 +31,7 @@ fence(window, HOME, OUTSIDE_MODEL?.status);
 const today = new Date().toISOString().slice(0, 10);
 let running = false;
 let asking = null; // what Allow would send: { site, job, setup }, or { site, check: true }: the address of the site, to the checker
+const against = new Map(); // the checker's last verdict on each site, by its origin, where that is a no
 
 // ---- the order ----
 
@@ -85,6 +86,8 @@ function showWords(host, text) {
 function showVerdict({ host, origin, path }, { title, said, bad, words: none }) {
   const quote = said ? [node("blockquote", { textContent: said })] : [];
   if (none) return say("refusal", node("p", { textContent: none }), ...quote);
+  if (bad) against.set(origin, title);
+  else against.delete(origin);
   const report = node("a", { href: `${CHECKER.page}?inspect=${encodeURIComponent(origin + path)}`, target: "_blank", rel: "noopener", textContent: words.FULL_REPORT(CHECKER.name) });
   say(bad ? "refusal" : "answer",
     node("p", { className: "as-from" }, node("b", { textContent: host }), " ", node("span", { className: "as-mark", textContent: words.CHECKED_BY(CHECKER.name, SITE_NAME) })),
@@ -126,9 +129,13 @@ function typedSite() {
   $("as-url").focus();
   return null;
 }
-// The card: to whom, what goes, and what becomes of it, with Allow and Cancel.
+// The card: to whom, what goes, and what becomes of it, with Allow and Cancel. Over that, when the site itself is to be asked, a verdict against
+// it that the checker has given, at whatever address of it: its words, as text.
 function card(what, to, text, gets) {
   asking = what;
+  const verdict = what.check ? undefined : against.get(what.site.origin);
+  $("as-warned").hidden = verdict === undefined;
+  $("as-warned").textContent = verdict === undefined ? "" : words.warnedLine(CHECKER.name, verdict);
   $("as-to").textContent = to;
   $("as-text").textContent = text;
   $("as-gets").textContent = gets;

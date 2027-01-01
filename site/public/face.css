@@ -181,17 +181,19 @@ a.side:hover { background: var(--soft); color: inherit; }
 .sides:target ul { box-shadow: 0 0 0 4px var(--accent-line); }
 .sides:target .side[aria-current] { box-shadow: none; }
 .side .party-tag, .party-tag { border-color: var(--edge); font-size: 13px; }
-#assistant h2, .licence-check h2 { font-size: 19px; font-weight: 800; }
+#assistant h2 { font-size: 19px; font-weight: 800; }
 #assistant-status::before, body[data-example] #assistant-status::before { background: #93a29a; }
 body[data-key="set"] #assistant-status::before, body[data-key="trial"] #assistant-status::before { background: var(--yes); }
+/* The key that is in use was refused by its provider, or has brought no answer (Access.refused). */
+body:not([data-example]) #assistant-status[data-refused]::before { background: var(--no); }
 /* The open chat (body[data-chat], js/face.js) has the width to be read in: on the first screen the page's whole width under all else, with the
-   license check beside it, as on the working screen; next to a building's list a half. */
+   list of the sides beside it; next to a building's list a half. */
 @media (min-width: 1024px) {
   body[data-chat]:not([data-plan]) .layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   body[data-chat]:not([data-plan], [data-answered]) .layout { grid-template-columns: minmax(0, 1fr); }
-  body[data-chat]:not([data-plan], [data-answered]) .col-side { display: grid; grid-template-columns: minmax(0, 1fr) 330px; grid-template-rows: auto auto 1fr; gap: 0 24px; align-items: start; }
+  body[data-chat]:not([data-plan], [data-answered]) .col-side { display: grid; grid-template-columns: minmax(0, 1fr) 330px; grid-template-rows: auto 1fr; gap: 0 24px; align-items: start; }
   body[data-chat]:not([data-plan], [data-answered]) #assistant { grid-area: 1 / 1 / -1 / 2; margin: 0; padding: 0; border: 0; }
-  body[data-chat]:not([data-plan], [data-answered]) :is(.sides, .licence-check) { grid-column: 2; margin-top: 0; }
+  body[data-chat]:not([data-plan], [data-answered]) .sides { grid-column: 2; margin-top: 0; }
 }
 /* Under an answer: the button that the violation has in its building's list. */
 .chat-plan { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 2px 0 0; font-size: 15px; }

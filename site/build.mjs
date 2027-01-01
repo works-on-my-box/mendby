@@ -109,7 +109,7 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
   const demos = contractors.filter((p) => p.demoBooking).map((p) => p.name);
   const [demoNames, isDemo] = [namesOf(demos), demos.length === 1 ? "is a real company" : "are real companies"];
   const links = {
-    "%STAGE%": stageHtml(filmOf(record, partners)),
+    "%STAGE%": stageHtml(filmOf(record, partners), name),
     "%IN_SHORT%": inShortHtml({ record, partners, name, model: record.model.label, samples: sampleContractors, demos: demoNames }),
     "%WHO_PRICES%": `${sampleContractors}${demos.length ? ` and ${demoNames} (${DEMO_TAG})` : ""}`,
     "%RUNS_ON%": demos.length ? `The visit itself is a demo: with sample contractors, and with ${demoNames} (${DEMO_TAG}), who ${demos.length === 1 ? "is" : "are"} sent nothing.` : "The visit itself runs on sample contractors until real ones connect.",
@@ -152,7 +152,7 @@ export async function buildSite({ out, copy = null, copyUrl = "copy/", runtime =
 
   await mkdir(pub, { recursive: true });
   await cp(path.join(HERE, "public"), pub, { recursive: true });
-  for (const file of ["index.html", "about.html", "price-list.html", "any-site.html", "404.html", "verify/index.html", "_headers", "_redirects"]) {
+  for (const file of ["index.html", "about.html", "price-list.html", "license.html", "any-site.html", "404.html", "verify/index.html", "_headers", "_redirects"]) {
     let text = (await readFile(path.join(pub, file), "utf8")).replaceAll("%TOPBAR%", () => topbar(file)).replaceAll("%NAME%", name).replaceAll("%NETWORK%", networkName);
     for (const [mark, html] of Object.entries(links)) text = text.replaceAll(mark, () => html);
     // The count of visits needs the functions.

@@ -296,7 +296,7 @@ body[data-plan="on"] #board > #board-now { background: none; }
 /* A scene and a card say what is going on. */
 body:is([data-run], [data-scene], [data-card]) #board-activity { display: none; }
 body[data-plan="on"] #board > #about-run { margin-top: 18px; padding: 0; border: 0; background: none; font-size: 14px; }
-/* While the example runs, what it is made of is said by the bar and by the word sample on every sheet. */
+/* While the example runs, what it is made of is said by the bar and by the line over the sheets. */
 body[data-run] #board > #about-run { display: none; }
 body[data-plan="on"] #folds { display: flex; flex-wrap: wrap; gap: 8px 26px; margin: 16px 0 0; }
 #folds > details { font-size: 14px; line-height: 1.45; }
@@ -305,7 +305,9 @@ body[data-plan="on"] #folds { display: flex; flex-wrap: wrap; gap: 8px 26px; mar
 #folds p { margin: 7px 0 0; }
 #folds :is(p, a, button, code) { font-size: 14px; line-height: 1.45; }
 
-/* ---- the price lists ---- */
+/* ---- the price lists ----
+   Over them, or over the door while it comes first: that all of them are samples (show.css). */
+body[data-plan="on"] #board > #samples { margin: -6px 0 7px; }
 body[data-plan="on"] .party.sheet { border: 0; }
 body[data-plan="on"] .sheet .party-name { flex: none; font-size: 16.5px; font-weight: 800; line-height: 1.2; }
 body[data-plan="on"] .sheet .party-head a { font-size: 13px; line-height: 1.25; letter-spacing: -0.015em; white-space: nowrap; color: rgb(20 32 27 / 0.8); text-decoration-color: rgb(20 32 27 / 0.3); }
@@ -388,16 +390,16 @@ body[data-plan="on"] #board #journal > summary { display: flex; flex-wrap: wrap;
 .j-foot { margin: 4px 0 0; padding-top: 11px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.42; color: var(--muted); }
 .j-foot:empty { display: none; }
 
-/* ---- under the desk: the assistant and the license check ---- */
+/* ---- under the desk: the assistant ---- */
 body[data-plan="on"] #assistant { margin: 0; padding: 0; border: 0; }
 body[data-plan="on"] :is(#assistant, #agent-app .drawer, #ns-log) { scroll-margin-top: var(--under-bar); }
-/* Not while the example runs, but for what the visitor needs of the assistant's section (Board.showAssistant), which then has the width. */
-body[data-run] :is(#assistant:not([data-wanted]), .licence-check) { display: none; }
-body[data-run] #assistant { grid-column: 1 / -1; }
+/* Not while the example runs, but for what the visitor needs of it (Board.showAssistant). */
+body[data-run] #assistant:not([data-wanted]) { display: none; }
 
 /* ---- the price lists next to one another ---- */
 @media (min-width: 700px) {
   body[data-plan="on"] #board:not([data-folded], [data-order="door"]) #contractor-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 22px 14px; align-items: stretch; padding-top: 10px; }
+  body[data-plan="on"] #board:not([data-folded], [data-order="door"]) > #samples { margin-bottom: -4px; }
   /* As high before the answers as with them, on a window that has the room: nothing under them moves when they come. */
   body[data-plan="on"] #board:not([data-folded], [data-order="door"]) .party.sheet { display: flex; flex-direction: column; min-height: clamp(292px, 100vh - 498px, 380px); margin: 0; padding: 15px 12px 13px; background: none; box-shadow: none; isolation: isolate; }
   /* The paper hangs askew, its words do not. */
@@ -443,7 +445,7 @@ body[data-run] #assistant { grid-column: 1 / -1; }
 @media (min-width: 1024px) {
   /* Under the desk there is the rest of the page, not on the first look. The last row takes what a side is longer than the middle, so
      that nothing in the middle moves apart. */
-  body[data-plan="on"] #board { display: grid; grid-template-columns: 262px minmax(0, 1fr); grid-template-rows: repeat(12, auto) 1fr; column-gap: 24px; min-height: calc(100vh - 100px); }
+  body[data-plan="on"] #board { display: grid; grid-template-columns: 262px minmax(0, 1fr); grid-template-rows: repeat(13, auto) 1fr; column-gap: 24px; min-height: calc(100vh - 100px); }
   body[data-plan="on"] #board > *, body[data-plan="on"] #dock { grid-column: 2; }
   body[data-plan="on"] #board > :is(#live-note, #key-panel, #recorded-run) { grid-area: 1 / 1 / 2 / -1; }
   body[data-plan="on"] #board > [data-row="owner"] { grid-area: 2 / 1 / -1 / 2; }
@@ -452,13 +454,14 @@ body[data-run] #assistant { grid-column: 1 / -1; }
   body[data-plan="on"] #board > #board-result { grid-row: 4; }
   body[data-plan="on"] #board > .steps { grid-row: 5; }
   body[data-plan="on"] #board > #board-now { grid-row: 6; }
-  body[data-plan="on"] #board > [data-row="contractors"] { grid-row: 8; }
-  body[data-plan="on"] #board > [data-row="tenant"] { grid-row: 9; margin-top: 16px; }
-  body[data-plan="on"] #board[data-order="door"] > [data-row="tenant"] { grid-row: 7; margin: 0 0 14px; }
+  body[data-plan="on"] #board > #samples { grid-row: 7; }
+  body[data-plan="on"] #board > [data-row="contractors"] { grid-row: 9; }
+  body[data-plan="on"] #board > [data-row="tenant"] { grid-row: 10; margin-top: 16px; }
+  body[data-plan="on"] #board[data-order="door"] > [data-row="tenant"] { grid-row: 8; margin: 0 0 14px; }
   body[data-plan="on"] #board[data-folded] > [data-row="tenant"] { margin-top: 7px; }
-  body[data-plan="on"] #board > #folds { grid-row: 10; }
-  body[data-plan="on"] #board > #about-run { grid-row: 11; }
-  body[data-plan="on"] #journal { grid-column: 2; grid-row: 12; align-self: start; margin-top: 22px; }
+  body[data-plan="on"] #board > #folds { grid-row: 11; }
+  body[data-plan="on"] #board > #about-run { grid-row: 12; }
+  body[data-plan="on"] #journal { grid-column: 2; grid-row: 13; align-self: start; margin-top: 22px; }
   body[data-plan="on"] #board #now:not([hidden]), body[data-plan="on"] #dock :is(.consent, .window-card, .example-window) { margin-bottom: 18px; }
   /* From the requests to the answers this place is as high as the card that comes in it: the sheets under it stay where they are. */
   body[data-plan="on"]:is([data-scene="prep"], [data-scene="read"], [data-scene="nofit"], [data-scene="fits"], [data-card="contractors"]) #board #now:not([hidden]), body[data-plan="on"][data-card="contractors"] #dock .consent { min-height: var(--now-high, 316px); }
@@ -472,15 +475,13 @@ body[data-run] #assistant { grid-column: 1 / -1; }
   /* A row of which the greater part is in sight is not brought there: nothing on the desk is to move for it. */
   body[data-plan="on"] .party { scroll-margin-bottom: -260px; }
   body[data-plan="on"] #board:not([data-next="2"], [data-next="3"]) > .steps { scroll-margin-bottom: -900px; }
-  body[data-plan="on"] .col-side { position: static; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
-  body[data-plan="on"] .licence-check { margin: 0; }
+  body[data-plan="on"] .col-side { position: static; }
   body:is([data-run="recording"], [data-example]) .col-main { outline-offset: 11px; }
 }
 @media (min-width: 1200px) {
   body[data-plan="on"] #board { grid-template-columns: 264px minmax(0, 1fr) 304px; column-gap: 24px; }
   /* Next to all of it, and in sight while the rest is read. */
   body[data-plan="on"] #journal { grid-area: 2 / 3 / -1 / 4; position: sticky; top: calc(var(--under-bar) + 10px); margin-top: 0; }
-  body[data-plan="on"] .col-side { grid-template-columns: minmax(0, 1fr) 330px; gap: 24px; }
 }
 /* Not enough room for all of the bar: what the label says besides Live or Recording is read out. */
 @media (min-width: 1024px) and (max-width: 1239px) {
@@ -496,6 +497,7 @@ body[data-run] #assistant { grid-column: 1 / -1; }
   body[data-plan="on"] { --now-high: 304px; }
   body[data-plan="on"] .layout { padding-top: 16px; }
   #board #now, body[data-plan="on"] #dock :is(.consent, .window-card, .example-window) { padding-top: 20px; padding-bottom: 20px; }
+  body[data-plan="on"] #board > #samples { margin: -10px 0 3px; line-height: 18px; }
 }
 
 /* ---- one column: a phone, and every repair on a narrow window ---- */
@@ -519,6 +521,7 @@ body[data-run] #assistant { grid-column: 1 / -1; }
   body[data-plan="on"] #board > [data-row="owner"] { order: 1; margin-bottom: 18px; }
   body[data-plan="on"] :is(#now, #dock) { order: 2; }
   body[data-plan="on"] #board > :is(#board-message, #board-result, .steps, #board-now) { order: 3; }
+  body[data-plan="on"] #board > #samples { order: 4; }
   body[data-plan="on"] #board[data-order="door"] > [data-row="tenant"] { order: 4; margin: 0 0 12px; }
   body[data-plan="on"] #board > [data-row="tenant"] { margin-top: 12px; }
   body[data-plan="on"] #journal { order: 6; margin-top: 18px; padding: 14px 16px 11px; }

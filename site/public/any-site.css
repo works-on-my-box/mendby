@@ -20,6 +20,7 @@
 .as-checker button { color: var(--green-800); }
 /* Allow stands well below the press that opened the card. */
 #as-consent { margin: 14px 0 0; padding: 16px; border: 2px solid var(--green-800); border-radius: 6px; background: var(--surface); }
+#as-warned { margin: 0 0 12px; padding: 9px 12px 7px; border-radius: 4px; background: var(--no-bg); color: var(--no); font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
 #as-consent h2 { margin: 0; font-size: 21px; line-height: 1.25; overflow-wrap: anywhere; }
 #as-consent h2:focus { outline: none; }
 .any-site blockquote { margin: 10px 0; padding: 9px 12px 7px; border-left: 4px solid var(--line); background: var(--notice); font: 500 14.5px/1.45 var(--mono); overflow-wrap: anywhere; }

@@ -33,7 +33,7 @@ test("only this page may frame any https: site; the main page and every other on
     else if (line.startsWith("  Content-Security-Policy: ")) rules.set(at, line.slice(27));
   }
   const own = pagePolicy(built.partners);
-  for (const page of ["/", "/index.html", "/about", "/about.html", "/price-list", "/price-list.html", "/verify/", "/verify/index.html"]) {
+  for (const page of ["/", "/index.html", "/about", "/about.html", "/price-list", "/price-list.html", "/license", "/license.html", "/verify/", "/verify/index.html"]) {
     assert.equal(rules.get(page), own, page);
     assert.doesNotMatch(rules.get(page).split("frame-src")[1].split(";")[0], / https:( |$)/, page);
   }
@@ -41,7 +41,7 @@ test("only this page may frame any https: site; the main page and every other on
     assert.equal(rules.get(page), anySitePolicy(built.partners), page);
     assert.deepEqual(rules.get(page).split("; ").filter((x) => !own.includes(x)), ["frame-src 'self' https: http://localhost:* http://127.0.0.1:*"]);
   }
-  assert.equal(rules.size, 11, "and the sandbox worker's");
+  assert.equal(rules.size, 13, "and the sandbox worker's");
 });
 
 test("the main site's assistant still asks its own partners alone, and the page has terms of its own", async () => {
@@ -89,6 +89,16 @@ test("the answer of Agent Customs: its verdict in its words, or why there is non
   }
   const long = readVerdict(report({ verdictTitle: `Cleared\u202e\n${"x".repeat(100_000)}`, summary: "<b>y</b>".repeat(20_000) }), site);
   assert.ok(long.title.length === 81 && long.title.startsWith("Cleared x") && long.said.length === 401 && long.said.startsWith("<b>y</b>"));
+});
+
+test("the card that asks a site has room for a verdict against it, before all else on it: in the checker's own words, as text, and read out with the card's title", async () => {
+  assert.equal(words.warnedLine("Agent Customs", "Entry denied"), "Agent Customs, checked just now: “Entry denied”.");
+  assert.match(await read("any-site.html"), /<section id="as-consent" aria-labelledby="as-to" hidden>\s*<p id="as-warned" hidden><\/p>\s*<h2 id="as-to" tabindex="-1" aria-describedby="as-warned"><\/h2>/);
+  const script = await read("js/any-site.js");
+  assert.match(script, /\$\("as-warned"\)\.textContent = verdict === undefined \? "" : words\.warnedLine\(CHECKER\.name, verdict\);/);
+  // By the site, whatever address of it was checked: the last verdict on it counts; what becomes of it in a browser: scenario/any-site.mjs, warned.
+  assert.match(script, /if \(bad\) against\.set\(origin, title\);\s*else against\.delete\(origin\);/);
+  assert.match(script, /const verdict = what\.check \? undefined : against\.get\(what\.site\.origin\);/);
 });
 
 test("the page: its lines, its links, and no text of a site as HTML", async () => {

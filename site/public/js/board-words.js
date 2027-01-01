@@ -7,6 +7,7 @@ import { CITY_SEARCH_URL, namesAddress, officialBuildingUrl, placeLabel, placeOf
 import { lineOf } from "./party-file.js";
 import { plain } from "./plain.js";
 import { DOOR_DAYS, tradeFor } from "./repair.js";
+import { isSample } from "./samples.js";
 import { day, hoursLong, time } from "./when.js";
 import { ruledOut } from "./word-match.js";
 
@@ -55,16 +56,16 @@ const ABOUT = { 1: "offers", 2: "the door", 3: "the booking" };
 // "1f56ebdb…739558ed": a receipt's hash, short.
 export const shortHash = (sha256) => `${sha256.slice(0, 8)}…${sha256.slice(-8)}`;
 
-// A party's name as the board shows it: without the "Sample" its data carries, which the tag
-// next to the name says instead.
-export const isSample = (name) => /^Sample\b/.test(String(name));
+// A party's name as the board shows it: without the "Sample" its data carries, which the line
+// over the cards, or the tag next to the name, says instead (samples.js).
 export const shownName = (name) => String(name).replace(/^Sample /, "");
 
-// "License active until Sep 30, 2027 · signed", in the row of an offer that can be used; signed: the contractor's site
-// signed the offer. The number is on the receipt and in the contractor's window.
-export function licenseLine(c, { today, signed = false }) {
+// "License active until Sep 30, 2027 · sample register", in the row of an offer that can be used: as the register has it, where this site's code
+// looked the number up, and not as the contractor says (licence in page.js). The number is on the receipt and in the contractor's window. That
+// the contractor's site signed the offer stands on the line under it (tookWords).
+export function licenseLine(c, { today }) {
   const until = c.expires ? ` until ${day(c.expires, { today })}` : "";
-  return `License ${c.status === "Ready for Renewal" ? "ready for renewal" : c.status.toLowerCase()}${until}${signed ? " · signed" : ""}`;
+  return `License ${c.status === "Ready for Renewal" ? "ready for renewal" : c.status.toLowerCase()}${until}${c.register ? ` · ${/^sample/.test(c.register) ? "sample" : "city"} register` : ""}`;
 }
 
 // "answered in 6.2 s · signed", under a site's answer on the board; recorded: the day of the example run, for "recorded Dec 26 · signed".
@@ -571,7 +572,17 @@ export function callsWords(calls, { site, on, again = false }) {
   const counted = calls.filter((call) => call.tokens !== null);
   const spent = [counted.length ? `${add(counted, "tokens").toLocaleString("en-US")} tokens` : "", counted.length && counted.every((call) => call.usd !== null) ? usdWords(add(counted, "usd")) : ""].filter(Boolean).join(", ");
   const some = counted.length < calls.length ? ` for the ${plural(counted.length, "call")} the provider counted` : "";
-  return `Model calls ${again ? "since the page was loaded again" : "for this repair"}: ${calls.length} — ${whose.join(", ")}. ${lost ? `${lost} brought no answer. ` : ""}${spent ? `${spent}${some}, on` : "On"} ${on}.`;
+  return `Model calls ${again ? "since the page was loaded again" : "for this repair"}: ${calls.length} — ${whose.join(", ")}. ${lost ? `${lost} brought no answer. ` : ""}${spent ? `${spent}${some}, on` : "On"} ${on}.${unpriced(calls)}`;
+}
+
+// " The provider sent no price.", after them: of the calls that it answered, what it did not say. A provider asked directly, such as OpenAI or
+// Anthropic, may send neither the tokens nor a price; with a price for a part of the calls, the line has no sum, and this says for how many.
+function unpriced(calls) {
+  const answered = calls.filter((call) => call.answered);
+  const without = answered.filter((call) => call.usd === null);
+  if (!without.length) return "";
+  if (without.length < answered.length) return ` The provider sent no price for ${without.length} of these calls.`;
+  return ` The provider sent no ${answered.every((call) => call.tokens === null) ? "count of tokens and no price" : "price"}.`;
 }
 
 // The calls one by one, the first row their headings: whose assistant made each, for what, and the provider's own tokens

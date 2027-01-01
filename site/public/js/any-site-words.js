@@ -36,6 +36,8 @@ export const getsAddress = (checker, host, site) => `${checker} is another team'
 export const checking = (checker, host) => `${checker} is reading ${host}'s agent files…`;
 export const CHECKED_BY = (checker, site) => `checked by ${checker}, not by ${site}`;
 export const verdictLine = (checker, title) => `${checker} says: ${title}`;
+// On the card that asks a site, after a verdict against it. The price can be asked for all the same.
+export const warnedLine = (checker, title) => `${checker}, checked just now: “${title}”.`;
 export const NO_PROMISE = (checker, host) => `${checker} has read ${host}'s public agent files by its own rules. That is no promise that the site is safe, or that its price or license is right.`;
 export const FULL_REPORT = (checker) => `Full report at ${checker}`;
 export const notOpened = (checker, host) => `${checker} did not open within ${FRAME_S} seconds. The address was not sent, and ${host} is not checked.`;

@@ -119,6 +119,13 @@ test("addresses outside New York City are recognised, the rest is not guessed", 
   // a ZIP code on the city's border counts when the copy has buildings in it
   assert.match(outside("84-01 266th St, Glen Oaks, NY 11001"), /11001/);
   assert.equal(outside("84-01 266th St, Glen Oaks, NY 11001", new Set(["11001"])), null);
+  // the towns next to the city, which nobody takes for another state: with a comma and without one
+  for (const [text, town] of [["123 Main St, Yonkers, NY", "Yonkers"], ["123 Main St, Yonkers", "Yonkers"], ["123 Main St Yonkers NY", "Yonkers"], ["123 Main St, Yonkers, New York", "Yonkers"],
+    ["123 Main St, Jersey City, NY", "Jersey City"], ["123 Main St Jersey City", "Jersey City"], ["123 Main St, White Plains, NY", "White Plains"], ["123 Main Street White Plains, NY", "White Plains"],
+    ["12 S 4th Ave, Mount Vernon, NY", "Mount Vernon"], ["25 Broadway Yonkers", "Yonkers"]]) assert.equal(outside(text), `${town} is outside New York City`, text);
+  // a street of the city that is named like one of them, whole or as typed so far; and the city's own ZIP code or borough
+  for (const text of ["4519 White Plains Rd", "4519 White Plains Road, Bronx, NY 10470", "4519 White Plains", "4519 White Plains, Bronx", "247 Jersey St, Staten Island", "40 Newark Ave", "40 Newark", "163 Rochelle St, Bronx",
+    "218-36 Hempstead Ave, Queens", "218-36 Hempstead Avenue Queens Village", "881 Albany Ave, Brooklyn", "225 Buffalo Ave Brooklyn", "4000 Baychester Ave, Mount Vernon, NY 10466", "4000 Baychester Ave, Mount Vernon, Bronx"]) assert.equal(outside(text), null, text);
   // no house number: not an address yet
   assert.equal(parseAddress("asdf").number, null);
   assert.equal(parseAddress("Brooklyn").number, null);
@@ -479,7 +486,8 @@ test("license: Active or Ready for Renewal, and not expiring before the day of t
   const lic = (status, expires) => ({ number: "2001234-DCWP", name: "X", status, expires });
   assert.equal(licenseOnDay(lic("Ready for Renewal", "2027-02-28"), "2026-12-10").valid, true);
   assert.equal(licenseOnDay(lic("Active", "2027-02-28"), "2027-02-28").valid, true);
-  assert.equal(licenseOnDay(lic("Active", "2027-02-28"), "2027-03-01").valid, false);
+  // The answer stands on a page with no visit on it (license.html).
+  assert.deepEqual(licenseOnDay(lic("Active", "2027-02-28"), "2027-03-01"), { valid: false, reason: "expires Feb 28, 2027, before that day" });
   assert.equal(licenseOnDay(lic("Suspended", "2027-02-28"), "2026-12-10").valid, false);
   assert.equal(licenseOnDay(lic("Expired", "2027-02-28"), "2026-12-10").reason, "status Expired");
   assert.equal(licenseOnDay(lic("Active", ""), "2026-12-10").valid, false);

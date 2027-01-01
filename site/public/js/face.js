@@ -17,7 +17,9 @@ document.addEventListener("submit", (ev) => { if (ev.target.id === "search") fol
 document.addEventListener("click", (ev) => { if (ev.target.closest?.("button[data-example]")) fold(); }, true);
 
 document.addEventListener("click", (ev) => {
-  if (ev.target.closest?.("#top-settings, #run-settings")) {
+  const link = ev.target.closest?.('a[href="#settings-panel"]'); // in the board's line on a provider that has refused (Board.showLine)
+  if (link || ev.target.closest?.("#top-settings, #run-settings")) {
+    if (link) ev.preventDefault(); // the page's address stays the repair's
     const panel = $("#settings-panel");
     panel.open = true;
     panel.scrollIntoView({ block: "nearest" });

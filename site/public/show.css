@@ -14,6 +14,8 @@
 .sheet[data-tint="pink"][data-read="declined"] { --paper-of: #ffe9e5; }
 .sheet[data-tint="sky"][data-read="declined"] { --paper-of: #e6f0ff; }
 :is(.sheet, .door) .tag { position: absolute; right: 8px; top: -9px; padding: 1px 7px 0; border: 1px solid rgb(20 32 27 / 0.6); border-radius: 4px; background: #fff; font-size: 14px; font-weight: 600; line-height: 1.3; transform: rotate(2deg); }
+/* Over the sheets and the door, here and on the board: that all of them are samples (js/samples.js). None of them has a sticker then. */
+.samples { margin: 0; font-size: 15px; font-weight: 700; line-height: 20px; }
 .s-name, .s-host, .s-wait, .s-reading { margin: 0; }
 .s-name { font-size: 15px; font-weight: 800; line-height: 1.2; }
 .s-host { margin-top: 1px; font-size: 13px; line-height: 1.2; color: rgb(20 32 27 / 0.8); overflow-wrap: anywhere; }
@@ -66,8 +68,11 @@
 .d-label { margin-top: 6px; font-size: 15px; font-weight: 700; }
 .door .s-wait { color: var(--on-green-muted); }
 
+/* The line stands in the place of the sheets, over them: with no line there is no room for one. */
+.set .samples { grid-area: sheets; align-self: start; margin-top: -6px; }
+.samples + .sheets { margin-top: 22px; }
 .film .sheets { grid-area: sheets; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 16px; }
-.film .sheet { display: flex; flex-direction: column; min-height: clamp(212px, 100vh - 544px, 290px); padding: 16px 14px 11px; background: none; box-shadow: none; }
+.film .sheet { display: flex; flex-direction: column; min-height: clamp(190px, 100vh - 566px, 290px); padding: 16px 14px 11px; background: none; box-shadow: none; }
 .film .sheet::before { content: ""; position: absolute; inset: 0; border-radius: 3px; background: var(--paper-of); box-shadow: 0 5px 12px rgb(0 0 0 / 0.26); transform: rotate(-0.5deg); }
 .film .sheet[data-tint="pink"]::before { transform: rotate(0.4deg); }
 .film .sheet[data-tint="sky"]::before { transform: rotate(-0.3deg); }
@@ -78,7 +83,7 @@
 .film .s-host { margin-top: 2px; letter-spacing: -0.015em; white-space: nowrap; }
 /* How long its price list is, over the empty lines of the sheet: what stands on them its site shows once it is asked. */
 .film .s-count { display: flex; flex: 1; flex-direction: column; margin-top: 12px; padding-top: 9px; border-top: 1.5px solid rgb(20 32 27 / 0.75); font-size: 15px; font-weight: 600; line-height: 1.25; }
-.film .s-count::after { content: ""; flex: 1; min-height: 62px; margin-top: 3px; background: repeating-linear-gradient(transparent 0 19.6px, rgb(20 32 27 / 0.22) 19.6px 20.6px); }
+.film .s-count::after { content: ""; flex: 1; min-height: 52px; margin-top: 3px; background: repeating-linear-gradient(transparent 0 19.6px, rgb(20 32 27 / 0.22) 19.6px 20.6px); }
 .film .sheet .s-wait { margin-top: auto; padding-top: 9px; }
 
 .caption { padding: 17px 22px 15px; background: var(--green-900); }
@@ -96,6 +101,9 @@
   .door svg { grid-row: 1 / span 2; width: 50px; height: 75px; }
   .door .tag { grid-area: 1 / 3; align-self: end; position: static; padding: 0 4px; transform: none; }
   .d-label { align-self: end; margin-top: 0; line-height: 1.2; }
+  .door .s-wait { grid-column: 2; }
+  .set .samples { margin-top: 0; }
+  .samples + .sheets { margin-top: 26px; }
   .film .sheets { grid-auto-flow: row; grid-auto-columns: auto; gap: 8px; }
   .film .sheet { flex-flow: row wrap; align-items: baseline; gap: 0 8px; min-height: 0; padding: 11px 12px 8px; }
   .film .sheet::before { transform: none !important; }

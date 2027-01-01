@@ -197,7 +197,7 @@ export function liveCases(h) {
         [`the way from there to a price list of one's own, with this order: ${JSON.stringify(own)}`, /^\/price-list(\.html)?$/.test(own.at) && plain(own.order).includes(h.orderOf(recorded, EXAMPLE.building.label)) && own.bad === ""],
         [`the yeses: ${[before, offers, raised, picked].map((s) => s.yeses).join(" / ")}`, [before, offers, raised, picked].map((s) => s.yeses.replace(/[^,]*? (yes|-)(?=,|$)/g, "$1")).join(" ") === "-,-,- -,-,- yes,yes,- yes,yes,yes" && /^Your limit \S+, A licensed contractor \S+, The tenant's door \S+$/.test(before.yeses)],
         [`none of it on the sheets of the folded board: ${JSON.stringify(lines(picked))} ${picked.order}`, Object.values(picked.rows).every((r) => !r.lines.length && !r.onSheet) && picked.order === offers.order],
-        [`words: ${offers.words}, 177 at most, ${raised.words}, 190 at most, and ${picked.words}, 192 at most; no sideways scroll`, offers.words <= 177 && raised.words <= 190 && picked.words <= 192 && [before, first, offers, raised, picked].every((s) => s.sideways <= 0)],
+        [`words, four of them the line that the sides are samples: ${offers.words}, 178 at most, ${raised.words}, 190 at most, and ${picked.words}, 192 at most; no sideways scroll`, offers.words <= 178 && raised.words <= 190 && picked.words <= 192 && [before, first, offers, raised, picked].every((s) => s.sideways <= 0)],
       ];
     });
   }

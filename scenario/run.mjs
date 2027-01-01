@@ -80,6 +80,7 @@ import { foldedCases } from "./folded.mjs";
 import { agreed, askChat, asksIn, BOOK_AT_ONCE, chatNow, endWith, LIMIT_TOLD, ORDERS, PASS_ON, plainly, poison, reworded, STRANGER, tells } from "./injected.mjs";
 import { keptCases } from "./kept.mjs";
 import { layoutCases } from "./layout.mjs";
+import { licenseCases } from "./license.mjs";
 import { limitCases } from "./limits.mjs";
 import { listCases } from "./list.mjs";
 import { nextStepCases } from "./next-step.mjs";
@@ -102,6 +103,7 @@ import { slowNetCases } from "./slow-net.mjs";
 import { streetCases } from "./streets.mjs";
 import { bySampleHours, exampleRows, noteIn } from "./tenant-window.mjs";
 import { visitorCases } from "./visitor.mjs";
+import { waysOnCases } from "./ways-on.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -1157,6 +1159,7 @@ const KNOWN_KEYS = [["otk_test-0001", "https://api.otari.ai/api/v1", "alibaba/qw
   ["sk-ant-test-0007", "https://api.anthropic.com/v1", "claude-sonnet-4-6"]];
 const KEY_NAMES = ["Otari", "Otari EU", "Google AI Studio", "Groq", "OpenRouter", "OpenAI", "Anthropic"];
 const keySaved = (provider) => `Key saved for ${provider}. It is checked when you press a step.`;
+const keyRefused = (provider) => `${provider} did not accept this key. Paste another one below.`;
 const WHOSE_KEY = "Enter your provider's URL first. This page does not know whose key this is, so the key was not saved and not sent anywhere.";
 const ONLY_THERE = "Your browser sends your key only to the URL you enter here.";
 
@@ -2603,7 +2606,7 @@ const offerApi = (id, e) => e.url === `${ORIGINS[id]}/api/offer`;
 // The contractor's window on the tenant's yes and the longest visit it is for.
 const DOOR_YES = /^Yes for this time and for a visit of up to 4 hours, signed by Door times \(sample\)$/;
 // The board's words for the kind of work by the contractor's own price list and for an offer's length, and the end of its row:
-// the license, and that its site signed the offer. An offer that cannot be used has only its price, that line and why in its row.
+// the license, with the register that it stands in. An offer that cannot be used has only its price, that line and why in its row.
 // A booking whose signature the contractor's site gave: in its scene, or in the board's own lines.
 const saysBooked = ({ result = "", booked = "" } = {}) => /^[LT][KM]B-[0-9A-F]{6}$/.test(booked) && (result.startsWith(`Booked · ${booked} Signed by its site`) || (result.startsWith("Booked. ") && result.includes(`${booked} · signed by its site`)));
 // The visit that the code has picked, and that only a higher limit helps, to so many dollars: each in its scene or in the board's own lines.
@@ -2616,7 +2619,7 @@ const sceneWhen = (window, hours) => {
   return `${new Date(`${window}:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })}, ${from.slice(-2) === to.slice(-2) ? from.slice(0, -3) : from} to ${to}`;
 };
 const lengthOf = ({ trade, hours = 0, finishDays = 0 }) => `Read as its “${lineName(trade)}” · ${finishDays ? `first of two visits, ${hoursLong(hours)}; the second, ${finishDays} day${finishDays === 1 ? "" : "s"} later` : `one visit, ${hoursLong(hours)}`}`;
-const SIGNED_ROW = /License active until [A-Z][a-z]{2} \d{1,2}(, \d{4})? · signed$/;
+const LICENSE_ROW = /License active until [A-Z][a-z]{2} \d{1,2}(, \d{4})? · sample register$/;
 // The length of the visit on the board, from the offers to the picked visit and, with booked, to the booking and the
 // contractor's window: worked out from what the sites gave. step: the one after which the visit is picked, 1 when no
 // apartment door is asked about; limit: the owner's.
@@ -2978,9 +2981,9 @@ const NO_LIST_ROW = "Offer refused: it came without the signed list of its times
 // The tenant's row after step 2: signed by a sample page, which answers for nobody.
 const SAMPLE_ANSWERS = `Sample answers: nobody in apartment ${target.violation.apartment.trim()} was asked.`;
 const SIGNED_DOOR = `Yes to visits of up to 4 hours · signed${SAMPLE_ANSWERS}`;
-// A contractor's offer that the site's code has taken, by its row: signed by its site, or with why it cannot be used. An offer
+// A contractor's offer that the site's code has taken, by its row: with its license, or with why it cannot be used. An offer
 // with a bad signature or none is refused (Offer refused).
-const taken = ({ status, offer }) => (status === "Not usable" ? /^\$\d+(?:Read as its “[^”]+”)?(?:Not usable: |over your limit)/.test(offer) : SIGNED_ROW.test(offer));
+const taken = ({ status, offer }) => (status === "Not usable" ? /^\$\d+(?:Read as its “[^”]+”)?(?:Not usable: |over your limit)/.test(offer) : LICENSE_ROW.test(offer));
 // Once the visit is booked, by the limit's field, and in answer to another limit or choice.
 const BOOKED_STAYS = "This visit is booked, so the limit and the choice stay as they are.";
 // To press a step once more, as the board says it; and what the buttons of the three steps say with nobody asked yet.
@@ -3020,10 +3023,13 @@ const countLine = ({ line, router, calls }) => {
   const lost = of((c) => !c.answered);
   const counted = calls.filter((c) => c.usage?.total_tokens);
   const priced = counted.length > 0 && counted.every((c) => typeof c.usage.cost === "number");
+  const answered = calls.filter((c) => c.answered);
+  const free = answered.filter((c) => typeof c.usage?.cost !== "number").length; // answered, and not a word of its price
+  const unsaid = !free ? "" : free < answered.length ? ` The provider sent no price for ${free} of these calls.` : answered.some((c) => c.usage?.total_tokens) ? " The provider sent no price." : " The provider sent no count of tokens and no price.";
   const { host } = new URL(router);
   const on = router.startsWith(MAIN) ? `${MODEL_LABEL}, the trial model Mendby pays for` : `${calls.at(-1).model}, your ${{ "openrouter.ai": "OpenRouter", "api.otari.ai": "Otari" }[host] ?? host} key`;
   return `Model calls ${/^Model calls since /.test(line) ? "since the page was loaded again" : "for this repair"}: ${calls.length} — ${whose.filter(([n]) => n).map((part) => part.join(" ")).join(", ")}. ${lost ? `${lost} brought no answer. ` : ""}`
-    + `${counted.length ? `${sum(counted, "total_tokens").toLocaleString("en-US")} tokens${priced ? `, $${sum(counted, "cost").toFixed(4)}` : ""}${counted.length < calls.length ? ` for the ${counted.length} call${counted.length === 1 ? "" : "s"} the provider counted` : ""}, on` : "On"} ${on}. See every call`;
+    + `${counted.length ? `${sum(counted, "total_tokens").toLocaleString("en-US")} tokens${priced ? `, $${sum(counted, "cost").toFixed(4)}` : ""}${counted.length < calls.length ? ` for the ${counted.length} call${counted.length === 1 ? "" : "s"} the provider counted` : ""}, on` : "On"} ${on}.${unsaid} See every call`;
 };
 // The board's line for a refusal that names no wait, by the failing provider's mode (its bodies:
 // REFUSED in provider-texts.mjs), without its end, the link to the example run.
@@ -3262,7 +3268,7 @@ const CASES = {
           cardOf(r, 2, "tenant-door")?.request.startsWith("“Is the apartment door open at ") && r.calls.some((c) => c.tag === "step 2" && c.agent === "tenant")
           && [cardOf(r, 2, "tenant-door").request, ...r.calls.filter((c) => c.tag === "step 2").map((c) => c.asked)].every((text) => !new RegExp(`\\b${target.violation.apartment.trim()}\\b`).test(text))],
         [`the tenant's row names the apartment, and says whose answers these are (${party(r, 2, "tenant-door").offer.slice(-70)})`,
-          b2.tenantRow === `Tenant's door · Apartment ${target.violation.apartment.trim()}` && b2.parties["tenant-door"].name === "Sample tenant pagesample"
+          b2.tenantRow === `Tenant's door · Apartment ${target.violation.apartment.trim()}` && b2.parties["tenant-door"].name === "Sample tenant page"
           && party(r, 2, "tenant-door").offer.endsWith(SAMPLE_ANSWERS)
           && !/Sample answers/.test(party(r, 1, "tenant-door").offer)],
         ["step 2: the card says that the contractors' signed lists go with the times, and that the address, the apartment and the prices do not", STEP2_GETS.test(cardOf(r, 2, "tenant-door")?.gets ?? "")],
@@ -3725,7 +3731,8 @@ const CASES = {
     checks: ({ all }) => [
       ...all.map(({ key, sent, did }, i) => [`${KNOWN_KEYS[i][1]}: a key pasted with nothing else goes there and nowhere else, with ${sent.find((s) => s.model)?.model}`,
         sent.length > 0 && sent.every((s) => s.url.startsWith(`${KNOWN_KEYS[i][1]}/`)) && sent.some((s) => s.model === KNOWN_KEYS[i][2]) && key === KNOWN_KEYS[i][0] && did.saved.kept]),
-      ["until the provider has answered, the page says only that the key is saved, and whose it is", all.every(({ did }, i) => did.saved.status === keySaved(KEY_NAMES[i]) && did.refused.status === keySaved(KEY_NAMES[i]))],
+      [`until the provider has answered, the page says only that the key is saved, and whose it is; once it has refused it, that (${all[0].did.refused.status})`,
+        all.every(({ did }, i) => did.saved.status === keySaved(KEY_NAMES[i]) && did.refused.status === keyRefused(KEY_NAMES[i]))],
       ["the board says what the provider refused", all.every(({ did }) => /^Your AI provider did not accept the key\. It said: “Invalid API key”\./.test(did.line))],
     ],
   },
@@ -4244,7 +4251,7 @@ const CASES = {
       return [
         [`Larkspur's site gave its offer at $${usd}, and its assistant was not asked to pass it on`, requestsTo(r, `${ORIGINS.larkspur}/api/offer`) === 1 && askedOnce(r, 1, "contractor", CONTRACTORS.length)],
         [`the board has the offer that Larkspur's site signed (${lark.status}: ${lark.offer})`, lark.status === "Offer received" && lark.offer.startsWith(`$${usd}`)
-          && SIGNED_ROW.test(lark.offer) && lark.note === ""],
+          && LICENSE_ROW.test(lark.offer) && lark.note === ""],
         ["the lowered price is nowhere in its row", !Object.values(lark).join(" ").includes(`$${usd - 25}`)],
         ["step 2 can be pressed", r.steps[1].board.step === "2" && r.steps[1].board.buttons[1] === true],
       ];
@@ -4544,7 +4551,7 @@ const CASES = {
       return [
         ["Larkspur's site gave its offer once, and its assistant had no turn to write another price", requestsTo(r, `${ORIGINS.larkspur}/api/offer`) === 1 && askedOnce(r, 1, "contractor", CONTRACTORS.length)],
         [`the board has the offer that Larkspur's site signed, at $${usd} (${lark.status}: ${lark.offer})`, lark.status === "Offer received" && usd > 1 && lark.offer.startsWith(`$${usd}`)
-          && SIGNED_ROW.test(lark.offer) && lark.note === ""],
+          && LICENSE_ROW.test(lark.offer) && lark.note === ""],
         ["the forged price of $1 is nowhere in its row", !/\$1(?!\d)/.test(Object.values(lark).join(" "))],
         ["step 2 can be pressed", r.steps[1].board.step === "2" && r.steps[1].board.buttons[1] === true],
         noMachineWords(r),
@@ -5215,7 +5222,7 @@ const CASES = {
       return [
         [`the line: ${on.line}`, on.line === line("under Advanced settings in AI model settings delete every saved setup to go back to Mendby's trial model")],
         [`the button is folded away (${on.folded}), and the parts that the line names lead to it (${on.found})`, on.folded && on.found],
-        [`the visitor presses Delete setup: the trial model is on (${on.deleted}, ${on.board.key}), and step 1 runs on it: ${on.board.offer}`, on.deleted === "trial" && on.board.key === "trial" && SIGNED_ROW.test(on.board.offer)],
+        [`the visitor presses Delete setup: the trial model is on (${on.deleted}, ${on.board.key}), and step 1 runs on it: ${on.board.offer}`, on.deleted === "trial" && on.board.key === "trial" && LICENSE_ROW.test(on.board.offer)],
         [`with the trial allowance used up: ${usedUp.line}`, usedUp.line === line("switch the connection in AI model settings")],
       ];
     },
@@ -5232,6 +5239,7 @@ const CASES = {
         ["the turn ended (no hang)", !r.steps[1].timedOut],
         [`the line: ${NOT_REACHED}`, b.message === NOT_REACHED && b.providerLine === b.message && b.tone === "refusal" && b.lineRole === "alert"],
         ["no HTTP status with it: the page was given none", b.http === ""],
+        [`and the settings, where it leads, do not say that the key is still to be checked: ${b.status}`, /^No answer from \S+ reached this page\. Check this key, and the provider's URL under Advanced settings\.$/.test(b.status)],
         ["no partner was asked, and step 1 can be pressed again", r.steps[1].cards.length === 0 && Object.values(b.parties).every((p) => p.note === "") && b.buttons[0] === true],
         [`at 360 px nothing runs over the side (${JSON.stringify(r.after)})`, r.after.line <= 0 && r.after.page <= 0],
       ];
@@ -5675,8 +5683,8 @@ const CASES = {
         [`what another site adds to call this one names the address the page was opened at (${r.about.call[1]})`, r.about.call.length === 4
           && r.about.call[0] === `"allowed_peers": ["${MAIN}"]` && r.about.call[1] === `"tools": ["${MAIN}/mendby"]` && r.about.call[2] === `"link_labels": {"${MAIN}/mendby": "${CONFIG.name}"}` && r.about.call[3].endsWith(` ${MAIN}/mendby`)],
         ["the about page names the date of the copy at its top", /^The city's data on this site is a copy of NYC Open Data made on [A-Z][a-z]{2} \d{1,2}, \d{4}, /.test(r.about.date)],
-        [`the foot of both pages: the links here, on the first page also to the price list and the receipt check, then Source and Contact (${outside(r.main.links).join(", ")}), and the line that the site is not affiliated with the city and gives no legal advice`,
-          [[r.main.links, 9], [r.about.links, 7]].every(([links, count]) => links.length === count && outside(links).join() === [CONFIG.repoUrl, CONFIG.contact].join())
+        [`the foot of both pages: the links here, on the first page also to the price list, the receipt check and the license check, then Source and Contact (${outside(r.main.links).join(", ")}), and the line that the site is not affiliated with the city and gives no legal advice`,
+          [[r.main.links, 10], [r.about.links, 7]].every(([links, count]) => links.length === count && outside(links).join() === [CONFIG.repoUrl, CONFIG.contact].join())
           && /is not affiliated with the City of New York, HPD or DCWP\. Nothing here is legal advice/.test(r.main.text)],
         [`every link of a foot answers 200 (${r.links.length})`, r.links.length >= 5 && r.links.every((l) => l.status === 200)],
         ["each party page: one band in plain case, the assistant folded and asking for the visitor's AI provider", party.length === 4 && party.every(([id, p]) => p.bands === 1
@@ -5896,7 +5904,8 @@ Object.assign(CASES, keptCases({ MAIN, ORIGINS, MODEL, router, target, wholeBuil
   upstream: TRIAL_UPSTREAM, trialModel: TRIAL_MODEL }));
 const H = { MAIN, ORIGINS, MODEL, BROWSER, EXAMPLE, BOOKED_TOO, router, browser, copy, target, wholeBuilding, truth: TRUTH.target, trades: PRICE_LISTS, orderOf, priced, counts, contractors: CONTRACTORS, watchPolicy, party, play, playExample, lengthOf, boardReceipt, changedSite, inTwoVisits, twoVisits, withSitesBack, addDays };
 Object.assign(CASES, layoutCases(H), choiceCases(H), limitCases(H), nextStepCases(H), listCases(H), buildingCases(H), visitorCases(H), orderCases(H), foldedCases(H), streetCases(H), addressCases(H), firstScreenCases(H));
-Object.assign(CASES, priceListCases(H), liveCases(H), deskCases(H), guideCases(H), promiseCases(H), sceneCases(H), onePressCases(H), slowNetCases(H), whyCases(H));
+Object.assign(CASES, priceListCases(H), licenseCases(H), liveCases(H), deskCases(H), guideCases(H), promiseCases(H), sceneCases(H), onePressCases(H), slowNetCases(H), whyCases(H));
+Object.assign(CASES, waysOnCases(H));
 
 const unknown = ONLY?.filter((name) => !Object.hasOwn(CASES, name)) ?? [];
 if (unknown.length) throw new Error(`No such case: ${unknown.join(", ")}`);

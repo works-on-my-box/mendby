@@ -486,7 +486,7 @@ export function choiceCases(h) {
     const hints = (await textColours(page)).filter((x) => x.what === "placeholder");
     const low = hints.filter((x) => x.ratio < x.need);
     return [
-      [`the fields with a hint: ${fields.join(", ")}`, ["q", "owner-limit", "license-number", "ns-key", "ns-model", "ns-router", "ns-input"].every((id) => fields.includes(id)) && hints.length === fields.length],
+      [`the fields with a hint: ${fields.join(", ")}`, ["q", "owner-limit", "ns-key", "ns-model", "ns-router", "ns-input"].every((id) => fields.includes(id)) && hints.length === fields.length],
       [`their contrast: ${hints.map((x) => `${x.text} ${x.fore} on ${x.back} ${x.ratio}`).join(" | ")}`, hints.length > 0 && !low.length],
     ];
   });

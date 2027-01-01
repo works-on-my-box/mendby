@@ -1,5 +1,5 @@
-// The first screen (index.html): the address search, a building's open violations, the
-// examples of the day and the license check. A script file of its own, not inline: the page's
+// The first screen (index.html): the address search, a building's open violations and the
+// examples of the day. A script file of its own, not inline: the page's
 // Content-Security-Policy runs scripts from this site's files only (_headers).
 import { addDays, apartmentsOf, CITY_PAGES, CITY_SEARCH_URL, copyLead, countsWords, inApartment, jobForContractor, listOrder, messageToLandlord, missedDateCost, NEAREST_ORDER, NO_STREET, normStreet, notListed, noVisitHere, NUMBER_HIDDEN, placeLabel, shortDate, unnamedPlace, withoutNumbers } from "./js/nyc-copy.js";
 import { askCity, CITY_BUTTON, CITY_NOTE, cityWords } from "./js/city-address.js";
@@ -512,11 +512,6 @@ $("search").addEventListener("submit", (ev) => {
   search($("q").value);
 });
 $("answer").addEventListener("change", (ev) => { if (ev.target.id === "your-apartment") chooseApartment(ev.target); });
-$("license-form").addEventListener("submit", async (ev) => {
-  ev.preventDefault();
-  const r = await copy.license($("license-number").value, $("license-day").value || copy.today());
-  $("license").textContent = r.text;
-});
 
 const slow = setTimeout(() => { $("source").innerHTML = trustedHtml(`Loading the copy… It takes longer than usual. ${TRY_AGAIN}`); }, SLOW_COPY_MS);
 try {
@@ -538,7 +533,6 @@ examplesOfDay.then((found) => {
   // The assistant's sample question asks about the first one's address.
   if (found.length) document.querySelector(".assistant-start").textContent = `Ask about an address, for example “Which violations are open at ${found[0].address}?”`;
 });
-$("license-day").value = copy.today();
 document.body.dataset.ready = "1";
 
 // The address names a building (q) and a violation to plan (plan): open them. After a provider's

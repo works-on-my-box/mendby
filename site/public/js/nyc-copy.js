@@ -240,6 +240,11 @@ const ELSEWHERE = ["CANADA", "MEXICO", "UK", "UNITED KINGDOM", "ENGLAND", "SCOTL
   "UNITED ARAB EMIRATES", "LONDON", "PARIS", "BERLIN", "MADRID", "ROME", "AMSTERDAM", "DUBLIN", "TORONTO",
   "VANCOUVER", "MONTREAL", "SYDNEY", "MELBOURNE", "TOKYO", "BANGALORE", "BENGALURU", "MUMBAI", "DELHI",
   "LOS ANGELES", "SAN FRANCISCO", "CHICAGO", "SEATTLE", "BOSTON", "AUSTIN", "PHILADELPHIA", "MIAMI"];
+// Towns next to the city, and two more of its state: with no ZIP code only the name says that such an address is not in the city. Streets of the city are named
+// like some of them (White Plains Road, Newark Avenue): it is the town only as a part of the address of its own, or right after the kind of street.
+const TOWNS = ["YONKERS", "WHITE PLAINS", "MOUNT VERNON", "MT VERNON", "NEW ROCHELLE", "HEMPSTEAD", "MINEOLA", "GREAT NECK", "GARDEN CITY", "VALLEY STREAM", "JERSEY CITY", "HOBOKEN",
+  "NEWARK", "BAYONNE", "UNION CITY", "FORT LEE", "ALBANY", "BUFFALO"];
+const TOWN_AFTER_STREET = new RegExp(`^\\S+ .*\\b(?:${[...new Set(Object.entries(ANY).flat())].join("|")})\\.? (${TOWNS.join("|")})$`);
 const NYC_ZIP_PREFIXES = ["100", "101", "102", "103", "104", "111", "112", "113", "114", "116"];
 const POSTCODE_ELSEWHERE = /(?:^| )(?:[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}|[A-Z]\d[A-Z] ?\d[A-Z]\d)$/;   // UK, Canada
 const hasName = (text, names) => names.some((n) => ` ${text} `.includes(` ${n} `));
@@ -258,7 +263,7 @@ const BARE_APARTMENT = /^(?:\d{1,4}[- ]?[A-Z]{0,2}|[A-Z][- ]?\d{1,4}|REAR)$/;
 const AREA = /^(?:NORTH|SOUTH|EAST|WEST|[NSEW]\.?|UPPER|LOWER|CENTRAL|DOWNTOWN|MIDTOWN|UPTOWN) (MANHATTAN|BRONX|BROOKLYN|QUEENS|STATEN ISLAND)$/;
 
 // Split typed text into house number, street, borough, ZIP code and apartment, and say whether it names a
-// place outside New York City: another state, a ZIP code outside the city, another country.
+// place outside New York City: another state, a ZIP code outside the city, another country, a town next to the city.
 // knownZips: the ZIP codes of the copy, which count as the city's (a few lie on its border).
 // area: "South Bronx", when a side stands right between the street and the borough with no comma. It is in street, too: only
 // the streets of the copy tell whose it is (NycCopy.read).
@@ -268,7 +273,7 @@ export function parseAddress(text, knownZips = null) {
   const take = (all, named) => { apartment ??= named ?? null; return " "; };
   // a range in brackets, as in the labels of suggestions: "19 (19–21) EAST 109 STREET"
   s = s.replace(APARTMENT, take).replace(FLOOR, take).replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").replace(/^[ ,]+/, "").trim();
-  let zip = null, boro = null, outside = null, soft = false;
+  let zip = null, boro = null, outside = null, soft = false, town = null;
   const note = (why) => { outside = outside || why; };
   // a ZIP code: the last five-digit number after the first word (the first word is the house number)
   const cut = s.indexOf(" ");
@@ -295,6 +300,7 @@ export function parseAddress(text, knownZips = null) {
       if (BOROS[w] && (!boro || soft)) { boro = BOROS[w]; soft = w === "NEW YORK"; }
     } else if (STATE_NAMES.includes(w)) note(`${titleCase(w)} is another state`);
     else if (hasName(w, ELSEWHERE) || POSTCODE_ELSEWHERE.test(w)) note(`${titleCase(w)} is outside New York City`);
+    else if (TOWNS.includes(w)) town = w;
   }
   // a borough written at the end without a comma: "... ST BROOKLYN NY"; not the whole street of "1 NEW YORK", as typed so far
   main = main.replace(/\s+NY$/, "");
@@ -307,6 +313,9 @@ export function parseAddress(text, knownZips = null) {
       break;
     }
   }
+  // a ZIP code of the city, or one of its boroughs, says more than the name of a town next to it
+  town ??= main.match(TOWN_AFTER_STREET)?.[1] ?? null;
+  if (town && !zip && (!boro || soft)) note(`${titleCase(town)} is outside New York City`);
   main = main.replace(/^(\S+ .+) REAR$/, (all, before) => { take(all, "REAR"); return before; });
   const m = main.match(/^(\d+(?:[A-Z]|REAR|FRONT)?(?:\s*-\s*[A-Z]?\d+[A-Z]?)?(?: 1\/2)?)\s+(.*)$/);
   if (!m) return { number: null, street: normStreet(main), zip, boro, boroSoft: soft, outside, apartment };
@@ -771,11 +780,11 @@ function penaltyLine(v, st) {
 
 // ---- licenses ----
 
-// Valid on the day of the visit: status Active or Ready for Renewal, and not expiring before that day.
+// Valid on the given day: status Active or Ready for Renewal, and not expiring before that day. The page that asks (license.html) has no visit.
 export function licenseOnDay(lic, day) {
   if (!VALID_LICENSE_STATUSES.includes(lic.status)) return { valid: false, reason: `status ${lic.status}` };
   if (!lic.expires) return { valid: false, reason: "no expiry date in the register" };
-  if (lic.expires < day) return { valid: false, reason: `expires ${shortDate(lic.expires)}, before the visit` };
+  if (lic.expires < day) return { valid: false, reason: `expires ${shortDate(lic.expires)}, before that day` };
   return { valid: true, reason: `status ${lic.status}, expires ${shortDate(lic.expires)}` };
 }
 

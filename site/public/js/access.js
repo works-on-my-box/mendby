@@ -18,6 +18,8 @@ const NO_MODEL = { "used-up": "Today's trial allowance is used up.", visitor: "T
 const WAYS_ON = " Add your AI provider's key in AI model settings below, or ";
 // Whose key it is: with one of several saved setups deleted, the page runs on the next.
 const savedFor = (provider) => `Key saved for ${provider}. It is checked when you press a step.`;
+const refusedBy = (provider) => `${provider} did not accept this key. Paste another one below.`;
+const unheardOf = (provider) => `No answer from ${provider} reached this page. Check this key, and the provider's URL under Advanced settings.`;
 const NOTE = {
   own: "Nothing goes to a partner site until you press Allow on its card, or Book this visit for a booking. The assistant runs on the AI provider you connect; your messages and this page's data go to that provider.",
   trial: `Nothing goes to a partner site until you press Allow on its card, or Book this visit for a booking. The assistant is running on ${SITE_NAME}'s trial model: your messages and this page's data go through ${SITE_NAME}'s server to that model. Connect your own AI provider and they go only to it.`,
@@ -89,6 +91,7 @@ export const Access = {
       box.innerHTML = trustedHtml(state === "set" ? "" : panel(state, this.reason, this.limit).replace("%ACTIONS%", actions()));
     }
     const status = document.querySelector("#assistant-status");
+    if (status) delete status.dataset.refused;
     if (status && state === "needed") {
       status.replaceChildren((NO_MODEL[this.limit] ?? NO_MODEL[this.reason] ?? "The assistant runs on your own AI model.") + WAYS_ON,
         Object.assign(document.createElement("a"), { href: "#recorded-run", textContent: "see an example run" }), ".");
@@ -110,7 +113,18 @@ export const Access = {
   // The visitor's provider has answered a call, so its key works: till then the key is only saved.
   answered(model) {
     const status = document.querySelector("#assistant-status");
-    if (status.textContent === savedFor(this.provider)) status.textContent = `Assistant ready: ${model}, on your ${this.provider} key.`;
+    if (![savedFor, refusedBy, unheardOf].some((words) => status.textContent === words(this.provider))) return;
+    status.textContent = `Assistant ready: ${model}, on your ${this.provider} key.`;
+    delete status.dataset.refused;
+  },
+
+  // It has refused the key: the settings, where the board's line leads, say so until a call is answered or another key is saved (draw). heard:
+  // false when no answer came that the page could read, as the browser keeps OpenAI's refusal of a key from it: said of a key not known to work.
+  refused({ heard = true } = {}) {
+    const status = typeof document === "undefined" ? null : document.querySelector("#assistant-status");
+    if (!status || this.state !== "set" || (!heard && status.textContent !== savedFor(this.provider))) return;
+    status.textContent = (heard ? refusedBy : unheardOf)(this.provider);
+    status.dataset.refused = "";
   },
 
   // A step pressed with no provider: the panel, with what to do first.

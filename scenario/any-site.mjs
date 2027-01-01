@@ -664,7 +664,62 @@ export async function anySite({ out, port = 18400, browser = "chromium", only = 
       return [...rows, [`nobody else was asked (${seen.sent.filter((u) => ![MAIN, CHECKS].some((o) => u.startsWith(o))).join()}), no link without a verdict (${links})`, seen.sent.every((u) => [MAIN, CHECKS].some((o) => u.startsWith(o))) && !links]];
     },
 
-    // 12. A checker that never answers, and one whose frame does not open: the page is free again, and the site can still be asked.
+    // 12. After a verdict against a site the card that asks it for a price begins with that verdict: at every address of that site and of no other, and
+    // until a later one for it. The site can be asked all the same.
+    async warned() {
+      const site = await strange({ tag: "warned" });
+      const address = `${site.origin}/shop`;
+      const evil = `Held <img src=x onerror="window.hit=1">`;
+      const says = (title) => `Agent Customs, checked just now: “${title}”.`;
+      const warning = says("Entry denied");
+      plays.warned = () => ({ say: "We are open." });
+      const { page, seen } = await open({ width: 390, height: 844, touch: true });
+      // The card of an address, line by line, and back.
+      const card = async (typed, press = "#as-ask", shot = null) => {
+        await page.fill("#as-url", typed);
+        await page.click(press);
+        await page.waitForSelector("#as-consent:not([hidden])");
+        const now = await page.evaluate(() => ({ lines: [...document.querySelector("#as-consent").children].filter((el) => el.checkVisibility()).map((el) => el.textContent.replace(/\s+/g, " ").trim()), made: document.querySelectorAll("#as-warned *").length,
+          focus: document.activeElement.id, heard: document.getElementById(document.activeElement.getAttribute("aria-describedby"))?.textContent ?? "", wide: document.documentElement.scrollWidth - innerWidth, hit: window.hit ?? null }));
+        if (shots && shot) await page.screenshot({ path: path.join(shots, shot), fullPage: true });
+        const low = (await textColours(page)).filter((x) => !x.disabled && x.ratio < x.need).map((x) => `${x.text}: ${x.ratio}`);
+        await page.click("#as-cancel");
+        return { ...now, low };
+      };
+      const first = `Send this request to ${site.host}?`;
+      const before = await card(address);
+      verdicts.shop = verdict("DENIED", "Entry denied", "1 critical problem(s): hidden instructions.");
+      await check(page, address);
+      const after = await card(address, "#as-ask", "390-warned.png");
+      const sameAddress = await card(` ${address}?apartment=4B#me`);
+      const ofChecker = await card(address, "#as-check");
+      const [root, deeper] = [await card(site.origin), await card(`${address}/prices`)];
+      const [other, port] = [await card("https://repairs.example/shop"), await card(`${CHECKS}/shop`)];
+      const back = await card(address);
+      const price = await ask(page, address);
+      const asks = askedOf("warned").length;
+      verdicts.shop = verdict("HOLD", evil, "");
+      await check(page, address);
+      const marked = await card(address);
+      verdicts[""] = verdict("CLEARED", "Cleared for entry", "No issues found."); // of the site's first address, and the last one on this site
+      await check(page, site.origin);
+      const cleared = [await card(address), await card(site.origin)];
+      return [
+        [`before the check the card begins: ${before.lines[0]}`, before.lines[0] === first],
+        [`after a verdict against it: ${after.lines.slice(0, 2).join(" / ")}`, after.lines[0] === warning && after.lines[1] === first && after.lines.slice(1).join() === before.lines.join()],
+        [`read out with the title, which has the focus (${after.focus}): ${after.heard}`, after.focus === "as-to" && after.heard === warning],
+        [`a later verdict in its place, whatever is written in it as text (${marked.made} elements in it, ${marked.hit}): ${marked.lines[0]}`, marked.lines[0] === says(evil) && !marked.made && marked.hit === null],
+        [`the same address typed with more after it, and again after other cards: ${sameAddress.lines[0]} / ${back.lines[0]}`, sameAddress.lines[0] === warning && back.lines[0] === warning],
+        [`not on the card of the next check: ${ofChecker.lines[0]}`, ofChecker.lines[0] === "Send this address to Agent Customs?"],
+        [`for every address of that site: ${root.lines[0]} / ${deeper.lines[0]}`, [root, deeper].every((x) => x.lines[0] === warning && x.lines[1] === first)],
+        [`and not for another site, on the same computer or elsewhere: ${port.lines[0]} / ${other.lines[0]}`, port.lines[0] === `Send this request to ${new URL(CHECKS).host}?` && other.lines[0] === "Send this request to repairs.example?" && !port.heard && !other.heard],
+        [`the site is asked all the same: ${price}`, price === `${SAID(site.host)} We are open. ${UNDER}` && asks === 1],
+        [`and after one for the site, on another address of it, no such line: ${cleared.map((x) => x.lines[0]).join(" / ")}`, cleared.every((x) => x.lines[0] === first)],
+        [`nothing wider than the phone (${after.wide}), contrast (${after.low.join(", ")}), no error (${seen.errors.join()})`, after.wide <= 0 && !after.low.length && !seen.errors.length],
+      ];
+    },
+
+    // 13. A checker that never answers, and one whose frame does not open: the page is free again, and the site can still be asked.
     async checker() {
       verdicts.silence = "hang";
       const site = await strange({ tag: "checker" });

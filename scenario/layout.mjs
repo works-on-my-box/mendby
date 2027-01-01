@@ -20,7 +20,7 @@ const where = async (page) => {
     };
     const text = (selector) => document.querySelector(selector)?.textContent ?? "";
     const boxes = { main: ".col-main", board: "#board", bar: "#plan-bar", limit: "#owner-limit", step1: '[data-step="1"]', contractors: '[data-row="contractors"]', tenant: '[data-row="tenant"]', step2: '[data-step="2"]',
-      about: "#about-run", assistant: "#assistant", license: ".licence-check", result: "#board-result", answers: "#board-answers", log: "#ns-log", heading: "#board-heading",
+      about: "#about-run", assistant: "#assistant", result: "#board-result", answers: "#board-answers", log: "#ns-log", heading: "#board-heading",
       notice: "#notice", now: "#now", step3: '[data-step="3"]', gets: "#book-gets", journal: "#journal", bars: "#run-bar", steps: ".steps", leave: "#leave-example" };
     return { plan: document.body.dataset.plan ?? null, height: innerHeight, width: innerWidth, page: document.documentElement.scrollWidth, scrollY: Math.round(scrollY),
       boxes: Object.fromEntries(Object.entries(boxes).map(([k, selector]) => [k, box(document.querySelector(selector))])),
@@ -71,7 +71,7 @@ export function layoutCases(h) {
       const under = b.bars?.bottom ?? 0; // the bar that stays at the top of the desk
       return [
         [`the board is in the main column: ${b.board?.left}–${b.board?.right} of ${b.main?.left}–${b.main?.right}`, g.plan === "on" && b.board?.left === b.main?.left && b.board?.right === b.main?.right && (!wide || b.board.width >= 600)],
-        [`the chat (${b.assistant?.top}) and the license check (${b.license?.top}) are below the board, which ends at ${b.board?.bottom}`, b.assistant?.top >= b.board?.bottom && b.license?.top >= b.board?.bottom],
+        [`the chat (${b.assistant?.top}) is below the board, which ends at ${b.board?.bottom}, and as wide: ${b.assistant?.left}–${b.assistant?.right}`, b.assistant?.top >= b.board?.bottom && b.assistant.left === b.board.left && b.assistant.right === b.board.right],
         [`the list is put away, and the city's order is on the desk (violation ${g.onDesk})`, !g.rows.length && g.onDesk === target.violation.id && Boolean(b.notice)],
         [`over it the way back: ${g.link}`, g.link === ALL && b.bar?.bottom <= b.notice?.top + 2 && b.bar.top >= under - 1],
         [`the limit (${span(b.limit)}) is under the order (${span(b.notice)}), and what is to be done now (${span(b.now)}), with step 1 in it (${span(b.step1)}), ${wide ? "beside them" : "under the limit"}`, b.limit?.top >= b.notice?.bottom

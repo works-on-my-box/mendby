@@ -251,12 +251,16 @@ describe("no scene, and the board says it all in its own lines", () => {
 
 // The table of the warnings: each has a place in every scene that it is about. Where the scene leaves it out, the board's code puts it in a fold.
 describe("where each warning is", () => {
-  test("agreement: on the card itself; money: under the limit, in the list of what has left; and samples: on every sheet and in the booking", () => {
+  test("agreement: on the card itself; money: under the limit, in the list of what has left; and samples: in one line over the sheets, else on every one of them, and in the booking", () => {
     assert.match(index, /<p class="limit-stays">No contractor's site and no tenant's page gets it\.<\/p>/);
     assert.equal(footWords([{ step: 3, opened: true }]), "Not sent to any site: your limit.");
     assert.match(footWords([{ step: 1 }]), /^Not sent so far: your address, your apartment, your name\. Not sent to any site: your limit\.$/);
     assert.match(board, /words\.gets\.map\(\(line\) => `<p class="consent-gets">/);
-    assert.match(board, /for \(const p of repair\.contractors\) if \(isSample\(p\.name\)\) \$\(`#board \[data-party="\$\{p\.id\}"\] \.party-name`\)\.append\(sampleTag\(p\.role\)\)/);
+    // The line, in front of the rows whichever of them comes first; the tags only where it is not there (the page in both states: scenario/scenes.mjs).
+    assert.match(index, /<p id="samples" class="samples" hidden><\/p>\s*<div class="row" data-row="contractors">/);
+    assert.match(board, /\$\("#samples"\)\.after\(\.\.\.\(door \? \[tenant, contractors\] : \[contractors, tenant\]\)\)/);
+    assert.match(board, /const tagged = \(p\) => isSample\(p\.name\) && !allSamples\(repair\.partners\);/);
+    assert.match(board, /for \(const p of repair\.contractors\) if \(tagged\(p\)\) \$\(`#board \[data-party="\$\{p\.id\}"\] \.party-name`\)\.append\(sampleTag\(p\.role\)\)/);
     assert.match(words.sceneOf(state(booking)).booked.sample, /nobody is coming, and nobody at this address was asked/);
   });
 

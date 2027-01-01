@@ -276,7 +276,7 @@ export function limitCases(h) {
   });
 
   // The board of the example run, from its first step to the booking: how long it is. Eleven of the words after step 2 are the way to ask a site
-  // that is not on the board.
+  // that is not on the board, and four the line over the cards that the sides are samples, in the place of a tag on each of three sheets.
   for (const [width, height] of [[1366, 768], [390, 844]]) {
     cases[`example-words-${width}`] = made(async (open) => {
       const { page } = await open(null, { width, height });
@@ -285,7 +285,7 @@ export function limitCases(h) {
       const two = await press(page, 2);
       const booked = await press(page, 3);
       return [
-        [`after step 1 the board has ${one.words} words, 192 at most, after step 2 ${two.words}, 206 at most`, one.words <= 192 && two.words <= 206],
+        [`after step 1 the board has ${one.words} words, 192 at most, after step 2 ${two.words}, 207 at most`, one.words <= 192 && two.words <= 207],
         [`Allow all 3 there too, and the booking locks the limit (${booked.booked}): ${booked.why}`, Boolean(booked.booked) && booked.locked && booked.why === STAYS],
         [`no sideways scroll (${[one, two, booked].map((s) => s.sideways)})`, [one, two, booked].every((s) => s.sideways <= 0)],
       ];

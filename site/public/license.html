@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Check a contractor license · %NAME%</title>
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="fonts/overpass-latin-wght-normal.woff2">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="face.css">
+</head>
+<body>
+%TOPBAR%
+
+<main class="wrap price-list">
+  <h1>Check a contractor license</h1>
+  <p class="lead">Type the number of a home improvement contractor license (DCWP) and a day. Code looks it up in a dated copy of the city's register: no AI model, no key.</p>
+  <form id="license-form" autocomplete="off">
+    <label>DCWP license number <input id="license-number" size="16" placeholder="7 digits and -DCWP"></label>
+    <label>on <input id="license-day" type="date"></label>
+    <button type="submit">Check</button>
+  </form>
+  <p id="license" role="status"></p>
+</main>
+
+<footer class="wrap site-foot">
+  <nav aria-label="About %NAME%"><a href="about.html">How it works</a> · <a href="about.html#real-and-sample">Real and sample</a> · <a href="about.html#your-home">Is this your home?</a> · <a href="about.html#privacy">Privacy</a> · <a href="about.html#for-contractors">For contractors and developers</a>%SOURCE_LINK%%CONTACT_LINK%</nav>
+  <p>%NAME% is not affiliated with the City of New York, HPD or DCWP. Nothing here is legal advice; check the official building page before acting.</p>
+</footer>
+
+<script type="module" src="js/license.js"></script>
+</body>
+</html>

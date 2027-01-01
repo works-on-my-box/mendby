@@ -81,12 +81,16 @@ test("an address as people write it", () => {
   assert.equal(shortAddress({ address: { housenumber: "19", streetname: "EAST 109 STREET" }, label: "19-21 EAST 109 STREET, Manhattan 10029" }), "19 E 109th St, Manhattan");
 });
 
-test("an offer's license in a line, without its number: until when it is good, and that the contractor's site signed the offer", () => {
+test("an offer's license in a line, without its number: until when it is good, and in whose register that stands, as the page looks it up", async () => {
   const { licenseLine } = words;
-  const active = { number: "SAMPLE-HIC-1001", status: "Active", expires: "2027-09-30" };
-  assert.equal(licenseLine(active, { today, signed: true }), "License active until Sep 30, 2027 · signed");
-  assert.equal(licenseLine(active, { today }), "License active until Sep 30, 2027");
-  assert.equal(licenseLine({ ...active, status: "Ready for Renewal", expires: null }, { today, signed: true }), "License ready for renewal · signed");
+  const active = { number: "SAMPLE-HIC-1001", status: "Active", expires: "2027-09-30", register: "sample register, not the city register" };
+  const city = "copy of the city register (DCWP)";
+  assert.equal(licenseLine(active, { today }), "License active until Sep 30, 2027 · sample register");
+  assert.equal(licenseLine({ ...active, register: city }, { today }), "License active until Sep 30, 2027 · city register");
+  assert.equal(licenseLine({ ...active, status: "Ready for Renewal", expires: null }, { today }), "License ready for renewal · sample register");
+  // The names are the page's own, for the two places where it looks.
+  const page = await readFile(new URL("../public/js/page.js", import.meta.url), "utf8");
+  for (const register of [active.register, city]) assert.ok(page.includes(`register: "${register}"`), register);
 });
 
 test("under an answer: in how many seconds it came, or the day of the recording, and that its site signed it", () => {

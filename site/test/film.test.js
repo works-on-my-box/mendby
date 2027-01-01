@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { filmOf, stageHtml } from "../lib/film.mjs";
 import { buildSite, LOCAL_PARTNERS } from "../build.mjs";
+import { allSamples } from "../public/js/samples.js";
 
 const json = (file) => JSON.parse(readFileSync(new URL(`../../${file}`, import.meta.url), "utf8"));
 const record = json("data/example-run.json");
@@ -38,7 +39,7 @@ test("the order, the class, the dates and how long the price lists are, by the r
 });
 
 test("a sheet has the site's name, its address and how many lines its price list has: no line of it, no sum, no answer", () => {
-  const html = stageHtml(film);
+  const html = stageHtml(film, "Mendby");
   assert.doesNotMatch(html, /picked|wm-pick|s-lines|data-read|<button|<a /);
   const text = words(html);
   assert.deepEqual(text.match(/\d+ lines? on its price list/g), film.lists.map((l) => `${l.lines} lines on its price list`));
@@ -50,15 +51,32 @@ test("a sheet has the site's name, its address and how many lines its price list
   assert.doesNotMatch(html, /undefined|NaN|null|\[object/);
 });
 
-test("every side that is made up is called a sample: each of the three sheets, and the tenant's door", () => {
-  const built = stageHtml(film);
-  const door = built.slice(built.indexOf('<div class="door">'), built.indexOf('<ol class="sheets">'));
-  const sheets = built.slice(built.indexOf('<ol class="sheets">'), built.indexOf('<div class="caption">'));
-  assert.equal(door.match(/<span class="tag">sample<\/span>/g)?.length, 1);
-  assert.deepEqual([sheets.match(/class="sheet"/g).length, sheets.match(/class="tag">sample/g).length], [3, 3]);
-  // A tenant's page that is no sample is not called one.
-  const own = stageHtml(filmOf(record, partners.map((p) => (p.role === "tenant" ? { ...p, sample: false } : p))));
-  assert.doesNotMatch(own.slice(own.indexOf('<div class="door">'), own.indexOf('<ol class="sheets">')), /sample/);
+test("while every side is made up, one line over the sheets says so, and no name has a tag of its own", () => {
+  const html = stageHtml(film, "Mendby");
+  assert.deepEqual(html.match(/<p class="samples"[^]*?<\/p>/g), [`<p class="samples" title="Sample sites in Mendby's partner sandbox, not real companies and not a real household">Sample contractors and tenant</p>`]);
+  assert.ok(html.indexOf('class="samples"') < html.indexOf('<ol class="sheets">') && html.indexOf('class="samples"') > html.indexOf("</article>"), "over the sheets, and not over the city's order");
+  assert.doesNotMatch(html, /class="tag"/);
+  assert.equal(html.match(/class="sheet"/g).length, 3);
+});
+
+test("with one side that is no sample there is no such line, and each sample is called one by name", () => {
+  const parts = (change) => {
+    const html = stageHtml(filmOf(record, partners.map((p) => ({ ...p, ...change(p) }))), "Mendby");
+    assert.doesNotMatch(html, /class="samples"|Sample contractors and tenant/);
+    const sheets = [...html.matchAll(/<li class="sheet" data-sheet="([a-z]+)"[^]*?<\/li>/g)].map(([li, id]) => [id, /<span class="tag">([^<]+)<\/span>/.exec(li)?.[1] ?? ""]);
+    return [Object.fromEntries(sheets), /<span class="tag">([^<]+)<\/span>/.exec(/<div class="door">[^]*?<\/div>/.exec(html)[0])?.[1] ?? ""];
+  };
+  const all = { larkspur: "sample", tamarack: "sample", thriftwell: "sample" };
+  // A real company whose booking here is a demo; one whose booking is real; and a tenant's page that is no sample.
+  assert.deepEqual(parts((p) => p.id === "thriftwell" && { name: "Thriftwell Repairs", sample: undefined, demoBooking: true }), [{ ...all, thriftwell: "real company, demo booking" }, "sample"]);
+  assert.deepEqual(parts((p) => p.id === "larkspur" && { name: "Larkspur Repairs", sample: undefined }), [{ ...all, larkspur: "" }, "sample"]);
+  assert.deepEqual(parts((p) => p.role === "tenant" && { name: "Door times", sample: undefined }), [all, ""]);
+});
+
+test("who counts as made up for that line: the mark of the party's file and its name both, and no demo booking", () => {
+  const as = (change) => allSamples(partners.map((p) => (p.id === "tamarack" ? { ...p, ...change } : p)));
+  assert.equal(as({}), true);
+  for (const change of [{ sample: undefined }, { name: "Tamarack Repairs" }, { name: "Samples and Sons" }, { demoBooking: true }]) assert.equal(as(change), false, JSON.stringify(change));
 });
 
 test("nothing in it is what the board or its tests look for on the page", () => {
@@ -74,12 +92,13 @@ test("another recording: another order, a violation of the whole building, two c
     { step: 3, requests: [], answers: [{ partner: "larkspur", text: "" }] }];
   run.window.partner = "larkspur";
   const f = filmOf(run, partners);
-  const text = words(stageHtml(f));
+  const html = stageHtml(f, "Mendby");
+  const text = words(html);
   assert.equal(f.caption, "Two sites have not seen this order yet.");
   assert.match(text, new RegExp(`Immediately hazardous NYC HPD violation \\d+ ${order}`));
   assert.match(text, /Tamarack Repairs \S+ 1 line on its price list/);
   assert.match(text, /The tenant's door not needed/);
-  assert.doesNotMatch(stageHtml(f), /undefined|NaN|null|\[object/);
+  assert.doesNotMatch(html, /undefined|NaN|null|\[object/);
 });
 
 test("a recording with no booking is of no use to the page: the build says so", () => {

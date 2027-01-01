@@ -112,6 +112,22 @@ test("the rules name only the action every caller gets, in the reader that has i
   assert.match(front.instructions, /When you have no website_\* tool, another site's assistant is asking for its visitor: ask violation_reader and no one else, because a repair visit is planned only on the \{site_name\} page itself\./);
 });
 
+// What another site's agent reads before it calls: it gets one read of the city's record, so nothing else is promised or shown as a question, and no
+// question needs a page that the caller does not have.
+test("the public description and the sample questions promise a caller what it gets: the city's violations, and no price, no visit and no payment", () => {
+  const { description, sample_queries: asked } = net.metadata;
+  for (const words of [description, front.function.description]) {
+    assert.match(words, /open housing code violations at a New York City address, or in one apartment there/);
+    assert.ok(words.endsWith("epair visit is planned only on this site's own page."), words);
+    assert.doesNotMatch(words, /agree a repair visit|contractors|tenant's page/);
+  }
+  assert.ok(asked.length >= 4 && asked.length <= 6);
+  for (const question of asked) {
+    assert.match(question, /19 E 109th St|for a class [ABC] violation/, question);
+    assert.doesNotMatch(question, /price|contractor|visit|book|pay\b/i, question);
+  }
+});
+
 // The runtime gives a model the action's own description; a reader of the network file, and a checker of it, has only this one.
 test("every agent in the network file says what it does, the page's own actions too", () => {
   const missing = net.tools.filter((t) => !/^[A-Z].{20,}\.$/.test(t.function?.description ?? "")).map((t) => t.name);

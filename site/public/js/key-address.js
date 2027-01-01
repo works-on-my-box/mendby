@@ -61,6 +61,8 @@ export const KeyAddress = {
       if (target === $("key") && given && !given.key) given.key = text("key");
       if (target === $("profile") && text("key")) take();
     });
+    // The field keeps the key of the saved setup, as dots. A key is pasted whole: in the place of that one, which the provider may have refused, and not into it.
+    app.addEventListener("paste", ({ target }) => { if (target === $("key")) target.select(); });
     app.addEventListener("click", (ev) => {
       if (!ev.target.closest("#ns-apply, #ns-save-profile")) return;
       complete();

@@ -11,7 +11,7 @@ import { HORIZON_DAYS, MAX_WINDOWS } from "../../parties/lib/tenant.js";
 import { DAY_CALLS, MINUTE_CALLS } from "../lib/counts.js";
 import { MODEL, MODEL_LABEL } from "../lib/site-model.js";
 import { askCity } from "../public/js/city-address.js";
-import { CITY_PAGES, missedDateCost, NycCopy, shortDate } from "../public/js/nyc-copy.js";
+import { CITY_PAGES, missedDateCost, NycCopy, shortDate, wholeBuilding } from "../public/js/nyc-copy.js";
 import { partyOf, readRows } from "../public/js/price-list-party.js";
 
 const OUT = fileURLToPath(new URL("../../dist/test-site-about/", import.meta.url));
@@ -81,16 +81,26 @@ test("Real, sample and recorded: how many contractors and sites there are, and t
   assert.ok(said.includes("Sample: the three contractors with their price lists, prices and calendars; the tenant's page with its example notes, its sample hours and its answers; a booking. "
     + "The example note is written to rule out the earliest offered days, so that you can see the visit move. The licenses are in a sample register, and no real company or household receives anything you do here. "
     + "A sample contractor keeps no calendar of bookings, so the same hour can be booked twice. A real contractor's site answers from its own calendar."), said);
-  assert.ok(said.includes(`Recorded: a run of the example order on the same sites and model, answers of ${shortDate(run.asOf)}. It plays, marked Recording, when you press its link or when no AI model can answer: `
+  assert.ok(said.includes(`Recorded: a run of the example order on the same code and model, with test prices and hours, not those of the sites online; answers of ${shortDate(run.asOf)}. It plays, marked Recording, when you press its link or when no AI model can answer: `
     + "none is connected, or the day's allowance is used up. No model is asked, nothing is sent."), said);
   assert.ok(said.includes("What the model once read in the tenant's example notes is recorded, too, for when it does not answer; the tenant's page then names the day."), said);
   assert.ok(said.includes("The example is somebody's home. It is a real order of the city, so the example, live or recorded, leaves out the number of the apartment, and so does its receipt."), said);
   // A run that was recorded with the tenant's window has the note in it (door, js/example.js), and only then does the page say so.
   const DOOR = "The tenant's note in it, and what was read in it, are those of that run.";
   assert.equal(said.includes(DOOR), Boolean(run.door), `the recorded run has ${run.door ? "a" : "no"} tenant's note: under Recorded, after “nothing is sent.”, the page ${run.door ? "has to say" : "must not say"} “${DOOR}”`);
+  // On what terms the city gives its data, in its own words, with the page that they stand on.
+  assert.ok(said.includes("The city says of its data: “There are no restrictions on the use of Open Data.”") && section("real-and-sample").includes('<a href="https://www.nyc.gov/opendata/get-started/FAQs">'), said);
   const readme = await readmeAndDocs();
   const day = new Date(`${run.asOf}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" });
-  assert.ok(readme.includes(`**Recorded:** a run of the example order with the sites' answers of ${day}.`) && readme.includes(`**Watch the recorded run**: it goes through the same steps on the answers of ${day}.`), day);
+  // Its prices are those of the example terms in the repository, by which the sites online do not go: of each offer in it the price and the hours.
+  const offers = run.steps.find((s) => s.step === 1).answers.flatMap((a) => a.returned.filter((r) => r?.signed).map((r) => [a.partner, JSON.parse(r.signed.statement)]));
+  assert.ok(offers.length >= 2);
+  for (const [id, { terms: [offer] }] of offers) {
+    const { trades, longLeadDiscount, calendar } = JSON.parse(await readFile(new URL(`${id}/private/terms.json`, SITES), "utf8"));
+    assert.ok([0, longLeadDiscount].some((off) => Math.round(trades[offer.work].list * (1 - off)) === offer.usd), `${id}: $${offer.usd}`);
+    assert.ok(offer.windows.every((w) => Object.values(calendar.hours).flat().includes(w.slice(11))), `${id}: ${offer.windows}`);
+  }
+  assert.ok(readme.includes(`**Recorded:** a run of the example order with test prices and hours, not those of the sites online; answers of ${day}.`) && readme.includes(`**Watch the recorded run**: it goes through the same steps on the answers of ${day}.`), day);
   assert.equal((await sampleContractors()).length, 3);
   assert.equal((await readdir(SITES)).length + 1, 5);
   assert.deepEqual(run.model.answered, [MODEL]);
@@ -320,6 +330,24 @@ test("an offer is signed only for a city order: the about page and the README sa
   assert.match(await readFile(new URL("../../parties/lib/contractor.js", import.meta.url), "utf8"), /Not signed: a signed offer is for a city order, which the asking site's code sends with the request\./);
 });
 
+// On the example terms, by the samples' own server: one line, and orders for much and for little of that work.
+test("docs/limits.md says that the sample prices do not go by the amount of work, and they do not: one wall and a whole apartment, signed alike", async () => {
+  const { makeOffer } = await import("../../parties/lib/contractor.js");
+  const limits = await readFile(new URL("../../docs/limits.md", import.meta.url), "utf8");
+  assert.ok(limits.includes("So to paint one wall costs as much as to paint every wall and ceiling of an apartment, in the same one visit of two to four hours, and the contractor's site signs both."));
+  const PAINTING = { larkspur: "plaster_paint", tamarack: "walls_ceilings", thriftwell: "paint_and_patch" };
+  const key = await crypto.subtle.exportKey("jwk", (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])).privateKey);
+  const hours = [];
+  for (const [id, trade] of Object.entries(PAINTING)) {
+    const [party, terms] = await Promise.all(["party.json", "private/terms.json"].map(async (file) => JSON.parse(await readFile(new URL(`${id}/${file}`, SITES), "utf8"))));
+    const [wall, home] = await Promise.all(["PAINT THE WALL AT THE BATHROOM", "PAINT ALL CEILINGS AND ALL WALLS IN THE ENTIRE APARTMENT"].map((order) => makeOffer({ trade, borough: "BRONX", correctBy: "2027-01-05", order }, party, terms, "2026-12-26", key)));
+    assert.ok(wall.ok && wall.signed && home.signed, id);
+    assert.deepEqual([home.usd, home.hours, home.finishDays], [wall.usd, wall.hours, 0], id);
+    hours.push(wall.hours);
+  }
+  assert.deepEqual([Math.min(...hours), Math.max(...hours)], [2, 4]);
+});
+
 test("the length of a visit: what a contractor says and signs of it, what the tenant's yes covers, that the first visit is booked, and the owner's choices", async () => {
   for (const page of [about, plain]) {
     const said = text(page);
@@ -404,19 +432,25 @@ test("most orders lead to one building of the city's open data, as the about pag
   const noon = JSON.parse(await readFile(new URL("../../dist/copy/meta.json", import.meta.url), "utf8")).copied_at_new_york.slice(0, 10);
   const copy = await new NycCopy({ copyBase: "copy:", dictBase: "data:", fetchJson, now: () => new Date(`${noon}T17:00:00Z`) }).open();
   await copy.loadBuildings();
-  const [has, asked] = [new Map(), []];
+  const [has, asked, homes] = [new Map(), [], new Map()];
   for (const listed of copy.list) {
     const house = await copy.building(listed);
     for (const v of house.violations) {
       const sent = `${house.address.boroid}|${v.correctBy}|${orderOf(v, house.label)}`;
       has.set(sent, (has.get(sent) ?? new Set()).add(house.id));
-      if (v.plan.offered) asked.push(sent);
+      if (!v.plan.offered) continue;
+      asked.push(sent);
+      const home = wholeBuilding(v.apartment) ? null : `${house.id}|${v.apartment.trim().toUpperCase()}`;
+      if (home) homes.set(home, (homes.get(home) ?? 0) + 1);
     }
   }
+  // And how many of them stand in an apartment that has another one: a visit is for one.
+  const several = [...homes.values()].filter((n) => n > 1).reduce((sum, n) => sum + n, 0);
   const one = asked.filter((sent) => has.get(sent).size === 1).length;
   assert.ok(Math.abs(one / asked.length - 0.72) < 0.05, `${one} of ${asked.length}`);
   if (noon === "2026-12-26") {
     assert.ok((await readmeAndDocs()).includes(`for ${one.toLocaleString("en-US")} of the ${asked.length.toLocaleString("en-US")} orders that a visit could be planned for on December 26, 2026, which is ${Math.round((100 * one) / asked.length)} of 100`), `${one} of ${asked.length}`);
+    assert.ok((await readmeAndDocs()).includes(`an apartment often has several: ${several.toLocaleString("en-US")} of the ${asked.length.toLocaleString("en-US")} orders that a visit could be planned for on December 26, 2026, stand in an apartment with at least one more of them.`), `${several} of ${asked.length}`);
   }
 });
 

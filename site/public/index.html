@@ -133,6 +133,8 @@
     <p class="steps"><button type="button" class="step" data-step="2"></button><button type="button" class="step" data-step="3"></button></p>
     <div id="board-now"><p id="board-answers" role="status"></p>
       <div id="board-activity" role="status" tabindex="-1" hidden></div></div>
+    <!-- Over the cards of the sides, whichever of them comes first: that all of them are samples (js/samples.js). -->
+    <p id="samples" class="samples" hidden></p>
     <div class="row" data-row="contractors"><h3>Contractors</h3><p id="city-order" hidden></p><div id="contractor-cards"></div>
       <!-- How far the readings can be trusted, by the count of 300 orders: a line in sight once a visit is picked, the rest folded. -->
       <p id="how-sure" hidden>How sure? <a href="about.html#how-well">%READ_RIGHT% of %READ_OF%</a> test orders read right.</p>
@@ -192,22 +194,12 @@
       </details>
     </div>
   </section>
-
-  <section class="licence-check" aria-labelledby="licence-heading">
-    <h2 id="licence-heading">Check a contractor license</h2>
-    <form id="license-form" autocomplete="off">
-      <label>DCWP license number <input id="license-number" size="16" placeholder="7 digits and -DCWP"></label>
-      <label>on <input id="license-day" type="date"></label>
-      <button type="submit">Check</button>
-    </form>
-    <p id="license"></p>
-  </section>
 </aside>
 </div>
 
 <p id="stats" hidden></p>
 <footer class="wrap site-foot">
-  <nav aria-label="About %NAME%"><a href="about.html">How it works</a> · <a href="about.html#real-and-sample">Real and sample</a> · <a href="about.html#your-home">Is this your home?</a> · <a href="about.html#privacy">Privacy</a> · <a href="about.html#for-contractors">For contractors and developers</a> · <a href="price-list.html">Try your own price list</a> · <a href="verify/">Check a receipt</a>%SOURCE_LINK%%CONTACT_LINK%</nav>
+  <nav aria-label="About %NAME%"><a href="about.html">How it works</a> · <a href="about.html#real-and-sample">Real and sample</a> · <a href="about.html#your-home">Is this your home?</a> · <a href="about.html#privacy">Privacy</a> · <a href="about.html#for-contractors">For contractors and developers</a> · <a href="price-list.html">Try your own price list</a> · <a href="verify/">Check a receipt</a> · <a href="license.html">Check a contractor license</a>%SOURCE_LINK%%CONTACT_LINK%</nav>
   <p>%NAME% is not affiliated with the City of New York, HPD or DCWP. Nothing here is legal advice; check the official building page before acting.</p>
 </footer>
 

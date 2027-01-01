@@ -107,19 +107,36 @@ test("the summary of the folded lines: samples, whose model, how many calls the 
   assert.equal(aboutRunWords({ samples: true, on: "", calls: 0 }), "About this run: sample partners");
 });
 
-test("the main column ends with the building's list, and the board comes after it there; the chat and the license check are in the side column", () => {
+test("the main column ends with the building's list, and the board comes after it there; the chat is in the side column, and last in it", () => {
   assert.match(index, /<main class="col-main">[^]*<p id="plan-bar" hidden><button[^>]* id="plan-list"><\/button><\/p>\s*<div id="answer" aria-live="polite"><\/div>\s*<\/main>/);
   const side = /<aside class="col-side">[^]*?<\/aside>/.exec(index)[0];
-  assert.ok(side.indexOf('id="assistant"') > side.indexOf('id="board"') && side.indexOf('class="licence-check"') > side.indexOf('id="assistant"'));
+  assert.ok(side.indexOf('id="assistant"') > side.indexOf('id="board"'));
+  assert.match(side, /<section id="assistant"[^]*<\/section>\s*<\/aside>$/);
 });
 
-test("while the example runs the assistant and the license check are off the page, for the keyboard and a screen reader, too; the assistant's section comes back for what the visitor needs in it, and the focus that was there goes to the bar", async () => {
+test("the license check has a page of its own: the form, its script and nothing else; the first page has the way to it at its foot and none of its parts", async () => {
+  const page = await readFile(fileURLToPath(new URL("../../dist/test-site-layout/public/license.html", import.meta.url)), "utf8");
+  const main = /<main[^]*<\/main>/.exec(page)[0];
+  for (const part of ["<h1>Check a contractor license</h1>", '<form id="license-form" autocomplete="off">', 'DCWP license number <input id="license-number" size="16" placeholder="7 digits and -DCWP">', '<input id="license-day" type="date">', '<button type="submit">Check</button>', '<p id="license" role="status"></p>']) assert.ok(main.includes(part), part);
+  assert.deepEqual([...page.matchAll(/<script[^>]*>/g)].map((m) => m[0]), ['<script type="module" src="js/license.js">']);
+  assert.doesNotMatch(page, /%[A-Z_]+%/);
+  const script = await readFile(new URL("../public/js/license.js", import.meta.url), "utf8");
+  // The copy of the register and nothing else: no model, no key, no party's site.
+  assert.deepEqual([...script.matchAll(/ from "([^"]+)"/g)].map((m) => m[1]), ["./nyc-copy.js", "./open-violations.js", "./site-config.js"]);
+  assert.match(script, /copy\.license\(\$\("license-number"\)\.value, \$\("license-day"\)\.value \|\| copy\.today\(\)\)/);
+  assert.match(script, /\$\("license"\)\.textContent = r\.text;/);
+  assert.match(/<footer[^]*<\/footer>/.exec(index)[0], / · <a href="license\.html">Check a contractor license<\/a> · /);
+  const first = await Promise.all(["main.js", "js/board.js", "desk.css"].map((file) => readFile(new URL(`../public/${file}`, import.meta.url), "utf8")));
+  for (const text of [index, ...first]) assert.doesNotMatch(text, /licen[cs]e-(?:check|form|number|day|heading)/);
+});
+
+test("while the example runs the assistant is off the page, for the keyboard and a screen reader, too; the assistant's section comes back for what the visitor needs in it, and the focus that was there goes to the bar", async () => {
   const css = await readFile(new URL("../public/desk.css", import.meta.url), "utf8");
-  assert.match(css, /^body\[data-run\] :is\(#assistant:not\(\[data-wanted\]\), \.licence-check\) \{ display: none; \}$/m);
+  assert.match(css, /^body\[data-run\] #assistant:not\(\[data-wanted\]\) \{ display: none; \}$/m);
   assert.match(index, /<header id="run-bar" class="run-bar" tabindex="-1">/);
   const board = await readFile(new URL("../public/js/board.js", import.meta.url), "utf8");
-  // The buttons that lead to the model's settings, before they open them; a question in the chat; a card of it; a model that has refused.
-  assert.match(board, /closest\?\.\("#run-settings, #open-settings"\)\) Board\.showAssistant\(\); \}, true\);/);
+  // The buttons and the line that lead to the model's settings, before they open them; a question in the chat; a card of it; a model that has refused.
+  assert.match(board, /closest\?\.\('#run-settings, #open-settings, a\[href="#settings-panel"\]'\)\) Board\.showAssistant\(\); \}, true\);/);
   assert.match(board, /askedInChat\(\) \{\s*this\.showAssistant\(\);/);
   assert.match(board, /if \(beforePlan\) this\.showAssistant\(\);/);
   assert.match(board, /if \(tone === "refusal"\) this\.showAssistant\(\);/);

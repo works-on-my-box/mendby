@@ -5,7 +5,7 @@
 // visitor's words (board-words.js); each row's state is set with its words, not read from them.
 import { canCheckSignatures } from "../accord/index.js";
 import { Access } from "./access.js";
-import { aboutRunWords, againWords, alsoFitsWords, answeredWords, ASK_AGAIN, askAllWords, askedWords, callsTable, callsTitle, callsWords, CHECK_THE_LINE, compareWords, consentWords, COPY_JOB, disagreeWords, doorTag, doorTerms, doorTime, doorWords, FITS, foldedWords, helpfulLimits, HOW_TO_CERTIFY, howRead, isSample, lateSiteWords, lengthWords, licenseLine, limitName, limitTraceWords, linkKept, listed, listLink, listSays, liveLimit, movedWords, NO_LINE, NO_PRICE, noPriceFrom, noSiteAsked, offerWhy, oneOrderWords, onTheWayWords, orderWords, outcomeWords, overLimitWords, ownerYes, passedOverWords, ranWords, readAsWords, READINGS, sandboxTail, sceneOf, secondVisitWords, sentWords, setLimitWords, shortHash, shownName, slowSiteWords, slowWords, startsNext, stepName, takeLateWords, takenWords, TENANT_CARD, tenantWords, textTells, throughWords, tookWords, turnedWords, violationTitle, visitWhen, waitingWords, whose, whyThisOne, withoutSteps, wordMatchWords, yesesOn, yesNames } from "./board-words.js";
+import { aboutRunWords, againWords, alsoFitsWords, answeredWords, ASK_AGAIN, askAllWords, askedWords, callsTable, callsTitle, callsWords, CHECK_THE_LINE, compareWords, consentWords, COPY_JOB, disagreeWords, doorTag, doorTerms, doorTime, doorWords, FITS, foldedWords, helpfulLimits, HOW_TO_CERTIFY, howRead, lateSiteWords, lengthWords, licenseLine, limitName, limitTraceWords, linkKept, listed, listLink, listSays, liveLimit, movedWords, NO_LINE, NO_PRICE, noPriceFrom, noSiteAsked, offerWhy, oneOrderWords, onTheWayWords, orderWords, outcomeWords, overLimitWords, ownerYes, passedOverWords, ranWords, readAsWords, READINGS, sandboxTail, sceneOf, secondVisitWords, sentWords, setLimitWords, shortHash, shownName, slowSiteWords, slowWords, startsNext, stepName, takeLateWords, takenWords, TENANT_CARD, tenantWords, textTells, throughWords, tookWords, turnedWords, violationTitle, visitWhen, waitingWords, whose, whyThisOne, withoutSteps, wordMatchWords, yesesOn, yesNames } from "./board-words.js";
 import { bookedVisits, KeptBoard } from "./kept-board.js";
 import { missedDateCost, placeOf } from "./nyc-copy.js";
 import { priceLists, repair, requests } from "./page.js";
@@ -13,6 +13,7 @@ import { plain } from "./plain.js";
 import { Press } from "./press.js";
 import { fullRefusal, keepRefusals, OUT_OF_TIME, readRefusal, SITE_NOTICE_MODEL } from "./provider-refusal.js";
 import { BOOKED_STAYS, LIMIT_FIRST, MAX_REQUEST, NOT_A_LIMIT, NOT_CONFIRMED } from "./repair.js";
+import { allSamples, isSample, SAMPLES, samplesHint } from "./samples.js";
 import { DEMO_TAG, SITE_MODEL, SITE_NAME } from "./site-config.js";
 import { trustedHtml } from "./trusted-html.js";
 import { day, inWords, time, timeRange } from "./when.js";
@@ -139,7 +140,9 @@ const partnerAt = (address) => {
     return null;
   }
 };
-// The quiet tag next to a sample party's name; the board's sandbox band says the rest.
+// The quiet tag next to a sample party's name, where the line over the cards does not say it of all of them (#samples); the board's sandbox
+// band says the rest.
+const tagged = (p) => isSample(p.name) && !allSamples(repair.partners);
 const sampleTag = (role) => Object.assign(node("span", "party-tag", "sample"), {
   title: role === "tenant" ? `A sample page in ${SITE_NAME}'s partner sandbox, not a real household`
     : `A sample site in ${SITE_NAME}'s partner sandbox, not a real company` });
@@ -1044,6 +1047,12 @@ export const Board = {
     this.toldTimer = setTimeout(() => {
       this.told = null;
       this.render();
+      // A scene brings its button into sight itself (drawNow). A visit with none (sceneOf), such as a late one, is on the board's lines now, and its button under them.
+      if (!this.scene && repair.visit()) Press.after("title", () => {
+        const lines = $("#board-result");
+        for (const el of [lines, $("#book-gets"), this.toPress()]) el?.scrollIntoView({ block: "nearest" });
+        this.titleInSight(lines);
+      });
     }, this.moved() ? MOVED_MS : TOLD_MS);
   },
 
@@ -1579,6 +1588,7 @@ export const Board = {
     if (!refused) {
       const kind = CUT_SHORT.test(ev.error) ? "cut-short" : this.refusalText.unheard?.(ev.error);
       if (!kind) return;
+      if (kind === "not-reached") Access.refused({ heard: false });
       this.trouble = kind === "not-reached" && Access.trial ? { kind: "trial", code: kind, step: this.turnStep } : { kind, step: this.turnStep };
       if (!this.turnActive) this.setTrouble(this.trouble);
       return;
@@ -1595,6 +1605,7 @@ export const Board = {
     }
     const read = readRefusal(refused.status, refused.text, this.engine?.byokKey);
     if (read.holdS) this.hold(refused.at + read.holdS * 1000);
+    if (read.kind === "key") Access.refused();
     const trouble = this.trouble = { ...read, model: ev.model || this.engine?.modelOverride || "", step: this.turnStep };
     // The line of a payment says whether there is a way back to the trial model: it waits for that.
     if (read.kind === "credit") trouble.ready = Access.trialOn().then((on) => { trouble.back = on; });
@@ -1804,8 +1815,9 @@ export const Board = {
       }
       if (t?.kind === "trial" && parts) el.dataset.trial = t.code;
       else delete el.dataset.trial;
-      el.replaceChildren(...(parts ?? []).map((p) => {
-        if (typeof p === "string") return document.createTextNode(p);
+      el.replaceChildren(...(parts ?? []).flatMap((p) => {
+        // The name of the settings in a line that sends the visitor to them leads there (face.js): on a phone they are far under the board, and the bar has no button for them.
+        if (typeof p === "string") return el === line ? p : p.split(/(AI model settings)/).map((text, i) => (i % 2 ? Object.assign(node("a", "", text), { href: "#settings-panel" }) : text));
         if (p.link) return Object.assign(document.createElement("a"), { href: "#recorded-run", textContent: p.link });
         const span = Object.assign(document.createElement("span"), { textContent: p.count });
         span.dataset.count = "";
@@ -1966,11 +1978,11 @@ export const Board = {
   },
 
   // The example run has begun, has gone over to the recording or has ended (body[data-run]): without that section, unless a card waits in it.
-  // The focus that was there, or in the license check, goes to the bar over the board.
+  // The focus that was there goes to the bar over the board.
   runChanged() {
     const section = $("#assistant");
     section.toggleAttribute("data-wanted", Boolean($(".consent", section)));
-    const held = document.activeElement?.closest("#assistant, .licence-check");
+    const held = document.activeElement?.closest("#assistant");
     if (held && !held.getClientRects().length) $("#run-bar").focus({ preventScroll: true });
   },
 
@@ -2461,7 +2473,9 @@ export const Board = {
       ${tint && `<ul class="s-lines"></ul><p class="s-reading">${READING}</p>`}<div class="party-offer"></div><p class="s-took"></p>${tint && '<p class="wm-line"></p>'}<div class="party-note"></div><div class="consent-slot"></div></div></div>`;
     $("#contractor-cards").innerHTML = trustedHtml(repair.contractors.map((p, i) => card(p, TINTS[i % TINTS.length])).join(""));
     $("#tenant-card").innerHTML = trustedHtml(card(repair.tenant));
-    for (const p of repair.contractors) if (isSample(p.name)) $(`#board [data-party="${p.id}"] .party-name`).append(sampleTag(p.role));
+    const all = allSamples(repair.partners);
+    Object.assign($("#samples"), { hidden: !all, title: all ? samplesHint(SITE_NAME) : "", textContent: all ? SAMPLES : "" });
+    for (const p of repair.contractors) if (tagged(p)) $(`#board [data-party="${p.id}"] .party-name`).append(sampleTag(p.role));
     for (const p of repair.contractors) if (p.demoBooking) $(`#board [data-party="${p.id}"] .party-name`).append(demoTag());
     $("#board").prepend(Object.assign(node("p", "", ""), { id: "live-note", hidden: true }));
     // Under Book this visit, wherever that button stands (drawNow).
@@ -2546,14 +2560,18 @@ export const Board = {
   // On a low phone the visit, with its button and what stands under that, is higher than the window under the bar: bringing the foot of it into sight
   // takes its title, the day and the price, up under the bar. So the page goes back until the title is whole again, as far as the button stays in sight:
   // the lines under it come last. Called where the page has just scrolled to a scene by itself, and where a press in it has put another in its place.
-  titleInSight() {
-    const [title, bar] = [$(".now-title"), $("#run-bar")];
-    if (document.body.dataset.plan !== "on" || !title.checkVisibility() || !bar.checkVisibility()) return;
+  // lines: those of a visit with no scene, which begin with it. They come back whole, or stay where they are when they do not fit over their button; on a
+  // phone a repair of one's own has no bar at the top.
+  titleInSight(lines = null) {
+    const [title, bar] = [lines ?? $(".now-title"), $("#run-bar")];
+    const barred = bar.checkVisibility();
+    if (document.body.dataset.plan !== "on" || !title.checkVisibility() || !(barred || lines)) return;
     const slide = (el) => new DOMMatrixReadOnly(getComputedStyle(el.parentElement).transform).m42; // a scene slides in by a little
-    const under = bar.getBoundingClientRect().height + (parseFloat(getComputedStyle(bar).top) || 0) + TITLE_GAP_PX;
-    const button = [...document.querySelectorAll("#now .now-act button")].find((el) => el.checkVisibility());
+    const under = (barred ? bar.getBoundingClientRect().height + (parseFloat(getComputedStyle(bar).top) || 0) : 0) + TITLE_GAP_PX;
+    const button = lines ? this.toPress() : [...document.querySelectorAll("#now .now-act button")].find((el) => el.checkVisibility());
     const room = button ? Math.floor(innerHeight - button.getBoundingClientRect().bottom + slide(button)) : Infinity;
-    const back = Math.min(Math.ceil(under - title.getBoundingClientRect().top + slide(title)), Math.max(0, room), scrollY);
+    const whole = Math.ceil(under - title.getBoundingClientRect().top + slide(title));
+    const back = lines && whole > room ? 0 : Math.min(whole, Math.max(0, room), scrollY);
     if (back > 0) scrollBy({ top: -back, behavior: "instant" });
   },
 
@@ -2630,10 +2648,10 @@ export const Board = {
     draw($(".party-note", row), note, note && own ? " " : "", own ? node("span", "detail", REWORDED) : "");
   },
 
-  // Under an answer, whether it came now or out of the recording: in how many seconds, or on which day. Of one that the tab has kept
-  // since before the page was loaded again it is not known. answer: null with none on the board.
+  // Under an answer, whether it came now or out of the recording: in how many seconds, or on which day, and that its site signed it. Of one that
+  // the tab has kept since before the page was loaded again the seconds are not known. answer: null with none on the board.
   drawTook(row, id, answer) {
-    draw($(".s-took", row), answer && this.took.has(id) ? tookWords(this.took.get(id), { recorded: this.example?.on ? this.example.record.asOf : null, signed: answer.signed }) : "");
+    draw($(".s-took", row), !answer ? "" : this.took.has(id) ? tookWords(this.took.get(id), { recorded: this.example?.on ? this.example.record.asOf : null, signed: answer.signed }) : answer.signed ? "signed by its site" : "");
   },
 
   // The board with a visit picked is folded: under what was picked the contractors and the tenant are a line each, which a press
@@ -2651,7 +2669,7 @@ export const Board = {
     board.dataset.order = order;
     const focus = document.activeElement;
     const [contractors, tenant] = ["contractors", "tenant"].map((row) => $(`[data-row="${row}"]`));
-    $("#board-now").after(...(door ? [tenant, contractors] : [contractors, tenant]));
+    $("#samples").after(...(door ? [tenant, contractors] : [contractors, tenant]));
     if (focus !== document.activeElement && focus?.isConnected) focus.focus({ preventScroll: true });
     return folded;
   },
@@ -2689,8 +2707,9 @@ export const Board = {
     const open = !folded || this.rowOpen(p.id, this.whyOpen(p.id, folded.visit));
     const door = p.role === "tenant";
     if (folded) {
-      // Of a violation of the whole building the tenant's page is not asked: there are no answers to call samples.
-      draw(button, node("b", "", door ? "Tenant's door" : shownName(p.name)), ...(isSample(p.name) && !(door && !repair.doorNeeded) ? [" ", Object.assign(sampleTag(p.role), { textContent: door ? doorTag(this.doorBy) : "sample" })] : p.demoBooking ? [" ", demoTag()] : []),
+      // The door's line always says whose answers these are, the note's or the sample hours'. Of a violation of the whole building the tenant's
+      // page is not asked: there are no answers to call samples.
+      draw(button, node("b", "", door ? "Tenant's door" : shownName(p.name)), ...((door ? isSample(p.name) && repair.doorNeeded : tagged(p)) ? [" ", Object.assign(sampleTag(p.role), { textContent: door ? doorTag(this.doorBy) : "sample" })] : p.demoBooking ? [" ", demoTag()] : []),
         "\u00a0· ", node("span", "party-words", foldedWords(repair, p.id, folded)));
     }
     button.hidden = !folded;
@@ -2848,7 +2867,7 @@ export const Board = {
         windows.append(chip, " ");
       }
       const price = o && node("span", "price", `$${o.usd}`);
-      const licence = o && usable.length ? node("span", "licence", licenseLine(o.credential, { today, signed: Boolean(o.signed) && !repair.signaturesUnchecked })) : null;
+      const licence = o && usable.length ? node("span", "licence", licenseLine(o.credential, { today })) : null;
       const over = problems.some((problem) => problem.kind === "price");
       card.dataset.fit = !o || !allIn ? "" : usable.length ? "fits" : over ? "over" : "";
       if (scene && o) draw(offer, price, !usable.length && problems.some((problem) => problem.kind !== "price") ? node("span", "verdict", why) : card.dataset.fit ? node("span", "verdict", usable.length ? FITS : overLimitWords(requests.some((q) => q.party === p.id && !q.step))) : null, licence, alsoFits.get(p.id));
@@ -2931,7 +2950,7 @@ export const Board = {
     const door = document.querySelector(`#board [data-party="${t.id}"]`);
     draw($('[data-row="tenant"] h3'), place.whole ? "Tenant's door" : `Tenant's door · ${place.label}`);
     const words = tenantWords(t, repair.apartment, this.doorBy);
-    draw($(".party-name", door), scene ? "The tenant's door" : words.name, ...(isSample(t.name) ? [sampleTag("tenant")] : []));
+    draw($(".party-name", door), scene ? "The tenant's door" : words.name, ...(tagged(t) ? [sampleTag("tenant")] : []));
     const answers = v.tenantAnswers;
     const doorStatus = !repair.doorNeeded ? { state: "skip", text: "Not needed" }
       : answers ? { state: v.visit ? "yes" : "no", text: doorWords(repair) }
@@ -3163,7 +3182,7 @@ if (typeof document !== "undefined") {
   new MutationObserver(() => Board.place()).observe(document.body, { attributes: true, attributeFilter: ["data-plan"] });
   new MutationObserver(() => Board.runChanged()).observe(document.body, { attributes: true, attributeFilter: ["data-run"] });
   // Before the panel is opened and brought into sight (face.js, main.js).
-  document.addEventListener("click", (ev) => { if (ev.target.closest?.("#run-settings, #open-settings")) Board.showAssistant(); }, true);
+  document.addEventListener("click", (ev) => { if (ev.target.closest?.('#run-settings, #open-settings, a[href="#settings-panel"]')) Board.showAssistant(); }, true);
   // The page goes, and with it the message that a window opened for a visit still waits for.
   addEventListener("pagehide", () => Board.closeContractor());
   // What the assistant runs on has changed (Access.set).

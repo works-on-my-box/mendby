@@ -8,7 +8,8 @@
 // of the violation and the licenses, which nobody signs, are looked up again in this site's copies (records.js).
 // Under Details, folded unless the page is opened with no receipt: in full what fits, the check's own lines (the
 // whole hash, the version of the check, the offer and the time as the receipt writes them), the receipt itself and
-// the form to check another one. What speaks against a receipt is never only there (linesOf in words.js).
+// the form to check another one, which with no receipt is the first thing on the page, with the button of the sample; and
+// last how the check works. What speaks against a receipt is never only there (linesOf in words.js).
 import { checkReceipt, readSample } from "./check.js";
 import { wholeBuilding } from "../js/nyc-copy.js";
 import { bookedStatement } from "../js/offer-line.js";
@@ -156,4 +157,7 @@ for (const [name, field] of [["receipt", "text"], ["booking", "booking"]]) {
   }
 }
 if (given.get("receipt")) await run(given.get("hash"));
-else $("details").open = true;
+else {
+  $("details").open = true;
+  $("form-title").textContent = "Load your receipt, or try the sample";
+}

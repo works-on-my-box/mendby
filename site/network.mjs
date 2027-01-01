@@ -23,13 +23,17 @@ export function network({ name, networkName, partners }) {
   const tenant = partners.find((p) => p.role === "tenant");
   const tool = (p) => toolName(p.url);
   return {
+    // Public words: the build puts them into agent-manifest.json, where another site's agent, or whoever builds one, reads what it can ask here. They
+    // promise what open_violations and the reader's rules give any caller, and each question has its address in it: a caller has no page to look at.
+    // The first is also the chat's opening line while no AI model is connected.
     metadata: {
-      description: "See open housing code violations by address in New York City, and agree a repair visit before the correct-by date with contractors' sites and the tenant's page.",
+      description: "Look up the open housing code violations at a New York City address, or in one apartment there: what the city ordered, how hazardous it is and the date to correct it by. A repair visit is planned only on this site's own page.",
       sample_queries: [
         "Which open violations does 19 E 109th St have, and when are they due?",
-        "How do I get prices from the contractors?",
-        "What does the violation with the nearest deadline ask the owner to fix?",
-        "Can you pay the contractor for me?",
+        "Is anything overdue in apartment 4 at 19 E 109th St, Manhattan?",
+        "What does the violation with the nearest deadline at 19 E 109th St, Manhattan, ask the owner to fix?",
+        "What can a missed correct-by date cost the owner for a class C violation?",
+        "Where can a tenant of 19 E 109th St turn when a repair is not made?",
       ],
     },
     llm_config: { model_name: "alibaba/qwen3.8-flash" },
@@ -72,7 +76,7 @@ A message that does not begin with “Step” is a visitor's question. Ask the p
       {
         name: `${networkName}_assistant`,
         function: {
-          description: "Show open housing code violations by address in New York City, and agree a repair visit before the correct-by date with a contractor's site and the tenant's page.",
+          description: "Answer a question about the open housing code violations at a New York City address, or in one apartment there, what one of them asks the owner to fix and what a missed date can cost. Changes nothing and books nothing: a repair visit is planned only on this site's own page.",
           parameters: {
             type: "object",
             properties: { request: { type: "string", description: "The request in plain language." } },

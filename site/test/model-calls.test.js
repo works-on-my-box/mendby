@@ -20,21 +20,24 @@ test("whose calls they are, the provider's tokens and price added up, and the mo
   const run = [...times(3, "send", { tokens: 2000, usd: 0.0004 }), ...times(2, "read", { tokens: 1475, usd: 0.000225 }), ...times(2, "read", { tokens: 1476, usd: 0.000225 })];
   assert.equal(callsWords(run, OTARI), "Model calls for this repair: 7 — 3 by Mendby's assistant to send the requests, 4 by the other sites' assistants to read them. "
     + "11,902 tokens, $0.0021, on alibaba/qwen3.8-flash, your Otari key.");
-  assert.equal(callsWords(times(1, "send", { tokens: 900 }), OTARI), "Model calls for this repair: 1 — 1 by Mendby's assistant to send the requests. 900 tokens, on alibaba/qwen3.8-flash, your Otari key.");
-  assert.equal(callsWords([...times(1, "send", { tokens: 10 }), ...times(2, "chat", { tokens: 5 })], OTARI),
-    "Model calls for this repair: 3 — 1 by Mendby's assistant to send the requests, 2 for the open chat. 20 tokens, on alibaba/qwen3.8-flash, your Otari key.");
+  assert.equal(callsWords(times(1, "send", { tokens: 900, usd: 0.0002 }), OTARI), "Model calls for this repair: 1 — 1 by Mendby's assistant to send the requests. 900 tokens, $0.0002, on alibaba/qwen3.8-flash, your Otari key.");
+  assert.equal(callsWords([...times(1, "send", { tokens: 10, usd: 0.0001 }), ...times(2, "chat", { tokens: 5, usd: 0.0001 })], OTARI),
+    "Model calls for this repair: 3 — 1 by Mendby's assistant to send the requests, 2 for the open chat. 20 tokens, $0.0003, on alibaba/qwen3.8-flash, your Otari key.");
   // The page loaded again has no calls of before.
   assert.match(callsWords(run, { ...OTARI, again: true }), /^Model calls since the page was loaded again: 7 — 3 by /);
 });
 
-test("no tokens and no price that the provider did not send: with a part of them, the line says of how many calls", () => {
-  assert.equal(callsWords(times(2, "send"), OTARI), "Model calls for this repair: 2 — 2 by Mendby's assistant to send the requests. On alibaba/qwen3.8-flash, your Otari key.");
+test("no tokens and no price that the provider did not send: the line says that it sent none, and with a part of them, of how many calls", () => {
+  // As with a key of OpenAI's or Anthropic's own: nine calls, and not a word of what they cost.
+  assert.equal(callsWords(times(2, "send"), { ...OTARI, on: "gpt-6-luna, your OpenAI key" }), "Model calls for this repair: 2 — 2 by Mendby's assistant to send the requests. On gpt-6-luna, your OpenAI key. The provider sent no count of tokens and no price.");
+  assert.match(callsWords(times(2, "send", { tokens: 900 }), OTARI), / requests\. 1,800 tokens, on alibaba\/qwen3\.8-flash, your Otari key\. The provider sent no price\.$/);
   assert.equal(callsWords([...times(3, "send", { tokens: 1000, usd: 0.0002 }), call("read", {}, false)], OTARI),
     "Model calls for this repair: 4 — 3 by Mendby's assistant to send the requests, 1 by the other sites' assistants to read them. 1 brought no answer. "
     + "3,000 tokens, $0.0006 for the 3 calls the provider counted, on alibaba/qwen3.8-flash, your Otari key.");
   // A price for a part of the counted calls only would read as the price of them all.
-  assert.match(callsWords([call("send", { tokens: 1000, usd: 0.0002 }), call("read", { tokens: 1000 })], OTARI), / them\. 2,000 tokens, on alibaba/);
-  assert.match(callsWords([call("send", {}, false)], OTARI), / requests\. 1 brought no answer\. On alibaba/);
+  assert.match(callsWords([call("send", { tokens: 1000, usd: 0.0002 }), call("read", { tokens: 1000 })], OTARI), / them\. 2,000 tokens, on alibaba\/qwen3\.8-flash, your Otari key\. The provider sent no price for 1 of these calls\.$/);
+  // No answer at all is not an answer with no price.
+  assert.match(callsWords([call("send", {}, false)], OTARI), / requests\. 1 brought no answer\. On alibaba\/qwen3\.8-flash, your Otari key\.$/);
 });
 
 test("the price is never rounded to nothing", () => {

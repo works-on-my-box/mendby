@@ -506,13 +506,12 @@ body[data-example] #assistant-status::before { background: var(--edge); }
 /* A whole web address in the chat stays in its bubble. */
 #agent-app .ns-msg { overflow-wrap: anywhere; }
 
-.licence-check { margin-top: 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
-.licence-check h2 { font-size: 17px; margin: 0 0 10px; }
-#license-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+/* The license check (license.html). */
+#license-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
 #license-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
 #license-form input { height: 40px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 6px; font: inherit; font-size: 15px; color: var(--ink); }
 #license-form button { height: 40px; font-size: 15px; padding: 0 16px; }
-#license { margin: 10px 0 0; font-size: 14px; }
+#license { margin: 14px 0 0; font-size: 17px; }
 #license:empty { display: none; }
 
 /* Foot of the page */

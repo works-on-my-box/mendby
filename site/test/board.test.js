@@ -552,6 +552,56 @@ test("a refusal inside the stream is read whole from the runtime's trace, not fr
   assert.equal(Board.holdLeft(), 0);
 });
 
+test("a key that its provider refuses: the settings, where the board's line leads, say that and not that the key is still to be checked, until a call is answered or a key is saved anew", async (t) => {
+  const { Board } = await chatPage(t);
+  const { Access } = await import(pathToFileURL(`${out}public/js/access.js`).href);
+  const [was, provider] = [Board.refusalText, Access.provider];
+  t.after(() => { Board.refusalText = was; Access.provider = provider; });
+  const status = { textContent: "", dataset: {} };
+  const find = globalThis.document.querySelector;
+  globalThis.document.querySelector = (selector) => (selector === "#assistant-status" ? status : find(selector));
+  const said = () => [status.textContent, "refused" in status.dataset];
+  const fails = (http, text) => {
+    Board.refusalText = () => ({ status: http, text, at: Date.now(), siteModel: null });
+    Object.assign(Board, { turnActive: true, turnStep: 1, trouble: null, holdUntil: 0 });
+    Board.traced({ kind: "model_call", phase: "start", id: "m" });
+    Board.traced({ kind: "model_call", phase: "end", id: "m", status: "error", error: `HTTP ${http}`, httpStatus: http });
+    clearInterval(Board.ticker);
+    return Board.trouble.kind;
+  };
+  const SAVED = ["Key saved for OpenRouter. It is checked when you press a step.", false];
+  const REFUSED = ["OpenRouter did not accept this key. Paste another one below.", true];
+  Access.provider = "OpenRouter";
+  Access.draw();
+  assert.deepEqual(said(), SAVED);
+  // Another refusal says nothing of the key.
+  assert.equal(fails(429, '{"error":{"message":"Rate limit reached. Please try again in 7.5s."}}'), "minute");
+  assert.deepEqual(said(), SAVED);
+  assert.equal(fails(401, '{"error":{"message":"User not found.","code":401}}'), "key");
+  assert.deepEqual(said(), REFUSED);
+  Access.answered("qwen/qwen3.8-flash");
+  assert.deepEqual(said(), ["Assistant ready: qwen/qwen3.8-flash, on your OpenRouter key.", false]);
+  // No answer that the page can read: nothing of a key that has worked, and of one not known to work, what the board's line says.
+  const unread = () => {
+    Board.refusalText = Object.assign(() => null, { unheard: () => "not-reached" });
+    Object.assign(Board, { turnActive: true, turnStep: 1, trouble: null });
+    Board.traced({ kind: "model_call", phase: "start", id: "m" });
+    Board.traced({ kind: "model_call", phase: "end", id: "m", status: "error", error: "Failed to fetch" });
+    return Board.trouble.kind;
+  };
+  assert.equal(unread(), "not-reached");
+  assert.match(said()[0], /^Assistant ready: /);
+  // A key that worked and works no more; then the settings draw anew, with the next key.
+  assert.equal(fails(401, '{"error":{"message":"User not found.","code":401}}'), "key");
+  assert.deepEqual(said(), REFUSED);
+  Access.draw();
+  assert.deepEqual(said(), SAVED);
+  assert.equal(unread(), "not-reached");
+  assert.deepEqual(said(), ["No answer from OpenRouter reached this page. Check this key, and the provider's URL under Advanced settings.", true]);
+  Access.answered("qwen/qwen3.8-flash");
+  assert.match(said()[0], /^Assistant ready: /);
+});
+
 // A step's message as it runs, with what the partners' pages return given by hand: page(id, value) is a
 // partner's page returning a value to its assistant, says(id, text) that assistant's last words.
 async function stepRunning(t, step, named) {
