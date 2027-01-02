@@ -25,9 +25,10 @@ before(async () => {
   built = { ...await load("repair.js"), ...await load("board-words.js") };
 });
 
-test("the caption, as it was settled, on the recorded run: one line and nothing else", () => {
-  assert.equal(film.caption, "Three sites have not seen this order yet.");
-  assert.match(stageHtml(film), /<div class="caption"><p class="cap-step">Three sites have not seen this order yet\.<\/p><\/div>/);
+test("the picture ends with the sides and says nothing of itself: that its order is a real one of the city says the line over the button", () => {
+  const page = readFileSync(path.join(OUT, "public/index.html"), "utf8");
+  assert.ok(page.indexOf('<p class="hero-lead when-open">See how it works, on a real order from the city:</p>') < page.indexOf('id="run-order"'));
+  assert.match(stageHtml(film, "Mendby"), /<\/ol>\s*<\/div>\s*<\/section>$/);
 });
 
 test("the order, the class, the dates and how long the price lists are, by the record", () => {
@@ -94,7 +95,6 @@ test("another recording: another order, a violation of the whole building, two c
   const f = filmOf(run, partners);
   const html = stageHtml(f, "Mendby");
   const text = words(html);
-  assert.equal(f.caption, "Two sites have not seen this order yet.");
   assert.match(text, new RegExp(`Immediately hazardous NYC HPD violation \\d+ ${order}`));
   assert.match(text, /Tamarack Repairs \S+ 1 line on its price list/);
   assert.match(text, /The tenant's door not needed/);

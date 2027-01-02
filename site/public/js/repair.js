@@ -1116,6 +1116,17 @@ export class Repair {
     return this.offered(solve({ ...this.deal(this.answers, { limit: this.ownerLimit }), asOf: this.receipt.receipt.asOf }).decision);
   }
 
+  // Whether the picked visit is the earliest of all that fit, while one of the others costs less: then the board says why this one. Not once the
+  // owner has taken another offer, and not where another that fits is as early or earlier: the code picks the work that is done first, and a
+  // sooner visit may need a second one. Nor while a time before it is open by the terms and nobody at the tenant's door was asked about it.
+  soonest() {
+    if (!this.receipt || this.taken) return false;
+    const { window, usd } = this.receipt.receipt.decision;
+    const others = this.alsoFits();
+    const unasked = this.doorNeeded ? this.contractors.flatMap((p) => this.usableWindows(p.id)).filter((w) => !(w in (this.answers ?? {}))) : [];
+    return others.some((o) => o.usd < usd) && others.every((o) => o.window > window || (o.window === window && o.usd >= usd)) && unasked.every((w) => w > window);
+  }
+
   // What a tenant's note has changed. windows: the times that were answered by it. The visit that the code would have picked had the
   // answer to each of them been yes, for a visit of any length, next to the one that is picked: { was, picked, no, first }, both as
   // offered() gives them; no: the note says no to that time, else its yes was for shorter visits only; first: no offer on the board has an

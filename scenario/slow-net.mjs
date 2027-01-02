@@ -60,7 +60,8 @@ export function slowNetCases(h) {
     let over = false;
     while (!over && Date.now() < from + longest * 1000) {
       if (until && await page.locator(until).count()) { over = true; break; }
-      const allow = page.locator('#board .consent [data-d="all"], #board .consent [data-d="allow"]').first();
+      // Not on the card that ends it, which may have come since the line before.
+      const allow = page.locator(`#board .consent${until ? ':not([data-asks="tenant-door"])' : ""} :is([data-d="all"], [data-d="allow"])`).first();
       if (await allow.count()) await allow.click();
       const busy = await page.evaluate(async () => (await import("/js/board.js")).Board.liveBusy);
       began ||= busy;

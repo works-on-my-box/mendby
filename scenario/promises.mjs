@@ -291,7 +291,7 @@ export function promiseCases(h) {
         await page.setViewportSize({ width, height });
         await page.addInitScript(() => {
           window.frames_ = { all: 0, seen: {} };
-          const PARTS = ["#stage", "#run-order", "#watch-recording", ".hero-sub", "#copy-lead", ".try", ".why-ai", ".yeses"];
+          const PARTS = ["#stage", "#run-order", "#watch-recording", ".hero-lead", ".hero-steps", "#copy-lead", ".try", ".why-ai", ".yeses"];
           const frame = () => {
             if (document.querySelector(".hero")) {
               frames_.all += 1;

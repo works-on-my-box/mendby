@@ -59,7 +59,7 @@ body:target .came { display: block; }
 .about .door-note { margin: 18px 0 20px; }
 .door-note p, .about .door-note p { max-width: none; margin: 0; }
 .door-note label, .door-note h2 { display: block; margin: 0 0 8px; font-size: 19px; font-weight: 800; line-height: 1.25; }
-.door-note h2 { margin-top: 14px; }
+.door-note h2 { margin: 11px 0 6px; }
 .door-note h2:focus { outline: none; }
 .door-note .sheet, .about .door-note .sheet { position: relative; padding: 14px 16px 10px; border-left: 6px solid var(--party); background: var(--light); font-size: 20px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .door-note textarea { display: block; width: 100%; min-height: 84px; padding: 0; border: 0; background: none; color: inherit; font: inherit; resize: vertical; }
@@ -81,19 +81,29 @@ body:target .came { display: block; }
 .about .door-note .note { margin-top: 12px; font-size: 15px; }
 .about .door-note .note + .note, .door-note .note + .note { margin-top: 6px; padding: 0; border: 0; background: none; }
 .about .door-note .sheet + .note { padding: 0; border: 0; background: none; }
-/* How long a visit may take, and what is said under the button that goes on while no length is chosen. */
-.door-note fieldset { min-width: 0; margin: 14px 0 0; padding: 0; border: 0; }
-.door-note legend { padding: 0; font-size: 19px; font-weight: 800; line-height: 1.25; }
-.door-note fieldset .samples { margin-top: 8px; }
+/* How long a visit may take: the question with its buttons, then what to choose, then the button that goes on. While no length is chosen the
+   question is what there is to press, a band of the note's own colour, and the button that goes on is pale. Nothing moves once one is: the
+   band goes and its room stays, the line under it keeps its place unseen, and the thicker edge of the pressed button grows outwards. */
+.door-note:has(> .choose) { display: flex; flex-direction: column; }
+.door-note:has(> .choose) > .choose { order: 1; }
+.door-note:has(> .choose) > .acts { order: 2; margin-top: 10px; }
+.door-note:has(> .choose) > .kept { order: 3; }
+.door-note fieldset { min-width: 0; margin: 10px 0 0; padding: 10px 12px 12px; border: 0; border-left: 6px solid transparent; }
+.door-note:has(> .choose:not([hidden])) fieldset { border-left-color: var(--party); background: var(--light); }
+/* Afloat it stands inside the band; a legend that is not is drawn across its upper edge. */
+.door-note legend { float: left; width: 100%; margin-bottom: 8px; padding: 0; font-size: 19px; font-weight: 800; line-height: 1.25; }
+.door-note fieldset .samples { clear: left; margin-top: 0; }
 .door-note fieldset .sample span { white-space: nowrap; }
-.door-note button.sample[aria-pressed="true"]:is(fieldset *) { background: var(--light); }
-.door-note .choose, .about .door-note .choose { margin-top: 8px; font-size: 16px; font-weight: 700; line-height: 1.35; }
+.door-note button.sample[aria-pressed="true"]:is(fieldset *) { margin: -1px; background: var(--light); }
+.door-note .choose, .about .door-note .choose { margin-top: 6px; font-size: 16px; font-weight: 700; line-height: 1.35; }
+.door-note > .choose[hidden] { display: block; visibility: hidden; }
+.door-note:has(> .choose:not([hidden])) .acts button:disabled { opacity: 0.45; }
 .door-note .problem, .about .door-note .problem, .about .door-note .kept, .door-note .kept { margin-top: 12px; padding: 10px 12px 7px; border: 0; border-left: 5px solid var(--party); background: var(--soft); font-size: 16px; font-weight: 600; line-height: 1.35; }
 .door-note ul { margin: 0; padding: 0; list-style: none; }
-.door-note li { position: relative; padding: 9px 0 6px 34px; border-top: 1px solid var(--line); font-size: 17px; line-height: 1.35; overflow-wrap: anywhere; }
+.door-note li { position: relative; padding: 7px 0 4px 34px; border-top: 1px solid var(--line); font-size: 17px; line-height: 1.35; overflow-wrap: anywhere; }
 .door-note li:last-child { border-bottom: 1px solid var(--line); }
 /* An open door and a shut one, next to the words that say it. */
-.door-note li::before { content: ""; position: absolute; left: 6px; top: 9px; width: 15px; height: 20px; border: 2px solid var(--party); border-radius: 2px 2px 0 0; }
+.door-note li::before { content: ""; position: absolute; left: 6px; top: 7px; width: 15px; height: 20px; border: 2px solid var(--party); border-radius: 2px 2px 0 0; }
 .door-note li.open::before { background: linear-gradient(100deg, var(--party) 45%, var(--light) 45%); }
 .door-note li.shut::before { background: var(--party); }
 .door-note li span { font-weight: 700; }
@@ -180,12 +190,17 @@ body:has(> .lost) { background: var(--party); }
   .about p + p { padding: 12px 14px 8px; font-size: 17px; }
   .door { justify-self: center; width: 173px; height: 240px; margin-top: 16px; }
   /* The note as it was read, how long a visit may take and the button that goes on: in one screen of a phone. */
-  .door-note p.sheet, .about .door-note p.sheet { padding: 11px 13px 7px; font-size: 18px; line-height: 1.35; }
-  .door-note h2 { margin: 11px 0 6px; }
-  .door-note li { padding: 7px 0 4px 34px; line-height: 1.3; }
-  .door-note li::before { top: 7px; }
-  .door-note fieldset { margin-top: 11px; }
-  .door-note fieldset .samples { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+  .note-window { padding-top: 10px; }
+  .note-window .asked { margin-bottom: 10px; font-size: 15px; line-height: 1.35; }
+  .door-note { padding-top: 12px; }
+  .door-note p.sheet, .about .door-note p.sheet { padding: 9px 13px 5px; font-size: 18px; line-height: 1.35; }
+  .door-note h2 { margin: 8px 0 4px; }
+  .door-note li { padding: 6px 0 3px 34px; line-height: 1.3; }
+  .door-note li::before { top: 5px; }
+  /* The band is wider than what stands over it, so that the four buttons are as wide as they were without one. */
+  .door-note fieldset { margin: 8px -12px 0; padding: 8px 12px 8px 6px; }
+  .door-note legend { margin-bottom: 6px; }
+  .door-note fieldset .samples { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
   .door-note button.sample:is(fieldset *) { padding: 5px 2px 1px; line-height: 1.2; }
   .in-visit { padding-top: 26px; }
   #assistant { padding: 16px 14px 14px; }

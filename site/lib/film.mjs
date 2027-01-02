@@ -9,7 +9,6 @@ import { day } from "../../parties/lib/when.js";
 import { BORO_NAMES, shortStreet } from "../public/js/nyc-copy.js";
 import { allSamples, SAMPLES, samplesHint } from "../public/js/samples.js";
 
-const COUNTS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight"];
 const capital = (words) => words.charAt(0).toUpperCase() + words.slice(1);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const TINTS = ["canary", "pink", "sky"];
@@ -28,7 +27,7 @@ export function filmOf(record, partners) {
   });
   return { order: booked.about.order, violation: violation.id, class: violation.class, classWord: capital(violation.classWord), issued: violation.issued, correctBy: violation.correctBy,
     address: `${record.building.address.housenumber} ${shortStreet(record.building.address.streetname)}, ${BORO_NAMES[record.building.address.boroid]}`,
-    lists, door: answers(2).length > 0, doorSample: partners.some((p) => p.role === "tenant" && p.sample), samples: allSamples(partners), caption: `${capital(COUNTS[lists.length])} sites have not seen this order yet.` };
+    lists, door: answers(2).length > 0, doorSample: partners.some((p) => p.role === "tenant" && p.sample), samples: allSamples(partners) };
 }
 
 const NOT_ASKED = "not asked yet";
@@ -39,7 +38,8 @@ const DOOR = `<svg viewBox="0 0 150 226" aria-hidden="true"><rect x="6" y="6" wi
 const SAMPLE = '<span class="tag">sample</span>'; // on whoever is made up, where the line over the sheets does not say it of all of them
 const DEMO = `<span class="tag">${DEMO_TAG}</span>`; // on a real company whose booking here is a demo
 
-// What stands in <div id="stage">. site: the product's name.
+// What stands in <div id="stage">. site: the product's name. Of a side show.css shows its name, and no more of the order than its words,
+// class, dates and address: the rest is on the working screen.
 export function stageHtml(film, site) {
   const sample = film.samples ? "" : SAMPLE;
   const sheet = (l, i) => `<li class="sheet" data-sheet="${esc(l.id)}" data-tint="${TINTS[i % TINTS.length]}">
@@ -69,6 +69,5 @@ export function stageHtml(film, site) {
         ${film.lists.map(sheet).join("\n        ")}
       </ol>
     </div>
-    <div class="caption"><p class="cap-step">${esc(film.caption)}</p></div>
   </section>`;
 }

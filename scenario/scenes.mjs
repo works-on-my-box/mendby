@@ -9,6 +9,9 @@ const NEITHER = "No contractor's site and no tenant's page gets it.";
 const CHECK = "An assistant can read an order wrong or only in part. If the city's order asks for more than this line, the visit does not finish it: ask the contractor before you confirm.";
 const HOLD_MS = 60_000;
 const SAMPLES = "Sample contractors and tenant";
+// Which of the three steps of the example a scene or a card is, over its title.
+const STEPS = { 1: "Step 1 of 3 · get prices", 2: "Step 2 of 3 · ask the tenant when", 3: "Step 3 of 3 · book the visit" };
+const STEP_OF = { prep: 1, read: 1, nofit: 1, fits: 1, contractors: 1, door: 2, tenant: 2, picked: 3, window: 3, booking: 3 };
 
 export function sceneCases(h) {
   const { BROWSER, EXAMPLE, ORIGINS, router, target } = h;
@@ -40,8 +43,15 @@ export function sceneCases(h) {
         over: names.every(([, list]) => list.every((el) => el.getBoundingClientRect().top >= bottom - 1)), there: names.filter(([, list]) => list.length).map(([id]) => id), seen: names.filter(([, list]) => list.some(inWindow)).map(([id]) => id),
         tags: Object.fromEntries(names.map(([id]) => [id, [...document.querySelectorAll(`#board [data-party="${id}"] .party-tag`)].filter(shown).map(text).join()])) };
       return { scene: document.body.dataset.scene ?? "", card: document.body.dataset.card ?? "", yellow: [...document.querySelectorAll("button, a, summary")].filter(shown).filter((el) => getComputedStyle(el).backgroundColor === yellow).map(text),
+        steps: [...document.querySelectorAll("#now .now-title, #dock .consent-title")].filter(shown).map((el) => /^"(.+)"$/.exec(getComputedStyle(el, "::before").content)?.[1]).filter(Boolean),
         title: text(document.querySelector("#now .now-title")), line: text(document.querySelector("#now .now-line")), notes: say("#now .now-note p"), acts: say("#now .now-act > button"),
-        gets: say("#board .consent .consent-gets"), money: say(".limit-stays"), why: say("#owner-limit-why").join(), trace: say("#limit-trace"), foot: say(".j-foot"), journal: document.querySelector("#journal").open, cost: document.querySelector("#board-cost, #board-violation")?.textContent ?? "",
+        gets: say("#board .consent .consent-gets"), money: say(".limit-stays"), why: say("#owner-limit-why").join(), trace: say("#limit-trace"), foot: say(".j-foot"), count: say(".j-count"), journal: document.querySelector("#journal").open, cost: document.querySelector("#board-cost, #board-violation")?.textContent ?? "",
+        // The paper of each contractor's sheet: in a row of its own the element itself, next to one another what is drawn behind its words; and the line at its edge.
+        papers: Object.fromEntries([...document.querySelectorAll("#contractor-cards .party.sheet")].map((el) => {
+          const [own, behind] = [getComputedStyle(el), getComputedStyle(el, "::before")];
+          const drawn = behind.content === '""';
+          return [el.dataset.party, { rgb: (drawn ? behind : own).backgroundColor.match(/\d+/g).slice(0, 3).map(Number), edge: drawn ? behind.borderTopWidth : own.outlineStyle === "solid" ? own.outlineWidth : "0px" }];
+        })),
         licence: say("#contractor-cards .licence"), took: say("#contractor-cards .s-took"), verdict: say("#contractor-cards .verdict"), sides,
         folds: Object.fromEntries([...document.querySelectorAll("#folds > details, #how-read")].filter((el) => !el.hidden).map((el) => [el.id, { open: el.open, title: text(el.querySelector("summary")), text: text(el) }])),
         lines: [...document.querySelectorAll("#journal li[data-to]")].map((li) => [li.dataset.to, li.querySelector("em")?.textContent ?? ""]), message: text(document.querySelector("#board-message")), sideways: document.documentElement.scrollWidth - innerWidth, booked: document.querySelector("#board").dataset.booked ?? "", next: document.querySelector("#board").dataset.next };
@@ -57,8 +67,11 @@ export function sceneCases(h) {
     const on = [];
     const say = (text, ok) => on.push([`${what}: ${text}`, ok]);
     say(`one yellow button, what there is to press: ${s.yellow.join(" | ") || "none"}`, button === null ? !s.yellow.length : s.yellow.length === 1 && (button instanceof RegExp ? button.test(s.yellow[0]) : s.yellow[0] === button));
-    // Before a limit is typed the field's own line says it.
-    if (s.scene === "start") say(`under the limit who does not get it: ${s.why}`, /No contractor/.test(s.why) || s.money.join() === NEITHER);
+    // In the example the card says it, and under the limit there is no line. Before a limit of one's own is typed the field's own line says it.
+    if (!own) {
+      say(`no line under the limit: ${s.money.join() || "none"}`, !s.money.length);
+      if (s.card === "contractors") say("and the card says that the limit is not sent", s.gets.some((t) => /^Not sent: .*\byour limit\b/.test(t)));
+    } else if (s.scene === "start") say(`under the limit who does not get it: ${s.why}`, /No contractor/.test(s.why) || s.money.join() === NEITHER);
     else say(`under the limit who does not get it: ${s.money.join() || "not in sight"}`, s.money.join() === NEITHER);
     // The door's line has a word of its own: whose answers these are.
     const { line, hint, inSight, over, there, seen, tags } = s.sides;
@@ -66,7 +79,8 @@ export function sceneCases(h) {
     say(`and no name has a tag of its own: ${JSON.stringify(tags)}`, Object.entries(tags).every(([id, tag]) => !tag || (id === "tenant-door" && ["sample answers", "your note"].includes(tag))));
     say(`with a side in the window (${seen.join() || "none"}) so is the line: ${inSight}`, inSight || !seen.length);
     if (s.scene === "card") say(`what the site gets and what it does not: ${s.gets.join(" / ").slice(0, 160)}`, s.gets.some((t) => t.startsWith("Gets: ")) && s.gets.some((t) => t.startsWith("Not sent: ")));
-    if (s.lines.length && s.journal) say(`under the list what no site got: ${s.foot.join()}`, /Not sent to any site: your limit\.$/.test(s.foot.join()));
+    say(`over the title which step it is: ${s.steps.join() || "nothing"}`, s.steps.join() === (own || narrow ? "" : STEPS[STEP_OF[s.card || s.scene]] ?? ""));
+    say(`what has left the page is one line with its count: ${s.journal ? "open" : "folded"}, ${s.count.join()}`, !s.journal && !s.foot.length && s.count.length === 1 && Boolean(s.count[0]));
     if (s.lines.length && !["prep", "read"].includes(s.scene) && s.folds["how-read"]) {
       const read = s.folds["how-read"];
       say(`folded, “${read.title}”: the sites' own actions, and how often a site's assistant reads an order right`, !read.open && /Each through its site's own action: get_offer, price_job, quote\./.test(read.text) && /215 against 278 of 300 orders/.test(read.text));
@@ -97,6 +111,16 @@ export function sceneCases(h) {
     return look(page);
   };
   const answer = (page) => page.locator("#board .consent [data-main]").click();
+  // That line pressed: the requests, and under them what no site got. Folded again after that, with the page where it was.
+  const listed = async (page, what) => {
+    const line = page.locator("#journal > summary");
+    const top = await page.evaluate(() => scrollY);
+    await line.click();
+    const { foot, rows } = await page.evaluate(() => { const shown = (el) => el.checkVisibility(); return { foot: [...document.querySelectorAll(".j-foot")].filter(shown).map((el) => el.textContent).join(), rows: [...document.querySelectorAll(".j-lines li")].filter(shown).length }; });
+    await line.click();
+    await page.evaluate((y) => { document.activeElement.blur(); scrollTo({ top: y, behavior: "instant" }); }, top);
+    return [`${what}: its line pressed, ${rows} requests and under them what no site got: ${plain(foot)}`, rows > 0 && /Not sent to any site: your limit\.$/.test(plain(foot))];
+  };
   const booked = async (page) => {
     await page.waitForFunction(() => document.querySelector("#board").dataset.booked, null, { timeout: 30_000 });
     await idle(page);
@@ -115,7 +139,8 @@ export function sceneCases(h) {
         else await page.evaluate(() => { location.hash = "#recorded-run"; });
         const out = [];
         const at = (what, s, scene, button) => out.push([`${what}: the scene is “${s.scene}”${s.card ? `, ${s.card}` : ""}`, `${s.scene} ${s.card}`.trim() === scene], ...warned(what, s, { button, own: false, live, narrow }));
-        at("the first card", await waitsFor(page, "card"), "card contractors", "Allow all 3");
+        const first = await waitsFor(page, "card");
+        at("the first card", first, "card contractors", "Allow all 3");
         await answer(page);
         if (live) {
           await page.waitForTimeout(300);
@@ -125,6 +150,13 @@ export function sceneCases(h) {
         await page.waitForFunction(() => document.body.dataset.card === "tenant", null, { timeout: 30_000 });
         const tenant = await waitsFor(page, "card");
         at("the tenant's card", tenant, "card tenant", "Allow");
+        out.push(await listed(page, "the tenant's card"));
+        // Without the tenant's door there are no three steps.
+        const door = (skip) => page.evaluate((on) => document.querySelector('#yeses [data-yes="door"]').toggleAttribute("data-skip", on), skip);
+        await door(true);
+        const two = await look(page);
+        await door(false);
+        out.push([`where the tenant's door is not needed nothing says which of three steps it is: ${two.steps.join() || "nothing"}`, !two.steps.length]);
         await answer(page);
         if (live) {
           await page.waitForTimeout(300);
@@ -132,6 +164,7 @@ export function sceneCases(h) {
         }
         const picked = await waitsFor(page, "confirm");
         at("the visit", picked, "picked", "Book this visit");
+        out.push(await listed(page, "the visit"));
         await page.click('#now [data-step="3"]');
         // No card after that press: on a computer the contractor's window is open, and by-hand.mjs books in it; on a phone a card opens it.
         if (live && narrow) {
@@ -142,7 +175,13 @@ export function sceneCases(h) {
         }
         const end = await booked(page);
         at("the booking", end, "booked", "Type your own address");
+        out.push(await listed(page, "the booking"));
         const all = [tenant, picked, end];
+        // The site that has declined is known again by its colour, which is paler then; and every sheet has an edge on the light desk.
+        const [asked, said] = [first, tenant].map((s) => s.papers.thriftwell.rgb);
+        const tint = ([r, g, b]) => [b - g, g - r];
+        out.push([`the sheet of the one that declined, ${asked} before and ${said} after: of its own colour, and paler`, tint(said).every((by, i) => by >= 4 && by < tint(asked)[i]) && said.every((c, i) => c >= asked[i])],
+          [`an edge around every sheet: ${[first, tenant, picked].map((s) => Object.values(s.papers).map(({ edge }) => edge).join()).join(" / ")}`, [first, tenant, picked, end].every((s) => Object.values(s.papers).length === 3 && Object.values(s.papers).every(({ edge }) => edge === "1px"))]);
         return [...out,
           [`the limit is not raised, and no line says that it was: ${all.map((s) => s.trace.join() || "nothing").join(" | ")}`, all.every((s) => !s.trace.length)],
           [`nothing scrolls sideways (${all.map((s) => s.sideways)})`, all.every((s) => s.sideways <= 0)],
@@ -170,6 +209,7 @@ export function sceneCases(h) {
       await page.waitForTimeout(400);
       const nofit = await look(page);
       at("nothing fits", nofit, "nofit", /^Set limit to \$\d+$/);
+      out.push(await listed(page, "nothing fits"));
       out.push([`where the lowest offer cannot be used, the line says so: ${nofit.line}`, /^The lowest offer (?:that can be used )?is \$\d+\. The offers are open to you; your limit is closed to them\.$/.test(nofit.line)]);
       await raiseLimit(page);
       await idle(page);
@@ -189,6 +229,7 @@ export function sceneCases(h) {
       if (narrow) await page.click("#board [data-open-window]", { timeout: 20_000 });
       const end = await booked(page);
       at("the booking", end, "booked", "Type another address");
+      out.push(await listed(page, "the booking"));
       return [...out, [`the limit's change is told of: ${fits.trace.join()}`, fits.trace.length === 1 && /^You raised it from \$200 to \$\d+ at /.test(fits.trace[0]) && end.trace[0] === fits.trace[0]]];
     }, { site: "trial" });
   }
@@ -227,6 +268,72 @@ export function sceneCases(h) {
       return out;
     }, { site: "trial" });
   }
+
+  // The step's message ends while the page still checks what has come: here the register of licenses comes late (answers-checked), or never
+  // (answers-unchecked). A scene or a card stands all that time, the sheets stay where they are, and the page goes on as it does when the check is
+  // quick; one that never ends does not keep the scene: after its time the board says what it has, as it did before.
+  const IN = "The answers are in. Code, not a model, compares them.";
+  const held = (ms) => (c) => c.route("**/data/sample-register.json", async (route) => {
+    if (ms === null) return;
+    await new Promise((done) => setTimeout(done, ms));
+    await route.continue().catch(() => {});
+  });
+  // Frame by frame from now on: what stands over the sheets, the words of a scene or the question of a card, "" for nothing; and how far down the sheets begin.
+  const filmed = (page) => page.evaluate(() => {
+    window.film = [];
+    const words = (selector) => [...document.querySelectorAll(selector)].filter((el) => el.checkVisibility()).map((el) => el.textContent).join(" ").replaceAll("\u00a0", " ").trim();
+    const frame = () => {
+      const now = words("#now .now-title, #now .now-line, #dock .consent-title");
+      const sheets = document.querySelector('[data-row="contractors"]');
+      const top = Math.round(sheets.getBoundingClientRect().top + scrollY);
+      const last = window.film.at(-1);
+      if (last?.now !== now || last.top !== top) window.film.push({ at: Math.round(performance.now()), now, top, step2: Boolean(document.querySelector('#board [data-step="2"]:enabled')?.checkVisibility()) });
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  for (const [width, height, device] of [[1280, 800, {}], [390, 844, phone]]) {
+    cases[`scene-answers-checked-${width}`] = made(async (open) => {
+      const { page } = await open(null, { own: false, width, height, device, routes: held(1500) });
+      await page.click("#run-order");
+      await waitsFor(page, "card");
+      await filmed(page);
+      await answer(page);
+      await page.waitForFunction(() => document.body.dataset.card === "tenant", null, { timeout: 30_000 });
+      await page.waitForTimeout(300);
+      const film = await page.evaluate(() => window.film);
+      const long = film.map((f, i) => ({ ...f, ms: (film[i + 1]?.at ?? f.at) - f.at }));
+      const checked = long.find((f) => f.now === IN);
+      const reading = long.filter((f) => /^Three sites are reading/.test(f.now) || f.now === IN);
+      const end = await look(page);
+      return [
+        [`a scene or a card in every frame: ${long.map((f) => `“${f.now.slice(0, 32)}” ${f.ms}`).join(", ")}`, long.every((f) => f.now)],
+        [`while the answers are checked the scene says so, for ${checked?.ms} ms`, checked?.ms > 500],
+        [`and the sheets stay where they are: ${[...new Set(reading.map((f) => f.top))]}`, reading.length > 1 && new Set(reading.map((f) => f.top)).size === 1],
+        [`no step to press meanwhile, and the page goes on to the tenant's card with both offers: ${end.lines.map(([id, back]) => `${id} ${back}`).join(", ")}`, !long.some((f) => f.step2) && end.card === "tenant" && /^signed offer/.test(end.lines[0][1]) && /^signed offer/.test(end.lines[1][1])],
+      ];
+    }, { site: "trial" });
+  }
+  cases["scene-answers-unchecked"] = made(async (open) => {
+    const out = [];
+    for (const [what, run] of [["in the example", true], ["on a repair of one's own", false]]) {
+      const { page } = await open(run ? null : target, { own: false, width: 1280, height: 800, limit: 280, routes: held(null) });
+      if (run) await page.click("#run-order");
+      else await page.click('#now [data-step="1"]');
+      await page.locator("#board .consent").waitFor({ timeout: 20_000 });
+      await page.waitForTimeout(250);
+      await filmed(page);
+      await answer(page);
+      await page.waitForFunction((words) => window.film.some((f) => f.now === words), IN, { timeout: 20_000 }).catch(() => {});
+      await page.waitForTimeout(12_000);
+      const film = await page.evaluate(() => window.film);
+      const at = film.findIndex((f) => f.now === IN);
+      const ms = (film[at + 1]?.at ?? Infinity) - film[at]?.at;
+      const lines = await page.evaluate(() => [...document.querySelectorAll("#board-message, #board-result, #contractor-cards .party-status")].filter((el) => el.checkVisibility() && el.textContent.trim()).map((el) => el.textContent.replace(/\s+/g, " ").trim().slice(0, 60)));
+      out.push([`${what}: the scene gives way after ${ms} ms, and the board says what it has: ${lines.join(" | ")}`, at >= 0 && ms > 5000 && ms < 11_500 && lines.length > 0]);
+    }
+    return out;
+  }, { site: "trial" });
 
   // On a repair of one's own one site says nothing for a minute, its model or its server. Two have answered and one offer fits: the visitor
   // can go on to the tenant's page, and the step that waits for the silent site ends there. In the example no such button is offered.

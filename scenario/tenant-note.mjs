@@ -287,6 +287,29 @@ async function openWindow(v, { asked = true } = {}) {
   return popup;
 }
 const inPopup = (popup, name) => popup.getByRole("button", { name, exact: true });
+// The board's own hold on the tenant's window, with a count of how often it asks the browser for that window.
+const counted = (v) => v.page.evaluate(async () => {
+  const { Board } = await import("/js/board.js");
+  const { there } = Board.tenantTurn;
+  window.asked = 0;
+  Board.tenantTurn.there = { get closed() { return there.closed; }, close: () => there.close(), focus: () => { window.asked += 1; there.focus(); } };
+});
+const SHOW = "[data-show-window]";
+// The window that Allow has opened may be behind another, or not be seen for what it is: the board's main button asks the browser for it, and
+// changes nothing else. Whether a browser raises it then is for the eye: a headless one has no windows over one another.
+async function shows(v, popup) {
+  await counted(v);
+  // The second press of a double click on Allow lands on this button.
+  await v.page.evaluate(async (show) => { const { Board } = await import("/js/board.js"); Board.tenantTurn.at = performance.now(); document.querySelector(show)?.click(); }, SHOW);
+  const twice = await v.page.evaluate(() => window.asked);
+  await v.page.waitForTimeout(1100);
+  const [was, words] = [await board(v), await now(v)];
+  if (await card(v, SHOW).count()) await card(v, SHOW).click();
+  await v.page.waitForTimeout(400);
+  const is = await board(v);
+  check(`“Show the tenant's window”: the browser is asked for it ${await v.page.evaluate(() => window.asked)} time, and by the second press of a double click on Allow ${twice} times`, !twice && await v.page.evaluate(() => window.asked) === 1, null);
+  check("and the step is where it was: the window open, nothing answered, nothing sent", !popup.isClosed() && await now(v) === words && is.scene === was.scene && same(is.journal, was.journal) && !is.answers && !answerCalls(v).length, { was, is });
+}
 // Whoever is the tenant says how long a visit may take, and that the note was read right: with an example note, too, no length is chosen before that.
 const confirm = async (popup, hours = 4) => {
   await inPopup(popup, `Up to ${hours} hour${hours === 1 ? "" : "s"}`).click();
@@ -318,7 +341,8 @@ const NOTE_WORDS = /nobody is home|other day is fine|no hay nadie|otro día|家�
 const pageWords = (page) => page.evaluate(() => [...document.body.children].filter((el) => el.id !== "in-short").map((el) => el.textContent).join("\n"));
 // How long a visit may take, in the tenant's window: the buttons, the ones pressed, whether "That's right" can be pressed, and the lines about it.
 const lengths = (popup) => popup.evaluate(() => {
-  const shown = (words) => [...document.querySelectorAll(".door-note p")].some((p) => p.checkVisibility() && p.textContent === words);
+  // A line that is not seen may keep its place (what to choose, once a length is chosen).
+  const shown = (words) => [...document.querySelectorAll(".door-note p")].some((p) => p.checkVisibility({ checkVisibilityCSS: true }) && p.textContent === words);
   const group = [...document.querySelectorAll(".door-note fieldset")].find((el) => el.querySelector("legend").textContent === "How long may a visit take?");
   const buttons = [...group?.querySelectorAll("button") ?? []];
   return { names: buttons.map((b) => b.textContent).join(), pressed: buttons.filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent).join(), right: ![...document.querySelectorAll(".acts button")].find((b) => b.textContent === "That's right")?.disabled,
@@ -395,9 +419,10 @@ async function live(width) {
   check(`its address has the times that it is about to be asked about, those of each offer apart (${hash})`, new URL(popup.url()).hash === hash && hash.split(/[;,=]/).length === asked.length + 1, popup.url());
   await v.page.waitForTimeout(300);
   await shot(v, "2-behind");
-  check("behind the window the board says whose turn it is, and where to go on", (await now(v)) === "Now the tenant's side. In this run you answer for the tenant. Go on in the window that has opened: press “Read my note” there, choose how long a visit may take, then press “That's right”. Answer by the sample hours", await now(v));
+  check("behind the window the board says whose turn it is, and where to go on", (await now(v)) === `Now the tenant's side. In this run you answer for the tenant. Go on in the window that has opened: press “Read my note” there, choose how long a visit may take, then press “That's right”.${v.byCard ? "" : " Show the tenant's window"} Answer by the sample hours`, await now(v));
   const behind = [await look(v.page, "#now"), await screen(v.page)];
-  check(`nothing small there, no main button but in the window, ${behind[1].words} words in sight`, good(behind[0]) && !behind[1].yellow.length, behind);
+  check(`nothing small there, ${v.byCard ? "no main button but in the window" : "one yellow button, which shows the window"}, ${behind[1].words} words in sight`, good(behind[0]) && same(behind[1].yellow, v.byCard ? [] : ["Show the tenant's window"]), behind);
+  if (!v.byCard) await shows(v, popup);
   check(`the window says for whom the visitor answers, and the note for these times is there: ${example}`, (await textOf(popup.locator(".you"))) === "In this run you answer for the tenant." && (await popup.inputValue("textarea")) === example && await popup.locator(".tag").isVisible(), await textOf(popup.locator("main")));
   check("nothing wider than the screen, no small text, buttons for a finger, all in sight", good(await look(popup, ".note-window")), await look(popup, ".note-window"));
   await shot(v, "3-window", popup);
@@ -578,8 +603,18 @@ const CASES = {
     await toTenant(v);
     const popup = await openWindow(v);
     await popup.fill("textarea", OWN);
+    await counted(v);
+    await v.page.waitForTimeout(1100);
     await popup.close();
+    // Pressed in the moment before the board has seen that: there is no window to show, and the step goes its way.
+    await v.page.evaluate(async (show) => {
+      const { Board } = await import("/js/board.js");
+      const button = document.querySelector(show);
+      while (Board.tenantOpen) await new Promise((done) => { setTimeout(done, 2); }); // the browser says so a moment after the window has gone
+      button?.click();
+    }, SHOW);
     await v.page.waitForFunction(() => document.querySelector("#now .now-title").textContent.startsWith("The tenant's page said"));
+    check("a closed window is not asked for", await v.page.evaluate(() => window.asked) === 0, null);
     await shot(v, "closed");
     check("the board says that the page went by its sample hours", / Nobody answered in its window, so it went by its sample hours\.$/.test(await now(v)), await now(v));
     const b = await noWindow(v, "the window closed");

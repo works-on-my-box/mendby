@@ -148,7 +148,7 @@ test("a real company whose booking is a demo: every place that calls the others 
   const [index, about] = [await read("site/public/index.html"), await read("site/public/about.html")];
   const side = /<a class="side" href="http:\/\/localhost:18085\/#from-main"[^]*?<\/a>/.exec(index)[0];
   assert.ok(side.includes(`title="A real company. Mendby runs this page for it, and a booking is not sent to it">${TAG}</span>`), side);
-  for (const line of [`The AI assistants of three sample contractors and Fernhill Repairs (${TAG}) match it to their price lists, a sample tenant says when, you book.`,
+  for (const line of [`Ask three sample contractors and Fernhill Repairs (${TAG}) for a price. Their AI assistants answer.`,
     `The visit itself is a demo: with sample contractors, and with Fernhill Repairs (${TAG}), who is sent nothing.`,
     `three sample contractors and a sample tenant page stand in, so you can run the whole path. Fernhill Repairs: ${TAG}. Mendby runs that page, and nothing is sent to the company.`,
     `Made up: the three sample contractors with their prices and licenses, and the sample tenant. Fernhill Repairs: ${TAG}; Mendby runs that page, and nothing is sent to the company.`]) assert.ok(text(index).includes(line), line);

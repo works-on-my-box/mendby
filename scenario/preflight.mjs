@@ -80,9 +80,9 @@ try {
     const { repair } = await import("/js/page.js");
     return { runtime: [...Board.engine.consent.keys()], page: Board.allowAll !== null && Board.allowAll.plan === repair.plans };
   });
-  const testMode = async () => {
+  const testMode = async (timeout = 5_000) => {
     try {
-      await page.waitForFunction(() => document.body.dataset.key === "trial");
+      await page.waitForFunction(() => document.body.dataset.key === "trial", null, { timeout });
     } catch (error) {
       console.log({ status: await page.locator("#assistant-status").textContent(), browserErrors, pageErrors, denied });
       throw error;
@@ -95,7 +95,7 @@ try {
 
   // The first page of a browser that has just started, perhaps next to four more: the site's own waits come after it.
   await page.goto(site.origin, { timeout: 30_000 });
-  await testMode();
+  await testMode(30_000);
   await openChat();
   await draft.fill("Local preflight message");
   const snapshot = { models: router.calls().length, requests: requests.length };
@@ -165,7 +165,9 @@ try {
       }
       if (step === 3) await page.locator("#dock .example-window").waitFor({ state: "visible" });
       // In a recording with the tenant's window that stands for five seconds.
-      await page.waitForFunction(() => !window.playback.busy && !document.querySelector("#board .consent"), null, { timeout: 12_000 });
+      // After step 1 the run goes on by itself: a tenth of a second later the tenant's card is there, and a slow browser may draw nothing between.
+      await page.waitForFunction((next) => (!window.playback.busy && !document.querySelector("#board .consent")) || Boolean(next && document.querySelector(`#board .consent[data-asks="${next}"]`)),
+        step === 1 ? "tenant-door" : null, { timeout: 12_000 });
     }
     await page.locator("#now .now-ref", { hasText: " · example" }).waitFor({ state: "visible" });
     assert.match(await page.locator("#board").getAttribute("data-receipt"), /^[a-f0-9]{64}$/);

@@ -36,7 +36,7 @@ const keep = () => {
 // Where two offers would fit a higher limit the button is for that one (Board.limitForTwo), else for the lowest price.
 const NOTHING_FITS = (usd, { raiseTo, two }) => `${two ? `No offer fits $${usd}. At $${two.limit} two offers fit.` : `No visit fits your limit of $${usd}. The lowest offer is $${raiseTo}.`} The offers are open to you; your limit is closed to them.`;
 const named = ({ raiseTo, two }) => two?.limit ?? raiseTo;
-const PICKED = /^Visit picked: [A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{1,2}(?: [AP]M)? to \d{1,2} [AP]M · \$\d+ [A-Z][a-z]+ Repairs · \d+ days? before the deadline$/;
+const PICKED = /^Visit picked: [A-Z][a-z]{2}, [A-Z][a-z]{2} \d{1,2}, \d{1,2}(?: [AP]M)? to \d{1,2} [AP]M · \$\d+ [A-Z][a-z]+ Repairs(?: · the earliest visit that fits)? · \d+ days? before the deadline$/;
 
 export function guideCases(h) {
   const { EXAMPLE, BROWSER, MAIN, ORIGINS, router, changedSite, withSitesBack } = h;
@@ -71,7 +71,7 @@ export function guideCases(h) {
       return { run, press, guide, plan, scene, card, opening: text("#opening"), title: text("#now .now-title"), line: text("#now .now-line"), note: now.checkVisibility() ? [...now.querySelectorAll(".now-note > *")].map((el) => el.textContent) : [],
         acts: [...now.querySelectorAll(".now-act > button")].filter((el) => el.checkVisibility()).map((el) => el.textContent), asks: text("#board .consent .consent-title"), main: [...document.querySelectorAll("#board [data-main]")].filter((el) => el.checkVisibility()).map((el) => el.textContent),
         folded: document.querySelector("#receipt-details:not([hidden], [open])")?.textContent ?? "", ownLines: text("#board-result"), message: text("#board-message"), yeses: [...document.querySelectorAll("#yeses [data-on]")].map((el) => el.dataset.yes).join(), trace: text("#limit-trace"), count: text(".j-count"), foot: text(".j-foot"),
-        journal: lines.filter((l) => l.to), limits: lines.filter((l) => l.kind === "limit"), hero: Boolean(document.querySelector(".hero")?.checkVisibility()), stage: Boolean(document.querySelector("#stage")?.checkVisibility()),
+        list: document.querySelector("#journal").open, shown: [...document.querySelectorAll(".j-lines li")].filter((el) => el.checkVisibility()).length, journal: lines.filter((l) => l.to), limits: lines.filter((l) => l.kind === "limit"), hero: Boolean(document.querySelector(".hero")?.checkVisibility()), stage: Boolean(document.querySelector("#stage")?.checkVisibility()),
         screen: [...document.querySelectorAll("#run-bar .mode")].filter((el) => el.checkVisibility()).map((el) => el.textContent).join(), state: Board.state(), hash: location.hash, search: location.search, top: scrollY, sideways: document.documentElement.scrollWidth - innerWidth, pressed: window.pressed };
     });
     for (const key of ["opening", "title", "line", "asks", "ownLines", "message", "trace", "foot"]) seen[key] = plain(seen[key]);
@@ -89,6 +89,8 @@ export function guideCases(h) {
   const CARD = "#board .consent";
   const answer = (page, d) => page.locator(`${CARD} [data-d="${d}"]`).first().click();
   const raise = (page) => page.locator('#now [data-choice="limit"]').click();
+  // What has left the page is one line with its count until the visitor presses it.
+  const openList = async (page) => { await page.click("#journal > summary"); return look(page); };
   const confirm = async (page) => {
     // On a phone the button stands where Allow was: within a second of that press one more on its spot is not taken (press.js).
     await page.waitForTimeout(1000);
@@ -156,7 +158,13 @@ export function guideCases(h) {
       await answer(page, "allow");
       const picked = await waitsFor(page, "confirm");
       const said = await scenes(page);
+      const list = await openList(page);
+      const others = await page.evaluate(async () => { const { repair } = await import("/js/page.js"); const { window: when, priceUsd } = repair.visit(); return repair.alsoFits().map((o) => ({ cheaper: o.usd < priceUsd, later: o.window > when })); });
       const { gets, cards, window, booked } = await confirm(page);
+      // As the visitor left it, whatever becomes of the window.
+      if (width > 1000) await page.setViewportSize({ width: 900, height });
+      const narrower = await look(page);
+      if (width > 1000) await page.setViewportSize({ width, height });
       const hosts = Object.fromEntries(Object.entries(ORIGINS).map(([id, origin]) => [id, new URL(origin).host]));
       const asked = new Set(sites());
       const left = await leave(page);
@@ -179,6 +187,10 @@ export function guideCases(h) {
         [`the tenant's door, asked about by the page's own press: ${door.said} ${door.main}`, door.card === "tenant" && /^Ask the tenant's page/.test(door.said) && door.main.join() === "Allow" && !atDoor],
         [`the visit: ${picked.said} [${picked.acts}] ${picked.yeses}`, picked.scene === "picked" && PICKED.test(picked.said) && picked.acts.join() === "Book this visit" && picked.yeses === "limit,contractor,door" && picked.count === "4 requests" && !picked.guide
           && picked.journal.at(-1).back === `${picked.state.answers.join(", ")}, signed` && picked.state.answers.includes("yes")], // which of the times are a yes changes with the day
+        // Which of the two is the earliest changes with the day, too.
+        [`next to a cheaper one that is later (${JSON.stringify(others)}) why this one: ${picked.line}`, others.length > 0 && picked.line.includes(" Repairs · the earliest visit that fits · ") === (others.some((o) => o.cheaper) && others.every((o) => o.later))],
+        [`the list is one line with its count until the visitor presses it: ${[ask, door, picked].map((s) => `${s.list ? "open" : "folded"}, ${s.count}`).join(" / ")}; then ${list.shown} lines and “${list.foot}”`, [ask, door, picked].every((s) => !s.list && !s.shown && s.foot === "" && s.count) && list.list && list.shown === 3 && list.foot === NOT_YET],
+        [`and it stays open as the requests go on (${booked.shown} lines), and in a window of another width`, booked.list && booked.shown === 3 && narrower.list],
         [`the line that the order was read as stands over the button (${picked.note.length} line), and that it may be wrong in “Receipt and details”, folded`, picked.note.length === 1 && picked.note[0].startsWith(`${picked.state.picked.name}' assistant read this as its “`) && /An assistant can read an order wrong or only in part\./.test(picked.folded)],
         [`in between: ${went.map((s) => s.slice(0, 40)).join(" | ")}`, went.some((s) => /^(?:Three|Two) sites are (?:still )?reading the order\. Each site's own AI assistant picks a line of its price list\. Its server sets and signs the price\.$/.test(s)) && went.some((s) => s === "The tenant's page is answering. It got six visit times. No address, no price.")],
         [`never that nothing fits: ${said.filter((s) => /^No (?:visit|offer) fits/.test(s.said)).length}`, !said.some((s) => /^No (?:visit|offer) fits/.test(s.said)) && said.every((s) => s.scene || !s.said || /^Opening /.test(s.said))],
@@ -186,7 +198,7 @@ export function guideCases(h) {
         [`the booking: under the button ${gets} / ${window?.main ?? "its window at the press"}`, /^Gets: your address, the apartment \(number hidden\), .+ Not sent: your limit, the other offers\. You confirm .+ Exact message$/.test(gets) && !cards && (width < 700 ? window.main.join() === "Open the window" : window === null)],
         [`booked: ${booked.said} ${booked.note.join(" / ")} [${booked.acts}] ${booked.journal.at(-1).says} / ${booked.journal.at(-1).back} / ${booked.foot}`, booked.scene === "booked" && booked.title === "Booked." && booked.line.endsWith(` · ${picked.state.picked.name} · $${picked.state.picked.usd}`) && picked.state.picked.usd <= LIVE_USD && booked.acts.join() === "Type your own address"
           && booked.note.includes(`${booked.state.booked.code} · signed by its site`) && booked.note.includes("Sample booking: nobody is coming, and nobody at this address was asked.") && booked.journal.length === 5
-          && booked.journal.at(-1).back === `booked, ${booked.state.booked.code}` && (width < 1000 || booked.foot === "Not sent to any site: your limit.")],
+          && booked.journal.at(-1).back === `booked, ${booked.state.booked.code}` && booked.foot === "Not sent to any site: your limit."],
         [`the sites that the network saw are those of the list: ${[...asked].join()}`, [...asked].sort().join() === [...new Set(booked.journal.map((j) => j.to))].sort().join()],
         [`the model was asked ${out.filter(({ to }) => to === "model").length} times`, out.some(({ to }) => to === "model")],
         onlySteps(booked.pressed),
@@ -209,8 +221,10 @@ export function guideCases(h) {
       await raise(page);
       const door = await waitsFor(page, "card");
       const card = await stands(page);
+      const list = await openList(page);
       return [
-        [`nothing fits: ${nofit.said} [${nofit.acts}]`, nofit.scene === "nofit" && nofit.said === NOTHING_FITS(LIVE_USD, nofit.state) && nofit.state.two?.fit === 2 && nofit.acts.join() === `Set limit to $${named(nofit.state)}` && nofit.yeses === "" && nofit.count === "3 requests" && (width < 1000 || nofit.foot === NOT_YET)],
+        [`nothing fits: ${nofit.said} [${nofit.acts}]`, nofit.scene === "nofit" && nofit.said === NOTHING_FITS(LIVE_USD, nofit.state) && nofit.state.two?.fit === 2 && nofit.acts.join() === `Set limit to $${named(nofit.state)}` && nofit.yeses === "" && nofit.count === "3 requests"],
+        [`the list, pressed: ${list.count}, “${list.foot}”`, !door.list && list.shown === 3 && list.count === "3 requests" && list.foot === NOT_YET],
         [`on the sheets: ${JSON.stringify(sheets)}`, ["larkspur", "tamarack"].every((id) => sheets[id] === "over your limit · that site was not told your limit") && sheets.thriftwell === "no line for this job"],
         [`the limit raised by the visitor: ${door.trace} ${door.limits.map((l) => l.says)}`, new RegExp(`^You raised it from \\$${LIVE_USD} to \\$${named(nofit.state)} at \\d\\d:\\d\\d:\\d\\d\\.$`).test(door.trace) && door.limits.length === 1 && door.limits[0].says === `you raised your limit to $${named(nofit.state)} · sent to no site`],
         [`and the tenant's door comes next: ${door.said}`, door.card === "tenant" && door.yeses === "limit,contractor"],

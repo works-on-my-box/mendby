@@ -1,6 +1,6 @@
 // The page's own few moves (index.html, face.css, desk.css): the buttons of the model's settings at the top, the fold of the first
-// screen, the city's order as a sheet on the desk, and the journal, which is folded on a phone. The search and the lists are
-// main.js's, the board is board.js's, the example run is guide.js's.
+// screen, the city's order as a sheet on the desk, and the journal, which is folded until the visitor opens it. The search and the lists
+// are main.js's, the board is board.js's, the example run is guide.js's.
 import { Board } from "./board.js";
 import { shortAddress } from "./board-words.js";
 import { Example } from "./example.js";
@@ -70,8 +70,8 @@ new MutationObserver(drawNotice).observe($("#board-violation"), { childList: tru
 
 // ---- the price lists before their sites are asked ----
 // Nothing is read from a contractor's site before the visitor's Allow. Until then the sheets of the samples have the lines that these
-// lists had on the day of the recording; the site's own list takes their place as soon as it is asked (Board.readList), and so it
-// does under an answer that the tab has kept.
+// lists had on the day of the recording, on a phone out of sight (desk.css); the site's own list takes their place as soon as it is asked
+// (Board.readList), and so it does under an answer that the tab has kept.
 Example.recording().then(({ priceLists: recorded = {} }) => {
   for (const [id, list] of Object.entries(recorded)) if (!priceLists.has(id)) priceLists.set(id, list);
   Board.render();
@@ -91,7 +91,5 @@ document.addEventListener("board-drawn", () => {
 });
 
 // ---- the journal ----
-const phone = matchMedia("(max-width: 1023px)");
-const foldJournal = () => { $("#journal").open = !phone.matches; };
-phone.addEventListener("change", foldJournal);
-foldJournal();
+// Folded until the visitor opens it: its line says how many requests have left the page.
+$("#journal").open = false;

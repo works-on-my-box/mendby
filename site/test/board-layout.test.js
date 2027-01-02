@@ -49,9 +49,9 @@ test("the bar of the working screen: live or recorded, never both in words that 
 test("the first screen: what the site is for, the one button and the way to the recording, the address and the stage", () => {
   const hero = /<div class="hero">([^]*?)<div class="wrap layout">/.exec(index)[1];
   const parts = ['class="topbar"', '<h1 id="intro-heading">The city ordered a repair in your building. Book it.</h1>',
-    '<p class="hero-sub when-open">The AI assistants of three sample contractors match it to their price lists, a sample tenant says when, you book. City orders are real.</p>',
-    'id="run-order"', '<span class="cta-live">Run this order live</span>', '<span class="cta-recorded">Watch the recorded run</span>', '<span class="cta-live">about two minutes · no API key, no account</span>',
-    "Today's share of the trial model is used up. ", "No AI model is connected. ", "Connect your own AI provider to run it live.", '<p class="cta-role cta-live">You play both: owner, then sample tenant.</p>', '<button type="button" id="watch-recording" class="cta-live">or watch the recording play by itself</button>',
+    '<p class="hero-lead when-open">See how it works, on a real order from the city:</p>', '<ol class="hero-steps when-open">',
+    "<li>Ask three sample contractors for a price. Their AI assistants answer.</li>", "<li>Answer for a sample tenant: when to come.</li>", "<li>Book the visit.</li>", 'id="run-order"', '<span class="cta-live">Run this order live</span>', '<span class="cta-recorded">Watch the recorded run</span>', '<span class="cta-live">about two minutes · free, nothing to set up</span>',
+    "Today's share of the trial model is used up. ", "No AI model is connected. ", "Connect your own AI provider to run it live.", '<button type="button" id="watch-recording" class="cta-live">or watch the recording play by itself</button>',
     '<label for="q">Owner or tenant of a New York City rental: type the address.</label>', 'id="q"', 'id="run-again"', 'id="stage"'];
   const at = parts.map((part) => hero.indexOf(part));
   assert.ok(at.every((place, i) => place > (at[i - 1] ?? -1)), parts.filter((_, i) => at[i] <= (at[i - 1] ?? -1)).join());
@@ -142,6 +142,20 @@ test("while the example runs the assistant is off the page, for the keyboard and
   assert.match(board, /if \(tone === "refusal"\) this\.showAssistant\(\);/);
   // Each run begins without it, and so it is once the run has gone over to the recording.
   assert.match(board, /new MutationObserver\(\(\) => Board\.runChanged\(\)\)\.observe\(document\.body, \{ attributes: true, attributeFilter: \["data-run"\] \}\);/);
+});
+
+test("what has left the page is one line until the visitor opens it, whatever the window; in the example no line under the limit says what the card does; the sheet of a site that nobody has asked is empty on a phone alone", async () => {
+  const face = await readFile(new URL("../public/js/face.js", import.meta.url), "utf8");
+  // Folded once, as the page begins: nothing else there opens or folds it.
+  assert.deepEqual(face.match(/#journal"?\)[^;]*;/g), ['#journal").open = false;']);
+  assert.doesNotMatch(face, /matchMedia/);
+  const css = await readFile(new URL("../public/desk.css", import.meta.url), "utf8");
+  assert.match(css, /^body\[data-plan="on"\]\[data-run\] #limit-form \.limit-stays \{ display: none; \}$/m);
+  // The lines of a price list before its site is asked: out of sight on a phone alone.
+  const rules = css.split("\n").filter((line) => /\[data-untouched\][^{]*\.s-lines/.test(line));
+  assert.equal(rules.length, 1);
+  const phone = css.lastIndexOf("\n@media ", css.indexOf(rules[0]));
+  assert.ok(css.startsWith("\n@media (max-width: 699px) {", phone), css.slice(phone, phone + 40));
 });
 
 test("the link over the violation: the whole list and how long it is, or the way back", () => {

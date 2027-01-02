@@ -287,6 +287,8 @@ const TENANT_MS = 285_000;
 const LAST_WORD_MS = 2500;
 // How long the door shows what was said there before the visit that comes of it, or that nothing fits; and what a note has changed there, too.
 const TOLD_MS = 2200;
+// How long the scene of a step stands for answers that are being checked once its message has ended (Board.checked).
+const CHECK_MS = 10_000;
 const MOVED_MS = 4500;
 // What repair.js says of a contractor's answer with no offer line in it: its assistant's words, quoted.
 const NO_OFFER_LINE = /^No offer line in the answer: (“.*”)$/s;
@@ -560,12 +562,13 @@ export const Board = {
   },
 
   // The picked visit, for state(). read: the line that its contractor's assistant read the city's order as. late, second, others: it is
-  // after the deadline, needs a second visit, or has other offers next to it that fit too: the board says so in its own lines.
+  // after the deadline, needs a second visit, or has other offers next to it that fit too: the board says so in its own lines. soonest: it is
+  // the earliest of them, and one costs less.
   pickedState(visit) {
     const { decision: { party }, subject } = repair.receipt.receipt;
     const [deadline] = visit.deadlines ?? [];
     return { party, usd: visit.priceUsd, window: visit.window, hours: visit.hours, taken: Boolean(visit.taken), name: shownName(visit.contractor),
-      when: visitWhen(visit.window, visit.hours), late: Boolean(visit.late), second: Boolean(visit.finishDays), others: repair.alsoFits().length,
+      when: visitWhen(visit.window, visit.hours), late: Boolean(visit.late), second: Boolean(visit.finishDays), others: repair.alsoFits().length, soonest: repair.soonest(),
       tooLate: Boolean(visit.certifyBy) && visit.finishedOn > visit.certifyBy,
       spareDays: deadline?.spareDays ?? 0, overdue: Boolean(deadline?.overdueDays),
       read: compareWords(subject.order, { name: visit.contractor, trade: repair.offers.get(party)?.trade }, this.lists.get(party))[1] };
@@ -860,6 +863,12 @@ export const Board = {
   },
   get tenantOpen() {
     return Boolean(this.tenantTurn?.there && !this.tenantTurn.there.closed);
+  },
+  // That window may have gone behind this page, or not be seen for what it is: the main button of the scene behind it asks the browser for it again.
+  // Its button comes where Allow was: the second press of a double click is not for it. A window that has just been closed is not asked for, and
+  // the step goes on without it (askTenant). On a phone it is a tab, and there is no such button (drawNow).
+  showTenant() {
+    if (this.tenantOpen && performance.now() - this.tenantTurn.at >= 1000) this.tenantTurn.there.focus();
   },
   // The way without a window, pressed while there is one. Its button comes where Allow was: the second press of a double click is not for it.
   tenantBySample() {
@@ -1831,6 +1840,23 @@ export const Board = {
     if (tone === "refusal") this.showAssistant();
   },
 
+  // The message of step 1 has ended, and what has come is still being checked: the signatures, and the licenses in the register. Till then the
+  // step has nobody left to wait for, and its scene says that the answers are in (sceneOf): the board would say in its own lines what half of them
+  // comes to. No longer than CHECK_MS, and not when the check fails. Step 2 has one answer, and its scene stands until that is on the board.
+  async checked(asking) {
+    const over = () => {
+      if (this.asking !== asking) return;
+      this.asking = null;
+      this.render();
+    };
+    asking.left.clear();
+    this.asking = asking;
+    const timers = [setTimeout(() => this.render()), setTimeout(over, CHECK_MS)]; // the first: of a check that is over at once nothing is drawn
+    await repair.answering?.catch(over);
+    timers.forEach(clearTimeout);
+    if (this.asking === asking) this.asking = null; // what the step came to is drawn by turnEnded
+  },
+
   // After a message: a partner that was allowed but whose answer never reached the site's
   // code did not answer. The board says so in its row, with the step to retry.
   async turnEnded() {
@@ -1844,6 +1870,7 @@ export const Board = {
     const noSite = !this.example?.on && noSiteAsked({ step, moved: this.turnPlan !== repair.plans, cards: this.turn.size, heard: this.heard.size,
       returned: this.returned.size, tools: this.ownTools, answers: this.ownAnswers, trouble: this.trouble, notice: this.ownNotice, hold: this.holdLeft() });
     const second = this.again;
+    const { asking } = this;
     this.endedStep = step;
     this.turnStep = null;
     this.named = null;
@@ -1862,6 +1889,7 @@ export const Board = {
     this.fails = this.trouble && [this.trouble.kind, this.trouble.code].some((kind) => ["error", "not-reached"].includes(kind)) ? this.fails + 1 : 0;
     if (this.example?.on) return;
     if (!step) this.chatEnded();
+    if (asking && step === 1) await this.checked(asking);
     await Promise.all([repair.answering, this.trouble?.ready]);
     // The contractor's window returned a booking, and its assistant's last answer never came (the
     // provider refused it, or it broke off): the booking counts all the same, in a step or in the
@@ -2531,11 +2559,16 @@ export const Board = {
     }
     if (!step) {
       const again = () => Object.assign(node("button", "again", dataset.run ? "Type your own address" : "Type another address"), { type: "button" });
+      // On a computer (at: openTenant) the tenant's window is shown again by the first of them.
+      const tenants = () => [...(this.tenantTurn?.at ? [["showWindow", TENANT_CARD.show]] : []), ["sampleHours", TENANT_CARD.sample]].map(([mark, words]) => {
+        const button = Object.assign(node("button", "", words), { type: "button" });
+        button.dataset[mark] = "";
+        return button;
+      });
       draw(place, ...(act === "limit" ? [limitButton()] : act === "again" ? [again(), " ", Object.assign(node("a", "", "Try your own price list"), { href: "price-list.html", target: "_blank", rel: "noopener" })]
         : act === "recording" ? [Object.assign(node("button", "", dataset.run ? "Switch to the recording" : "See an example run"), { type: "button" })]
-        : act === "sample" ? [Object.assign(node("button", "", TENANT_CARD.sample), { type: "button" })] : []));
+        : act === "sample" ? tenants() : []));
       if (act === "recording") $("button", place).dataset.switchRecording = "";
-      if (act === "sample") $("button", place).dataset.sampleHours = "";
       if (act === "again") $(".again", place).dataset.leaveTo = "#q";
     } else if (step.parentElement !== place) {
       drawn.delete(place);
@@ -3125,6 +3158,7 @@ if (typeof document !== "undefined") {
     if (ev.target.closest?.("button[data-example]")) Board.searched();
     if (ev.target.closest?.("#see-calls")) Board.seeCalls();
     if (ev.target.closest?.("#now [data-sample-hours]")) Board.tenantBySample();
+    if (ev.target.closest?.("#now [data-show-window]")) Board.showTenant();
     if (ev.target.closest?.("[data-switch-recording]")) tell("mendby:recording"); // js/guide.js opens it
     const line = ev.target.closest?.("[data-turn]");
     if (line) Board.turnRow(line.dataset.turn, ev.detail ? { x: ev.clientX, y: ev.clientY } : null);

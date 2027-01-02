@@ -22,17 +22,19 @@ export function firstScreenCases(h) {
       const { top, bottom } = el.getBoundingClientRect();
       return [Math.round(top + scrollY), Math.round(bottom + scrollY)];
     };
-    // Once the first screen is folded away its title is there for a screen reader only: with .hero-sub gone it does not count.
-    return { h1: box(".hero-sub") && box("#intro-heading"), lead: box("#copy-lead"), run: box("#run-order"), watch: box("#watch-recording"), again: box("#run-again"), form: box("#search"), stage: box("#stage"), hero: box(".hero"),
+    // Once the first screen is folded away its title is there for a screen reader only: with .hero-lead gone it does not count.
+    return { h1: box(".hero-lead") && box("#intro-heading"), steps: box(".hero-steps"), address: box(".address"), lead: box("#copy-lead"), run: box("#run-order"), watch: box("#watch-recording"), again: box("#run-again"), form: box("#search"), stage: box("#stage"), hero: box(".hero"),
       try: box(".try"), why: box(".why-ai"), yeses: box(".yeses"), answer: box("#answer"), source: box("#source"), building: box("#answer .building h2"), desk: box("#run-bar"), wide: document.documentElement.scrollWidth - innerWidth };
   });
-  const unfolded = (g) => Boolean(g.h1 && g.lead && g.run && g.form && g.stage && g.why && g.yeses) && !g.again && !g.desk;
-  const folded = (g, height) => Boolean(g.form && g.again) && ![g.h1, g.lead, g.run, g.watch, g.stage, g.try, g.why, g.yeses].some(Boolean) && g.hero[1] - g.hero[0] < height;
-  // What the button of the first screen and the lines next to it and under it say: for a live run also whose part the visitor has in it.
-  const offer = (page) => page.evaluate(() => ["#run-order", ".cta-note", ".cta-role", "#watch-recording"].map((selector) => { const el = document.querySelector(selector); return el.checkVisibility() ? el.innerText.replace(/\s+/g, " ").trim() : ""; }));
-  const LIVE = ["Run this order live", "about two minutes · no API key, no account", "You play both: owner, then sample tenant.", "or watch the recording play by itself"];
-  const NO_MODEL = ["Watch the recorded run", "No AI model is connected. Connect your own AI provider to run it live.", "", ""];
-  const USED_UP = ["Watch the recorded run", "Today's share of the trial model is used up. Connect your own AI provider to run it live.", "", ""];
+  const unfolded = (g) => Boolean(g.h1 && g.steps && g.lead && g.run && g.form && g.stage && g.why && g.yeses) && !g.again && !g.desk;
+  const folded = (g, height) => Boolean(g.form && g.again) && ![g.h1, g.steps, g.lead, g.run, g.watch, g.stage, g.try, g.why, g.yeses].some(Boolean) && g.hero[1] - g.hero[0] < height;
+  // What the button is for, over it: the same words for a live run and for the recording.
+  const STEPS = ["See how it works, on a real order from the city:", "Ask three sample contractors for a price. Their AI assistants answer.", "Answer for a sample tenant: when to come.", "Book the visit."];
+  // What the button of the first screen and the lines next to it and under it say.
+  const offer = (page) => page.evaluate(() => ["#run-order", ".cta-note", "#watch-recording"].map((selector) => { const el = document.querySelector(selector); return el.checkVisibility() ? el.innerText.replace(/\s+/g, " ").trim() : ""; }));
+  const LIVE = ["Run this order live", "about two minutes · free, nothing to set up", "or watch the recording play by itself"];
+  const NO_MODEL = ["Watch the recorded run", "No AI model is connected. Connect your own AI provider to run it live.", ""];
+  const USED_UP = ["Watch the recorded run", "Today's share of the trial model is used up. Connect your own AI provider to run it live.", ""];
 
   for (const [width, height, device] of [[1280, 800, {}], [390, 844, phone]]) {
     cases[`first-screen-${width}`] = made(async (open) => {
@@ -42,6 +44,20 @@ export function firstScreenCases(h) {
         h1: parseFloat(getComputedStyle(document.querySelector("#intro-heading")).fontSize), live: [...document.querySelectorAll(".live span")].filter((el) => el.checkVisibility()).map((el) => el.textContent),
         nav: [...document.querySelectorAll(".topnav a")].filter((a) => a.checkVisibility()).map((a) => a.textContent) }));
       const low = (await textColours(page, ".hero, .why-ai")).filter((c) => c.ratio < 4.5);
+      // The picture: the order in large letters, and a plate for each side with nothing on it but a name, in one row on a computer.
+      const picture = await page.evaluate(() => {
+        const order = document.querySelector("#stage .n-order"), { height } = order.getBoundingClientRect();
+        const plates = [...document.querySelectorAll("#stage .sheet"), document.querySelector("#stage .door")].map((el) => { const { top, bottom } = el.getBoundingClientRect(); return { says: el.innerText.replace(/\s+/g, " ").trim(), top: Math.round(top), bottom: Math.round(bottom) }; });
+        return { lines: Math.round(height / parseFloat(getComputedStyle(order).lineHeight)), size: parseFloat(getComputedStyle(order).fontSize), plates, over: document.querySelector("#stage .samples").innerText };
+      });
+      const lead = await page.evaluate(() => [".hero-lead", ...[1, 2, 3].map((n) => `.hero-steps li:nth-child(${n})`)].map((selector) => { const el = document.querySelector(selector); return el.checkVisibility() ? el.innerText.replace(/\s+/g, " ").trim() : ""; }));
+      // On a computer one of the things to press is filled, the button: the field is an outline until it is pointed at.
+      const field = async () => page.evaluate(() => getComputedStyle(document.querySelector("#q")).backgroundColor);
+      const filled = [await field()];
+      await page.focus("#q"); filled.push(await field());
+      await page.fill("#q", "19 E 109th St"); await page.evaluate(() => document.activeElement.blur()); await page.mouse.move(2, 2); filled.push(await field());
+      low.push(...(await textColours(page, ".hero")).filter((c) => c.ratio < 4.5));
+      await page.fill("#q", ""); await page.evaluate(() => document.activeElement.blur());
       const words = await offer(page);
       // As js/access.js says it of a page whose trial model can answer, and whose day's share is used up.
       const said = (key, trial) => page.evaluate(([a, b]) => { document.body.dataset.key = a; document.body.dataset.trial = b; }, [key, trial]).then(() => offer(page));
@@ -55,8 +71,12 @@ export function firstScreenCases(h) {
       await page.waitForTimeout(200);
       const settings = await page.evaluate(() => { const panel = document.querySelector("#settings-panel"); const { top } = panel.getBoundingClientRect(); return { open: panel.open, top: Math.round(top), focus: document.activeElement.id }; });
       return [
-        [`all of it in one screen of ${width} × ${height}: ${JSON.stringify(g)}`, unfolded(g) && (width > 1000 ? g.form[1] <= height && g.stage[1] <= height && seen.h1 >= 54 : g.form[1] < 580 && g.stage[0] > g.form[1]) && g.wide <= 0],
-        [`the button says what it does before it is pressed: ${JSON.stringify([words, live, usedUp])}`, [[words, NO_MODEL], [live, LIVE], [usedUp, USED_UP]].every(([a, b]) => a.join() === b.join())],
+        [`all of it in one screen of ${width} × ${height}: ${JSON.stringify(g)}`, unfolded(g) && (width > 1000 ? g.form[1] <= height && g.stage[1] <= height && seen.h1 >= 46 && g.h1[1] - g.h1[0] < 100 && g.run[0] <= 400 : g.form[1] < 580 && g.stage[0] > g.form[1]) && g.wide <= 0],
+        [`the order is what there is to see, and under it a name for each side: ${JSON.stringify(picture)}`, picture.plates.map((p) => p.says).join() === "Larkspur Repairs,Tamarack Repairs,Thriftwell Repairs,The tenant's door" && picture.over === "Sample contractors and tenant"
+          && (width > 1000 ? picture.size === 26 && picture.lines <= 2 && new Set(picture.plates.map((p) => `${p.top} ${p.bottom}`)).size === 1 : picture.size === 18 && picture.lines <= 4 && picture.plates.every((p, i, all) => !i || p.top > all[i - 1].bottom))],
+        [`what the button is for, in three steps over it: ${lead.join(" | ")}`, lead.join() === STEPS.join() && g.steps[1] < g.run[0]],
+        [`the field of the address, as it is, in use, and filled in: ${filled.join(" | ")}`, filled.join() === (width > 1000 ? ["rgba(0, 0, 0, 0)", "rgb(255, 255, 255)", "rgba(0, 0, 0, 0)"] : Array(3).fill("rgb(255, 255, 255)")).join()],
+        [`the button says what it does before it is pressed:${JSON.stringify([words, live, usedUp])}`, [[words, NO_MODEL], [live, LIVE], [usedUp, USED_UP]].every(([a, b]) => a.join() === b.join())],
         [`why an assistant on each site: ${seen.bars.map((b) => b.text).join("; ")}`, seen.bars.map((b) => plain(b.text)).join() === `Plain word matching ${wordMatching.right} of ${wordMatching.of},Each site's own assistant ${assistants.right} of ${assistants.of}` && seen.bars.every((b) => b.wide > 100)
           && seen.bars[0].share === wordMatching.right / wordMatching.of && seen.bars[1].share === assistants.right / assistants.of],
         [`nothing in it is wider than its place (${JSON.stringify(wide)})`, wide.every((list) => !list.length)],

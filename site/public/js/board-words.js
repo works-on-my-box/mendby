@@ -615,12 +615,13 @@ export function doorTerms(answers, maxHours, signed) {
 
 // The card that opens the tenant's own window where the owner's Allow has not (Board.tenantCard); the scene behind that window has its title and who.
 // It says whose side comes now, and that the visitor, whose yes before it was the owner's, answers for the tenant in the sandbox. sample: the way without a window. blocked: once the browser gave none.
+// show: on that scene, for the window that is open already.
 // next: the same on the card before it, under the owner's Allow, for that press opens the window.
 export const TENANT_CARD = {
   next: "Next, you answer for the tenant.",
   title: "Now the tenant's side.", who: "In this run you answer for the tenant.",
   lines: ["The repair needs the door open. Say when, on the tenant's own page: an example note is there, or write yours.", "Your words stay there. The owner gets yes or no, and how long a visit may take."],
-  open: "Open the tenant's page", sample: "Answer by the sample hours",
+  open: "Open the tenant's page", show: "Show the tenant's window", sample: "Answer by the sample hours",
   blocked: "Your browser blocked the window. Allow pop-ups for this page and press again, or answer by the sample hours.",
 };
 // Under the tenant's answer in the list of what has left the page: who has said when the door is open. by: "note", what was written and
@@ -700,7 +701,7 @@ export function yesesOn(repair, visit, scene) {
 
 // The scene of the board (Board.drawNow), out of what the board says of itself (Board.state) and nothing else: { scene, title, line, note, act,
 // booked, card, moved }. card: the step whose card waits. moved: the lines on what the tenant's note has changed (movedWords), under the line. title and line: what goes on, or what the visitor decides; note: paragraphs under them; act: the one button, "limit", a
-// step's number, "again" (another address) or "sample" (the tenant's page goes by its sample hours, which is no main button), null for none; also: a step whose button stays in its own place on the board;
+// step's number, "again" (another address) or "sample" (the tenant's page goes by its sample hours, which is no main button: on a computer that is the one which shows its window), null for none; also: a step whose button stays in its own place on the board;
 // booked: what a booking has in the place of the note. A card that waits for the visitor says it all itself: { scene } alone. null: no scene, and
 // the board says where it stands in its own lines. So it does whenever something else than the plain way is to be told: a visit after
 // the deadline, a second one, another offer that fits, a model that does not answer, and a site that is silent, has refused or was declined,
@@ -773,7 +774,9 @@ export function sceneOf(s) {
     note: [s.next].filter(Boolean), act: s.led ? null : 2, ...(s.quiet ? {} : { also: 1 }) } : null;
   const stuck = s.live && (s.trouble || s.model.state === "needed"); // then the board's own line says what the model has said
   if (!s.quiet) return s.led || stuck ? null : fits;
-  if (picked) return plain ? { scene: "picked", title: `Visit picked: ${picked.when} · $${picked.usd}`, line: `${picked.name} · ${beforeDeadline(picked)}`, moved: s.moved, note: [s.next, picked.read].filter(Boolean), act: 3 } : null;
+  // Why this one and not the cheaper one under it, unless the lines on the tenant's note say that, or the deadline's own words do.
+  const why = picked?.soonest && !picked.overdue && !s.moved ? " · the earliest visit that fits\u00a0·" : " ·"; // no line begins with the dot
+  if (picked) return plain ? { scene: "picked", title: `Visit picked: ${picked.when} · $${picked.usd}`, line: `${picked.name}${why} ${beforeDeadline(picked)}`, moved: s.moved, note: [s.next, picked.read].filter(Boolean), act: 3 } : null;
   if (s.fresh) {
     // A browser with no Ed25519 (Board.canCheck): no answer could be taken in it. The one button is the way to the recording.
     if (s.unsigned) return { scene: "stopped", title: "This browser cannot check the partner sites' signatures, so the three steps cannot run in it.", line: "Update the browser, or see the example run.", act: "recording" };

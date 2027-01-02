@@ -133,6 +133,13 @@ describe("the words of every scene", () => {
     assert.equal(said(state({ ...fits, ...asking(2, ["tenant-door"], ["tenant-door"]), times: 1 }))[2], "It got one visit time. No address, no price.");
     assert.deepEqual([{ spareDays: 1 }, { spareDays: 0 }, { spareDays: 0, overdue: true }].map((more) => said(state({ ...visit, picked: { ...tamarack, ...more } }))[2]),
       ["Tamarack Repairs · 1 day before the deadline", "Tamarack Repairs · on the day of the deadline", "Tamarack Repairs · the earliest visit, after a deadline that has passed"]);
+    // Next to a cheaper one that fits, why this one: in the example, where it is the earliest (Repair.soonest), and not where the tenant's note has changed the visit, which its own lines say.
+    const line = (picked, s = {}) => words.sceneOf(state({ ...visit, run: true, ...s, picked: { ...tamarack, others: 1, ...picked } }))?.line;
+    assert.equal(line({ soonest: true }), "Tamarack Repairs · the earliest visit that fits\u00a0· 24 days before the deadline");
+    assert.equal(line({ soonest: false }), "Tamarack Repairs · 24 days before the deadline");
+    assert.equal(line({ soonest: true }, { moved: ["The tenant's note changed the visit."] }), "Tamarack Repairs · 24 days before the deadline");
+    assert.equal(line({ soonest: true, spareDays: 0, overdue: true }), "Tamarack Repairs · the earliest visit, after a deadline that has passed");
+    assert.equal(line({ soonest: false, taken: true }), undefined, "the owner's own choice has no scene");
     const booked = (more, s = {}) => words.sceneOf(state({ ...booking, ...s, booked: { ...booking.booked, ...more } })).booked;
     assert.equal(booked({ signed: false }, { live: false }).reference, "TMB-359AA6 · example", "the recorded booking has no signature");
     assert.equal(booked({ sampleDoor: false }).sample, "Sample booking: nobody is coming.");

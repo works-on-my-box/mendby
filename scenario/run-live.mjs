@@ -142,12 +142,13 @@ export function liveCases(h) {
   // Next to one another the sheets keep all their lines under an answer; on a phone the marked ones are left.
   const PICKED = { larkspur: ["Cabinets [picked]"], tamarack: ["Small carpentry [picked]"], thriftwell: [] };
   const LISTS = Object.fromEntries(Object.keys(PICKED).map((id) => [id, Object.values(EXAMPLE.priceLists[id].tradeNames)]));
+  const NOT_YET = Object.fromEntries(Object.keys(PICKED).map((id) => [id, []])); // on a phone, until the site is asked
   const sheets = (page) => page.evaluate(() => {
     const board = document.querySelector("#board");
     const text = (el) => (el?.checkVisibility() ? el.textContent : "");
     const count = (el) => (el?.checkVisibility() ? el.innerText.match(/\S+/g) ?? [] : []).length;
     return { rows: Object.fromEntries([...board.querySelectorAll(".sheet")].map((el) => [el.dataset.party, { tint: el.dataset.tint, read: el.dataset.read, asking: el.hasAttribute("data-asking"), reading: text(el.querySelector(".s-reading")),
-      lines: [...el.querySelectorAll(".s-lines li")].filter((li) => li.firstChild.checkVisibility()).map((li) => `${li.textContent}${li.className ? ` [${li.className}]` : ""}`), all: el.querySelectorAll(".s-lines li").length, onSheet: text(el.querySelector(".wm-line")),
+      lines: [...el.querySelectorAll(".s-lines li")].filter((li) => li.firstChild.checkVisibility({ checkVisibilityCSS: true })).map((li) => `${li.textContent}${li.className ? ` [${li.className}]` : ""}`), all: el.querySelectorAll(".s-lines li").length, onSheet: text(el.querySelector(".wm-line")),
       // Where plain word matching goes another way: in the fold under the sheets.
       words: [...board.querySelectorAll("#read-sites li")].find((li) => li.textContent.startsWith(el.querySelector(".party-name").firstChild.data.trim()))?.querySelector(".by-words")?.textContent ?? "" }])),
       // A repair of one's own has the bar with them on a wide screen only.
@@ -188,9 +189,10 @@ export function liveCases(h) {
       const picked = await sheets(page);
       const lines = (s) => Object.fromEntries(Object.entries(s.rows).map(([id, row]) => [id, row.lines]));
       return [
-        [`a sheet each, in a colour of its own, with the lines it had on the day of the recording, and no site is read before the visitor allows a request (${early.length})`, Object.values(before.rows).map((r) => r.tint).join() === "canary,pink,sky" && JSON.stringify(lines(before)) === JSON.stringify(LISTS)
-          && Object.values(before.rows).every((r) => !r.reading) && !early.length],
-        [`the first one allowed: its lines, that its assistant reads, and its site alone is read (${[...new Set(read)]}): ${JSON.stringify(first.rows.larkspur)}`, first.rows.larkspur.lines.length === 7 && first.rows.larkspur.asking && first.rows.larkspur.reading === "its assistant is reading…" && !first.rows.tamarack.asking && new Set(read).size === 1],
+        [`a sheet each, in a colour of its own, ${width < 700 ? "with no line of it in sight on a phone" : "with the lines it had on the day of the recording"} (${JSON.stringify(lines(before))}), and no site is read before the visitor allows a request (${early.length})`, Object.values(before.rows).map((r) => r.tint).join() === "canary,pink,sky"
+          && JSON.stringify(lines(before)) === JSON.stringify(width < 700 ? NOT_YET : LISTS) && Object.values(before.rows).every((r) => !r.reading) && !early.length],
+        [`the first one allowed: its lines, that its assistant reads, and its site alone is read (${[...new Set(read)]}): ${JSON.stringify(first.rows.larkspur)}`, JSON.stringify(first.rows.larkspur.lines) === JSON.stringify(LISTS.larkspur) && first.rows.larkspur.asking && first.rows.larkspur.reading === "its assistant is reading…" && new Set(read).size === 1],
+        [`the others are as they were: ${JSON.stringify([first.rows.tamarack.lines, first.rows.thriftwell.lines])}`, ["tamarack", "thriftwell"].every((id) => !first.rows[id].asking && JSON.stringify(first.rows[id].lines) === JSON.stringify((width < 700 ? NOT_YET : LISTS)[id]))],
         [`once all have answered: ${JSON.stringify(lines(offers))}`, JSON.stringify(lines(offers)) === JSON.stringify(PICKED) && Object.values(offers.rows).map((r) => r.all).join() === "7,6,3" && Object.values(offers.rows).every((r) => !r.asking && !r.reading)],
         [`where plain word matching goes another way, folded under the sheets: ${Object.values(offers.rows).map((r) => r.words).join(" ")} And, folded, with what the run is made of: ${offers.order} ${offers.often}`, Object.values(offers.rows).every((r) => !r.onSheet) && offers.rows.larkspur.words === "" && offers.rows.tamarack.words === "Plain word matching would have picked “Walls and ceilings”." && offers.rows.thriftwell.words === "Plain word matching would have priced it as “Paint and patch”."
           && offers.order === "Plain word matching and the assistants disagree on 2 of 3 price lists here." && offers.often === "215 against 278 of 300 orders" && offers.href === "about.html#how-well"],

@@ -170,8 +170,8 @@ export class DoorNote {
   }
 
   // How long a visit may take, for a note that opens the door: a button for each length, and what is said while none is chosen, when
-  // the button that goes on (goOn) is off. That stands under goOn: on a phone it is in sight with it there, and stays where it is when a
-  // length is chosen. The choice is kept in read.
+  // the button that goes on (goOn) is off. It comes last here, and the styles put it between the two: on a phone all of it is in sight, and
+  // goOn stays where it is when a length is chosen. The choice is kept in read.
   lengths(read, goOn) {
     const ask = node("p", { id: "choose-length", className: "choose", textContent: "Choose how long a visit may take." });
     const buttons = Array.from({ length: LONGEST_VISIT }, (_, i) => {

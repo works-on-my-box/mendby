@@ -2610,6 +2610,65 @@ test("the owner takes another offer that fits: the receipt is the one of a limit
   }
 });
 
+// Every visit that all sides agree to, by the terms themselves and not by the solver: within the limit, done by the deadline, and for an apartment at a
+// time and of a length that the tenant's page has said yes to.
+const agreed = (r) => [...r.offers.values()].filter((o) => o.usd <= r.ownerLimit).flatMap((o) => o.windows.filter((w) => addDays(w.slice(0, 10), o.finishDays) <= r.violation.correctBy
+  && (!r.doorNeeded || (r.answers[w] === "yes" && o.hours <= r.doorMaxHours))).map((window) => ({ id: o.partner, usd: o.usd, window })));
+
+test("the picked visit is called the earliest that fits only where it is, and only next to a cheaper one: on fifteen hundred boards, by the terms themselves", async () => {
+  // The same boards in every run.
+  let seed = 20270102;
+  const upTo = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+  const base = { "11E": await dueIn(20, THREE), "": await dueIn(20, THREE, { apartment: "" }) };
+  const seen = { said: 0, sooner: 0, cheapest: 0, sameTime: 0 };
+  for (let i = 0; i < 1500; i++) {
+    const r = base[i % 4 ? "11E" : ""];
+    Object.assign(r, { taken: null, late: null, said: null, ownerLimit: 150 + upTo(4) * 50 });
+    r.violation.correctBy = addDays(today, 4 + upTo(6));
+    for (const [id, o] of r.offers) {
+      const windows = Array.from({ length: 1 + upTo(7) }, () => on(1 + upTo(7), ["09:00", "13:00"][upTo(2)]));
+      r.offers.set(id, { ...o, usd: 100 + upTo(6) * 40, hours: 1 + upTo(4), finishDays: [0, 0, 0, 1, 3][upTo(5)], windows: [...new Set(windows)].sort() });
+    }
+    r.checkOffers();
+    if (r.doorNeeded && r.askedWindows.length) Object.assign(r, { answers: Object.fromEntries(r.askedWindows.map((w) => [w, upTo(3) ? "yes" : "no"])), doorMaxHours: 2 + upTo(3) });
+    if (r.askedWindows.length) await r.decide();
+    if (!r.receipt) { assert.equal(r.soonest(), false); continue; }
+    const visit = r.visit();
+    const fit = agreed(r);
+    assert.ok(fit.some(({ window, usd }) => window === visit.window && usd === visit.priceUsd));
+    const cheaper = fit.filter(({ usd }) => usd < visit.priceUsd);
+    const first = fit.every(({ window }) => window >= visit.window);
+    // A time before it that the terms allow, and that nobody at the door was asked about: it may fit as well.
+    const open = r.doorNeeded && [...r.offers.values()].some((o) => r.usableWindows(o.partner).some((w) => w < visit.window && !(w in r.answers)));
+    if (r.soonest()) assert.ok(first && !open && cheaper.length && cheaper.every(({ window }) => window > visit.window), JSON.stringify({ visit, fit }));
+    else assert.ok(!cheaper.length || !first || open || cheaper.some(({ window }) => window === visit.window), JSON.stringify({ visit, fit }));
+    seen.said += r.soonest();
+    seen.sooner += cheaper.length > 0 && !first;
+    seen.cheapest += !cheaper.length;
+    seen.sameTime += first && cheaper.some(({ window }) => window === visit.window);
+  }
+  // Each of the ways it can go has come up.
+  assert.ok(Object.values(seen).every((n) => n > 0) && seen.said > 100, JSON.stringify(seen));
+  // A visit of tomorrow whose work is done last is not among the six times that the tenant's page was asked about: the one of the day after is not called the earliest then.
+  const six = await dueIn(20, THREE);
+  const both = (days) => days.flatMap((d) => [on(d, "09:00"), on(d, "13:00")]);
+  for (const [id, own] of [["larkspur", { usd: 200, windows: both([2, 3, 4]) }], ["tamarack", { usd: 180, finishDays: 9, windows: [on(1, "09:00")] }], ["thriftwell", { usd: 150, windows: [on(3, "13:00")] }]]) six.offers.set(id, { ...six.offers.get(id), hours: 2, finishDays: 0, ...own });
+  for (const [windows, said] of [[[on(1, "09:00")], false], [[on(6, "09:00")], true]]) {
+    six.offers.get("tamarack").windows = windows;
+    six.checkOffers();
+    assert.ok(!six.askedWindows.includes(windows[0]) && six.askedWindows.length === 6);
+    Object.assign(six, { answers: Object.fromEntries(six.askedWindows.map((w) => [w, "yes"])), doorMaxHours: 4 });
+    await six.decide();
+    assert.deepEqual([six.visit().window, six.visit().priceUsd, six.soonest()], [on(2, "09:00"), 200, said]);
+  }
+  // And it is the owner's own choice, not the earliest, once another offer is taken.
+  const r = await dueIn(20, THREE, { limit: 400 });
+  await doorSays(r, () => true);
+  assert.equal(r.soonest(), true);
+  await r.take(r.alsoFits()[0].offer);
+  assert.equal(r.soonest(), false);
+});
+
 test("the line on the owner's report to the city, under the picked visit: its last day by the city's record, or that the work is finished after it; none with no visit or no such day", async () => {
   // The year stands where it is not this one.
   const dated = (iso) => day(iso, { today });

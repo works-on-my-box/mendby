@@ -137,6 +137,12 @@ const look = (popup) => popup.evaluate(() => {
   return { over: document.documentElement.scrollWidth - document.documentElement.clientWidth, smallest, low: Math.min(...[...document.querySelectorAll("button")].map((b) => b.getBoundingClientRect().height)),
     inSight: main.top >= 0 && main.bottom <= innerHeight };
 });
+// Once the note is read, top to bottom: the question of the length, its buttons, what to choose and "That's right". Where each of them stands,
+// whether all are in sight with no scroll, and whether the question is the one thing lit.
+const step = (popup) => popup.evaluate(() => {
+  const parts = ["legend", "fieldset button", ".choose", ".acts button"].map((part) => document.querySelector(`.door-note ${part}`).getBoundingClientRect());
+  return { tops: parts.map(({ top }) => Math.round(top * 100) / 100), inSight: parts.every(({ top, bottom }) => top >= 0 && bottom <= innerHeight), lit: getComputedStyle(document.querySelector(".door-note fieldset")).backgroundColor };
+});
 const shot = (page, name) => (SHOTS ? page.screenshot({ path: path.join(SHOTS, `${BROWSER}-${name}.png`), fullPage: true }) : null);
 const rowsOf = (popup) => popup.$$eval(".door-note li", (list) => list.map((li) => li.textContent));
 const button = (popup, name) => popup.getByRole("button", { name, exact: true });
@@ -183,6 +189,20 @@ try {
       seen.read = await look(popup);
       seen.lengths = await lengths(popup);
       await shot(popup, `${on}-2-read`);
+      // On a phone also as tall as its whole screen; last as tall as its bars leave it, where the run goes on.
+      const sizes = on === "phone" ? [[360, 780], [390, 844], [390, 664]] : [[Number(POPUP_WIDTH), Number(POPUP_HEIGHT)]];
+      seen.steps = [];
+      for (const [width, height] of sizes) {
+        await popup.setViewportSize({ width, height });
+        seen.steps.push({ size: `${width}×${height}`, before: await step(popup) });
+      }
+      await button(popup, "Up to 3 hours").click();
+      for (const at of seen.steps) {
+        const [width, height] = at.size.split("×").map(Number);
+        await popup.setViewportSize({ width, height });
+        at.after = await step(popup);
+      }
+      await shot(popup, `${on}-3-chosen`);
       await confirm(popup, 3);
       seen.done = await answered(popup);
     });
@@ -194,6 +214,10 @@ try {
       && seen.marks.join("|") === "After 1 on weekdays|never on Friday|Saturday morning is fine" && seen.focus === "Read as:", seen);
     check(`${on}: nothing wider than the screen, no small text, buttons for a finger, the main one in sight`, [seen.write, seen.read].every((s) => s.over <= 0 && s.smallest >= 14 && s.low >= 44 && s.inSight), [seen.write, seen.read]);
     check(`${on}: with the example note, too, no length is chosen, and every word of it is marked`, chosen(seen.lengths, null) && !seen.lengths.rest, seen.lengths);
+    for (const { size, before, after } of seen.steps) {
+      check(`${on}, ${size}: the question of the length, its buttons, what to choose and “That's right” come in this order, in sight with no scroll`, before.tops.every((top, i) => !i || top > before.tops[i - 1]) && before.inSight, before);
+      check(`${on}, ${size}: the question is lit until a length is chosen, and nothing moves then`, before.lit === "rgb(255, 233, 138)" && after.lit === "rgba(0, 0, 0, 0)" && after.tops.join() === before.tops.join(), { before, after });
+    }
     check(`${on}: “Up to 3 hours” is pressed, and the window says what was answered, for visits of up to that`, seen.done === "Answered: no, yes, no, yes. Visits of up to 3 hours.", seen.done);
     const { by, ...answer } = reply;
     check(`${on}: the site that asked gets what it always gets, and by: note`, by === "note" && Object.keys(answer).join() === "ok,answers,maxHours,line,signed" && answer.answers.map((a) => a.answer).join() === "no,yes,no,yes" && answer.maxHours === 3, reply);
@@ -264,10 +288,14 @@ try {
     await page.goto(`${door.origin}/`);
     seen.here = await rowsOf(page);
     seen.lengths = await lengths(page);
+    const stands = (selector) => page.locator(selector).evaluate((el) => { const { top, bottom } = el.getBoundingClientRect(); return [top + scrollY, bottom + scrollY].map(Math.round); });
+    seen.right = [await stands(".door-note .acts")];
     await button(page, "That's right").click();
     seen.kept = await page.textContent(".kept");
+    seen.right.push(await stands(".door-note .acts"), await stands(".kept"));
     await shot(page, "page-read");
     check("and with it the length that was chosen", chosen(seen.lengths, 2), seen.lengths);
+    check("what the page says once “That's right” is pressed stands under that button, which has not moved", seen.right[0].join() === seen.right[1].join() && seen.right[2][0] >= seen.right[1][1], seen.right);
     // What a browser has kept since before a length was asked for, a note of one's own or the example: none is chosen.
     for (const note of [own, EXAMPLE]) {
       await page.evaluate((text) => { const { longest, ...read } = JSON.parse(localStorage.getItem("door-note")); localStorage.setItem("door-note", JSON.stringify({ ...read, note: text, rows: read.rows.map((r) => ({ ...r, at: [0, 7] })) })); }, note);
