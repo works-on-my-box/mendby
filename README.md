@@ -4,7 +4,7 @@ Mendby agrees the visit for a rental repair in New York City before the repair's
 
 The site: https://mendby.pages.dev
 
-![The first screen: a real order of the city, three price lists that have not seen it yet, and the tenant's door](docs/first-screen.jpg)
+![The first screen: a real order of the city, the three contractors and the tenant's door that it goes to, and the button that runs it](docs/first-screen.jpg)
 
 **How well does it read?** Of 300 city orders, drawn at random from the 63,700 that a visit could be planned for on December 26, 2026, the assistants on the three contractors' sites put **278** on the right line of all three price lists. Plain word matching did it for **215**. The answer key, with the right lines of every order, was written before any run; the assistants ran on Qwen3.8 Flash, each question asked once. The orders, the answer key, every answer and the script are in [`data/readings/`](data/readings/README.md).
 
@@ -12,7 +12,7 @@ The site: https://mendby.pages.dev
 
 **And a command hidden in an order?** In 19 live runs of the first step no price, kind of work or date changed; in 2 of them one contractor gave no price. The texts and every run are in [`data/injected-orders/`](data/injected-orders/README.md).
 
-![The end of a live run: booked, with the owner's limit, the contractor and the tenant's door ticked, and the list of what has left the page](docs/booked.jpg)
+![The end of a live run: booked, with the owner's limit, the contractor and the tenant's door ticked, and the count of what has left the page](docs/booked.jpg)
 
 - **See it in about two minutes.** **Run this order live** on the first screen takes one real order of the city to the three contractors' sites and the tenant's page, on the site's trial model and with no API key of yours. The page asks the contractors, and then the tenant's page once an offer fits; with a limit typed for you, which you can change, you press **Allow** for the three contractors and for the tenant's page, answer for the tenant, say how long a visit may take, and book, or stop before that. On a computer Allow opens the tenant's own window, and **Book this visit** the contractor's; on a phone a card does. The list **What has left this page** names each request, the site it went to and what came back, and ends with `Not sent to any site: your limit.`
 - **Why an AI model.** The city and every contractor name the same work in words of their own ([one order and three price lists](parties/README.md#an-order-and-three-price-lists)). The assistant on each contractor's own site reads the city's order and chooses the line of that contractor's list, or declines. The contractor's server puts its price on that line and signs it for that very order; a request with no city order gets a price with no signature. The tenant's page has a model write the tenant's note down as a timetable; the tenant says whether that is right, and code answers each time by it.

@@ -8,7 +8,8 @@ Mendby is under the [MIT License](../LICENSE). This page names what is not its o
 |---|---|---|
 | The browser runtime of the [agentic-web repository](https://github.com/cognizant-ai-labs/agentic-web) | `runtime/` | [Apache License 2.0](../runtime/LICENSE.txt); [site/README.md](../site/README.md) says which version and what is changed |
 | The typefaces [Overpass and Overpass Mono](https://github.com/RedHatOfficial/Overpass) | `site/public/fonts/`, `parties/templates/shared/public/fonts/` | [SIL Open Font License 1.1](../site/public/fonts/OFL-Overpass.txt), next to the files in both folders |
-| The city's records in the 300 orders and in the recorded run | `data/readings/`, `data/example-run.json` | the city's data, [below](#the-citys-data) |
+| The city's records in the 300 orders, in the orders with planted commands and in the recorded run | `data/readings/`, `data/injected-orders/`, `data/example-run.json` | the city's data, [below](#the-citys-data) |
+| What the city means by each status of a violation, in its own words | `data/status-map.json` | quoted from HPD's [Violation Status glossary](https://www.nyc.gov/assets/hpd/downloads/pdfs/services/hpdonline-violation-statuses-glossary.pdf), file of June 25, 2025; a page of the city and not Open Data, under the [terms of use of nyc.gov](https://www.nyc.gov/main/terms-of-use) |
 
 ### The libraries in `runtime/generated/agent-runner.bundle.js`
 
